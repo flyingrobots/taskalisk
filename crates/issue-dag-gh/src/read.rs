@@ -127,6 +127,7 @@ pub fn home_open_issues(
         home.name()
     );
     let source = format!("gh api {path}");
+    guard(&source, home)?;
     let out = runner.run_strict(&source, &args(&["api", "--paginate", &path]))?;
     // `--paginate` writes one JSON array per page, one after another.
     let mut pages = 0;
@@ -327,6 +328,15 @@ pub fn issue(runner: &Runner, reference: &IssueRef) -> Result<Observed<(Issue, L
         reference.number()
     );
     let source = format!("gh api {path}");
+    // Profile rule D11: a name with a `.` is never a GitHub login, so no
+    // account has it, and it is never put in a request path.
+    if !is_login(reference.owner()) {
+        return Ok(Observed::Unavailable(format!(
+            "{reference}: {} is not a GitHub login, so no account has it",
+            reference.owner()
+        )));
+    }
+    guard(&source, &Repo::of(reference))?;
     let out = match runner.run(&source, &args(&["api", &path])) {
         Ok(out) => out,
         // Profile rule D10: a reference that resolves to nothing visible.
@@ -363,13 +373,23 @@ pub fn owner_found(runner: &Runner, owner: &str) -> Result<bool, GhError> {
 pub fn repository_found(runner: &Runner, repo: &Repo) -> Result<bool, GhError> {
     let path = format!("repos/{}/{}", repo.owner(), repo.name());
     let source = format!("gh api {path}");
-    if !is_login(repo.owner()) || matches!(repo.name(), "." | "..") {
-        return Err(GhError::invalid(
-            &source,
-            "the repository is not a GitHub repository name; it is not put in a request path",
-        ));
-    }
+    guard(&source, repo)?;
     found(runner, &source, &path, ".full_name")
+}
+
+/// Refuses a repository that cannot be put in a request path: an owner
+/// that is not a GitHub login, or a name `.` or `..`, which would make
+/// `repos/<owner>/<name>/...` reach another endpoint. Every read that puts
+/// a repository in a path calls it first (fail closed: no request).
+fn guard(source: &str, repo: &Repo) -> Result<(), GhError> {
+    if is_login(repo.owner()) && !matches!(repo.name(), "." | "..") {
+        Ok(())
+    } else {
+        Err(GhError::invalid(
+            source,
+            "the repository is not a GitHub repository name; it is not put in a request path",
+        ))
+    }
 }
 
 /// Whether `gh api <path>` finds what it names: `false` on HTTP 404. An
@@ -550,7 +570,7 @@ fn editor(source: &str, node: &Value) -> Result<Option<Actor>, GhError> {
 
 /// Whether a login can be put in a request path: a GitHub login is ASCII
 /// letters, digits, `-` and, for managed users, `_`.
-fn is_login(login: &str) -> bool {
+pub fn is_login(login: &str) -> bool {
     !login.is_empty()
         && login
             .bytes()
@@ -566,6 +586,7 @@ pub fn permission(runner: &Runner, repo: &Repo, login: &str) -> Result<Option<St
         repo.name()
     );
     let source = format!("gh api {path}");
+    guard(&source, repo)?;
     if !is_login(login) {
         return Err(GhError::invalid(
             &source,
@@ -593,6 +614,7 @@ pub fn codeowners(runner: &Runner, repo: &Repo) -> Result<Option<CodeownersFile>
     for path in CODEOWNERS_PATHS {
         let api = format!("repos/{}/{}/contents/{path}", repo.owner(), repo.name());
         let source = format!("gh api {api}");
+        guard(&source, repo)?;
         let argv = args(&["api", &api, "-H", "Accept: application/vnd.github.raw+json"]);
         match runner.run(&source, &argv) {
             Ok(out) => {

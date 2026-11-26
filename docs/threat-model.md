@@ -134,6 +134,10 @@ discovery already holds. An author whose association is not `OWNER`,
 `MEMBER` or `COLLABORATOR` has no collaborator standing by GitHub's own
 account, so a stranger's issue costs no further query (see C15); a `MEMBER`
 or `COLLABORATOR` author costs one cached permission lookup per login.
+The lookups that tell which part of a reference was not found (the owner,
+then the repository; flyingrobots/taskalisk#51) run only after a 404 on a
+reference the closure needs, and each owner and repository is looked up once
+per run.
 Bot logins are compared in one normalised spelling (`x[bot]`, `app/x`, GraphQL `x` typed Bot), distinct from any human `x`. Only an issue whose author passes is looked up in GitHub's edit history
 (GraphQL `userContentEdits`), and that query also returns the body, so the
 editors checked are the editors of the body that is parsed.

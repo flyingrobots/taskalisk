@@ -18,7 +18,9 @@ schema version under `Unreleased` is a draft and may change in place.
   extra lookups run only after a 404, never for an issue that was found, and each owner and
   repository is looked up once per run, a failed lookup included. A follow-up that fails other
   than with 404 records no cause and a `gh.` failure (fail closed). An owner that is not a GitHub
-  login is never put in a request path. In `issue-dag-core`, `Outcome::Incomplete::cause` is now
+  login (a name with a `.`) is recorded as `owner` with no query at all. No request path ever
+  names a repository `.` or `..`: the issue, listing, permission and CODEOWNERS reads refuse it
+  with `gh.response_invalid` and make no request. In `issue-dag-core`, `Outcome::Incomplete::cause` is now
   an `Option<Cause>`: the `NotFound` part and the `reference` whose lookup recorded it (OB16 names
   the least reference among slots with the same reason and cause). The binary's `issue.not_found`
   takes `detail.reference` from it rather than parsing the reason, and its problem text names the

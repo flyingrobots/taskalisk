@@ -249,6 +249,11 @@ impl GhForge {
     /// recorded and no part is guessed (fail closed).
     fn part_not_found(&self, reference: &IssueRef) -> Option<NotFound> {
         let owner = reference.owner();
+        // D11: a name that is not a GitHub login belongs to no account; it
+        // is never put in a request path.
+        if !read::is_login(owner) {
+            return Some(NotFound::Owner);
+        }
         if !self.found(&self.owners, owner.to_owned(), || {
             read::owner_found(&self.runner, owner)
         })? {
