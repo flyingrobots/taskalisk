@@ -27,7 +27,9 @@ schema version under `Unreleased` is a draft and may change in place.
   variant, `golden-plan-rich--every-status`, has a node in each state, and its `--titles` twin
   holds hostile titles (HTML, Mermaid syntax, Markdown, line breaks, NUL, bidirectional
   controls, a title past the limit). `SKILL.md` documents the legend and how to post the
-  diagram on a pinned container issue.
+  diagram on a pinned container issue. The golden diagrams parse with Mermaid CLI
+  (`scripts/check_mermaid.py`, run before any change to a view lands; decision D21), and CI
+  pins them; the check is opt-in and never run by CI (`CONTRIBUTING.md`).
 
 - **Capture an observation bundle and replan from it offline** (flyingrobots/taskalisk#59). The
   Rust binary's `plan --capture-bundle` (off by default) writes the `issue-dag-observations/1`

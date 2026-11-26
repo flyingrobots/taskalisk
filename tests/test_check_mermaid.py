@@ -25,9 +25,13 @@ FAKE_MMDC = textwrap.dedent(
     source = args[args.index("-i") + 1]
     with open({log!r}, "a") as log:
         log.write(" ".join(args) + "\\n")
-    if "BROKEN" in open(source, encoding="utf-8").read():
+    text = open(source, encoding="utf-8").read()
+    if "BROKEN" in text:
         print("Error: Parse error on line 2", file=sys.stderr)
         sys.exit(1)
+    if "HEAVY" in text and text.count("```mermaid") > 1:
+        print("FATAL ERROR: JavaScript heap out of memory", file=sys.stderr)
+        sys.exit(134)
     """
 )
 
@@ -89,6 +93,25 @@ class CheckMermaid(unittest.TestCase):
         self.assertIn("rust/b.status.mmd", p.stderr)
         self.assertNotIn("rust/c.status.mmd", p.stderr)
         self.assertIn("Parse error", p.stderr)
+
+    def test_the_diagrams_are_parsed_in_bounded_batches(self):
+        # One mmdc holding every golden diagram runs out of memory: 50 diagrams per batch.
+        self.fake_mmdc()
+        for i in range(120):
+            self.diagram(f"rust/d{i:03}.status.mmd")
+        p = self.run_script()
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(len(self.calls()), 3, self.calls())
+        self.assertIn("120 diagram(s) parse", p.stdout)
+
+    def test_a_batch_that_fails_while_each_file_parses_shows_the_batchs_error(self):
+        self.fake_mmdc()
+        self.diagram("rust/a.status.mmd", "flowchart TD\n  HEAVY")
+        self.diagram("rust/b.status.mmd")
+        p = self.run_script()
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn("every diagram in it parses alone", p.stderr)
+        self.assertIn("heap out of memory", p.stderr)
 
     def test_the_chrome_config_is_passed_to_mmdc(self):
         self.fake_mmdc()

@@ -20,6 +20,13 @@ agents do. [AGENTS.md](AGENTS.md) is the full version; this is the short one.
   without a test is not implemented.
 - Never amend, rebase or force-push a pushed branch, and never skip hooks.
 - `python3 -m unittest discover -s tests` runs the offline suite; CI runs it on Python 3.9 and 3.13.
+- Before a change to a view (the ROADMAP block or a Mermaid flowchart,
+  `crates/taskalisk/src/views.rs`) lands, the golden diagrams must parse with Mermaid CLI:
+  run `python3 scripts/check_mermaid.py` and put its result in the pull request (decision D21).
+  It needs `mmdc` (`npm install -g @mermaid-js/mermaid-cli`), exits 2 without it, and names the
+  first diagram that does not parse. To use an installed Chrome, set
+  `TASKALISK_MERMAID_PUPPETEER_CONFIG` to a Puppeteer config naming it. CI and the default
+  suites never run it; `cargo test` pins the golden files themselves.
 
 ## The merge gate
 
