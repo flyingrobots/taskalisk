@@ -1057,15 +1057,59 @@ fn a_failed_follow_up_leaves_the_slot_unavailable_for_the_404() {
     );
 }
 
-/// An owner that cannot be a GitHub login is never put in a request path:
-/// no lookup, no cause, a failure (fail closed).
+/// D11: an owner with a `.` is a name under L1 but never a GitHub login, so
+/// no account has it. It is recorded as the owner not found, and nothing is
+/// put in a request path: no query at all, the issue's included.
 #[test]
-fn an_owner_that_is_not_a_github_login_is_never_looked_up() {
-    let (found, made, failures) = cause_of(&state(), "no.body/r#1");
-    assert_eq!(found, None);
-    assert_eq!(made, Vec::<String>::new());
-    assert_eq!(failures.len(), 1, "{failures:?}");
-    assert_eq!(failures[0].code(), "gh.response_invalid");
+fn an_owner_that_is_not_a_github_login_is_not_found_without_a_query() {
+    let fake = Fake::new(&state());
+    let forge = fake.forge("o/r");
+    let target = reference("no.body/r#1");
+    assert!(matches!(forge.issue(&target), Ok(Observed::Unavailable(_))));
+    assert_eq!(forge.not_found(&target), Some(NotFound::Owner));
+    assert_eq!(
+        forge.observations().not_found.get(&target),
+        Some(&NotFound::Owner)
+    );
+    assert_eq!(fake.calls(), Vec::<Vec<String>>::new());
+    assert_eq!(forge.failures(), Vec::new());
+}
+
+/// A repository named `.` or `..` is never put in a request path, where it
+/// would reach another endpoint: every read that names it fails closed
+/// with `gh.response_invalid` and makes no request.
+#[test]
+fn a_repository_named_dot_or_dot_dot_is_never_put_in_a_request_path() {
+    for name in [".", ".."] {
+        let fake = Fake::new(&state());
+        let forge = fake.forge("o/r");
+        let target = reference(&format!("o/{name}#1"));
+        let slot = forge.issue(&target).expect("never missing");
+        assert_eq!(
+            failed(&forge, &slot).code(),
+            "gh.response_invalid",
+            "{name}"
+        );
+        assert_eq!(forge.not_found(&target), None, "{name}");
+        let on = repo(&format!("o/{name}"));
+        let permission = forge.permission(&on, "dev");
+        assert!(
+            matches!(permission, Ok(Observed::Unavailable(_))),
+            "{name}: {permission:?}"
+        );
+        let codeowners = forge.codeowners(&on);
+        assert!(
+            matches!(codeowners, Ok(Observed::Unavailable(_))),
+            "{name}: {codeowners:?}"
+        );
+        let failures = forge.failures();
+        assert_eq!(failures.len(), 3, "{name}: {failures:?}");
+        assert!(
+            failures.iter().all(|f| f.code() == "gh.response_invalid"),
+            "{name}: {failures:?}"
+        );
+        assert_eq!(fake.calls(), Vec::<Vec<String>>::new(), "{name}");
+    }
 }
 
 /// Cost: each owner and each repository is looked up once per run, a
