@@ -123,9 +123,12 @@ The board is a table in v1. It has the columns above, each cell a list of member
 - An untrusted pull request does not set a status. Pull requests that are not admitted are not read for their draft flag (S2 and the admission rules), so an untrusted pull request cannot move a task to Active.
 - Untrusted frontmatter cannot cause exit 2. It is a finding about that issue; the run's validity is decided by admitted issues only.
 - The publishing identity is an explicit trust entry, as the threat model's C1 policy requires: `--trust github-actions[bot]`, scoped to the home repository, after the owner vets it. Without that entry a container edited by the sync job becomes untrusted on the next compile. A test performs the automated edit, recompiles, and checks admission and planning.
+- **CRITICAL:** `github-actions[bot]` is the login of every workflow in the repository that writes with `GITHUB_TOKEN`. A trust entry for that login trusts all of them. The owner must choose between a rule that limits which workflows may write, and a dedicated GitHub App identity used by this job alone, trusted as `app/<name>` (decision 16). No entry is added until the owner decides.
 - The writer never writes to an issue that is not admitted.
 
 ## Write protocol
+
+**Bulk guard (CRITICAL, decision 30).** Before the first mutation, count the regions the run would change. If the count is more than five, the run writes nothing and fails with `view.bulk`. A manual dispatch may override the limit by an explicit input, and that input is recorded in the job summary. A run after a renderer-version change is a dry run until a person has reviewed its `view sync --check` output.
 
 1. **Before the first mutation:** compile, render every target, and validate every payload (markers, versions, topology, budget). Record the intended text of each target.
 2. **For each target:** re-read the body immediately before writing, splice the regions into that fresh body, and check the whole-body budget. Then update the body.

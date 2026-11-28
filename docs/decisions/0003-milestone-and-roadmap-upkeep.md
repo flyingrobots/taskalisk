@@ -76,7 +76,7 @@ Facts checked for this revision:
 
 15. **A reusable workflow, not a bot.** The workflow is hosted in `flyingrobots/taskalisk` and called by full SHA from each consumer repository. Its permissions are `contents: read`, `issues: write` and `pull-requests: read`, and it runs only for same-repository events. It builds the pinned Taskalisk revision with `cargo install --locked --git` and caches the result, so consumer repositories do not wait for release binaries. A GitHub App is not worth it now: it needs a registration, a private key and a receiver that stays up, and it adds a permission surface that the threat model must cover. Revisit it when a container lives in another repository or a change must show within seconds.
 
-16. **The publishing identity is trusted explicitly.** Without an explicit `--trust github-actions[bot]` entry for the home repository, a container the sync job edits becomes untrusted on the next compile, and the dashboard disqualifies its own source. The entry is a trust decision for the owner to vet and approve; it is not granted by this ADR. An acceptance test performs the automated edit, recompiles, and checks admission and planning.
+16. **CRITICAL: The publishing identity is trusted explicitly, and that grant is wider than the sync job.** Without an explicit `--trust github-actions[bot]` entry for the home repository, a container the sync job edits becomes untrusted on the next compile, and the dashboard disqualifies its own source. The login `github-actions[bot]` is shared by every workflow in the repository that writes with `GITHUB_TOKEN`, so the entry trusts all of them, not only the sync job. A dedicated GitHub App identity would scope the grant to `--trust app/<name>`, which the threat model already normalises (C1). The owner must choose between accepting the wider grant with a rule that limits which workflows may write issues, and a dedicated App identity used only for this job. The second choice reverses decision 15 for identity reasons, not for authentication. Until the owner decides, no trust entry is added. The entry is a trust decision for the owner to vet and approve; it is not granted by this ADR. An acceptance test performs the automated edit, recompiles, and checks admission and planning.
 
 17. **Concurrency coalesces; it does not queue.** The workflow uses `cancel-in-progress: false`. A running run finishes, and a newer pending run replaces an older pending one. That eviction is intended, because every run recomputes the whole view set from current state. The `queue` option is not used.
 
@@ -108,6 +108,8 @@ Facts checked for this revision:
 
 29. **The migration of school#75.** School#75 holds tasks directly, so under decision 1 it is not a ROADMAP. The migration creates milestone containers, moves the children under them, and previews the result with `--check`. Until then, tasks outside any milestone appear as Unassigned in the ROADMAP table.
 
+30. **CRITICAL (author's opinion, adopted): a bulk-write guard limits what one run can change.** A renderer regression, or a compile that reads a bad observation, can rewrite every view in every repository in one run. The sync job therefore refuses to write more than five regions in one run by default. A larger change needs a manual dispatch with an explicit override input, and a run after a renderer-version change is a dry run (`view sync --check`) that a person reviews before the first live write. The limit is a safety bound, not a scheduling rule, and it is enforced before the first mutation.
+
 ## Consequences
 
 Nothing below is filed yet. Filing follows the owner's approval of this ADR.
@@ -123,7 +125,8 @@ Nothing below is filed yet. Filing follows the owner's approval of this ADR.
 ## Open questions
 
 1. Approve the exemption in decision 20, for regions only?
-2. Approve the trust entry for `github-actions[bot]` in the home repository (decision 16)?
+2. **CRITICAL:** Approve a trust entry for the publishing identity, and choose its scope (decision 16)? Until this is answered, no entry is added.
+5. **CRITICAL:** Accept the shared `github-actions[bot]` identity with a rule restricting which workflows may write issues, or use a dedicated GitHub App identity for this job only (decision 16)? The author's opinion is that the App is worth its cost for this decision alone.
 3. Keep in-body views (decision 5), or move them to a bot-owned comment to get a stronger no-loss guarantee?
 4. Confirm the three-pin limit against the live repository's behaviour before the doctor relies on it.
 
