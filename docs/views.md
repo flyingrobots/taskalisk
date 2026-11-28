@@ -38,7 +38,8 @@ A view's inputs are the values its text is rendered from, and nothing else:
 1. Member identity and written order from `.children`.
 2. For each member: its state (open or closed), its close reason (completed, not planned, or unknown), its status after rule S2, whether it is in the frontier (Q1), whether it is dispatchable (Q2), its estimate or a missing marker, and its display text.
 3. For each external prerequisite a member names: its identity and state. External prerequisites are never counted as members.
-4. The profile version, the renderer version and the view kind.
+4. For a `milestone-graph`, the dependency edges between members, each by identifier and state. Without them, two members that swap their prerequisite would produce the same digest, and the writer would leave a stale diagram published.
+5. The profile version, the renderer version and the view kind.
 
 ```text
 view_digest = SHA-256(canonical JSON of [kind, renderer_version, profile_version, inputs])
@@ -58,6 +59,7 @@ Witnesses:
 | A member closes as not planned | The completed count changes and the not-planned count changes |
 | An unrelated issue changes | No view of an unaffected milestone changes |
 | The sync writes a view | A second sync with no input change writes nothing |
+| A prerequisite edge moves between two members, every other input unchanged | The graph view's digest changes, and its text changes |
 
 ## Board classification
 
@@ -114,7 +116,8 @@ The board is a table in v1. It has the columns above, each cell a list of member
 
 - Titles of trusted issues are escaped with the cell and code-span encoders (`_md_cell`, `_md_code`) for Markdown text.
 - Mermaid labels use a separate encoder. The Markdown encoders are not a Mermaid encoding contract.
-- Generated text must never contain `<!--` or `-->` outside the markers. A test asserts this.
+- The writer-owned metadata record (`<!-- taskalisk:meta … -->`, the first line of every region) is the one comment the writer generates inside a region. It is not a boundary marker, and the writer alone produces it.
+- Display text, and any other interpolated content, must never contain `<!--` or `-->`. A test asserts both: the metadata record is present and exact, and no interpolated text carries a comment delimiter.
 - The tool builds every link from owner, repository and number.
 
 ## Trust

@@ -66,7 +66,7 @@ Facts checked for this revision:
 
 12. **The board is a table in v1.** A Mermaid `kanban` block is a later view kind. It ships after a live render on GitHub confirms the owner's report. The status-coloured graph from #68 is the v1 graph.
 
-13. **Trust and escaping.** Titles of untrusted issues never appear in a view; the node shows its identifier. Titles of trusted issues are escaped with the Markdown encoders. Mermaid labels use their own encoder, and generated text must never contain `<!--` or `-->` outside the markers.
+13. **Trust and escaping.** Titles of untrusted issues never appear in a view; the node shows its identifier. Titles of trusted issues are escaped with the Markdown encoders. Mermaid labels use their own encoder, and interpolated display text must never contain `<!--` or `-->`. The one comment in a region is the writer-owned metadata record that starts it, which is not a marker (`views.md`, *Escaping*).
 
 ### When the views change
 
