@@ -1,199 +1,139 @@
 # 0003. Milestones and the ROADMAP are generated views, kept current by a sync job
 
-Status: Proposed, by the agent the owner delegated the decisions to, on 2026-11-28. This page is agent-written and has not had a human review. Each decision below can be overruled in review; the merge records acceptance.
+Status: Proposed, revision 2, 2026-11-28. Agent-written and not yet human-reviewed. Revision 2 applies the review in Reader's inbox (receipt: `FB` items, labelled by severity). Each decision can be overruled in review; the merge records acceptance. The contract details are in [views.md](../views.md).
 
 ## Context
 
-Taskalisk groups work with containers. A container (`.kind: container`) lists its members in `.children` and never blocks; [the frontmatter model](../frontmatter-model.md) defines that. Two repositories already use the pattern by hand:
+Taskalisk groups work with containers. A container (`.kind: container`) lists its members in `.children` and never blocks ([frontmatter model](../frontmatter-model.md)). Two repositories use the pattern by hand:
 
-- `flyingrobots/school` groups its milestones (#424 to #429) as containers. Each milestone body has a Mermaid graph, a kanban board and a line of counts between markers, and its working log is in comments.
-- `flyingrobots/school#75` is the ROADMAP: a container of the roadmap's tasks, pinned to the repository. Its footer reads "Compiled 2026-11-23", five days before this decision was drafted, so the view is already out of date.
+- `flyingrobots/school` groups its milestones (#424 to #429) as containers. Each milestone body has a Mermaid graph, a board and a line of counts between markers, and its working log is in comments.
+- `flyingrobots/school#75` is the ROADMAP: a container of the roadmap's tasks, pinned. Its footer reads "Compiled 2026-11-23", five days before revision 1 was drafted. Its view is already out of date.
 
-The school views come from a prototype for #68, which colours the DAG by status and adds a legend. That prototype is not on `main`. Nothing in this repository writes a view into an issue body today:
+The school views came from a prototype for #68, which colours the DAG by status. That prototype is not on `main`. Nothing in this repository writes a view into an issue body today:
 
-- `--emit-roadmap` prints a ROADMAP block with its own marker, `BEGIN GENERATED ISSUE DAG`, and a person pastes it. The Python compiler is frozen by [0001](0001-rust-issue-dag-contract.md), so it gets no new features.
-- `--emit-mermaid` prints a Mermaid flowchart.
-- The `edit` command rewrites a child's whole body to change one `.blocked_by` line, and it restores the body when its run fails. The issue edit history is the ledger.
+- `--emit-roadmap` prints a ROADMAP block with its own marker, `BEGIN GENERATED ISSUE DAG`, and a person pastes it. The Python compiler is frozen by [0001](0001-rust-issue-dag-contract.md).
+- The `edit` command rewrites a child's whole body to change one `.blocked_by` line. Its restore-on-failure path is for a failed run, not for a concurrent human edit.
 - The compiler's node records carry the title of GitHub's native milestone. Nothing else uses it.
-- The `doctor` command is planned (#42, #49, #50, #52, #53) and is not built. The Parley doctor checks the output protocol; it is a different tool.
+- The `doctor` command is planned (#42, #49, #50, #52, #53) and is not built. The Parley doctor checks the output protocol and is a different tool.
 
-Facts about GitHub that this design depends on:
+Facts checked for this revision:
 
-- Events made with the repository's `GITHUB_TOKEN` do not start new workflow runs, except `workflow_dispatch` and `repository_dispatch` ([GitHub: the GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token)). A job can edit issue bodies without starting itself again.
-- A parent issue can have up to 100 sub-issues ([GitHub changelog, 2024-12-12](https://github.blog/changelog/2024-12-12-github-issues-projects-close-issue-as-a-duplicate-rest-api-for-sub-issues-and-more/)).
-- The owner reports that GitHub renders Mermaid 12.1.0, which supports `kanban` blocks. I have not checked that independently. The first sync in a test repository must confirm it (Decision 12).
-- Unverified: GitHub allows three pinned issues per repository. I could not confirm that limit from GitHub's documentation, so the doctor rule for pinning waits on checking it.
+- Events made with `GITHUB_TOKEN` do not start new workflow runs, except `workflow_dispatch` and `repository_dispatch` ([GitHub: the GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token)).
+- GitHub documents a limit of three pinned issues per repository ([GitHub: pinning an issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/administering-issues/pinning-an-issue-to-your-repository)).
+- GitHub's best-practices page says conditional requests are unsupported for `PATCH` unless an endpoint documents otherwise, and the Update Issue endpoint documents no such exception ([GitHub: best practices](https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api)). Concurrent body edits therefore cannot be serialised by the server.
+- Concurrency with `cancel-in-progress: false` keeps one running run and replaces a pending run with a newer one. A changelog dated 2026-05-07 adds a `queue` option to hold more pending runs ([GitHub: control workflow concurrency](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency); [changelog](https://github.blog/changelog/2026-05-07-github-actions-concurrency-groups-now-allow-larger-queues)). The exact syntax of that option is not yet checked.
+- The threat model's C1 policy trusts a bot only through an explicit `--trust` entry. Permissions do not make a bot trusted (`docs/threat-model.md`).
+- Profile S2 makes a linked pull request override `.status`, including `blocked`. Q2 makes a ready node dispatchable only if its status is not `blocked`.
+- The compiler's frontmatter parser matches the block at the start of the body, so text after the frontmatter is not read as input.
+- The owner reports that GitHub renders Mermaid 12.1.0, which supports `kanban`. That report is not independently verified.
 
-```mermaid
-flowchart LR
-  T[Event or nightly run] --> C[Compile from GitHub]
-  C -->|exit 2 or incomplete| F[Write nothing and fail]
-  C --> R[Render each view]
-  R --> D{Text changed?}
-  D -->|no| N[Stop: nothing to write]
-  D -->|yes| W[Write inside the markers only]
-  W --> V[Read back and check the edit history]
-```
+## Principles
 
-_Figure 1. One run of the sync job. Every view is rendered from one compile, so the milestones and the ROADMAP agree with each other._
+- **A generated view is disposable; human text is not.** The ownership boundary follows from that. Wrong generated output can be regenerated. A background writer that overwrites a human decision cannot be undone safely.
+- **Determinism covers the inputs that are named.** A view's digest covers its own inputs and nothing else. An artifact that omits membership cannot certify it.
+- **One compile is a consistency boundary.** All views in a run derive from one observation set. Publication is a separate step, and it is reported per target.
+- **Completion and acceptance differ.** The sync job never closes a container. A person accepts a milestone's outcome.
 
 ## Decisions
 
 ### Vocabulary and membership
 
-1. A **milestone** is a container whose `.children` are tasks. The **ROADMAP** is the root container: a container that no other container lists, whose `.children` are milestones. A home repository has exactly one root. The sync job finds milestones and the root from the graph, never from titles, labels or pins. A container that has both task children and container children is a finding.
+1. **The ROADMAP is named, not discovered.** The sync workflow takes the root as an explicit input, `roadmap: owner/repo#N`. The root's children must be milestones, and a milestone's children must be tasks or gates. Any other shape is refused with the findings in [views.md](../views.md#failures). Discovery from the graph would have to guess which containers count, and an unrelated container would then be treated as a roadmap.
 
-2. Membership is `.children` alone. No frontmatter field is added. A new `.` key would change the `.dag` version, as the frontmatter model's versions section requires, and the view configuration belongs in the body. Nothing about rendering goes into a `.` key, which keeps the format tool-neutral.
+2. **Membership is `.children`, and a task belongs to at most one milestone.** No frontmatter field is added: a new `.` key would change the `.dag` version. A single membership rule keeps the ROADMAP's sums honest. A task in two milestones would be counted twice.
 
-### Where the views live
+3. **Gates are ordinary tasks.** A gate task type would change the closed `.type` set and so require `issue-dag/3`. Containers never block, so a gate expresses its milestone's readiness through ordinary edges.
 
-3. A view is the text between one pair of markers in an issue body:
+### The generated surface
 
-   ```text
-   <!-- taskalisk:view begin kind=milestone-graph version=1 -->
-   ...generated text...
-   <!-- taskalisk:view end -->
-   ```
+4. **Views live in the issue body, between markers.** The owner asked for the DAG and the board to be illustrated in the issue body, so the body is the surface. The writer changes only the text between marker pairs, and the invariant is that every byte outside them is unchanged. [views.md](../views.md#what-the-writer-may-touch) defines the markers and their parsing.
 
-   The kinds are `milestone-graph` (the graph and the board of one milestone), `milestone-summary` (its count line) and `roadmap-table` (the ROADMAP's table of milestones). Each kind has its own version. A version bump re-renders every view of that kind.
+5. **Concurrent human edits are detected, not prevented.** GitHub has no server-side precondition for a body update, so a human edit that lands between the writer's read and its write can be lost. The writer re-reads immediately before its write, verifies the result after it, and reports any conflict with the preimage, the intended body and the observed body as artifacts. It never restores an older whole body. The residual overwrite risk is accepted for v1. If the owner needs an absolute guarantee that no human text is lost, the alternative is a bot-owned comment that links from the issue. Choosing it changes this decision and the placement of the views, and it is recorded as the alternative under [Alternatives](#alternatives-considered).
 
-4. The sync job writes only inside a pair of markers. Everything else in the body is human text: Outcome, Scope, Decisions and the acceptance list. A container without markers is never written. A one-time command, `taskalisk view init`, adds the markers after approval. Removing the markers stops the job from writing that body; the generated text stays until someone deletes it.
+6. **A view's digest covers its inputs only.** Each view's digest is a SHA-256 over its kind, renderer version, profile version and canonical inputs. No timestamp and no global compile hash enter the digest, so a change elsewhere in the repository does not rewrite a view. The writer compares a region's digest with the digest of its current inputs and writes only when they differ. Every view is rendered from one compile, so the milestones and the ROADMAP agree with each other.
 
-5. A body with two begin markers of one kind, an unpaired marker, or markers nested inside each other is refused. The job writes nothing to it and reports `view.markers`.
+7. **Versions are separate.** The begin marker carries the protocol version `v1`, and the renderer's version lives in the region's first line. A renderer upgrade therefore needs no marker change. A region whose renderer is newer than the binary's is refused.
 
 ### What the views show
 
-6. Every view is a pure function of the compile output, with the discipline of the existing `render_roadmap_block`. A view contains no timestamp. Its footer names the compile digest (the first 16 characters of `artifact_hash`, as `--emit-roadmap` already prints) and the profile version. The sync job compares the new text with the current text and writes only when they differ. Without that rule every run edits every container, and a timestamp would cause that on its own.
+8. **Board columns are a first-match function of compiler status.** Each open task falls into exactly one of Done, Not planned, In review, Active, Parked, Blocked, Ready or Waiting, in that precedence. The rule reads the compiler's status and frontier and never inspects pull requests itself. A task marked `blocked` in the frontier is Blocked, not Ready. The full table and the summary arithmetic are in [views.md](../views.md#board-classification).
 
-7. Generated text states facts only. A judgement such as "nothing is in flight" belongs in the human section, because it goes stale. The footer of school#75 is the example to avoid.
+9. **Not planned is not done.** A milestone's done count counts only completed tasks. The compiler currently lets a not-planned blocker satisfy an edge, and profile change #36 will change that. Each view states its profile version, and a profile change re-renders every view through the digest.
 
-8. The **milestone-summary** line gives the counts of open, done, blocked and not-planned tasks, and the sum of `.size_hours` over open tasks. A task with no estimate is not counted in the sum; the number of such tasks is printed beside the total. The total is never presented as complete.
+10. **Generated text states facts only.** "Active: 0 · In review: 0" is generated. "Nothing is in flight" is interpretation and belongs in the human section. The footer of school#75 is the example to avoid.
 
-9. The **milestone-graph** view is the status-coloured flowchart from #68. It collapses done tasks into one node, as school#75 does, and draws prerequisites from outside the milestone as dashed nodes. It also carries a board with these columns. Each column comes from the compile output, never from the view:
+11. **Size is budgeted for the whole body.** GitHub text is limited to 65,536 characters, and the writer budgets 60,000 for the body as a whole, including the human text it keeps. The form degrades in a fixed order, graph, then table, then counts, and never truncates a graph mid-node. If the human text alone leaves too little room, the target is refused. The full render goes into the job summary.
 
-   | Column | Source |
-   | --- | --- |
-   | Done | closed, completed |
-   | Not planned | closed, not planned (shown apart; see Decision 10) |
-   | In review | status `in-review` |
-   | Active | status `wip` or `in-progress`, or a draft pull request |
-   | Ready | derived status `open-frontier` |
-   | Blocked | derived status `blocked` |
-   | Parked | `.status: parked` |
+12. **The board is a table in v1.** A Mermaid `kanban` block is a later view kind. It ships after a live render on GitHub confirms the owner's report. The status-coloured graph from #68 is the v1 graph.
 
-   The status names are the ones #68 uses. The implementation issue checks them against the compile output's fields. A task that fits no column is a finding, never a silent omission.
-
-10. **Not planned is not done.** A milestone's done count counts only closed-completed tasks. Today the compiler lets a not-planned blocker satisfy an edge (corpus case `g2-not-planned-satisfies`). Profile change #36 will change that, so every view states its profile version, and a profile change alters the digest and re-renders every view.
-
-11. **Size.** Each region is capped at 24,000 characters. Above the cap the view keeps the summary and the first items, then links to the milestone issue for the rest and says what was cut. GitHub text is limited to 65,536 characters, the limit `--emit-roadmap` already documents. The repository measured a 999-issue backlog compiling in about 78 seconds against the fake `gh`, so a full compile per event is affordable.
-
-12. **Mermaid.** The `kanban` block relies on the owner's report that GitHub renders Mermaid 12.1.0. The first sync in a test repository renders one view of each kind and the result is recorded in that run's notes. If a block fails there, the board falls back to a table with the same columns, and that change is a new view version.
-
-13. **Trust and escaping.** Titles of untrusted issues (`issue.untrusted`, `pull_request.untrusted`) never appear in any view. Those nodes show their ID and a marker, the rule the trust findings already follow. Titles of trusted issues go through the existing cell and code escaping (`_md_cell`, `_md_code`; [threat model](../threat-model.md) C5). The tool builds links from owner, repository and number only. Text from comments never enters a view.
+13. **Trust and escaping.** Titles of untrusted issues never appear in a view; the node shows its identifier. Titles of trusted issues are escaped with the Markdown encoders. Mermaid labels use their own encoder, and generated text must never contain `<!--` or `-->` outside the markers.
 
 ### When the views change
 
-14. The sync job runs on these events of the home repository: `issues` (edited, closed, reopened, transferred), `pull_request` (opened, ready for review, converted to draft, closed), `workflow_dispatch`, and a nightly `schedule`. It does not use `pull_request_target`. A pull request from a fork gets a read-only token, so the event-driven job does not run on it; the nightly sweep reads its state through the API instead.
-
-15. A change to one task affects every milestone that lists it, every milestone whose tasks depend on it (the dashed nodes), and the ROADMAP. The sync job does not work out that subset. It compiles once, renders every view, and writes only the views whose text changed. The compile is the expensive step, and it runs once per job.
-
-16. **Milestone upkeep** is therefore needed whenever a task in a milestone changes state, is added or removed, or is edited, and whenever the milestone's own frontmatter changes. **ROADMAP upkeep** is needed whenever a milestone's summary changes, a milestone is added or removed, or the root changes. Because the ROADMAP aggregates everything, it changes on almost every event; the cost is one more write only when its text actually changed.
+14. **Triggers.** The workflow runs on `issues` (opened, edited, closed, reopened, transferred, deleted), on `pull_request` (opened, edited, reopened, ready for review, converted to draft, closed), on manual dispatch, and nightly. The nightly run is best effort. Labels do not trigger it, because S2 does not read labels. Writes made by other workflows with `GITHUB_TOKEN` do not trigger it either, so those writers must dispatch it or accept the nightly delay. The full matrix is in [views.md](../views.md#triggers).
 
 ### Who runs it
 
-17. **A CI job, not a bot.** Each repository that uses views runs a GitHub Actions workflow that invokes `taskalisk view sync` with `permissions: { contents: read, issues: write }` and nothing more. A GitHub App is not worth it now. An App needs a registration, a private key and a receiver or runner that stays up, and it adds its own permission surface under [threat model](../threat-model.md) C8. The work is batch and event-driven, and `GITHUB_TOKEN` covers the home repository. Revisit an App when a container lives in another repository, because `GITHUB_TOKEN` is scoped to one repository, or when a change must show within seconds.
+15. **A reusable workflow, not a bot.** The workflow is hosted in `flyingrobots/taskalisk` and called by full SHA from each consumer repository. Its permissions are `contents: read`, `issues: write` and `pull-requests: read`, and it runs only for same-repository events. It builds the pinned Taskalisk revision with `cargo install --locked --git` and caches the result, so consumer repositories do not wait for release binaries. A GitHub App is not worth it now: it needs a registration, a private key and a receiver that stays up, and it adds a permission surface that the threat model must cover. Revisit it when a container lives in another repository or a change must show within seconds.
 
-18. **Concurrency.** The workflow sets `concurrency: { group: taskalisk-views-<repository>, cancel-in-progress: false }`, so runs queue and two runs never write the same body at once. The queue does not serialise human edits; Decision 20 covers those.
+16. **The publishing identity is trusted explicitly.** Without an explicit `--trust github-actions[bot]` entry for the home repository, a container the sync job edits becomes untrusted on the next compile, and the dashboard disqualifies its own source. The entry is a trust decision for the owner to vet and approve; it is not granted by this ADR. An acceptance test performs the automated edit, recompiles, and checks admission and planning.
 
-19. **Fail closed.** If the compile exits 2 (invalid frontmatter, a cycle, unresolved prerequisites) or is incomplete (a `gh` or `git` failure, an unavailable observation), the job writes nothing, fails, and lists its findings. A view left by a failed run is stale, and the doctor reports `view.stale`. A view is never rendered from partial data.
+17. **Concurrency coalesces; it does not queue.** The workflow uses `cancel-in-progress: false`. A running run finishes, and a newer pending run replaces an older pending one. That eviction is intended, because every run recomputes the whole view set from current state. The `queue` option is not used.
 
-20. **Writing a region.** The job reads the body, replaces the text between each marker pair, and writes the body back. It then reads the edit history. If that history shows another editor's version between the one the job read and the one it wrote, the job restores that editor's version from the history, replaces only the region in it, and fails with `view.conflict`. The next run starts from the restored text. GitHub replaces a whole body on each edit, so this check is what keeps a human edit from being lost silently.
+18. **The sync job fails closed.** An invalid or incomplete compile, a missing or duplicated root, or a topology violation writes nothing and fails the run. A view that could not be rendered from complete data is never written. Failure effects by finding are in [views.md](../views.md#failures).
 
-21. Writes go only to containers of the home repository whose frontmatter is trusted. The job never writes to a stranger's issue ([AGENTS.md](../../AGENTS.md), Security).
+19. **Writes are protocol-bound.** The writer validates every target before its first mutation. For each target it re-reads the body, splices the regions into that fresh body, and writes. It then reads the body back and records a per-target outcome: unchanged, written and verified, refused, conflict, failed, or outcome unknown. A run can end partially published, and it reports that. An outcome that is unknown is observed again before any retry. The steps are in [views.md](../views.md#write-protocol).
 
-22. **Policy.** The sync job writes regions only, and its output is a deterministic function of the frontmatter. [AGENTS.md](../../AGENTS.md) requires propose-then-apply for issue writes that take judgement, such as edge edits. This decision proposes an exemption for region regeneration only. Creating containers, adding markers, editing frontmatter and pinning stay propose-then-apply. The exemption needs the owner's approval (open question 1).
+### Policy and execution
 
-### The execution plan
+20. **Regeneration is exempt from propose-then-apply, for regions only.** Creating containers, adding markers, editing frontmatter, pinning and trusting an identity stay propose-then-apply. The exemption covers writing the text between markers, derived from frontmatter with no judgement involved. It requires the owner's approval, and it applies only after the writer in decisions 4 to 6 and 19 exists.
 
-23. Views do not affect dispatch. `plan`, the frontier, rank and batch selection never read a view region. A container never blocks ([the frontmatter model](../frontmatter-model.md)), so an unfinished milestone blocks nothing. A gate is an ordinary task with ordinary edges, so it affects the plan as any task does. A test edits a view region and checks that no plan output changes.
+21. **Views do not affect planning.** `plan`, the frontier, the ranking and the batch never read a view region. A container never blocks, so an unfinished milestone blocks nothing. The acceptance test edits a region and checks that the planning result is unchanged.
 
-24. Later, and optional: `plan` may emit a read-only `taskalisk.milestone` line with the summary counts. It is a new message, with its own schema version under `skills/taskalisk/schemas/`.
+22. **The doctor and the sync job share validators.** Marker, version, topology, completeness and budget checks run in the sync job immediately. The doctor reuses them and adds the rules in [views.md](../views.md#doctor-rules). `taskalisk view sync --check` previews the rendered diffs and exits non-zero on drift, so a renderer change can be reviewed before it reaches a body.
 
-### Doctor
+23. **The renderer lives in the Rust binary.** The binary already has `--emit-mermaid` and `--emit-roadmap`. This work does not wait for the cutover (#32), and the Python gets no new features.
 
-25. The milestone and ROADMAP checks are doctor rules. The doctor is not built yet (#42, #49, #50, #52, #53), so these rules are specified here and implemented with it. The doctor is read-only; it proposes fixes and does not apply them.
+### Deferred and rejected
 
-    | Code | Finding |
-    | --- | --- |
-    | `roadmap.none`, `roadmap.multiple` | the repository has no root, or more than one |
-    | `roadmap.not_pinned` | the root is not pinned (waits on the pin limit being verified) |
-    | `milestone.orphan` | a milestone is not a child of the root |
-    | `milestone.empty` | a milestone has no children |
-    | `milestone.multi_membership` | a task is a child of two milestones |
-    | `milestone.mixed_children` | a container has both task and container children |
-    | `milestone.state_mismatch` | a milestone is open with every child closed, or closed with open children; reported, never closed automatically |
-    | `view.stale` | a view's digest differs from the current compile |
-    | `view.markers` | markers are duplicated, unpaired or nested |
-    | `view.size` | a region is at its cap |
-    | `view.cross_repo` | a child is in another repository, which v1 does not support |
-    | `native.milestone_mismatch` | GitHub's milestone field disagrees with the container |
+24. **Milestones are never closed automatically.** Closing a milestone is a person's acceptance. The doctor reports `milestone.state_mismatch`.
 
-    The final codes are settled when the doctor is built.
+25. **Native milestones and sub-issues are not sources.** A native milestone is a mirror at most, and a mismatch finding waits for a defined correspondence. Native sub-issues would be a second store, which `--compare-relationships` already shows is costly. Both are deferred.
 
-### GitHub's native features
+26. **Cross-repository containers are out of v1.** Membership, prerequisite observation and writes are separate capabilities, and v1 grants none of the cross-repository ones. A cross-repository child is reported as `view.cross_repo`.
 
-26. The native milestone is a mirror, never a source. GitHub gives an issue one milestone, so a task that belongs to two milestones is a doctor finding (`milestone.multi_membership`). The sync job does not write native milestones in v1, and due dates are not modelled.
+27. **The ROADMAP is pinned by a person.** The sync job never pins. Pinning uses one of GitHub's three slots, so the owner chooses it.
 
-27. Native sub-issues are deferred. Mirroring `.children` into them adds a second relationship store that has to stay in sync, which is the problem `--compare-relationships` already solves for `blocked_by`. A parent takes at most 100 sub-issues. A milestone will rarely reach that limit; a ROADMAP could.
+28. **No GitHub App, no kanban in v1, no timestamps.** Each is recorded in the decisions above.
 
-28. People pin the ROADMAP. The sync job never pins.
-
-### Delivering the tool to CI
-
-29. The job needs a Taskalisk binary. Release binaries are out of scope for #32, and the Python gets no new features (0001). Two options exist: build from source in CI with the toolchain pinned in `rust-toolchain.toml`, cached between runs; or wait for a release-binary issue. I recommend building from source now and filing release binaries separately.
-
-30. The renderer and the writer live in the Rust binary, in `crates/taskalisk`. The binary already has `--emit-mermaid` and `--emit-roadmap`, so this work does not wait for the cutover (#32). The new markers are `taskalisk:view`. The Python's `BEGIN GENERATED ISSUE DAG` marker stays as it is until the Python is removed.
-
-### Working log and human text
-
-31. The working log stays in comments. Taskalisk neither writes nor reads comments. A decision that changes the graph becomes a frontmatter edit, proposed and applied the way edges are. An accepted decision that does not change the graph goes into the human Decisions section of the body.
-
-### Rollback and versioning
-
-32. Rollback is removing the markers. A `taskalisk view remove` command, if one is built, is proposed and applied like `view init`.
-
-33. Each view kind carries a version. A bump re-renders the views of that kind. Golden renders pin each version.
+29. **The migration of school#75.** School#75 holds tasks directly, so under decision 1 it is not a ROADMAP. The migration creates milestone containers, moves the children under them, and previews the result with `--check`. Until then, tasks outside any milestone appear as Unassigned in the ROADMAP table.
 
 ## Consequences
 
-The design implies the work below. None of it is filed yet; filing follows the owner's approval of this decision.
+Nothing below is filed yet. Filing follows the owner's approval of this ADR.
 
-- **Delivery.** A CI job that builds the binary from source, with a cache; release binaries as a separate issue.
-- **#68.** Its status colours and legend extend to milestones and the ROADMAP. #68 already blocks the cutover (#32).
-- **The view writer, in the Rust crate.** Markers, region replacement, the edit-history check, and the commands `view init`, `view sync` and `view remove`.
-- **Renderers.** The milestone summary, the milestone graph with its board, and the ROADMAP table.
-- **The workflow template**, installed per repository.
-- **Doctor rules** (Decision 25), after #42.
-- **Documentation.** The output contract for views, SKILL.md, and AGENTS.md's Read-first list. The frontmatter model needs no change, because membership already exists.
-- **Later and optional.** The native milestone mirror, the sub-issue mirror and the `plan` milestone line.
-
-The view writer does not have to wait for the cutover (#32). The skill can switch to the binary later.
+- **Reusable workflow**, in `flyingrobots/taskalisk`, with a ten-line consumer template.
+- **The view writer and validators** in the Rust crate: markers, the digest, the writer protocol, `view sync` and `view sync --check`.
+- **Renderers:** the summary, the board table, the graph from #68, and the ROADMAP table.
+- **The trust entry** for the publishing identity, after the owner's vetting.
+- **Acceptance spikes:** live-rendering the kanban and graph constructs, measuring API calls against the real API, and checking the `queue` syntax and the `deleted` event.
+- **Documentation:** [views.md](../views.md) is the reference; SKILL.md and AGENTS.md's Read-first list gain pointers. The frontmatter model needs no change.
+- **#68** extends to milestones and the ROADMAP. It already blocks the cutover (#32).
 
 ## Open questions
 
-1. Should region regeneration inside markers be exempt from propose-then-apply? Recommended: yes, for regions only (Decision 22).
-2. How does CI get the binary? Recommended: build from source now (Decision 29).
-3. Native milestones: report only, in v1? Recommended: yes (Decision 26).
-4. The sub-issue mirror: defer? Recommended: yes (Decision 27).
-5. Cross-repository containers: out of v1? Recommended: yes.
-6. A `gate` task type would change the closed `.type` set and so needs `issue-dag/3`. Recommended: no; gates stay ordinary tasks.
-7. Should containers close automatically when their children finish? Recommended: no; the doctor reports the mismatch (`milestone.state_mismatch`).
-8. The three-pin limit must be verified before the doctor relies on it.
+1. Approve the exemption in decision 20, for regions only?
+2. Approve the trust entry for `github-actions[bot]` in the home repository (decision 16)?
+3. Keep in-body views (decision 5), or move them to a bot-owned comment to get a stronger no-loss guarantee?
+4. Confirm the three-pin limit against the live repository's behaviour before the doctor relies on it.
 
 ## Alternatives considered
 
-- **A GitHub App** that reacts to events: rejected for now (Decision 17).
-- **Views written by hand**, as in school: rejected, because they go stale (school#75).
-- **A timestamp in each view**: rejected (Decision 6).
-- **A new frontmatter field for milestone membership**: rejected (Decision 2).
-- **Native sub-issues as the source of membership**: rejected; they would be a second store (Decision 27).
+- **A GitHub App** that reacts to events: deferred (decision 15).
+- **Views written by hand**, as in school: rejected; they go stale (school#75).
+- **A timestamp in each view**: rejected (decision 6).
+- **A new frontmatter field for membership**: rejected (decision 2).
+- **Native sub-issues as the membership source**: rejected (decision 25).
+- **Automatic restoration of a whole body after a conflict**: rejected (decision 5). Restoring an older body can overwrite a newer human edit.
+- **A bot-owned comment as the generated surface**: the strongest option against lost human edits. It is the alternative for open question 3, not the v1 choice, because the owner asked for the DAG in the issue body.
+- **Discovering the ROADMAP from the graph**: rejected (decision 1).
