@@ -173,7 +173,7 @@ A failing view is reported, never silently absent. A stale view is the signal th
 | `workflow_dispatch` | Manual reconciliation, and the hook for other writers |
 | `schedule` (nightly) | Catches events that were not delivered; best effort, since scheduled runs can be delayed |
 
-Labels do not trigger runs: S2 does not read labels. The workflow never uses `pull_request_target`.
+Labels do not trigger runs: S2 does not read labels. The workflow never uses `pull_request_target`. That trigger runs with the base repository's write permissions for events from forks, and this workflow needs neither a pull request's code nor its secrets. Base-repository events plus the same-repository guard give the same coverage without that exposure.
 
 Issue edits made by other workflows with `GITHUB_TOKEN` do not start this workflow. Those writers must dispatch it or accept the nightly delay.
 
@@ -187,6 +187,11 @@ Issue edits made by other workflows with `GITHUB_TOKEN` do not start this workfl
 - Concurrency: `group: taskalisk-views-<repository>` with `cancel-in-progress: false`. GitHub then keeps one running run and one pending run; a newer pending run replaces the older one. That eviction is intended: every run recomputes the whole view set from current state, so the newest run supersedes the older one. `queue: max` is not used.
 - Each run collects current state after it enters the concurrency group, so a superseded run never publishes stale input.
 - The job summary carries the full renders, the per-target outcomes and any conflict artifacts. It links to a static page for the workflow's runs, not a per-run URL, so the body does not change on every run.
+
+## Stopping and rollback
+
+- To stop writes, disable the workflow or cancel its queued runs first. Removing markers stops future writes to that body only. A run already in progress can still write a body it read earlier, so stopping comes before marker removal.
+- Removing markers leaves the generated text in place. A person deletes it, or `view remove` does so when it is built, under the same approval rules as `view init`.
 
 ## Doctor rules
 
