@@ -9,5 +9,6 @@
 | [topics/findings/README.md](topics/findings/README.md) | Reference: every finding code of `issue-dag-core` (document, run and body findings), its rule, and what to do about it |
 | [decisions/0001-rust-issue-dag-contract.md](decisions/0001-rust-issue-dag-contract.md) | Decision: rebuild Taskalisk in Rust around a versioned contract |
 | [decisions/0002-parley-output-contract.md](decisions/0002-parley-output-contract.md) | Decision: the output contract is Parley, and the Rust binary inherits it |
+| [decisions/0003-milestone-and-roadmap-upkeep.md](decisions/0003-milestone-and-roadmap-upkeep.md) | Decision (proposed): milestones and the ROADMAP are generated views, kept current by a sync job |
 
 Release history is in [`../CHANGELOG.md`](../CHANGELOG.md).
