@@ -447,8 +447,7 @@ fn fill(template: &str) -> String {
         .strip_prefix("---\n")
         .and_then(|rest| rest.split_once("\n---\n"))
         .map_or(template, |(_, body)| body);
-    let placeholder =
-        "One sentence, with one subject and one verb. If it needs \"and\", it is two issues.";
+    let placeholder = "One sentence, one subject and one verb: what is true once this merges. If it needs \"and\", it is two issues.";
     assert!(body.contains(placeholder), "the Outcome placeholder moved");
     body.replace("OWNER/REPO#NEW", ADDRESS)
         .replace(placeholder, "The parser reads the carrier.")

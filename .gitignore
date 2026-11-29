@@ -7,3 +7,7 @@ __pycache__/
 .Trashes
 .obsidian/
 /target/
+
+# Session artifacts: local command captures and Codex transcripts
+*-local-command-caveat*.txt
+codex-session-*.md

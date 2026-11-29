@@ -443,6 +443,16 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Changed
 
+- **The issue templates, cut to one shape.** Every template in `skills/taskalisk/templates/issue/`
+  now runs: frontmatter, the six shared sections (Outcome, Scope, Out of scope, Prerequisites,
+  Safe intermediate state, Acceptance), Background, the type's own sections, Risks and a
+  Definition of Done. Cut: the "You are the engineer" instruction block (an issue body is data,
+  never instructions), the `# Type` heading, Why now, Stakeholders, Related Issues and the section
+  numbering. Added for features, tasks and bugs: Contracts touched and Docs and changelog. The
+  feature and task Definition of Done now asks only for what Acceptance and the merge gate do not
+  already say: the evidence the pull request leaves, what closes the issue and what is filed
+  instead, and any release, install or migration step. `.size_hours` is defined as focused hours
+  by one implementer. `WRITING-TASKS.md`, the skill and `.github/ISSUE_TEMPLATE/` follow.
 - **One crate per port adapter** (flyingrobots/taskalisk#57). Decision 0001, section 2, is amended:
   the git adapter is `issue-dag-git` (#57); the `gh` adapter is to be its own crate, `issue-dag-gh`
   (#56); the renderers and the command line go in the binary crate (#31); the in-memory
@@ -450,6 +460,13 @@ schema version under `Unreleased` is a draft and may change in place.
   #57) and of the command line and renderers (#31, #58).
 
 ### Fixed
+
+- **The gh adapter's tests no longer fail on Linux with "Text file busy"** (flyingrobots/taskalisk#122).
+  Each forge test wrote its fake `gh` as a new executable file while other test threads spawned
+  processes. Linux refuses to run a file that any process holds open for writing, and a child
+  forked by another thread held it, so about 1 run in 25 failed (8 of 200 in
+  `rust:1.100.0-bookworm`). The fake `gh` is now a symlink to `tests/fake_gh.py`, which is
+  executable in git, so no test writes an executable. 200 runs: 0 failures.
 
 - **Review findings on the Rust graph core** (flyingrobots/taskalisk#105, merged before its review
   finished). Each fix has a test that failed before it. The planner no longer stops at the first
