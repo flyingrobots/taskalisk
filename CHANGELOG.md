@@ -24,7 +24,13 @@ schema version under `Unreleased` is a draft and may change in place.
   warning as an error (#47's acceptance item, moved here by coordinator decision D18). `--json` is
   accepted and is the default; `--human` prints each issue with its findings under it, GitHub text
   escaped. `Run::end_with` lets a run end with its own status: never 3, and 2 once an error was
-  reported.
+  reported. Review fixes before the merge: the body recorded under a transferred reference is no
+  longer judged, since the run never admitted it, so its warnings no longer appear under the new
+  address or twice. The cause finding of an incomplete run names a reference only when exactly one
+  slot of the bundle records its reason and cause; otherwise its `subject` is null, where it
+  could name a reference the run never read (the `taskalisk.doctor.issue` schema says so; still
+  `1.0.0`, a draft). `taskalisk --help` lists `doctor` after `plan`. The docs say that `doctor`
+  writes a receipt and that retention of 50 can delete a bundle kept under `.parley/receipts/`.
 
 - **Trust findings** (flyingrobots/taskalisk#46). The admission policy now returns why it does not
   trust an actor alongside the decision: the login as recorded and the rule that decided

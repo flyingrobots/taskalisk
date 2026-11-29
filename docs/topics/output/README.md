@@ -38,7 +38,7 @@ exit status. The compiler owns the result messages below.
 | `edit` | `--add-edge` or `--remove-edge` | as `plan` | the child issue's body (its `.blocked_by` line) |
 | `verify` | `--verify-dag FILE` | the file | nothing |
 | `inventory` | no mode flag | git worktrees and branches, open pull requests and issues | nothing |
-| `doctor` (Rust binary only) | none; named first, with `--bundle FILE` | the bundle file | nothing |
+| `doctor` (Rust binary only) | none; named first, with `--bundle FILE` | the bundle file | nothing but its receipt (see *`doctor`*) |
 
 Inventory applies no trust gate: its `inventory.issue` and `inventory.pull_request` lines, and its
 receipt, carry every open issue and pull request as GitHub returns it, strangers' titles, authors and
@@ -419,6 +419,9 @@ It differs from the Python in these ways, each tested in `crates/taskalisk/tests
 
 ### `doctor`
 
+`taskalisk --help`, with no command, lists `doctor` after `plan`: its command line and the schemas
+of its two results. `taskalisk doctor --help` describes it alone.
+
 `taskalisk doctor --bundle FILE` prints every finding of a recorded `issue-dag-observations/1`
 bundle. It plans the bundle as `plan --from-bundle` does, through a recorded forge alone: no `gh` or
 `git` is read, `effects.network` is false, and the file is the declared input (role
@@ -435,7 +438,7 @@ directories. At the cutover (#32) the directory folds back into the top level.
 | `_schema.id` | `event` | One line per |
 | --- | --- | --- |
 | `taskalisk.doctor` | `doctor` | run (first): the home repository, the plan's `outcome` (`planned`, `invalid` or `incomplete`), the `errors` and `warnings` counted over every finding, `strict`, and `ok` |
-| `taskalisk.doctor.issue` | `doctor.issue` | subject: an issue or pull request, in the order of its reference, then (`subject` null) the plan as a whole; its `findings`, sorted by code, then the reference they concern |
+| `taskalisk.doctor.issue` | `doctor.issue` | subject: an issue or pull request, in the order of its reference, then (`subject` null) the plan as a whole, which also holds a cause finding with no subject; its `findings`, sorted by code, then the reference they concern |
 
 A finding carries its `code`, an entry of `issue-dag-core`'s catalogue `CODES`
 (`docs/topics/findings/README.md`, which the schema's enum equals), the catalogue's `severity`, its
@@ -444,7 +447,19 @@ measured. The families are `document` and `profile` (the run's own findings), `c
 a reference that resolves to nothing, D11 to D13, for an incomplete run; its detail holds the
 reason the bundle records), `body` (body warnings of each open issue the run admitted, without the
 title check, since a bundle holds no title), `shape`, `plan` and `trust`. An untrusted issue's body
-is never judged, and no line carries a title or a line of a body. `--human` prints the summary,
+is never judged. Nor is a closed issue's, a pull request's, or the body recorded under a
+transferred reference, which the run did not admit. No line carries a title or a line of a body.
+
+An incomplete run prints its cause finding and no other family. The run reports the reason and
+the cause, not the reference. When exactly one slot of the bundle records that reason and cause,
+the finding's subject is that reference. When more than one slot does, the subject is null: one of
+them may be a reference the run never read, and doctor does not guess. Check each slot that
+records the `not_found` and `unavailable` values in the finding's `detail`.
+
+`doctor` changes no issue and no file of the repository. Like `plan`, it writes its receipt under
+`.parley/receipts/` in the working directory and keeps the newest 50 receipts there. It deletes
+older receipts with their sidecar files, a captured `bundle.json` included. To diagnose a bundle
+again later, copy it out of `.parley/receipts/` first. `--human` prints the summary,
 then each subject and its findings indented under it, every GitHub-sourced string escaped as
 `plan --human` escapes it.
 

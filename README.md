@@ -57,7 +57,8 @@ target/release/taskalisk doctor --bundle .parley/receipts/<run>/bundle.json --hu
 ```
 
 It exits 0 with no error finding, 1 with one, and 2 when the bundle cannot be read; `--strict`
-counts a warning as an error. Its lines and statuses are under *doctor* in
+counts a warning as an error. Each run writes a receipt under `.parley/receipts/` and keeps the
+newest 50, so copy a bundle you want to keep out of that directory. Its lines and statuses are under *doctor* in
 `docs/topics/output/README.md`; the finding codes are in `docs/topics/findings/README.md`.
 
 ## Install a release
