@@ -167,6 +167,9 @@ struct WriterFlags {
 /// The plan command's arguments, checked.
 #[derive(Debug, Default)]
 struct Arguments {
+    /// No command was named or inferred, which only `--help` allows: the
+    /// help lists every command.
+    unnamed: bool,
     /// The argument vector with the command first, as the receipt shows it.
     argv: Vec<String>,
     inferred: bool,
@@ -261,6 +264,7 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
     let (name, rest, inferred) = command(raw);
     let mut parsed = Arguments {
         inferred,
+        unnamed: name.is_none(),
         ..Arguments::default()
     };
     match name.as_deref() {
@@ -475,6 +479,9 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
     };
     if arguments.writer.help {
         help(&mut run);
+        if arguments.unnamed {
+            crate::doctor::list(&mut run);
+        }
     } else {
         if arguments.inferred {
             run.step(

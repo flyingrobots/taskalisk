@@ -8,9 +8,11 @@
 //! - **document** and **profile**: the findings the run itself reports
 //!   (frontmatter rules C, L, V, P3 and X1; the run's D3, D4, D5, X2, X3, G4);
 //! - **cause**: the part of a reference that resolves to nothing (D11 to
-//!   D13), for an incomplete run whose bundle records it;
+//!   D13), for an incomplete run whose bundle records it; about that
+//!   reference when exactly one slot records it, else about no subject;
 //! - **body**: [`issue_dag_core::body_warnings`] of each open issue the run
-//!   admitted, without its title, which a bundle does not record;
+//!   admitted at its own reference, without its title, which a bundle does
+//!   not record;
 //! - **shape** and **plan**: [`issue_dag_core::shape_warnings`] and
 //!   [`issue_dag_core::plan_warnings`] of the run's graph, when it has one;
 //! - **trust**: [`issue_dag_core::trust_findings`] of what discovery read.
@@ -213,7 +215,8 @@ pub fn main(
     }
 }
 
-/// What doctor reads and writes: the bundle alone, and nothing.
+/// What doctor reads and writes: the bundle alone, and nothing. Its
+/// receipt is the run's bookkeeping, which the writer declares.
 fn effects(bundle: Option<&str>) -> Value {
     json!({
         "reads": [bundle.unwrap_or("<bundle>")],
@@ -225,7 +228,19 @@ fn effects(bundle: Option<&str>) -> Value {
 
 /// `doctor --help`: the command and the schemas of its results and errors.
 fn help(run: &mut Run<'_>) {
-    let emits: Vec<Value> = DESCRIBED
+    describe(run, &DESCRIBED);
+}
+
+/// The doctor's part of `taskalisk --help`, which names no command: the
+/// command and the schemas of its two results. The errors' schemas are
+/// `plan`'s too, and that help has described them.
+pub fn list(run: &mut Run<'_>) {
+    describe(run, &[DESCRIBED[0], DESCRIBED[1]]);
+}
+
+/// The command, then each of `described`.
+fn describe(run: &mut Run<'_>, described: &[(&str, &str)]) {
+    let emits: Vec<Value> = described
         .iter()
         .map(|(id, text)| json!({"id": id, "version": cli::schema_version(text)}))
         .collect();
@@ -236,7 +251,7 @@ fn help(run: &mut Run<'_>) {
                "secrets": SECRETS, "emits": emits}),
         schemas::COMMAND,
     );
-    for (id, text) in DESCRIBED {
+    for (id, text) in described {
         let schema: Value = serde_json::from_str(text).unwrap_or(Value::Null);
         run.describe(
             json!({"event": "schema", "id": id, "version": cli::schema_version(text), "schema": schema}),
@@ -506,7 +521,9 @@ fn entries(
 
 /// The body warnings of each open issue the run visited and admitted, at
 /// its address. An untrusted issue's body is never judged, even when it
-/// was read; nor is a closed issue's.
+/// was read; nor is a closed issue's, a pull request's, or the body
+/// recorded under a transferred reference (D5), where the planner stops
+/// before it admits anyone: that slot's address is not its reference.
 fn bodies(bundle: &Bundle, discovered: &Discovered) -> Vec<(Option<String>, Entry)> {
     let observations = &bundle.observations;
     let mut out = Vec::new();
@@ -521,12 +538,7 @@ fn bodies(bundle: &Bundle, discovered: &Discovered) -> Vec<(Option<String>, Entr
         ) else {
             continue;
         };
-        if issue.pull_request
-            || issue.state != IssueState::Open
-            || discovered
-                .untrusted_issue_reasons
-                .contains_key(&issue.address)
-        {
+        if issue.address != *reference || issue.pull_request || issue.state != IssueState::Open {
             continue;
         }
         for warning in body_warnings(&body.text, &issue.address, None) {
@@ -538,20 +550,25 @@ fn bodies(bundle: &Bundle, discovered: &Discovered) -> Vec<(Option<String>, Entr
 
 /// The cause of an incomplete run as a finding: its catalogued code, about
 /// the reference whose slot records it.
+///
+/// The outcome carries the reason and the cause, not the reference. The
+/// run read a slot that records both, so when exactly one slot does, that
+/// slot is the one. When several do, any of them may be one the run never
+/// visited, and the finding names no subject.
 fn cause_entry(bundle: &Bundle, unavailable: &str, cause: NotFound) -> (Option<String>, Entry) {
     let observations = &bundle.observations;
-    let recorded = |strict: bool| {
-        observations
-            .not_found
-            .iter()
-            .filter(|(_, c)| **c == cause)
-            .find(|(reference, _)| {
-                !strict
-                    || matches!(observations.issues.get(*reference), Some(Observed::Unavailable(why)) if why == unavailable)
-            })
-            .map(|(reference, _)| reference.to_string())
+    let mut recorded = observations
+        .not_found
+        .iter()
+        .filter(|(reference, c)| {
+            **c == cause
+                && matches!(observations.issues.get(*reference), Some(Observed::Unavailable(why)) if why == unavailable)
+        })
+        .map(|(reference, _)| reference.to_string());
+    let subject = match (recorded.next(), recorded.next()) {
+        (Some(only), None) => Some(only),
+        _ => None,
     };
-    let subject = recorded(true).or_else(|| recorded(false));
     let message = match cause {
         NotFound::Owner => {
             "a reference resolves to nothing: no account has its owner's login (profile rule D11); the run is incomplete"
