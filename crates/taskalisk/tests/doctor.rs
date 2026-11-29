@@ -721,7 +721,8 @@ fn a_closed_issues_body_is_not_judged() {
 
 /// Two slots record the same cause and reason, and the run visits only its
 /// root `o/r#2`. The cause is not blamed on `o/r#1`, which the run never
-/// read: with more than one candidate the finding names no subject.
+/// read and which is the lesser reference: the finding is about `o/r#2`,
+/// the reference the run's cause carries (flyingrobots/taskalisk#51).
 #[test]
 fn a_cause_two_slots_record_is_not_blamed_on_an_unvisited_reference() {
     let fixture = Fixture::new();
@@ -733,9 +734,67 @@ fn a_cause_two_slots_record_is_not_blamed_on_an_unvisited_reference() {
     );
     let run = fixture.doctor(&fixture.bundle("two-gone.json", &bundle), &[]);
     assert_eq!(run.status(), 1, "{}", run.explain());
-    assert_eq!(run.findings(), ["(plan) profile.D13"], "{}", run.explain());
+    assert_eq!(run.findings(), ["o/r#2 profile.D13"], "{}", run.explain());
     assert_eq!(run.summary()["outcome"], "incomplete", "{}", run.explain());
     run.validate();
+}
+
+/// An incomplete run whose cause is a repository that was not found:
+/// `o/r#1` waits on `o/gone#2`, and the slot records `repository`
+/// (`profile.D12`).
+fn repository_not_found() -> Value {
+    bundle(
+        &["o/r#1"],
+        vec![
+            issue("o/r#1", &task("o/r#1", "o/gone#2"), &[]),
+            (
+                "o/gone#2".to_owned(),
+                json!({"not_found": "repository", "unavailable": "HTTP 404"}),
+            ),
+        ],
+        &[],
+    )
+}
+
+/// What a finding about a repository that was not found must say.
+/// Oracle: issue flyingrobots/taskalisk#51, Scope item 2, and
+/// docs/topics/findings/README.md, `profile.D12`.
+const PRIVATE_CAVEAT: &str = "a private repository the token cannot see looks the same";
+
+#[test]
+fn a_repository_not_found_says_a_private_one_looks_the_same() {
+    let fixture = Fixture::new();
+    let file = fixture.bundle("d12.json", &repository_not_found());
+    let run = fixture.doctor(&file, &[]);
+    assert_eq!(run.status(), 1, "{}", run.explain());
+    assert_eq!(
+        run.findings(),
+        ["o/gone#2 profile.D12"],
+        "{}",
+        run.explain()
+    );
+    let message = run.groups()[0]["findings"][0]["message"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(
+        message.contains(PRIVATE_CAVEAT),
+        "the message does not say {PRIVATE_CAVEAT:?}: {message:?}"
+    );
+    run.validate();
+}
+
+#[test]
+fn human_output_of_a_repository_not_found_says_a_private_one_looks_the_same() {
+    let fixture = Fixture::new();
+    let file = fixture.bundle("d12.json", &repository_not_found());
+    let run = fixture.doctor(&file, &["--human"]);
+    assert_eq!(run.status(), 1, "{}", run.explain());
+    let prose = run.text();
+    assert!(
+        prose.contains(PRIVATE_CAVEAT),
+        "the prose does not say {PRIVATE_CAVEAT:?}: {prose:?}"
+    );
 }
 
 /// `taskalisk --help` names no command, so it lists every command the

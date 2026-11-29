@@ -14,6 +14,7 @@ pub mod cli;
 mod doctor;
 mod edit;
 mod human;
+mod not_found;
 pub mod parley;
 pub mod render;
 mod replay;

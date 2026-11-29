@@ -334,6 +334,22 @@ fn a_child_that_became_a_pull_request_before_the_final_reread_is_refused() {
 }
 
 #[test]
+fn a_child_that_answers_404_on_the_final_reread_is_refused_as_a_conflict() {
+    // Oracle: E7 (a child whose address changed after the check is a
+    // conflict) and docs/topics/output/README.md, "The edge edit": the
+    // final reread is "refused on a changed address". The child's second
+    // REST read, the final reread, answers 404; its owner and repository
+    // are still found, so the cause is the number.
+    let mut state = chain();
+    state["edit_on_get"] = json!({"issue": "o/r#5", "read": 2, "remove": true});
+    let fixture = Fixture::new(&state);
+    let run = fixture.run(&["--add-edge", "o/r#1->o/r#5"]);
+    assert_refused(&fixture, &run, "edge.conflict");
+    assert_eq!(run.errors()[0]["detail"]["conflict"], "address");
+    assert_eq!(run.errors()[0]["detail"]["child"], "o/r#5");
+}
+
+#[test]
 fn a_failed_read_on_the_final_reread_reports_the_gh_failure() {
     // The child's second edit-history read, the final reread, fails (M-F-3).
     let mut state = chain();
@@ -472,6 +488,58 @@ fn a_parent_that_resolves_to_nothing_is_reported_before_any_write() {
         run.describe()
     );
     assert_eq!(errors[0]["detail"]["phase"], "edge_edit");
+}
+
+/// `chain`, with a repository `o/secret` that exists and that the token
+/// cannot see: every lookup in it answers 404, as GitHub answers.
+fn with_a_private_repository() -> Value {
+    let mut state = chain();
+    state["private_repositories"] = json!(["o/secret"]);
+    state
+}
+
+/// What a refusal over a repository that was not found must say.
+/// Oracle: issue flyingrobots/taskalisk#51, Scope items 2 and 3, and
+/// docs/topics/output/README.md, "A reference that resolves to nothing".
+const PRIVATE_CAVEAT: &str = "a private repository the token cannot see looks the same";
+
+#[test]
+fn an_add_whose_parents_repository_the_token_cannot_see_says_a_private_one_looks_the_same() {
+    let fixture = Fixture::new(&with_a_private_repository());
+    let run = fixture.run(&["--add-edge", "o/secret#1->o/r#5"]);
+    assert_refused(&fixture, &run, "issue.not_found");
+    let error = &run.errors()[0];
+    assert_eq!(error["detail"]["rule"], "D12", "{}", run.describe());
+    assert_eq!(
+        error["detail"]["not_found"],
+        "repository",
+        "{}",
+        run.describe()
+    );
+    assert_eq!(
+        error["detail"]["reference"],
+        "o/secret#1",
+        "{}",
+        run.describe()
+    );
+    let problem = error["problem"].as_str().unwrap_or_default();
+    assert!(
+        problem.contains(PRIVATE_CAVEAT),
+        "the problem does not say {PRIVATE_CAVEAT:?}: {problem:?}"
+    );
+}
+
+#[test]
+fn human_output_of_that_refusal_says_a_private_repository_looks_the_same() {
+    let fixture = Fixture::new(&with_a_private_repository());
+    let run = fixture.run(&["--add-edge", "o/secret#1->o/r#5", "--human"]);
+    assert_eq!(run.status(), 2, "{}", run.describe());
+    assert_eq!(fixture.patches(), 0, "nothing was written");
+    let prose = String::from_utf8_lossy(&run.output.stderr);
+    assert!(
+        prose.contains(PRIVATE_CAVEAT),
+        "the prose does not say {PRIVATE_CAVEAT:?}: {prose:?}"
+    );
 }
 
 #[test]
@@ -646,15 +714,13 @@ fn an_add_beside_a_missing_reference_is_refused_without_a_patch() {
     state["issues"]["o/r#9"] = issue(9, &task("o/r#9", &["o/r#8"]));
     let fixture = Fixture::new(&state);
     let run = fixture.run(&["--add-edge", "o/r#2->o/r#5"]);
-    assert_refused(&fixture, &run, "gh.response_invalid");
-    assert!(
-        run.errors()[0]["problem"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("o/r#99"),
-        "{}",
-        run.describe()
-    );
+    // The gh adapter records which part of 99 was not found (#51), so the
+    // refusal is the plan's `issue.not_found`, with the cause's reference.
+    assert_refused(&fixture, &run, "issue.not_found");
+    let detail = &run.errors()[0]["detail"];
+    assert_eq!(detail["rule"], "D13", "{}", run.describe());
+    assert_eq!(detail["not_found"], "number", "{}", run.describe());
+    assert_eq!(detail["reference"], "o/r#99", "{}", run.describe());
 }
 
 #[test]

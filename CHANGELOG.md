@@ -62,11 +62,45 @@ schema version under `Unreleased` is a draft and may change in place.
   escaped. `Run::end_with` lets a run end with its own status: never 3, and 2 once an error was
   reported. Review fixes before the merge: the body recorded under a transferred reference is no
   longer judged, since the run never admitted it, so its warnings no longer appear under the new
-  address or twice. The cause finding of an incomplete run names a reference only when exactly one
-  slot of the bundle records its reason and cause; otherwise its `subject` is null, where it
-  could name a reference the run never read (the `taskalisk.doctor.issue` schema says so; still
-  `1.0.0`, a draft). `taskalisk --help` lists `doctor` after `plan`. The docs say that `doctor`
+  address or twice. The cause finding of an incomplete run named a reference only when exactly one
+  slot of the bundle recorded its reason and cause; otherwise its `subject` was null, where it
+  could have named a reference the run never read. flyingrobots/taskalisk#51 (below) replaced
+  this rule. `taskalisk --help` lists `doctor` after `plan`. The docs say that `doctor`
   writes a receipt and that retention of 50 can delete a bundle kept under `.parley/receipts/`.
+
+- **Why a reference lookup failed** (flyingrobots/taskalisk#51). When an issue lookup answers HTTP
+  404, the `gh` adapter now looks up the owner (`users/<owner>`), then the repository
+  (`repos/<owner>/<repo>`), and records the part not found beside the slot (bundle rule OB17):
+  `owner` (D11), `repository` (D12) or `number` (D13). A private repository the token cannot see
+  answers like a missing one, so it is recorded as `repository`. `GhForge::not_found` answers what
+  was recorded, `observations()` and captured bundles carry it, and a replay reports it. The
+  extra lookups run only after a 404, never for an issue that was found, and each owner and
+  repository is looked up once per run, a failed lookup included. A follow-up that fails other
+  than with 404 records no cause and a `gh.` failure (fail closed). The two follow-up lookups
+  never put an owner that is not a GitHub login, or a repository named `.` or `..`, in a request
+  path; the issue lookup's path is unchanged. In `issue-dag-core`, `Outcome::Incomplete::cause`
+  is now an `Option<Cause>`: the `NotFound` part and the `reference` whose lookup recorded it.
+  When several slots the run read record the same reason and cause, it is the least of those
+  references. The public `Undecided::NotFound` now holds `(String, Cause)`, where it held
+  `(String, NotFound)`. The binary's `issue.not_found`
+  takes `detail.reference` from the cause rather than parsing the reason, and its problem text
+  names the part not found; for `repository` it says that a private repository the token cannot
+  see looks the same. The fake `gh`
+  answers `users/<login>` and `repos/<owner>/<repo>`, with `private_repositories` and `fail_paths`.
+  After the merge with `doctor --bundle` (#49) and `edit` (#1): `EditRefusal::Incomplete::cause` is
+  an `Option<Cause>` too. An edit refused for a reference that `gh` cannot find is now
+  `issue.not_found` with `detail.rule`, `detail.not_found` and `detail.reference`, where it was
+  `gh.response_invalid` while the adapter recorded no cause. Its problem is the plan's text, so
+  it carries the same sentence about a private repository. A child that answers 404 on the final
+  reread is now `edge.conflict` with `detail.conflict: address`, where it was
+  `gh.response_invalid`; nothing is written. The cause finding of `doctor` is now
+  always about the cause's reference, which the run read. This replaces the rule in the `doctor`
+  entry above, which named a reference only when exactly one slot recorded the reason and cause.
+  The `taskalisk.doctor.issue` schema says so (still `1.0.0`, a draft). The finding's message for
+  `profile.D12` now says that the owner has no repository of that name that the token can see,
+  and that a private repository the token cannot see looks the same; the message for
+  `profile.D13` says "that the token can see". The fake `gh`'s `edit_on_get` takes
+  `"remove": true`: the issue is gone from that read on.
 
 - **Trust findings** (flyingrobots/taskalisk#46). The admission policy now returns why it does not
   trust an actor alongside the decision: the login as recorded and the rule that decided
@@ -134,7 +168,7 @@ schema version under `Unreleased` is a draft and may change in place.
   that names the same unknown prerequisite twice gets one X3 finding (F5); the Python's one per
   occurrence is difference 27. 25 new graph cases; corpus digest
   `sha256:4f008167c292e543961fbdd3604bfc96267323e86ce52fa37c5ccccb22674ab3`. The `gh` adapter
-  records no cause yet (flyingrobots/taskalisk#51).
+  recorded no cause until flyingrobots/taskalisk#51 (above).
 
 - **The Rust document core** (flyingrobots/taskalisk#27). A Cargo workspace at the repository root
   (Rust 1.100.0, pinned in `rust-toolchain.toml`) holds `crates/issue-dag-core`, a library with no
