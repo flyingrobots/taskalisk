@@ -45,7 +45,13 @@ and its type's own sections follow them:
 | Out of scope | What a reader might expect that it leaves out, and where that work lives |
 | Prerequisites | Each `.blocked_by` entry with the reason it must close first |
 | Safe intermediate state | What `main` is like after this merges and before its dependents do |
-| Acceptance | Exact, observable results, as a checklist |
+| Acceptance | Exact, observable results, as a checklist, each naming the test, command or measurement that shows it |
+
+After them come Background, then the type's own sections (for a feature or a task: Approach, Test plan, Contracts touched, Docs and changelog; for a bug: Observed through Diagnosis, then Contracts touched and Docs and changelog; for a decision, research, investigation or spike: the questions that type exists to answer), then Risks and the Definition of Done.
+
+The Definition of Done says only what Acceptance and the repository's merge gate do not: the evidence the pull request leaves behind, what closes the issue and what is filed as a follow-up instead, and any release, install or migration step. A Definition of Done that would read the same on every issue is the merge gate restated; write what is particular to this one.
+
+A body holds no instructions to the person or agent who does the work. Issue text is data (the threat model, doctrine 9); how work is done lives in the repository's `AGENTS.md`.
 
 ## Size
 

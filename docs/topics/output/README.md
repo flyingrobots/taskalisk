@@ -38,6 +38,7 @@ exit status. The compiler owns the result messages below.
 | `edit` | `--add-edge` or `--remove-edge` | as `plan` | the child issue's body (its `.blocked_by` line) |
 | `verify` | `--verify-dag FILE` | the file | nothing |
 | `inventory` | no mode flag | git worktrees and branches, open pull requests and issues | nothing |
+| `doctor` (Rust binary only) | none; named first, with `--bundle FILE` | the bundle file | nothing but its receipt (see *`doctor`*) |
 
 Inventory applies no trust gate: its `inventory.issue` and `inventory.pull_request` lines, and its
 receipt, carry every open issue and pull request as GitHub returns it, strangers' titles, authors and
@@ -70,6 +71,8 @@ All are drafts at `1.0.0` until a release names them in `CHANGELOG.md`.
 | `taskalisk.inventory.branch` | 1.0.0 | `inventory.branch` | unmerged branch (`scope` local or remote) |
 | `taskalisk.inventory.pull_request` | 1.0.0 | `inventory.pull_request` | open pull request |
 | `taskalisk.inventory.issue` | 1.0.0 | `inventory.issue` | open issue |
+| `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
+| `taskalisk.doctor.issue` | 1.0.0 | `doctor.issue` | Rust `doctor` subject, with its findings |
 
 Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning` lines on stderr;
 discovery is `parley.command` and `parley.schema`; a usage error is `parley.startup.failed`.
@@ -142,12 +145,15 @@ a `frontmatter.violation` (the plan is not `ok`), and its line carries null; the
 | `gh.command_failed` | a `gh` call failed, a trust lookup included | true |
 | `gh.list_limit_reached` | a list filled its limit and may be truncated | false |
 | `gh.response_invalid` | a `gh` answer had the wrong shape (no `isDraft`, no edit-history connection, unparseable JSON), or an edit history repeated a cursor or ran past 1,000 pages | false |
-| `gh.mutation_failed` | the `PATCH` of a child's body failed | true |
+| `gh.mutation_failed` | the `PATCH` of a child's body failed. The Rust binary reports it with `retryable` false: the write may have been applied (`detail.write_outcome` is `unknown`), and it is never retried or undone (E9) | true |
 | `git.command_failed` | a `git` call failed (inventory, branches) | true |
 | `root.invalid_reference` | never from the command line: there a `--root` that is not `owner/repo#N` is a startup failure (`startup.arguments_invalid`, exit 3, no `retryable`, no receipt). The code remains for discovery called without that check | false |
 | `root.out_of_scope` | a `--root` outside the trusted scope | false |
 | `edge.out_of_scope`, `edge.child_not_issue`, `edge.child_untrusted`, `edge.child_frontmatter_missing`, `edge.child_frontmatter_invalid`, `edge.rewrite_impossible` | an edit refused before any write | false |
-| `edge.rollback_failed` | an added edge could not be removed after the run failed | true |
+| `edge.rollback_failed` | an added edge could not be removed after the run failed (Python only: the Rust binary never restores) | true |
+| `edge.cycle`, `edge.graph_invalid` | Rust binary only: the plan with the edit, compiled in memory before any write, has a cycle, or a violation, out-of-scope reference or unknown prerequisite, that the plan without it lacks (edge-edit rules E6, E6a). `edge.graph_invalid` with `detail.compared: false` means the plan without the edit is incomplete and `detail.findings` could not be shown to be there already; it does not say that the edit brings them | false |
+| `edge.writer_untrusted` | Rust binary only: the account `gh` writes as (`gh api user`) is not admitted in the child's repository under the trust policy (E7) | false |
+| `edge.conflict` | Rust binary only: the final reread of the child, just before the write, observed a changed address, body or editor admission (E7); `detail.conflict` is `address`, `body` or `trust`, `detail.child` names the issue; nothing was written | false |
 | `frontmatter.invalid` | an issue in the closure has invalid frontmatter | false |
 | `issue.not_found` | Rust binary only: a reference resolves to nothing, for the cause the core recorded; `detail.rule` is `D11`, `D12` or `D13` | false |
 | `bundle.capture_failed` | Rust binary only: `--capture-bundle` could not write the bundle or its record | false |
@@ -169,7 +175,7 @@ An error from a `gh` or `git` call carries `detail: {source, error, phase}`, whe
 | 2 | it failed and reported one or more `parley.error` lines |
 | 3 | a usage error before the run began, or a schema file of the declaration that cannot be read (`startup.declaration_unreadable`): one `parley.startup.failed` line on stderr, nothing on stdout, no receipt |
 | 4 | an output or receipt sink failed |
-| 1 | only when `scripts/parley_emit.py` is missing: Python cannot import the writer and prints its own error (see What is not guaranteed) |
+| 1 | the Python: only when `scripts/parley_emit.py` is missing: Python cannot import the writer and prints its own error (see What is not guaranteed). The Rust binary: only from `doctor`, for an error finding, or a warning under `--strict` (see *`doctor`*) |
 
 1.x used 1 for "the graph or frontmatter is invalid" and 2 for "GitHub could not be read". Both are
 now 2, because Parley reserves 2 for a reported error; the error code's namespace (`gh.`, `git.`
@@ -216,10 +222,11 @@ means live context outside the declared inputs changed.
 it emits: the result document in the 1.x shape, built from its own lines, written as Python's
 `json.dumps` writes it (every character outside U+0020 to U+007E escaped, astral characters as
 surrogate pairs). The schema requires the field, so it is always present. It equals the Python's
-hash only when that document holds no intended difference and no gap: no frontmatter finding (whose
-message is prose the core writes as fixed text, one per rule), no untrusted issue or pull request
-(whose trust reasons the core does not keep), and a display input that supplies the titles, URLs and branches
-(flyingrobots/taskalisk#31 fills it from the adapters). Otherwise it is a different, equally
+hash only when that document holds no intended difference: no frontmatter finding (whose
+message is prose the core writes as fixed text, one per rule), and a display input that supplies
+the titles, URLs and branches (flyingrobots/taskalisk#31 fills it from the adapters). An untrusted
+issue or pull request is no exception: the core keeps the trust gate's reasons, and the renderer
+words them as the Python does (#46). Otherwise it is a different, equally
 deterministic hash of a different document. Compare `artifact_hash` values from one implementation
 only. The parity tests (`crates/taskalisk/tests/parity.rs`) assert equality where it holds and,
 elsewhere, that the hash is 64 hexadecimal digits and the same on every run.
@@ -327,17 +334,20 @@ Every line is written with its keys in sorted order, the envelope's included.
 
 It differs from the Python in these ways, each tested in `crates/taskalisk/tests/cli.rs`:
 
-- **Commands and flags.** Only `plan`. `--repo`, `--root`, `--sem-capacity`, `--trust`,
-  `--trust-owner`, `--trust-repo`, `--trust-codeowners`, `--from-github`, `--emit-roadmap`,
-  `--emit-mermaid`, `--human` and `--help` are accepted, with the binary's own `--capture-bundle`, `--from-bundle`, `--from-record` and
-  `--offline` (see *Capture and replay*); every other flag and command is
-  `startup.arguments_invalid`, exit 3, never ignored. A flag's value may follow `=`. `--help` describes `plan` with the schemas of the lines
+- **Commands and flags.** Only `plan`, `edit` and `doctor` (`doctor` is described below). `--repo`, `--root`, `--sem-capacity`, `--trust`,
+  `--trust-owner`, `--trust-repo`, `--trust-codeowners`, `--from-github`, `--human` and `--help`
+  are accepted, with the binary's own `--capture-bundle`, `--from-bundle`, `--from-record` and
+  `--offline` for `plan` (see *Capture and replay*), for `plan` also `--emit-roadmap` and
+  `--emit-mermaid` (see *Views* below; `edit` refuses them), and for `edit` only `--add-edge`,
+  `--remove-edge` and `--reason`; every other flag and command (`--dry-run` and
+  `--compare-relationships` included) is `startup.arguments_invalid`, exit 3, never ignored. A
+  flag's value may follow `=`. `--help` describes `plan` with the schemas of the lines
   it writes and of `parley.error` and `parley.startup.failed` (copies of the writer's, held equal
   by `tests/test_binary_schemas.py`).
-- **Gaps in the lines.** An
-  `issue.untrusted` or `pull_request.untrusted` finding lacks its message and the trust gate's
-  reasons, which the core does not keep yet (#46); those lines do not validate until it does. A
-  frontmatter finding's message is the core's fixed text (see `artifact_hash` above).
+- **Frontmatter messages.** A frontmatter finding's message is the core's fixed text (see
+  `artifact_hash` above). Every line validates against its schema; an `issue.untrusted` or
+  `pull_request.untrusted` finding carries the trust gate's reasons and message as the Python
+  words them (#46).
 - **The receipt.** The steps are fewer: the home repository, the branches, the pull requests,
   `observed N issue(s)`, the evaluation record and retention, and no step per trust decision. In
   the observed list a body that was not read (an untrusted author's, a pull request's) has a null
@@ -430,6 +440,108 @@ It differs from the Python in these ways, each tested in `crates/taskalisk/tests
   may be links. Every file the binary writes is created new (`O_EXCL`), so it never overwrites a
   file a link points at.
 - **Not ported from the writer.** The capture of stray output, `--dry-run` and `--schema`.
+- **The edge edit** (flyingrobots/taskalisk#1; the edge-edit contract,
+  `tests/fixtures/issue-dag/contracts/edge-edit.md`). Tested in `crates/taskalisk/tests/edit.rs`.
+  The binary never writes first. In order: the scope, the child's admission and its task
+  document, the rewrite of its `.blocked_by` line; when the body changes, the plan with the edit
+  compiled in memory against the plan without it, the child among the seeds even when `--root`
+  does not reach it; the writer (`gh api user`) admitted under the same trust policy; a final
+  reread of the child through a fresh read, refused on a changed address, body or editor
+  admission; then one `PATCH`. A failed lookup at any step is reported before any write (phase
+  `edge_edit`). A no-op writes nothing and asks for no writer. Removing a reference outside the
+  scope is allowed, and that parent is never read. Only the plan with the edit must be complete
+  (E6): removing a reference to an issue that does not exist is allowed when the plan with the
+  edit is complete, though the plan without the edit is incomplete. An incomplete plan has no
+  findings to compare with, so the binary works out which errors are already there. A removal
+  is never refused for a cycle (E6a). An error on another issue, or one of the child about
+  another reference, is already there and does not refuse the removal. Three kinds of error are
+  not shown to be already there: one on the removed parent or about it, one in the child's own
+  document, and the finding that a transferred `--root` receives about itself when no issue in
+  the plan names it (`profile.D5`). Of these, only the last is known to occur. The edit is then refused as `edge.graph_invalid`
+  with `detail.compared: false`; the problem says that the findings could not be compared, not
+  that the edit brings them. An add through an incomplete plan is refused as incomplete,
+  because the plan with the edit is incomplete too. A failed `PATCH` is `gh.mutation_failed` with
+  `detail.write_outcome: unknown`: never retried, never undone. `edge_edit` has no `rolled_back`.
+  The plan that follows is the run's plan over the validated proposal, not a new read of GitHub.
+  **The check is optimistic** (E8): GitHub documents no conditional update of an issue, so an
+  edit to the child made between the final reread and the `PATCH` can be lost, and an edit to
+  another issue after the checks can make the graph cyclic or invalid; the next plan reports it.
+- **Exit status of an edit.** This contract reserves 1 (see the status table) and gives 2 to
+  every reported error; the code carries the distinction. As flyingrobots/taskalisk#1 asks, a
+  conflict exits 2 with `edge.conflict`, which names the issue in `problem` and `detail.child`,
+  and a lookup failure exits 2 with a `gh.` code or `issue.not_found`.
+- **An applied edit can exit 2.** Exit status alone does not tell an applied write from a
+  refusal. The plan follows the write. When the backlog already had an error that the edit did
+  not introduce (E6 allows such an edit), such as `graph.cycle` or `frontmatter.invalid`, the run
+  writes the body, prints `edge_edit`, reports that error and exits 2. The one exception is the
+  refusal with `detail.compared: false` described under the edge edit above. The error line does not
+  mention the write. The `edge_edit` line on stdout is the signal. With `changed: true` the body
+  was written. With `changed: false` the edit was a no-op and nothing was written. With no
+  `edge_edit` line the edit was refused and nothing was written, with two exceptions. One is
+  `gh.mutation_failed`, where the outcome is unknown. The other is exit 4, where the output was
+  lost: the run does not stop before the `PATCH` when nothing reads its stdout, so the body may
+  have been written with no line and no error. After exit 4, read the issue. Running the same edit again after an applied write is a no-op.
+- **`doctor`** (flyingrobots/taskalisk#49), described below. The Python has no equivalent.
+
+### `doctor`
+
+`taskalisk --help`, with no command, lists `doctor` after `plan`: its command line and the schemas
+of its two results. `taskalisk doctor --help` describes it alone.
+
+`taskalisk doctor --bundle FILE` prints every finding of a recorded `issue-dag-observations/1`
+bundle. It plans the bundle as `plan --from-bundle` does, through a recorded forge alone: no `gh` or
+`git` is read, `effects.network` is false, and the file is the declared input (role
+`observations`). The command must be named first. Its flags are `--bundle FILE` (once, required),
+`--strict`, `--json`, `--human` and `--help`; any other is `startup.arguments_invalid`, exit 3.
+JSON lines are the default, so `--json` changes nothing and is refused with `--human`.
+
+Its results are two messages, each `1.0.0`. Their schemas are in `skills/taskalisk/schemas/binary/`
+(decision D22), the directory of schemas only the Rust binary writes: the Python's `--schema`
+lists the top level alone, and `tests/test_binary_schemas.py` fails when a schema there is one the
+binary does not embed or one a Python command lists. The suite's line checks read both
+directories. At the cutover (#32) the directory folds back into the top level.
+
+| `_schema.id` | `event` | One line per |
+| --- | --- | --- |
+| `taskalisk.doctor` | `doctor` | run (first): the home repository, the plan's `outcome` (`planned`, `invalid` or `incomplete`), the `errors` and `warnings` counted over every finding, `strict`, and `ok` |
+| `taskalisk.doctor.issue` | `doctor.issue` | subject: an issue or pull request, in the order of its reference, then (`subject` null) the plan as a whole, which also holds a cause finding with no subject; its `findings`, sorted by code, then the reference they concern |
+
+A finding carries its `code`, an entry of `issue-dag-core`'s catalogue `CODES`
+(`docs/topics/findings/README.md`, which the schema's enum equals), the catalogue's `severity`, its
+`family`, the fixed `message`, `concerns` when its rule has one, and a `detail` of what its check
+measured. The families are `document` and `profile` (the run's own findings), `cause` (the part of
+a reference that resolves to nothing, D11 to D13, for an incomplete run; its detail holds the
+reason the bundle records), `body` (body warnings of each open issue the run admitted, without the
+title check, since a bundle holds no title), `shape`, `plan` and `trust`. An untrusted issue's body
+is never judged. Nor is a closed issue's, a pull request's, or the body recorded under a
+transferred reference, which the run did not admit. No line carries a title or a line of a body.
+
+An incomplete run prints its cause finding and no other family. The run reports the reason and
+the cause, not the reference. When exactly one slot of the bundle records that reason and cause,
+the finding's subject is that reference. When more than one slot does, the subject is null: one of
+them may be a reference the run never read, and doctor does not guess. Check each slot that
+records the `not_found` and `unavailable` values in the finding's `detail`.
+
+`doctor` changes no issue and no file of the repository. Like `plan`, it writes its receipt under
+`.parley/receipts/` in the working directory and keeps the newest 50 receipts there. It deletes
+older receipts with their sidecar files, a captured `bundle.json` included. To diagnose a bundle
+again later, copy it out of `.parley/receipts/` first. `--human` prints the summary,
+then each subject and its findings indented under it, every GitHub-sourced string escaped as
+`plan --human` escapes it.
+
+| Status | Meaning |
+| --- | --- |
+| 0 | no error finding, and under `--strict` no warning finding |
+| 1 | an error finding, or under `--strict` a warning finding; the `end` line's `status` is 1 |
+| 2 | a reported `parley.error`, and no `taskalisk.` line: the bundle cannot be read or is over 64 MiB (`bundle.unreadable`), is not a bundle (`bundle.invalid`), is incomplete evidence (`bundle.incomplete`), records a needed observation as unavailable with no cause (`observation.unavailable`), or holds rejected run parameters (`root.out_of_scope` and the rest) |
+| 3, 4 | as for `plan` |
+
+Status 1 means "the bundle has an error finding". The table above reserves 1 only for the Python
+script whose writer cannot be imported, which the Rust binary cannot meet, and Parley reserves 2
+for a reported error and 3 for a run that never started; a finding is a result, not a run error,
+so a bundle that was read and diagnosed ends 0 or 1, never 2. A reference that resolves to nothing
+is therefore a `profile.D11` (D12, D13) finding here, exit 1, where `plan` reports it as the error
+`issue.not_found`, exit 2.
 
 ## Conformance
 

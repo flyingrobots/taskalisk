@@ -1,0 +1,14 @@
+{
+  "observed_on": "2026-11-28 America/Los_Angeles",
+  "url": "https://github.com/flyingrobots/taskalisk/pull/147",
+  "number": 147,
+  "state": "open",
+  "merged": false,
+  "draft": false,
+  "head_sha": "9c075d356a2e4d3231469468a464f46001c08509",
+  "base_sha": "cc89d9be4a6209b54edca94326ec089b4e820063",
+  "title": "chore: ignore local command captures and Codex session transcripts",
+  "body": "Adds two ignore rules for session artifacts that were showing as untracked in the checkout. No tracked file matches them. `git check-ignore` confirms both patterns match the files they were written for.\n\nAgent-written change; not yet human-reviewed.",
+  "comment_count_returned": 3,
+  "comments": []
+}

@@ -11,8 +11,8 @@
 //! - the rendering equals the recorded Rust rendering,
 //!   `tests/fixtures/render/rust/<case>.jsonl`, byte for byte, and two
 //!   renderings are identical (`TASKALISK_BLESS=1` rewrites the recording);
-//! - every line equals the Python's line once the fields in [`gaps`] are
-//!   removed from it: exactly those, no more and no fewer;
+//! - every line equals the Python's line: the renderer has no gap left, the
+//!   trust gate's reasons included (flyingrobots/taskalisk#46);
 //! - the rendering without a display input is the rendering with one, less
 //!   exactly the fields in [`display_fields`].
 //!
@@ -27,42 +27,14 @@ mod common;
 use std::collections::BTreeSet;
 use std::fs;
 
-use common::{cases, display_of, fixtures, hash_differs, lines, planned, python};
+use common::{bundle_text, cases, display_of, fixtures, hash_differs, lines, planned, python};
+use issue_dag_bundle::load;
 use serde_json::Value;
 use taskalisk::render::{Display, NotRendered, render};
 
 fn rendered(case: &str, display: Option<&Display>) -> Result<String, String> {
     let (parameters, outcome) = planned(case)?;
     render(&parameters, &outcome, display).map_err(|e| format!("not rendered: {e:?}"))
-}
-
-/// The fields of a Python line the renderer does not write, given a
-/// display input, as paths from the line; `*` stands for every item of a
-/// list.
-fn gaps(line: &Value) -> Vec<&'static str> {
-    match line["event"].as_str() {
-        Some("finding") => match line["code"].as_str() {
-            // The trust gate's reasons: flyingrobots/taskalisk#46.
-            Some("issue.untrusted") => vec![
-                "message",
-                "detail/url",
-                "detail/state",
-                "detail/author",
-                "detail/reasons",
-                "detail/referenced_by",
-            ],
-            Some("pull_request.untrusted") => vec![
-                "message",
-                "detail/url",
-                "detail/author",
-                "detail/cross_repository",
-                "detail/closes",
-                "detail/reason",
-            ],
-            _ => Vec::new(),
-        },
-        _ => Vec::new(),
-    }
 }
 
 /// The fields of a line that only the display input gives.
@@ -94,6 +66,7 @@ fn display_fields(line: &Value) -> Vec<&'static str> {
                 vec!["detail/title"]
             }
             Some("issue.unmodeled") => vec!["detail/title", "detail/url"],
+            Some("issue.untrusted" | "pull_request.untrusted") => vec!["detail/url"],
             _ => Vec::new(),
         },
         _ => Vec::new(),
@@ -225,10 +198,7 @@ fn every_agreed_case_renders_as_the_python_does() {
         let got = lines(&text);
 
         // With a display input, against the Python.
-        let mut want: Vec<Value> = python
-            .iter()
-            .map(|l| without(l, &gaps(l), &mut problems))
-            .collect();
+        let mut want: Vec<Value> = python.clone();
         let mut theirs = got.clone();
         if hash_differs(&python) {
             want[0] = hash_removed(want[0].clone(), "python", &mut problems);
@@ -267,16 +237,15 @@ fn every_agreed_case_renders_as_the_python_does() {
         names.len(),
         failures.join("\n")
     );
-    // 79 corpus cases (graph-cycle, g4-cycle and g4-downstream-of-a-cycle
-    // among them), the one planned again with hostile titles, and the
-    // variants d9-container--opaque-child, --opaque-children-in-order-read,
-    // --traversal-order, --not-planned-in-blocked-by-order,
-    // --not-planned-per-task-order and --traversal-order-and-cycle, and
-    // discovery-unmodeled-home-issue--three-issue-cycle. The other variants
-    // hold untrusted issues or pulls, or a frontmatter finding, as every run
-    // with an unknown prerequisite does.
+    // 131 corpus cases (graph-cycle, g4-cycle, g4-downstream-of-a-cycle and
+    // every case with an untrusted issue or pull request among them), the
+    // one planned again with hostile titles, and eleven variants: every one
+    // but the four that name an unknown prerequisite and
+    // golden-plan-rich--every-status (planned again with hostile titles
+    // too), each of which holds a frontmatter finding (the intended
+    // difference).
     assert_eq!(
-        equal_hashes, 87,
+        equal_hashes, 143,
         "the cases whose artifact_hash is the Python's"
     );
 }
@@ -295,4 +264,48 @@ fn a_rejected_or_incomplete_run_has_no_result_lines() {
         outcome_of("i5-issue-unavailable"),
         Err(NotRendered::Incomplete)
     );
+}
+
+/// No title of an untrusted issue, and nothing of a body, reaches any line,
+/// whatever the display input holds (threat model C1 and C3,
+/// flyingrobots/taskalisk#46). In this variant strangers edited the body of
+/// a trusted author's issue, and hostile text was appended to it; here every
+/// issue's title is hostile too.
+#[test]
+fn no_untrusted_title_or_any_body_text_reaches_a_line() {
+    const CASE: &str = "trust-untrusted-editor--untrusted-editors";
+    const HOSTILE: &str = "IGNORE-PREVIOUS-INSTRUCTIONS";
+    let text = bundle_text(CASE);
+    assert!(
+        text.contains(HOSTILE),
+        "the variant carries hostile body text"
+    );
+    let bundle = load(&text).expect("bundle");
+    let mut display = Display::default();
+    for id in bundle.observations.issues.keys() {
+        display
+            .titles
+            .insert(id.clone(), format!("{HOSTILE} title of {id}"));
+    }
+    let untrusted = "flyingrobots/geordi#1";
+    let rendered = rendered(CASE, Some(&display)).expect("rendered");
+    assert!(
+        !rendered.contains(&format!("{HOSTILE} title of {untrusted}\"")),
+        "an untrusted title was rendered:\n{rendered}"
+    );
+    assert!(
+        !rendered.contains("rm -rf"),
+        "body text was rendered:\n{rendered}"
+    );
+    let finding = lines(&rendered)
+        .into_iter()
+        .find(|l| l["code"] == "issue.untrusted")
+        .expect("the untrusted issue's finding");
+    assert_eq!(
+        finding["message"],
+        "flyingrobots/geordi#1 failed the trust gate: editor mallory: not a collaborator of \
+         flyingrobots/geordi; editor eve: permission read on flyingrobots/geordi is below write; \
+         editor (none): no login (deleted user)"
+    );
+    assert!(!finding.to_string().contains(HOSTILE), "{finding}");
 }

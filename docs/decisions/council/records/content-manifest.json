@@ -1,0 +1,220 @@
+{
+  "files": [
+    {
+      "path": "README.md",
+      "bytes": 2899,
+      "sha256": "0fc1c6107a8ea56501d800471471f866e8befd84933e454553cae0a6386a8e2b"
+    },
+    {
+      "path": "counsel/round-2-a.md",
+      "bytes": 22237,
+      "sha256": "e484f3a9f9e1bf7c28d84973505a5f629de2dedc3f6c6f094100171ebff4962b"
+    },
+    {
+      "path": "counsel/round-2-b.md",
+      "bytes": 25126,
+      "sha256": "6732491ad0adeebf22c3b57f871c22b4daebcfb0072f3abf44519402815fb8fc"
+    },
+    {
+      "path": "counsel/round-2-c.md",
+      "bytes": 23012,
+      "sha256": "636f3429af1ad143277141ada851613da90c41634e2f4405561a0c9856ab702f"
+    },
+    {
+      "path": "counsel/round-3-a.md",
+      "bytes": 13968,
+      "sha256": "c6cbf438c15bfe6739e445eae03c8236c3cfd52f6ec73f5aa21dc0751099253b"
+    },
+    {
+      "path": "counsel/round-3-b.md",
+      "bytes": 12422,
+      "sha256": "73b222122631936b86c930e17f95a6e0955efa4f1951198af2748ba443e51f68"
+    },
+    {
+      "path": "counsel/round-3-c.md",
+      "bytes": 10317,
+      "sha256": "b6e976ba7d08c3f29137ab5125635966ddb66411d1da75c2c9964661a0cf552a"
+    },
+    {
+      "path": "decision-rulings.md",
+      "bytes": 21659,
+      "sha256": "8f018594cc4df948d6839737674eca195fe7babcb14cdc049d581d0512288303"
+    },
+    {
+      "path": "docs/decisions/0008-build-the-approved-source-revision.md",
+      "bytes": 5128,
+      "sha256": "7937179f8f34035fa04e24afc2681295eec111469fb80b959297b5969063c871"
+    },
+    {
+      "path": "docs/decisions/0009-native-milestones-are-observational.md",
+      "bytes": 5025,
+      "sha256": "470a063329526aa902dbee1b6ae70fabe1393c03b8b8553de285f7e4dd4b9eb4"
+    },
+    {
+      "path": "docs/decisions/0010-a-table-board-with-a-dependency-graph.md",
+      "bytes": 4647,
+      "sha256": "743c6bc82823d71e81e02717bdbee0ef9486ed568c9f3e261a18b1f002c8ec0a"
+    },
+    {
+      "path": "docs/decisions/0011-review-the-revised-candidate-before-merging.md",
+      "bytes": 5642,
+      "sha256": "3df4fc09e13184a37f2a8f372d0d5295232dea91f211eafc6723e3de7f60535d"
+    },
+    {
+      "path": "docs/decisions/0012-keep-gates-acceptance-and-view-scope-narrow.md",
+      "bytes": 5147,
+      "sha256": "5eaf2c7812f75f9f2726ae8ce9cd204bc41d9882708267f1f9a932d31c94cd60"
+    },
+    {
+      "path": "docs/decisions/0013-define-the-root-failure-scope-and-board-partition.md",
+      "bytes": 5872,
+      "sha256": "bc83809c4a0442536cb50b97bddaf2f363e703f19783faf8e09410637089f629"
+    },
+    {
+      "path": "docs/decisions/decisions-ledger.md",
+      "bytes": 48398,
+      "sha256": "e88a9fa5621e77cdd61ea597111b546c45d178d70d6ac4703950d13adaede1a2"
+    },
+    {
+      "path": "docs/decisions/decisions-request.md",
+      "bytes": 3373,
+      "sha256": "6b97b67b59a2a3dd490eafe165e39285cb9439885071c0199eecfbf058fe505d"
+    },
+    {
+      "path": "evidence/agents-2-snapshot.json",
+      "bytes": 4701,
+      "sha256": "3a89a16d9e539dc2618da6e0770e9b3ed05a1d9d67c46f3fe621b4376e3f4670"
+    },
+    {
+      "path": "evidence/agents-at-cc89d9b.md",
+      "bytes": 5079,
+      "sha256": "fa89dd0ede7cc1869a87e33ca7c1ed47d0447ac7ff505b4230f9df415cf0751c"
+    },
+    {
+      "path": "evidence/external-reference-notes.md",
+      "bytes": 1239,
+      "sha256": "7b99ffcf0995e5aca3a50a465b7786cd12e4510be3741d0055f0927bb1ffc63d"
+    },
+    {
+      "path": "evidence/pr-147-snapshot.json",
+      "bytes": 701,
+      "sha256": "12a2fb7b29c8f99f42d1f34fe72a3ca5be8001912a91040fa372a5ceb41d83fa"
+    },
+    {
+      "path": "evidence/pr-148-snapshot.json",
+      "bytes": 24411,
+      "sha256": "5c83363eae47051b59d4de394ac8e4dd10d7aca42a1718f71b6a3f17186f54ea"
+    },
+    {
+      "path": "evidence/school-75-snapshot.json",
+      "bytes": 2605,
+      "sha256": "2ba2f05983ed8ed6899347947443b80035736b3e8af85118d0926bacaebbd30e"
+    },
+    {
+      "path": "evidence/views-at-9522dbd.md",
+      "bytes": 19513,
+      "sha256": "a47d4acb4117ba3a4ca455624d48cd89fda10e3b03c666272f8b6797ba0da307"
+    },
+    {
+      "path": "evidence-manifest.json",
+      "bytes": 2816,
+      "sha256": "06084cf982dbe585096008c72ee5e92bfbecede7854854e2eab90ae587291dc5"
+    },
+    {
+      "path": "records/actions.json",
+      "bytes": 11760,
+      "sha256": "69de733809e8fd30466d75367692ddb6e00aa9cdca7b50401a2df115f25b1db8"
+    },
+    {
+      "path": "records/artifact-qa.txt",
+      "bytes": 263,
+      "sha256": "589b72218809d4bf451dfa8f806232c9a2f23b81fc491a413cf2ffe13afb956b"
+    },
+    {
+      "path": "records/decisions.json",
+      "bytes": 11691,
+      "sha256": "531ee25af86f8d3a517d3aeeca0ddbc41d0dcadfa2822099ee6aa3dbc2c2ed93"
+    },
+    {
+      "path": "records/document-validation.json",
+      "bytes": 197,
+      "sha256": "5a41e74eb25724a369bf0ee1fb53d9aea382c53f47ccc926e62542f4e8326171"
+    },
+    {
+      "path": "records/feedback-dispositions.json",
+      "bytes": 10820,
+      "sha256": "c44b11ec8f98dd19a0274070fa87aff13d340ad1f6dd43ba91a51a35b3d505b3"
+    },
+    {
+      "path": "related/agents-0001-installed-skill-tracking.md",
+      "bytes": 5209,
+      "sha256": "3f1bb9e02ada345b3be74d7c2a8392ee2c861ef06d9d66c2dfcb111f07bc7651"
+    },
+    {
+      "path": "related/skill-revise-from-feedback-0001-private-until-deliberate-publication.md",
+      "bytes": 4990,
+      "sha256": "a512498837a343c4cd8079b8e5b6dd4f47ce9ba5e6f54ec11cc48f9e58134667"
+    },
+    {
+      "path": "round-3-proposal.md",
+      "bytes": 19969,
+      "sha256": "20ad1129b53608b3580992ffb684d11c34f472b2679040889630b55726d2d76c"
+    },
+    {
+      "path": "source/0001-rust-issue-dag-contract.md",
+      "bytes": 9005,
+      "sha256": "a858ab05fb7fb03c9c51530d0a3eaa7483450211fdfabbe3e8722d9036a90953"
+    },
+    {
+      "path": "source/0002-parley-output-contract.md",
+      "bytes": 3123,
+      "sha256": "3ed1b90f2fdfff17ef875953e93162537ccf71d986e8acd0201f39a295493311"
+    },
+    {
+      "path": "source/0003-milestone-and-roadmap-upkeep.md",
+      "bytes": 18789,
+      "sha256": "0c4c33befd5d8f7df5fc214a7f12fa9fd4b051f5ced549d17ab4a7f3784820a0"
+    },
+    {
+      "path": "source/0004-views-live-in-a-generated-comment.md",
+      "bytes": 2556,
+      "sha256": "9db98c99582761b0ab102a056414bd95c6e6a9ad36795d672fafb78faa5a3c5a"
+    },
+    {
+      "path": "source/0005-publish-with-the-workflow-token.md",
+      "bytes": 1900,
+      "sha256": "e4e9fae4d8c69c428cef61256ff0f1e0146c9cee4bbb4065a337cdf865c48e5c"
+    },
+    {
+      "path": "source/0006-generated-writes-are-exempt-from-propose-then-apply.md",
+      "bytes": 1763,
+      "sha256": "260c443a2c515bcba2e30a67229069c9eac8e54818024212585fbb25664d56be"
+    },
+    {
+      "path": "source/0007-the-bulk-write-guard-classifies-changes.md",
+      "bytes": 2275,
+      "sha256": "0cbe600c7a65f6d5e5f2de32b6699d6a0bfba2aeb9462506d8e48a716ec5e0d0"
+    },
+    {
+      "path": "source/decisions-ledger.md",
+      "bytes": 11108,
+      "sha256": "c1ae38ea2c7ab8b6c50e5f436aae5131a13fd91ae8321ea2aba8438327cb15de"
+    },
+    {
+      "path": "source/decisions-request.md",
+      "bytes": 22811,
+      "sha256": "8e093b947075d33e0386c5a4b58a4226ec3f288ba1f3d40174b9feee6a5abe64"
+    },
+    {
+      "path": "source-packet.txt",
+      "bytes": 93732,
+      "sha256": "bf70bb02068b28b5723daa2cf3faa87b576f3aa3e6884f987143d9feb09ba9ac"
+    },
+    {
+      "path": "validation-report.md",
+      "bytes": 3040,
+      "sha256": "da0cb82efc0d2fe2a53f501a4d01636db827888f6c641c8dd6ef9b63fb3fdbec"
+    }
+  ],
+  "note": "This manifest excludes itself; it identifies final bytes and is not a signature."
+}

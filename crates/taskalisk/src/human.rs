@@ -13,7 +13,7 @@ const fn unsafe_char(c: char) -> bool {
 }
 
 /// GitHub text made safe to print: each unsafe character as `\uXXXX`.
-fn hs(value: &Value) -> String {
+pub fn hs(value: &Value) -> String {
     let text = value
         .as_str()
         .map_or_else(|| value.to_string(), str::to_owned);
@@ -101,8 +101,8 @@ pub fn render(line: &Value) -> Option<String> {
                 Some(subject) if !message.contains(subject) => format!(" {}", hs(&line["subject"])),
                 _ => String::new(),
             };
-            // A finding the renderer cannot word yet (flyingrobots/taskalisk#46)
-            // prints its code and subject alone.
+            // A finding without a message prints its code and subject
+            // alone; the renderer words every finding it writes.
             let said = if message.is_empty() {
                 String::new()
             } else {

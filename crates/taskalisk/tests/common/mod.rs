@@ -117,6 +117,9 @@ pub fn display_of(python: &[Value]) -> Display {
             (Some("finding"), Some("parent.not_planned")) => {
                 issue(&detail["parent"], &detail["title"], &Value::Null);
             }
+            (Some("finding"), Some("issue.untrusted")) => {
+                issue(&detail["id"], &Value::Null, &detail["url"]);
+            }
             _ => {}
         }
     }
@@ -140,6 +143,12 @@ pub fn display_of(python: &[Value]) -> Display {
                 d.recoverable_branches.insert(id, branches);
             }
         }
+        if line["code"] == "pull_request.untrusted" {
+            let pr = &line["detail"];
+            if let (Some(n), Some(url)) = (pr["number"].as_u64(), text(&pr["url"])) {
+                d.pull_request_urls.insert(n, url);
+            }
+        }
         if line["event"] == "plan" {
             let trust = &line["source"]["trust"];
             d.codeowners = string_lists(&trust["codeowners"]);
@@ -149,21 +158,16 @@ pub fn display_of(python: &[Value]) -> Display {
     d
 }
 
-/// Whether the case's 1.x document holds an intended difference or a gap:
-/// then the Rust `artifact_hash` digests the Rust document, and is not the
-/// Python's (`docs/topics/output/README.md`). Only its form is asserted.
-/// A plan that did not compile is no exception: its document lists what
-/// discovery read (decision D13).
+/// Whether the case's 1.x document holds an intended difference: then the
+/// Rust `artifact_hash` digests the Rust document, and is not the Python's
+/// (`docs/topics/output/README.md`). Only its form is asserted. A plan that
+/// did not compile is no exception: its document lists what discovery read
+/// (decision D13), the trust gate's reasons included.
 pub fn hash_differs(python: &[Value]) -> bool {
     python.iter().any(|l| {
         matches!(
             l["code"].as_str(),
-            Some(
-                "frontmatter.violation"
-                    | "frontmatter.warning"
-                    | "issue.untrusted"
-                    | "pull_request.untrusted"
-            )
+            Some("frontmatter.violation" | "frontmatter.warning")
         )
     })
 }
