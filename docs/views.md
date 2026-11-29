@@ -27,7 +27,7 @@ The comment's first line is a machine-readable record:
 - `kind` is `milestone` or `roadmap`.
 - `renderer` and `profile` are stored apart from the digest, so the writer can tell a version change from an input change without another hash.
 - `digest` is the view digest defined below. The visible footer shows its first 16 hex characters.
-- `text` is the SHA-256 of every byte after the record's line. It is evidence that the comment still holds what the writer last wrote.
+- `text` is the SHA-256 of every byte after the record's line. It shows that the comment still holds what the writer last wrote. It is stored in the comment itself, so it catches an ordinary edit and not an editor who also recomputes the hash. Whether the guard needs evidence held outside the comment is an open item.
 - The record is the only HTML comment the writer generates.
 
 The footer links to the workflow's status page, a stable address, and says that a failed refresh leaves the previous view in place. A view describes the observation it was rendered from. It does not promise the current state of the world.
@@ -171,7 +171,7 @@ The writer has two phases. Preflight decides what the run may write and can refu
    | Unchanged | Unchanged, but the rendered text differs from the stored text | Refuse; the run writes nothing |
 
    A version change needs the explicit run whether or not the inputs changed too, so an input change cannot carry a renderer upgrade through ([0007](decisions/0007-the-bulk-write-guard-classifies-changes.md), amended). The last row does not say why the bytes differ: a human edit, another workflow, corruption and nondeterminism all look the same.
-6. Check drift. A comment whose bytes do not match its own `text` hash was altered after the writer last wrote it. Ordinary publishing stops: the run writes nothing until an explicit reviewed run rewrites that comment.
+6. Check drift. A comment whose record parses, and whose bytes do not match its own `text` hash, was altered after the writer last wrote it. Ordinary publishing stops: the run writes nothing. The explicit reviewed run is for version changes only ([0007](decisions/0007-the-bulk-write-guard-classifies-changes.md)); it does not clear drift or the last row of the table above. How either is cleared is an open item.
 7. Apply the backstop. Count the comments the run would write, not their sections. If the count exceeds the configured bound, the run writes nothing. The bound is set from a dated inventory of the enrolled targets, not chosen in advance. A locally refused target is never removed from the count to bring a run under the bound.
 
 A refusal in steps 2, 3, 5, 6 or 7 means zero writes for the run.
@@ -223,7 +223,7 @@ A failing view is reported, never silently absent. A failed refresh leaves the p
 
 | Event | Why it matters |
 | --- | --- |
-| `issues`: opened, edited, closed, reopened, transferred, deleted | Membership, state, body edits, identity |
+| `issues`: opened, edited, closed, reopened, transferred, and deleted if GitHub delivers it | Membership, state, body edits, identity |
 | `pull_request`: opened, edited, reopened, ready for review, converted to draft, closed | Linked pull requests drive S2 status |
 | `workflow_dispatch` | Manual reconciliation, the explicit reviewed run, and the hook for other writers |
 | `schedule` (nightly) | Catches events that were not delivered; best effort, since scheduled runs can be delayed |
@@ -282,8 +282,8 @@ Each witness is a test or a recorded live check, named when it is implemented. N
 - Wrong repository, wrong parent, wrong comment ID and wrong author are each refused, and so are an ambiguous enrolment and a deleted target. None is rebound.
 - A run of the publisher leaves every issue body and every human-authored comment byte for byte unchanged.
 - The four combinations of version change and input change behave as the preflight table says.
-- A comment edited by hand stops ordinary publishing until an explicit reviewed run.
-- One malformed comment is refused while two valid peers publish, and the run is unsuccessful.
+- A comment edited by hand, with its record still intact, stops ordinary publishing.
+- One comment whose record cannot be parsed is refused while two valid peers publish, and the run is unsuccessful.
 - A topology error, a missing required prerequisite, an identity failure and a guard refusal each produce zero writes.
 - The first target is written and the second request fails or is lost: the run reports both, and the unknown outcome is observed before any retry.
 - A long comment stays within budget by degrading, or is refused.
@@ -295,6 +295,15 @@ The regeneration exemption goes into `AGENTS.md` only after the boundary witness
 
 ## Open items
 
+Two points are not settled by any decision, and the implementation must not guess them:
+
+- **Clearing drift and divergence.** A drifted comment, or one whose text differs with every identity unchanged, stops the run. No decision says what clears it: a person deleting the comment and enrolling again, a separate approved operation, or something else. Until one is decided, one such comment stops every view.
+- **Precedence when an edit breaks the record.** A comment whose record cannot be parsed is refused alone. A comment whose record parses but whose text was edited stops the run. An edit that damages the record therefore gets the milder result. Whether that is acceptable, and whether drift evidence must be held outside the comment, is undecided.
+
+The rest are checks and details:
+
+- Who creates the comment at enrolment and writes it first, and what the degraded forms look like.
+- The three-pin limit, checked against the live repository before the doctor relies on it.
 - The enrolment file's path and format.
 - GitHub's limit for a comment and its counting unit, checked against the real API.
 - The `issues: deleted` event, checked against GitHub's current workflow reference before the workflow is written.

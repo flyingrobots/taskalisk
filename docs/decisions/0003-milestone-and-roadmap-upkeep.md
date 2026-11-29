@@ -13,7 +13,7 @@ The school views came from a prototype for #68, which colours the DAG by status.
 
 - `--emit-roadmap` prints a ROADMAP block with its own marker, `BEGIN GENERATED ISSUE DAG`, and a person pastes it. The Python compiler is frozen by [0001](0001-rust-issue-dag-contract.md).
 - The `edit` command rewrites a child's whole body to change one `.blocked_by` line. Its restore-on-failure path is for a failed run, not for a concurrent human edit.
-- The compiler's node records carry the title of GitHub's native milestone. Nothing else uses it.
+- The node schema has a field for the title of GitHub's native milestone. It is null in a plan compiled from GitHub, and nothing uses it.
 - The `doctor` command is planned (#42, #49, #50, #52, #53) and is not built. The Parley doctor checks the output protocol and is a different tool.
 
 Facts checked for this revision:
@@ -49,7 +49,7 @@ Facts checked for this revision:
 
 4. **Views live in one generated comment per container** ([0004](0004-views-live-in-a-generated-comment.md)). Revision 2 put the views in the issue body, between markers. The owner chose the comment instead, because a body writer can overwrite a concurrent human edit. Each enrolled container has one designated comment, identified by repository, parent issue, comment ID and author, and the body carries one link to it. The publisher never writes an issue body or a human-authored comment. [views.md](../views.md#the-generated-comment) defines the comment and its record.
 
-5. **Human text cannot be overwritten, because the writer has no path to it.** Revision 2 said a concurrent body edit would be detected. That was wrong: the protocol compared its read-back with its own earlier read, so an edit between them was lost unseen. Under decision 4 the question does not arise for bodies or human-authored comments. The generated comment itself is disposable. If something else edits it, the writer sees that its bytes no longer match the recorded hash, and ordinary publishing stops until an explicit reviewed run.
+5. **Human text cannot be overwritten, because the writer has no path to it.** Revision 2 said a concurrent body edit would be detected. That was wrong: the protocol compared its read-back with its own earlier read, so an edit between them was lost unseen. Under decision 4 the question does not arise for bodies or human-authored comments. The generated comment itself is disposable. If something else edits it, the writer sees that its bytes no longer match the recorded hash, and ordinary publishing stops. How such a comment is cleared is an open item in [views.md](../views.md#open-items).
 
 6. **A view's digest covers its inputs only.** Each comment's digest is a SHA-256 over its kind, renderer version, profile version and canonical inputs. No timestamp and no global compile hash enter the digest, so a change elsewhere in the repository does not rewrite a view. The ROADMAP's inputs include everything that changes a displayed row, down to the counts and estimates rolled up from tasks. Every view in a run is rendered from one compile. Publication has no transaction across comments, so the comments visible at one moment can come from different runs.
 
@@ -71,7 +71,7 @@ Facts checked for this revision:
 
 ### When the views change
 
-14. **Triggers.** The workflow runs on `issues` (opened, edited, closed, reopened, transferred, deleted), on `pull_request` (opened, edited, reopened, ready for review, converted to draft, closed), on manual dispatch, and nightly. The nightly run is best effort. Labels do not trigger it, because S2 does not read labels. Writes made with `GITHUB_TOKEN` do not trigger it either, so the publisher cannot start itself, and other workflows that edit issues must dispatch it or accept the nightly delay. The full matrix is in [views.md](../views.md#triggers).
+14. **Triggers.** The workflow runs on `issues` (opened, edited, closed, reopened, transferred, and deleted if GitHub delivers that event to workflows, which is not yet checked), on `pull_request` (opened, edited, reopened, ready for review, converted to draft, closed), on manual dispatch, and nightly. The nightly run is best effort. Labels do not trigger it, because S2 does not read labels. Writes made with `GITHUB_TOKEN` do not trigger it either, so the publisher cannot start itself, and other workflows that edit issues must dispatch it or accept the nightly delay. The full matrix is in [views.md](../views.md#triggers).
 
 ### Who runs it
 
@@ -93,7 +93,7 @@ Facts checked for this revision:
 
 22. **The doctor and the sync job share validators.** Record, version, topology, identity, completeness and budget checks run in the sync job immediately. The doctor reuses them and adds the rules in [views.md](../views.md#doctor-rules). `taskalisk view sync --check` previews the rendered diffs and exits non-zero on drift, so a renderer change can be reviewed before it reaches a comment.
 
-23. **The renderer lives in the Rust binary.** The binary already has `--emit-mermaid` and `--emit-roadmap`. This work does not wait for the cutover (#32), and the Python gets no new features.
+23. **The renderer lives in the Rust binary.** The Rust binary has no renderer yet: it refuses `--emit-mermaid` and `--emit-roadmap`, which only the frozen Python compiler implements. The view renderers are new work in the Rust crate. That work does not wait for the cutover (#32), and the Python gets no new features.
 
 ### Outside v1 and rejected
 
@@ -126,10 +126,7 @@ Nothing below is filed yet. The [Decisions Ledger](decisions-ledger.md) lists ea
 
 ## Open questions
 
-The questions that revisions 1 and 2 left open are decided in ADRs 0004 to 0013. Two checks remain, and neither is a design choice:
-
-1. Confirm the three-pin limit against the live repository's behaviour before the doctor relies on it.
-2. Confirm GitHub's size limit for a comment, and its counting unit, before the job is enabled.
+The questions that revisions 1 and 2 left open are decided in ADRs 0004 to 0013. What remains is listed in [views.md](../views.md#open-items): two points the decisions do not settle, and the checks to make against GitHub before the job is enabled.
 
 ## Alternatives considered
 

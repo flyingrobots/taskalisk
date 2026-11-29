@@ -18,7 +18,7 @@ Round 2 raised concrete scope and evidence defects. Round 3 approved the narrowe
 
 ## Required actions and reconsideration
 
-The implementation/integration actions are A-10, A-11 in the ledger. Each has an owner, observable acceptance criteria and an OPEN status until evidence is recorded. These actions implement a settled design; none is represented as already complete.
+The implementation/integration actions are A-10, A-11 in the ledger. Each has an owner, observable acceptance criteria and an OPEN status until evidence is recorded. These actions implement a settled design. Since this record was written, A-10 has been done: PR 147 received a fresh triage and was merged as `549af1a`.
 
 Reconsideration condition: A candidate commit changes or previously applicable review evidence is invalidated; refresh only the affected review scope and current merge gates.
 

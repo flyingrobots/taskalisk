@@ -19,7 +19,7 @@ The prior request is preserved in [its original form](https://github.com/flyingr
 
 _Table 1. Eight settled choices and their follow-up actions. Implementation work is not an unanswered architectural question._
 
-Integrate the records and revise PR 148's proposed reference before its focused review. PR 147 follows its own applicable triage and current merge gate. School migration and enrollment require the concrete reviewed edit plan; the automatic generated-write exemption remains inactive until its boundary evidence passes. No further owner confirmation is required to understand the decisions recorded here.
+Integrate the records and revise PR 148's proposed reference before its focused review. PR 147 has since been merged through its own triage and merge gate. School migration and enrollment require the concrete reviewed edit plan; the automatic generated-write exemption remains inactive until its boundary evidence passes. No further owner confirmation is required to understand the decisions recorded here.
 
 ## Future proposals
 

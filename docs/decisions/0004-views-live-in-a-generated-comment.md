@@ -24,5 +24,5 @@ Each enrolled container has one designated generated comment. All of its views a
 - No human edit can be overwritten by the publisher.
 - No identity needs to be trusted as a body editor ([0005](0005-publish-with-the-workflow-token.md)).
 - The views are one click or one scroll from the body. On an issue that already has comments, the generated comment sits below them. This is the cost the owner accepted.
-- `docs/views.md` describes body regions and must be rewritten for a comment surface. Until then it carries a notice.
+- `docs/views.md` described body regions and had to be rewritten for a comment surface. It was rewritten on 2026-11-28.
 - The per-view digest, the board classification, the size budget and the per-target outcomes in 0003 still apply, now to a comment.

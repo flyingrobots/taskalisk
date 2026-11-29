@@ -1,8 +1,11 @@
 # Decisions Ledger: milestone and ROADMAP views
 
-**Updated 2026-11-28: all eight previously open design choices are decided.** The four owner rulings from round 1 are preserved. This continuation records eight rulings by the lead assistant under the supplied delegation, with a complete argument, independent counsel, the exact reviewed evidence and owned follow-up work. Implementation and repository integration remain open; no merge, migration, issue write, installed-skill change or visibility change occurred.
+**Updated 2026-11-28: all eight previously open design choices are decided.** The four owner rulings from round 1 are preserved. This continuation records eight rulings by the lead assistant under the supplied delegation, with a complete argument, independent counsel, the exact reviewed evidence and owned follow-up work. Implementation and repository integration remain open; no merge, migration, issue write, installed-skill change or visibility change occurred while the packet was written.
 
 The original packet is `P514d27359e40`. Its nine extracted files match their supplied SHA-256 values. The full adopted contract is [decision-rulings.md](decision-rulings.md); the [current request](decisions-request.md) has no unanswered design choice. [The original ledger](https://github.com/flyingrobots/taskalisk/blob/9522dbd25acfd581503bd97a9cc03112276c070e/docs/decisions/decisions-ledger.md) and [original request](https://github.com/flyingrobots/taskalisk/blob/9522dbd25acfd581503bd97a9cc03112276c070e/docs/decisions/decisions-request.md) remain unchanged for reconstruction.
+
+> [!NOTE]
+> **Since the import.** This ledger was written by an outside assistant and imported on 2026-11-28. Four things have happened since, and where the text below disagrees with them, this note is current. The owner ratified the eight rulings. Action A-01 is done: ADR 0003 is at revision 3 and `docs/views.md` is rewritten. Action A-10 is done: PR 147 received a fresh triage and was merged as `549af1a`. ADRs 0005 and 0007 gained a clarification and an amendment, and ADR 0004 one corrected sentence, so the owner ADRs are no longer byte for byte what the packet preserved; their decisions are unchanged except as the amendment states.
 
 ## Contents
 
@@ -24,14 +27,14 @@ The five core columns retain the original ledger contract. APPROVE records a cho
 
 | ADR | Issue | Conclusion | Remarks | Action(s) Required |
 | --- | --- | --- | --- | --- |
-| [0004](0004-views-live-in-a-generated-comment.md) | Where generated views live; request decision 2 | APPROVED by owner: one designated generated comment per enrolled container | Owner ruling preserved; issue bodies remain outside the publisher. | A-01; A-04; all OPEN. |
-| [0005](0005-publish-with-the-workflow-token.md) | Publishing identity and trust; request decision 1 | APPROVED by owner: GITHUB_TOKEN, no publisher trust entry | Owner ruling preserved; generated view comments are excluded from planning/completion evidence. | A-01; A-04; A-07; all OPEN. |
-| [0006](0006-generated-writes-are-exempt-from-propose-then-apply.md) | Regeneration exemption; request decision 3 | APPROVED by owner: enrolled generated-comment updates only | The exemption is still inactive until boundary tests pass; enrollment and human-content edits remain outside it. | A-01; A-04; all OPEN. |
-| [0007](0007-the-bulk-write-guard-classifies-changes.md) | Bulk guard; request decision 4 | APPROVED by owner: classify changes, with measured target count as backstop | Preserve the recorded owner wording. Any recognized version transition requires the explicit run; guard refusal means zero writes before mutation. | A-01; A-03; A-05; A-16; all OPEN. |
+| [0004](0004-views-live-in-a-generated-comment.md) | Where generated views live; request decision 2 | APPROVED by owner: one designated generated comment per enrolled container | Owner ruling preserved; issue bodies remain outside the publisher. | A-01; A-04; open except A-01, done. |
+| [0005](0005-publish-with-the-workflow-token.md) | Publishing identity and trust; request decision 1 | APPROVED by owner: GITHUB_TOKEN, no publisher trust entry | Owner ruling preserved; generated view comments are excluded from planning/completion evidence. | A-01; A-04; A-07; open except A-01, done. |
+| [0006](0006-generated-writes-are-exempt-from-propose-then-apply.md) | Regeneration exemption; request decision 3 | APPROVED by owner: enrolled generated-comment updates only | The exemption is still inactive until boundary tests pass; enrollment and human-content edits remain outside it. | A-01; A-04; open except A-01, done. |
+| [0007](0007-the-bulk-write-guard-classifies-changes.md) | Bulk guard; request decision 4 | APPROVED by owner: classify changes, with measured target count as backstop | Preserve the recorded owner wording. Any recognized version transition requires the explicit run; guard refusal means zero writes before mutation. | A-01; A-03; A-05; A-16; open except A-01, done. |
 | [0008](0008-build-the-approved-source-revision.md) | Build the approved source revision in CI; request decision 5 | APPROVE A: build the approved immutable Rust revision with locked dependencies and a controlled cache | Record the actual build identity and executable digest; a cache key is not provenance and a source pin is not binary reproducibility. | A-02; all OPEN. |
 | [0009](0009-native-milestones-are-observational.md) | Treat native milestones as observational metadata in v1; request decision 6 | APPROVE A: no native-milestone writes or mismatch diagnostics in v1 | This adopts a present v1 scope. It does not create a separately deferred mapping project or promise future work. | A-07; all OPEN. |
 | [0010](0010-a-table-board-with-a-dependency-graph.md) | Use a table board and retain the dependency graph; request decision 7 | APPROVE A: Markdown board table; retain the status-colored Mermaid dependency graph | Budget the generated comment, preserve deterministic ordering and escaping, and validate the retained graph separately. | A-06; all OPEN. |
-| [0011](0011-review-the-revised-candidate-before-merging.md) | Use applicable review evidence before merging; request decision 8 | APPROVE A as procedure: recover PR 147 evidence; revise PR 148 before focused review | Procedure adopted, not a READY verdict, merge permission or completed merge. Preserve the repository's actual three-part gate. | A-10; A-11; all OPEN. |
+| [0011](0011-review-the-revised-candidate-before-merging.md) | Use applicable review evidence before merging; request decision 8 | APPROVE A as procedure: recover PR 147 evidence; revise PR 148 before focused review | Procedure adopted, not a READY verdict, merge permission or completed merge. Preserve the repository's actual three-part gate. | A-10; A-11; open except A-10, done. |
 | [0012](0012-keep-gates-acceptance-and-view-scope-narrow.md) | Keep gates, acceptance and view scope narrow; request decision 11 | APPROVE A: existing task types, human container acceptance, home-repository view membership and writes | 0012a: no new gate type. 0012b: no automatic container closure. 0012c: local view membership/publication; preserve external prerequisite edges. | A-07; A-08; all OPEN. |
 | [0013](0013-define-the-root-failure-scope-and-board-partition.md) | Define the root, failure scope and board partition; request decision 12 | APPROVE clarified A: migrate the root, fail globally on semantic/authority errors, isolate presentation failures, classify every member once | 0013a: strict migration and no pre-migration Unassigned promise. 0013b: explicit failure matrix. 0013c: complete first-match predicates and count arithmetic. | A-05; A-06; A-09; A-12; all OPEN. |
 | [agents 0001 (provisional)](council/related/agents-0001-installed-skill-tracking.md) | Track canonical skill sources and exact installation records; request decision 9 | APPROVE C: install records for repository-backed skills; tracked canonical source for local-only skills | A lock is not a backup. Refuse dirty destructive changes until durable preservation is verified; stage replacement before activation. | A-13; A-14; all OPEN. |
@@ -43,7 +46,7 @@ There are zero OPEN design questions and zero separately DEFERRED commitments in
 
 ## 2. Preserved owner decisions
 
-The following record is reproduced from the supplied ledger. It reports the owner approvals received by that earlier author on 2026-11-28; this continuation does not claim to have recovered the original conversation or raw round 1 counsel. The accepted ADR files and the original ledger remain byte-for-byte preserved.
+The following record is reproduced from the supplied ledger. It reports the owner approvals received by that earlier author on 2026-11-28; this continuation does not claim to have recovered the original conversation or raw round 1 counsel. The accepted ADR files and the original ledger were byte-for-byte preserved in the packet.
 
 This section is the record of each decision: when it was made, who made it, and why. All four were made by the owner on 2026-11-28, in reply to the author's recommendations after round 1.
 
@@ -158,7 +161,7 @@ Counsel B initially preferred freezing the whole run on every presentation defec
 
 ## 4. Actions required
 
-These actions have named responsible roles, observable acceptance criteria and a gate identifying when their evidence is required. “Owner” assigns a role in this handoff; it is not a claim that another person has accepted an assignment. All implementation/integration work remains OPEN. A-17 alone is DONE because the packet's preservation and document checks were performed.
+These actions have named responsible roles, observable acceptance criteria and a gate identifying when their evidence is required. “Owner” assigns a role in this handoff; it is not a claim that another person has accepted an assignment. When the packet was written, all implementation and integration work was OPEN and A-17 alone was DONE. A-01 and A-10 have been done since, and their rows say so.
 
 | ID | ADR(s) | Owner | Action and acceptance criterion | Status | Required before |
 | --- | --- | --- | --- | --- | --- |
@@ -182,7 +185,7 @@ These actions have named responsible roles, observable acceptance criteria and a
 
 _Table 4.1. Actions implementing or integrating the decisions. A written acceptance criterion is not a passing test._
 
-The immediate order is to integrate the settled records and revise the reference, then review PR 148's actual candidate. PR 147 can proceed independently through its applicable triage and current merge gate. School migration and automatic publishing wait for their concrete edit plans and writer evidence. The cross-project policies have their own integration actions.
+The immediate order is to integrate the settled records and revise the reference, then review PR 148's actual candidate. PR 147 has since been merged through its own triage and merge gate. School migration and automatic publishing wait for their concrete edit plans and writer evidence. The cross-project policies have their own integration actions.
 
 ## 5. Evidence, authority and completion
 
