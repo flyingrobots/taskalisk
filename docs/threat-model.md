@@ -220,9 +220,32 @@ text from linking with a zero-width space after the colon of every
 `scheme://`, the `www` of every `www.` and an `@` before any non-space
 character (an email address, `mailto:` or a mention), whatever precedes them.
 A resource key is a code span: shown as written, with only `|` escaped inside
-a table and a fence longer than any backtick run in it. Mermaid labels replace
-quotes and angle brackets, and fold line breaks into spaces. Untrusted titles
-are never rendered (C3).
+a table and a fence longer than any backtick run in it. One limit
+remains: cmark-gfm does not take a run of 80 or more backticks as a delimiter,
+so a key with such a run is not a code span there, and is read as Markdown and
+HTML. It needs a trusted author's key. flyingrobots/taskalisk#151 makes a
+backtick in a resource key invalid. Mermaid labels replace
+quotes, angle brackets and square brackets, and fold line breaks into spaces.
+The Rust renderer (`crates/taskalisk/src/views.rs`, flyingrobots/taskalisk#68)
+also escapes a backtick in a Markdown cell, so no title can open, close or
+unbalance a code span: a resource key stays in its own
+(`no_title_takes_a_resource_key_out_of_its_code_span` in
+`crates/taskalisk/tests/views.rs`). The Python does not: in its ROADMAP
+block, one backtick in a title pairs with the fence of a resource key on the
+same line of the batch list, and the key is then rendered as Markdown and
+HTML. The Python is frozen (decision 0001), so this is fixed only in the Rust
+renderer, which replaces it at the cutover (#32). The Rust renderer
+also turns `{` and `}` into parentheses and drops every control and
+bidirectional character in a label, so no title can open a Mermaid
+directive (`%%{init: ...}%%`), which Mermaid reads anywhere in the text; a
+label always starts with its issue id, so it is never a Markdown string, and
+keeps at most 48 characters of title. Tests: `hostile_titles_stay_inside_their_labels`
+in `crates/taskalisk/tests/views.rs`, over a fixture whose titles hold HTML,
+Mermaid syntax, Markdown, line breaks, NUL, bidirectional controls and a
+title far past the limit. Untrusted titles are never rendered (C3); for the
+views, `no_untrusted_title_reaches_a_view` in the same file and
+`no_view_shows_the_title_of_an_untrusted_issue` in
+`crates/taskalisk/tests/cli.rs` check it.
 
 ### C6. Executable settings come only from the operator — planned (#13, #14)
 

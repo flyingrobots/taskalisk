@@ -48,7 +48,8 @@ use serde_json::{Map, Value, json};
 
 use crate::sha256;
 
-/// The version of every message this module writes.
+/// The version of every message this module writes. A view's line has its
+/// own ([`crate::views::RENDERING_VERSION`]).
 pub const SCHEMA_VERSION: &str = "1.0.0";
 
 /// The title 1.x gives an untrusted issue, whose own is never shown
@@ -120,6 +121,30 @@ pub fn lines(
     outcome: &Outcome,
     display: Option<&Display>,
 ) -> Result<Vec<Value>, NotRendered> {
+    built(parameters, outcome, display).map(|(lines, _)| lines)
+}
+
+/// The result document of a plan in the 1.x shape, as the renderer emits
+/// it, with `meta.artifact_hash` as 1.x adds it: what the views
+/// ([`crate::views`]) render from, as the Python renders from its result.
+///
+/// # Errors
+///
+/// [`NotRendered`] when the run has no plan to render.
+pub(crate) fn result_document(
+    parameters: &Parameters,
+    outcome: &Outcome,
+    display: Option<&Display>,
+) -> Result<Value, NotRendered> {
+    built(parameters, outcome, display).map(|(_, document)| document)
+}
+
+/// The result lines and the result document with its `meta`.
+fn built(
+    parameters: &Parameters,
+    outcome: &Outcome,
+    display: Option<&Display>,
+) -> Result<(Vec<Value>, Value), NotRendered> {
     let planned;
     let (findings, graph, unknown, discovered) = match outcome {
         Outcome::Rejected(_) => return Err(NotRendered::Rejected),
@@ -160,10 +185,12 @@ pub fn lines(
     }
     out.extend(finding_lines(&report, &discovery, compiled.as_ref()));
 
-    let document = document(&plan, &report, &discovery, compiled.as_ref());
-    plan["artifact_hash"] = json!(sha256::hex(canonical(&document).as_bytes()));
+    let mut document = document(&plan, &report, &discovery, compiled.as_ref());
+    let hash = sha256::hex(canonical(&document).as_bytes());
+    document["meta"] = json!({"artifact_hash": hash});
+    plan["artifact_hash"] = json!(hash);
     out.insert(0, plan);
-    Ok(out)
+    Ok((out, document))
 }
 
 /// The text 1.x hashes: keys sorted, compact separators, every character
@@ -228,11 +255,17 @@ impl Shown<'_> {
 }
 
 /// One message: its fields, its event and its schema.
-fn message(name: &str, mut fields: Map<String, Value>) -> Value {
+pub(crate) fn message(name: &str, fields: Map<String, Value>) -> Value {
+    message_at(name, SCHEMA_VERSION, fields)
+}
+
+/// One message at a version of its schema: its fields, its event and its
+/// schema.
+pub(crate) fn message_at(name: &str, version: &str, mut fields: Map<String, Value>) -> Value {
     fields.insert("event".into(), json!(name));
     fields.insert(
         "_schema".into(),
-        json!({"id": format!("taskalisk.{name}"), "version": SCHEMA_VERSION}),
+        json!({"id": format!("taskalisk.{name}"), "version": version}),
     );
     Value::Object(fields)
 }

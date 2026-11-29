@@ -227,7 +227,7 @@ pub fn edit_live(
     match outcome {
         Ok(outcome) => {
             cli::record(run, &parameters, &outcome);
-            cli::conclude(run, &parameters, &outcome, &failures, &display);
+            cli::conclude(run, &parameters, &outcome, &failures, &display, None);
         }
         Err(missing) => run.error(
             "plan.observation_missing",

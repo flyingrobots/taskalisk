@@ -815,6 +815,9 @@ fn edit_arguments_are_checked_before_the_run_starts() {
         &["--add-edge", "o/r#1->o/r#5", "--offline"],
         &["--add-edge", "o/r#1->o/r#5", "--capture-bundle"],
         &["--add-edge", "o/r#1->o/r#5", "--from-bundle", "b.json"],
+        // A view belongs to plan (flyingrobots/taskalisk#68).
+        &["--add-edge", "o/r#1->o/r#5", "--emit-roadmap"],
+        &["--add-edge", "o/r#1->o/r#5", "--emit-mermaid"],
     ] {
         let run = fixture.run(args);
         assert_eq!(run.status(), 3, "{args:?}: {}", run.describe());
@@ -844,4 +847,19 @@ fn edit_help_describes_the_edge_edit_result() {
             .iter()
             .any(|l| l["event"] == "schema" && l["id"] == "taskalisk.edge_edit")
     );
+    // `edit` refuses both view flags, so it never writes a rendering.
+    let named: Vec<&Value> = stdout
+        .iter()
+        .filter(|l| l["event"] == "schema")
+        .map(|l| &l["id"])
+        .chain(
+            command["emits"]
+                .as_array()
+                .expect("emits")
+                .iter()
+                .map(|e| &e["id"]),
+        )
+        .collect();
+    assert!(named.contains(&&json!("taskalisk.plan")), "{named:?}");
+    assert!(!named.contains(&&json!("taskalisk.rendering")), "{named:?}");
 }

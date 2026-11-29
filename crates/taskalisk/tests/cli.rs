@@ -465,6 +465,152 @@ fn the_plan_matches_the_python_on_the_same_backlog() {
     assert_eq!(findings(&rust), findings(&python));
 }
 
+/// The one `taskalisk.rendering` line of a run, which follows every other
+/// result line (flyingrobots/taskalisk#68).
+fn rendering(run: &Run) -> Value {
+    let out = run.stdout();
+    let at: Vec<usize> = (0..out.len())
+        .filter(|&i| schema(&out[i]) == "taskalisk.rendering")
+        .collect();
+    assert_eq!(at.len(), 1, "one rendering line: {}", run.explain());
+    assert!(
+        out[at[0] + 1..]
+            .iter()
+            .all(|l| !schema(l).starts_with("taskalisk.")),
+        "the rendering line is the last result: {}",
+        run.explain()
+    );
+    out[at[0]].clone()
+}
+
+/// The text after `Artifact hash ` in a ROADMAP block, with the 16 digits
+/// it names replaced: the hash is the Rust document's, which holds an
+/// intended difference here (a frontmatter finding's message), so it is
+/// not the Python's.
+fn without_hash(block: &str) -> String {
+    let start = block.find("Artifact hash `").expect("a hash") + "Artifact hash `".len();
+    format!("{}<hash>{}", &block[..start], &block[start + 16..])
+}
+
+#[test]
+fn emit_roadmap_writes_the_pythons_block_on_the_same_backlog() {
+    let fixture = Fixture::new("rich_state()");
+    let rust = fixture.plan(&["--sem-capacity", "gpu=1", "--emit-roadmap"]);
+    let python = fixture.python(&["--sem-capacity", "gpu=1", "--emit-roadmap"]);
+    assert_eq!(rust.status(), 0, "{}", rust.explain());
+    assert_eq!(python.status(), 0, "{}", python.explain());
+    let ours = rendering(&rust);
+    let theirs = rendering(&python);
+    assert_valid(std::slice::from_ref(&ours));
+    assert_eq!(ours["format"], "roadmap");
+    assert!(ours.get("legend").is_none(), "a block has no legend");
+    // The binary writes the message at 1.1.0; the Python's is the released
+    // 1.0.0 (decision 0002, item 2).
+    assert_eq!(ours["_schema"]["version"], "1.1.0");
+    assert_eq!(theirs["_schema"]["version"], "1.0.0");
+    let text = ours["text"].as_str().expect("text");
+    assert!(text.starts_with(taskalisk::views::ROADMAP_BEGIN), "{text}");
+    assert!(text.ends_with(taskalisk::views::ROADMAP_END), "{text}");
+    assert!(text.contains("Home three"), "{text}");
+    assert_eq!(
+        without_hash(text),
+        without_hash(theirs["text"].as_str().expect("text"))
+    );
+    // The receipt records what was asked, and keeps a copy of the line.
+    let receipt = rust.receipt();
+    assert_eq!(receipt[0]["resolved"]["options"]["emit"], "roadmap");
+    assert!(receipt.contains(&ours), "the receipt lacks the rendering");
+}
+
+#[test]
+fn emit_mermaid_writes_the_status_coloured_diagram_and_its_legend() {
+    let fixture = Fixture::new("rich_state()");
+    let run = fixture.plan(&["--sem-capacity", "gpu=1", "--emit-mermaid"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let line = rendering(&run);
+    assert_valid(std::slice::from_ref(&line));
+    assert_eq!(line["format"], "mermaid");
+    assert_eq!(line["legend"], taskalisk::views::LEGEND);
+    assert_eq!(line["_schema"]["version"], "1.1.0");
+    let text = line["text"].as_str().expect("text");
+    assert!(text.starts_with("flowchart TD\n"), "{text}");
+    // geordi#3 has a draft pull request by a trusted author: active.
+    assert!(
+        text.contains(r#"["flyingrobots/geordi#3: Home three"]:::active"#),
+        "{text}"
+    );
+    for class in ["done", "blocked", "open", "active", "review"] {
+        assert!(
+            text.contains(&format!("\n  classDef {class} ")),
+            "{class}: {text}"
+        );
+    }
+    assert_eq!(run.receipt()[0]["resolved"]["options"]["emit"], "mermaid");
+}
+
+#[test]
+fn without_emit_a_plan_writes_no_rendering() {
+    let fixture = Fixture::new("rich_state()");
+    let run = fixture.plan(&["--sem-capacity", "gpu=1"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert_eq!(
+        of(&run.stdout(), "taskalisk.rendering"),
+        Vec::<&Value>::new()
+    );
+    assert_eq!(run.receipt()[0]["resolved"]["options"]["emit"], Value::Null);
+}
+
+#[test]
+fn human_prints_the_diagram_and_the_legend() {
+    let fixture = Fixture::new("rich_state()");
+    let run = fixture.plan(&["--sem-capacity", "gpu=1", "--emit-mermaid", "--human"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let text = run.text();
+    assert!(text.contains("\nflowchart TD\n"), "{text}");
+    assert!(
+        text.lines().any(|l| l == taskalisk::views::LEGEND),
+        "{text}"
+    );
+    assert!(!text.contains("{\""), "no JSON on stdout under --human");
+}
+
+/// `rich_state()` with the stranger's issue (flyingrobots/geordi#77, title
+/// "Stranger seed") named as a prerequisite of flyingrobots/geordi#2, so
+/// that it is a node of the plan and of every view.
+const STRANGER_IS_A_NODE: &str = "(lambda s: s['issues']['flyingrobots/geordi#2'].update(\
+    body=fm('flyingrobots/geordi#2', blocked_by=['flyingrobots/geordi#1', 'flyingrobots/geordi#77'])) \
+    or s)(rich_state())";
+
+/// No view shows the title of an untrusted issue: its node carries the
+/// fixed text 1.x gives it (threat model C3).
+#[test]
+fn no_view_shows_the_title_of_an_untrusted_issue() {
+    let fixture = Fixture::new(STRANGER_IS_A_NODE);
+    for flags in [
+        &["--emit-roadmap"][..],
+        &["--emit-mermaid"],
+        &["--emit-roadmap", "--human"],
+        &["--emit-mermaid", "--human"],
+    ] {
+        let mut args = vec!["--sem-capacity", "gpu=1"];
+        args.extend_from_slice(flags);
+        let run = fixture.plan(&args);
+        assert_eq!(run.status(), 0, "{flags:?}: {}", run.explain());
+        let text = run.text();
+        assert!(
+            !text.contains("Stranger seed"),
+            "{flags:?}: an untrusted title was written:\n{text}"
+        );
+        // The stranger's issue is in the view, and a trusted title is shown.
+        assert!(
+            text.contains("flyingrobots/geordi#77"),
+            "{flags:?}: the untrusted issue is a node:\n{text}"
+        );
+        assert!(text.contains("(untrusted issue)"), "{flags:?}:\n{text}");
+        assert!(text.contains("Home one"), "{flags:?}:\n{text}");
+    }
+}
+
 #[test]
 fn equal_inputs_give_identical_output_but_for_the_run() {
     let fixture = Fixture::new("rich_state()");
@@ -608,9 +754,10 @@ fn a_usage_error_exits_3_with_one_startup_line_and_no_receipt() {
         &["plan", "--repo", repo, "--trust-owner", "a/b"],
         &["plan", "--repo", repo, "--trust-repo", "nope"],
         &["plan", "--repo", repo, "stray"],
+        // One view at a time, as in 1.x; a view flag takes no value.
+        &["plan", "--repo", repo, "--emit-mermaid", "--emit-roadmap"],
+        &["plan", "--repo", repo, "--emit-mermaid=yes"],
         // A flag the core cannot honour yet is refused, never ignored.
-        &["plan", "--repo", repo, "--emit-mermaid"],
-        &["plan", "--repo", repo, "--emit-roadmap"],
         &["plan", "--repo", repo, "--since-last"],
         &["plan", "--repo", repo, "--compare-relationships"],
         &["plan", "--repo", repo, "--min-confidence", "0.5"],
@@ -698,9 +845,25 @@ fn help_describes_the_plan_command_and_its_schemas() {
         .iter()
         .map(|l| l["id"].as_str().expect("an id"))
         .collect();
-    for id in ["taskalisk.plan", "taskalisk.frontier_node", "parley.error"] {
+    for id in [
+        "taskalisk.plan",
+        "taskalisk.frontier_node",
+        "taskalisk.rendering",
+        "parley.error",
+    ] {
         assert!(schemas.contains(&id), "{id} in {schemas:?}");
     }
+    // The legend a status-coloured diagram carries is a declared field of
+    // the version the binary writes.
+    let rendering = of(&out, "parley.schema")
+        .into_iter()
+        .find(|l| l["id"] == "taskalisk.rendering")
+        .expect("the rendering schema");
+    assert_eq!(rendering["version"], "1.1.0", "{rendering}");
+    assert_eq!(
+        rendering["schema"]["properties"]["legend"]["type"], "string",
+        "{rendering}"
+    );
     assert_eq!(out.last().expect("end")["status"], 0);
 }
 

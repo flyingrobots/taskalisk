@@ -38,6 +38,7 @@ use serde_json::{Value, json};
 use crate::cli::{self, TOOL, VERSION};
 use crate::parley::Run;
 use crate::sha256;
+use crate::views::View;
 
 /// The title a replayed issue shows: a bundle records none (OB12).
 pub const TITLE_NOT_RECORDED: &str = "(title not recorded in the bundle)";
@@ -160,8 +161,9 @@ fn read_limited(path: &Path) -> std::io::Result<String> {
     Ok(text)
 }
 
-/// Plans from the bundle or record at `path`, with reads disabled.
-pub fn replay(run: &mut Run<'_>, source: Source, path: &Path) {
+/// Plans from the bundle or record at `path`, with reads disabled, and
+/// writes the view `emit` asks for after the result lines.
+pub fn replay(run: &mut Run<'_>, source: Source, path: &Path, emit: Option<View>) {
     let Some(text) = read(run, source.flag(), source.kind(), path) else {
         return;
     };
@@ -175,7 +177,13 @@ pub fn replay(run: &mut Run<'_>, source: Source, path: &Path) {
     let Some((bundle, outcome)) = planned(run, source.flag(), &bundle_text) else {
         return;
     };
-    conclude(run, &bundle.parameters, &bundle.observations, &outcome);
+    conclude(
+        run,
+        &bundle.parameters,
+        &bundle.observations,
+        &outcome,
+        emit,
+    );
 }
 
 /// The text of the file `flag` names, supplied as the run's declared input;
@@ -338,6 +346,7 @@ fn conclude(
     parameters: &Parameters,
     observations: &Observations,
     outcome: &Outcome,
+    emit: Option<View>,
 ) {
     match outcome {
         Outcome::Rejected(rejection) => cli::reject(run, rejection),
@@ -361,7 +370,7 @@ fn conclude(
                 ..Shown::default()
             };
             let display = cli::display(shown, observations, parameters, &[]);
-            cli::results(run, parameters, outcome, &display);
+            cli::results(run, parameters, outcome, &display, emit);
         }
     }
 }

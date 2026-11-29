@@ -9,7 +9,7 @@ Taskalisk groups work with containers. A container (`.kind: container`) lists it
 - `flyingrobots/school` groups its milestones (#424 to #429) as containers. Each milestone body has a Mermaid graph, a board and a line of counts between markers, and its working log is in comments.
 - `flyingrobots/school#75` is the ROADMAP: a container of the roadmap's tasks, pinned. Its footer reads "Compiled 2026-11-23", five days before revision 1 was drafted. Its view is already out of date.
 
-The school views came from a prototype for #68, which colours the DAG by status. That prototype is not on `main`. Nothing in this repository publishes a view today:
+The school views came from a prototype for #68, which colours the DAG by status. That prototype is not on `main`. The Rust binary now prints the status-coloured graph with `--emit-mermaid` (#68). Nothing in this repository publishes a view today:
 
 - `--emit-roadmap` prints a ROADMAP block with its own marker, `BEGIN GENERATED ISSUE DAG`, and a person pastes it. The Python compiler is frozen by [0001](0001-rust-issue-dag-contract.md).
 - The `edit` command rewrites a child's whole body to change one `.blocked_by` line. Its restore-on-failure path is for a failed run, not for a concurrent human edit.
@@ -93,7 +93,7 @@ Facts checked for this revision:
 
 22. **The doctor and the sync job share validators.** Record, version, topology, identity, completeness and budget checks run in the sync job immediately. The doctor reuses them and adds the rules in [views.md](../views.md#doctor-rules). `taskalisk view sync --check` previews the rendered diffs and exits non-zero when any comment would change or be refused, so a renderer change can be reviewed before it reaches a comment.
 
-23. **The renderer lives in the Rust binary.** The Rust binary has no renderer yet: it refuses `--emit-mermaid` and `--emit-roadmap`, which only the frozen Python compiler implements. The view renderers are new work in the Rust crate. That work does not wait for the cutover (#32), and the Python gets no new features.
+23. **The renderer lives in the Rust binary.** Since #68 the Rust binary no longer refuses `--emit-roadmap` and `--emit-mermaid`: it prints the ROADMAP block, and the status-coloured graph with its legend. The renderers of the generated views in this decision are still new work in the Rust crate. That work does not wait for the cutover (#32), and the Python gets no new features.
 
 ### Outside v1 and rejected
 

@@ -28,6 +28,11 @@ the Python, so that the contract exists before the Rust binary that must emit it
    One field is a permanent exception: the Rust binary's `artifact_hash` digests the document it
    emits, and equals the Python's only where that document holds no intended difference and no
    gap (decided on flyingrobots/taskalisk#58; see `docs/topics/output/README.md`).
+   One message differs until the cutover (flyingrobots/taskalisk#32): the binary's view line is
+   `taskalisk.rendering` 1.1.0 (`skills/taskalisk/schemas/binary/`), which adds `legend` and whose
+   `mermaid` text is the status-coloured diagram (flyingrobots/taskalisk#68). The Python writes
+   1.0.0, as released. The owner decided on 2026-11-29 that the Python is removed at the cutover and
+   that the binary need not match it on this line.
 3. **Line order puts the answer first**: the plan summary, then the frontier in rank order with
    each score term, then the batch, then the detail.
 4. **1.x exit 1 becomes 2.** Parley assigns 2 to any reported error; the error's code carries what

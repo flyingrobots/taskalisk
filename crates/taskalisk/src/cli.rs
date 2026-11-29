@@ -9,8 +9,11 @@
 //! It accepts the Python compiler's plan-mode flags where the core supports
 //! them: `--repo`, `--root`, `--sem-capacity`, `--trust`, `--trust-owner`,
 //! `--trust-repo`, `--trust-codeowners`, `--from-github` (which selects
-//! `plan`, as in 1.x), `edit`'s `--add-edge`, `--remove-edge` and `--reason`,
-//! and the writer's `--human` and `--help`. Every other
+//! `plan`, as in 1.x), `--emit-roadmap` and `--emit-mermaid` (a view of the
+//! plan, [`crate::views`]; `--emit-mermaid` is the status-coloured diagram
+//! with its legend, flyingrobots/taskalisk#68), `edit`'s `--add-edge`,
+//! `--remove-edge` and `--reason`, and the writer's `--human` and `--help`.
+//! Every other
 //! flag of the Python's, and every other command, is refused before the run
 //! starts (exit 3), never ignored. The binary's own `doctor` command, named
 //! first, is handed to its own module (flyingrobots/taskalisk#49).
@@ -44,6 +47,7 @@ use crate::edit;
 use crate::parley::{self, Run, Start, StartupFailure, schemas};
 use crate::render::{self, Display};
 use crate::replay::{self, Source};
+use crate::views::{self, View};
 use crate::{human, not_found, sha256};
 
 /// The tool's name in every line and receipt: the Python's, because this
@@ -103,13 +107,11 @@ const ANSWERED_BY_THE_BUNDLE: [&str; 9] = [
 ];
 /// The Python's flags this binary refuses: the core or the binary cannot
 /// honour them yet.
-const REFUSED: [&str; 9] = [
+const REFUSED: [&str; 7] = [
     "--milestone",
     "--verify-dag",
     "--min-confidence",
     "--compare-relationships",
-    "--emit-mermaid",
-    "--emit-roadmap",
     "--since-last",
     "--dry-run",
     "--schema",
@@ -117,7 +119,7 @@ const REFUSED: [&str; 9] = [
 
 /// The message schemas `plan --help` describes: the result lines it writes
 /// and the errors it can report.
-const DESCRIBED: [(&str, &str); 9] = [
+const DESCRIBED: [(&str, &str); 10] = [
     (
         "taskalisk.plan",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.schema.json"),
@@ -145,6 +147,10 @@ const DESCRIBED: [(&str, &str); 9] = [
     (
         "taskalisk.finding",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.finding.schema.json"),
+    ),
+    (
+        "taskalisk.rendering",
+        include_str!("../../../skills/taskalisk/schemas/binary/taskalisk.rendering.schema.json"),
     ),
     (
         "parley.error",
@@ -190,6 +196,9 @@ pub(crate) struct Arguments {
     pub(crate) reason: Option<String>,
     /// `--from-bundle` or `--from-record`, and its file.
     replay: Option<(Source, String)>,
+    /// `--emit-roadmap` or `--emit-mermaid`: the view written after the
+    /// plan's other result lines (flyingrobots/taskalisk#68).
+    emit: Option<View>,
     /// The flags given, by name: `--capture-bundle` and `--offline` are read
     /// from here, and a replay refuses those its bundle answers.
     given: BTreeSet<String>,
@@ -304,14 +313,7 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
             return Err(unsupported(flag));
         }
         parsed.given.insert(flag.to_owned());
-        if matches!(
-            flag,
-            "--from-github" | "--trust-codeowners" | "--capture-bundle" | "--offline"
-        ) {
-            if inline.is_some() {
-                return Err(usage(format!("{flag} takes no value")));
-            }
-            parsed.trust_codeowners |= flag == "--trust-codeowners";
+        if switch(&mut parsed, flag, inline)? {
             continue;
         }
         if !VALUE_FLAGS.contains(&flag) && !OWN_VALUE_FLAGS.contains(&flag) {
@@ -367,6 +369,29 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
     Ok(parsed)
 }
 
+/// A flag that takes no value, recorded in `parsed`: `true` when `flag` is
+/// one.
+fn switch(
+    parsed: &mut Arguments,
+    flag: &str,
+    inline: Option<&str>,
+) -> Result<bool, StartupFailure> {
+    let view = match flag {
+        "--emit-roadmap" => Some(View::Roadmap),
+        // The status-coloured diagram: the Python's flowchart with each
+        // node coloured by its state, posted with its legend.
+        "--emit-mermaid" => Some(View::StatusMermaid),
+        "--from-github" | "--trust-codeowners" | "--capture-bundle" | "--offline" => None,
+        _ => return Ok(false),
+    };
+    if inline.is_some() {
+        return Err(usage(format!("{flag} takes no value")));
+    }
+    parsed.trust_codeowners |= flag == "--trust-codeowners";
+    parsed.emit = view.or(parsed.emit);
+    Ok(true)
+}
+
 /// `--add-edge`, `--remove-edge` and `--reason`: only `edit` takes them, and
 /// it needs exactly one edge (checked unless `--help` is given).
 fn edge_arguments(parsed: &mut Arguments, edges: &[(bool, String)]) -> Result<(), StartupFailure> {
@@ -410,6 +435,16 @@ fn contradictions(parsed: &Arguments, rest: &[String]) -> Result<(), StartupFail
             "{flag} cannot be given with {}: the recorded bundle holds the run's repository, roots, trust and capacities, and a replay reads nothing live",
             source.flag()
         )));
+    }
+    if parsed.command == "edit" && parsed.emit.is_some() {
+        return Err(usage(
+            "--emit-roadmap and --emit-mermaid belong to plan: an edit writes no view",
+        ));
+    }
+    if parsed.given.contains("--emit-roadmap") && parsed.given.contains("--emit-mermaid") {
+        return Err(usage(
+            "--emit-roadmap and --emit-mermaid are mutually exclusive",
+        ));
     }
     if parsed.offline() && parsed.capture_bundle() {
         return Err(usage(
@@ -540,7 +575,7 @@ fn execute(
         );
     }
     match recorded {
-        Some((source, file)) => replay::replay(run, source, &file),
+        Some((source, file)) => replay::replay(run, source, &file, arguments.emit),
         None if arguments.offline() => run.error(
             "plan.reads_disabled",
             "--offline disables the gh and git reads, and no recorded source was given",
@@ -605,7 +640,7 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
     roots.sort();
     let mut capacities = arguments.capacities.clone();
     capacities.sort();
-    let mut options = json!({"emit": null, "compare_relationships": false, "since_last": false, "sem_capacity": capacities});
+    let mut options = json!({"emit": arguments.emit.map(View::format), "compare_relationships": false, "since_last": false, "sem_capacity": capacities});
     if let Some(request) = &arguments.edge {
         options["edge"] = request.resolved(arguments.reason.as_deref());
     }
@@ -650,9 +685,11 @@ pub(crate) fn relative(path: &Path, base: &Path) -> String {
 /// results and errors.
 fn help(run: &mut Run<'_>, command: &str) {
     let described: Vec<(&str, &str)> = if command == "edit" {
+        // `edit` refuses both view flags, so it writes no rendering.
         edit::DESCRIBED
             .iter()
             .chain(DESCRIBED.iter())
+            .filter(|(id, _)| *id != "taskalisk.rendering")
             .copied()
             .collect()
     } else {
@@ -1050,7 +1087,14 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
     } else {
         record(run, &parameters, &outcome);
     }
-    conclude(run, &parameters, &outcome, &failures, &display);
+    conclude(
+        run,
+        &parameters,
+        &outcome,
+        &failures,
+        &display,
+        arguments.emit,
+    );
 }
 
 /// A reference that resolves to nothing, for the recorded cause (profile
@@ -1077,17 +1121,25 @@ pub(crate) fn not_found(run: &mut Run<'_>, unavailable: &str, cause: &Cause, sou
     );
 }
 
-/// The result lines of a plan and the errors its `error_codes` call for.
+/// The result lines of a plan, the view `emit` asks for after them (only
+/// when the plan is `ok`, as in 1.x), and the errors its `error_codes`
+/// call for.
 pub(crate) fn results(
     run: &mut Run<'_>,
     parameters: &Parameters,
     outcome: &Outcome,
     display: &Display,
+    emit: Option<View>,
 ) {
     match render::lines(parameters, outcome, Some(display)) {
         Ok(lines) => {
             for line in &lines {
                 run.result(line.clone());
+            }
+            if let Some(which) = emit
+                && let Ok(Some(line)) = views::rendering(parameters, outcome, Some(display), which)
+            {
+                run.result(line);
             }
             plan_errors(run, &lines);
         }
@@ -1111,6 +1163,7 @@ pub(crate) fn conclude(
     outcome: &Outcome,
     failures: &[GhError],
     display: &Display,
+    emit: Option<View>,
 ) {
     match outcome {
         Outcome::Invalid { .. } | Outcome::Planned { .. } if !failures.is_empty() => {
@@ -1146,7 +1199,7 @@ pub(crate) fn conclude(
             }
         }
         Outcome::Invalid { .. } | Outcome::Planned { .. } => {
-            results(run, parameters, outcome, display);
+            results(run, parameters, outcome, display, emit);
         }
     }
 }
@@ -1265,6 +1318,7 @@ mod tests {
             outcome,
             failures,
             &Display::default(),
+            None,
         );
         let status = run.end();
         let _ = std::fs::remove_dir_all(&dir);
