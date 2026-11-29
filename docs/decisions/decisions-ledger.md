@@ -1,6 +1,6 @@
 # Decisions Ledger: milestone and ROADMAP views
 
-This ledger records every decision about the milestone and ROADMAP views proposed in [ADR 0003](0003-milestone-and-roadmap-upkeep.md). Twelve issues were put to counsel. After round 1, the owner decided four of them, all CRITICAL, on 2026-11-28. Eight remain open in the [Decisions Request](decisions-request.md). The process is the `decisions-by-counsel` skill.
+This ledger records every decision about the milestone and ROADMAP views proposed in [ADR 0003](0003-milestone-and-roadmap-upkeep.md). Twelve issues were put to counsel. After round 1, the owner decided four of them, all CRITICAL, on 2026-11-28. Eight remain open in the [Decisions Request](decisions-request.md). The process is the `decisions-by-council` skill.
 
 ## 1. Ledger
 
@@ -57,39 +57,39 @@ The next round begins when the owner brings counsel's responses to the reduced r
 
 ## Appendix A: round 1
 
-This appendix captures the advice from round 1 and the verdict on each piece. Three advisors, labelled A, B and C by arrival order, responded on 2026-11-28 to the first Decisions Request. A verdict here is on the advice, not on the issue: APPROVE means the advice was taken, REJECT means it was not, and DEFER means it waits. The item-by-item record is the receipt in Reader's inbox, `3408c379-1985-48b8-b781-ef8fdedbe6ce`.
+This appendix captures the advice from round 1 and the disposition of each piece. Three advisors, labelled A, B and C by arrival order, responded on 2026-11-28 to the first Decisions Request. A disposition here is on the advice, not on the issue: ADOPT means the advice was taken, REJECT means it was not, and DEFER means it waits. The item-by-item record is the receipt in Reader's inbox, `3408c379-1985-48b8-b781-ef8fdedbe6ce`.
 
-| Issue | Advisor | Advice | Verdict | Rationale |
+| Issue | Advisor | Advice | Disposition | Rationale |
 | --- | --- | --- | --- | --- |
-| 0004 | A | Publish to one designated comment per container, linked from the body | APPROVE | Removes the lost-edit risk. Adopted as the recommendation, and chosen by the owner. |
-| 0004 | A | The body protocol's recovery claim is false | APPROVE | VERIFIED: the protocol compares its read-back with its own earlier read, so an edit between them is lost unseen. |
+| 0004 | A | Publish to one designated comment per container, linked from the body | ADOPT | Removes the lost-edit risk. Adopted as the recommendation, and chosen by the owner. |
+| 0004 | A | The body protocol's recovery claim is false | ADOPT | VERIFIED: the protocol compares its read-back with its own earlier read, so an edit between them is lost unseen. |
 | 0004 | B | Keep the body, and post a comment when a conflict is detected | REJECT | The body was not chosen. The conflict comment would have applied only there. |
 | 0004 | C | Keep the body; the risk is tiny and recoverable | REJECT | Its reason relied on conflict detection that the protocol does not perform. |
-| 0005 | A | Use `GITHUB_TOKEN` with no trust grant | APPROVE | Follows from 0004. Chosen by the owner. |
+| 0005 | A | Use `GITHUB_TOKEN` with no trust grant | ADOPT | Follows from 0004. Chosen by the owner. |
 | 0005 | B | Admit `github-actions[bot]` only for region-confined edits | REJECT | Sound, and its premises were VERIFIED, but it applies only to body publishing. |
 | 0005 | C | Use a dedicated GitHub App, with an actor guard | REJECT | No identity needs trust under comment publishing. |
-| 0005 | A, B, C | The App needs no server, is not exclusive to one job, and may retrigger workflows | APPROVE | The request was corrected. The first point is CITED; the other two are UNVERIFIED. |
-| 0006 | A | Reword the exemption to name its target, renderer and inputs | APPROVE | Adopted, and chosen by the owner. |
-| 0006 | B, C | Exempt region writes | APPROVE | The same substance, now applied to the comment. |
-| 0007 | A | Count targets, restrict to enrolled containers, never publish part of a change | APPROVE | Adopted. |
-| 0007 | B | Classify why a view changed; keep a count as a backstop | APPROVE | Adopted as the guard's shape. |
+| 0005 | A, B, C | The App needs no server, is not exclusive to one job, and may retrigger workflows | ADOPT | The request was corrected. The first point is CITED; the other two are UNVERIFIED. |
+| 0006 | A | Reword the exemption to name its target, renderer and inputs | ADOPT | Adopted, and chosen by the owner. |
+| 0006 | B, C | Exempt region writes | ADOPT | The same substance, now applied to the comment. |
+| 0007 | A | Count targets, restrict to enrolled containers, never publish part of a change | ADOPT | Adopted. |
+| 0007 | B | Classify why a view changed; keep a count as a backstop | ADOPT | Adopted as the guard's shape. |
 | 0007 | C | Keep five regions, with an override flag | REJECT | CONTRADICTED: two milestones and the ROADMAP is seven regions. |
-| 0008 | A, B, C | Build the pinned revision from source, with locked dependencies | APPROVE | Matches the recommendation. The issue itself is still open. |
-| 0009 | A | Defer mismatch diagnostics as well as writes | APPROVE | A mismatch needs a mapping. The request was corrected. |
+| 0008 | A, B, C | Build the pinned revision from source, with locked dependencies | ADOPT | Matches the recommendation. The issue itself is still open. |
+| 0009 | A | Defer mismatch diagnostics as well as writes | ADOPT | A mismatch needs a mapping. The request was corrected. |
 | 0009 | B, C | Report mismatches only | REJECT | Repeats the first request's own contradiction. |
-| 0010 | A, B, C | A table for the board in v1 | APPROVE | Matches the recommendation. A adds that the graph stays, which the request now says. |
-| 0011 | A, B | Revise PR 148 before its focused review | APPROVE | A review now would examine a contract that has since changed. |
+| 0010 | A, B, C | A table for the board in v1 | ADOPT | Matches the recommendation. A adds that the graph stays, which the request now says. |
+| 0011 | A, B | Revise PR 148 before its focused review | ADOPT | A review now would examine a contract that has since changed. |
 | 0011 | C | Run the focused review now | REJECT | The same reason. |
-| 0011 | A | Locate the triage result for PR 147 before merging | APPROVE | The result exists only in a session report. |
-| 0012 | A, B, C | Accept the three refusals | APPROVE | Matches the recommendation. A's narrower cross-repository scope was adopted. |
-| 0013 | B | Three owner-level points were missing from the request | APPROVE | Added as request decision 12. |
-| agents 0001 | A | Preserve local changes before reinstalling a skill | APPROVE | Added to the recommendation. |
-| agents 0001 | B | Say whether `footprint` has a repository | APPROVE | VERIFIED: it does. |
-| skill-revise-from-feedback 0001 | A | Publish on readiness, not on a second user | APPROVE | Adopted. |
+| 0011 | A | Locate the triage result for PR 147 before merging | ADOPT | The result exists only in a session report. |
+| 0012 | A, B, C | Accept the three refusals | ADOPT | Matches the recommendation. A's narrower cross-repository scope was adopted. |
+| 0013 | B | Three owner-level points were missing from the request | ADOPT | Added as request decision 12. |
+| agents 0001 | A | Preserve local changes before reinstalling a skill | ADOPT | Added to the recommendation. |
+| agents 0001 | B | Say whether `footprint` has a repository | ADOPT | VERIFIED: it does. |
+| skill-revise-from-feedback 0001 | A | Publish on readiness, not on a second user | ADOPT | Adopted. |
 | skill-revise-from-feedback 0001 | B, C | Keep the "second user" trigger | REJECT | A second user says nothing about readiness. |
 | All | C | Approve all eleven decisions as written | REJECT | Four of the eleven rested on errors in the first request. |
 
-_Table A.1. Round 1 advice and its verdicts. Eighteen of the twenty-seven entries were taken, and every rejection has a checked reason._
+_Table A.1. Round 1 advice and its dispositions. Eighteen of the twenty-seven entries were taken, and every rejection has a checked reason._
 
 Two bias notes belong to this round. On ADR 0004, two advisors recommended the body and one the comment; the comment was recommended on the evidence, and the owner chose it knowing it went against their own earlier preference. On the whole request, advisor C's verdict to approve everything was not followed.
 
