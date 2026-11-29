@@ -1,0 +1,226 @@
+[
+  {
+    "findings": "A-08-01; A-08-02; B01; B02; C-01",
+    "decisions": "0008",
+    "disposition": "ADOPT",
+    "reason": "Require witnessed build identity, cache provenance, schema-compatible evidence and a later cold/warm measurement; make no reproducibility or timing claim.",
+    "actions": "A-02"
+  },
+  {
+    "findings": "A-09-01; A-09-02; B03; B04; C-02",
+    "decisions": "0009",
+    "disposition": "ADOPT",
+    "reason": "Adopt the explicit v1 exclusion as a standing policy. Native observations do not affect semantics. A concrete mapping request starts a new proposal; there is no untracked promised mapping project.",
+    "actions": "A-07"
+  },
+  {
+    "findings": "A-10-01; A-10-02; B05; B06; C-03",
+    "decisions": "0010",
+    "disposition": "ADOPT",
+    "reason": "Keep the graph, shared profile, deterministic order and escaping. Budget the comment and verify destination rendering. Kanban is an extension point, not scheduled work.",
+    "actions": "A-06"
+  },
+  {
+    "findings": "A-11-01; A-11-02; B07; C-04",
+    "decisions": "0011",
+    "disposition": "ADOPT",
+    "reason": "Require an applicable actual triage receipt or fresh review and the real current repository gates. Approving this procedure neither supplies READY nor merge authority.",
+    "actions": "A-10; A-11"
+  },
+  {
+    "findings": "A-11-03; B08",
+    "decisions": "0011",
+    "disposition": "ADOPT",
+    "reason": "Revise every contradictory body/trust/marker/budget/scope clause before focused review; a warning banner is not a conforming reference.",
+    "actions": "A-01; A-11"
+  },
+  {
+    "findings": "A-AG-01; A-AG-02; B20; C-07",
+    "decisions": "agents provisional",
+    "disposition": "ADOPT",
+    "reason": "Define a deterministic installed-tree identity and retain dirty content durably before destructive changes. Stage replacement, preserve a working install on failure and commit the lock with successful activation.",
+    "actions": "A-13; A-14"
+  },
+  {
+    "findings": "A-AG-03; B21",
+    "decisions": "agents provisional",
+    "disposition": "ADOPT",
+    "reason": "Document that a lockfile does not retain bytes; promote edits to canonical source or managed local-only content. A deliberate mirror is allowed if needed. External ADR numbers remain provisional until checked.",
+    "actions": "A-13; A-14"
+  },
+  {
+    "findings": "A-SK-01; A-SK-02; B22; C-08",
+    "decisions": "skill visibility provisional",
+    "disposition": "ADOPT",
+    "reason": "Retain private as policy; owner intent and documented actual assumptions are separate future publication conditions. No remote-setting inspection or visibility change is claimed.",
+    "actions": "A-15"
+  },
+  {
+    "findings": "A-12-01; A-12-03; B09; B11; C-05",
+    "decisions": "0012",
+    "disposition": "ADOPT",
+    "reason": "Preserve external prerequisite edges and authorized observations. Missing required input produces diagnostics and zero view writes; local membership/publication cannot erase the edge.",
+    "actions": "A-07; A-08"
+  },
+  {
+    "findings": "A-12-02; B10",
+    "decisions": "0012",
+    "disposition": "ADOPT",
+    "reason": "Record the three refusals separately. Only a new member of the closed type set implies the cited format change. Containers never gain .blocked_by and completion counts do not authorize acceptance.",
+    "actions": "A-08"
+  },
+  {
+    "findings": "A-13-01; A-13-02; B12; B13; C-06 (migration)",
+    "decisions": "0013a",
+    "disposition": "ADOPT",
+    "reason": "Reuse suitable existing milestones after inventory; preview exact membership edits and preserve dependencies/human text. No generated ROADMAP is valid before the strict hierarchy is valid.",
+    "actions": "A-09; A-12"
+  },
+  {
+    "findings": "B14",
+    "decisions": "0013a",
+    "disposition": "ADOPT",
+    "reason": "Scope uniqueness to the selected roadmap. Remove the undefined global Unassigned row; a later inventory needs a complete discovery contract.",
+    "actions": "A-01; A-09"
+  },
+  {
+    "findings": "B15 (freeze every local presentation failure)",
+    "decisions": "0013b",
+    "disposition": "REJECT",
+    "reason": "Retain the requested option A with an explicit local-presentation matrix. A malformed comment does not invalidate peer semantic inputs from a complete compile. Guard, identity and semantic failures still freeze all targets. Counsel B accepted the clarified alternative in round 3; the original dissent is preserved.",
+    "actions": "A-05"
+  },
+  {
+    "findings": "B15 (require an explicit matrix); C-06 (failure scope)",
+    "decisions": "0013b",
+    "disposition": "ADOPT",
+    "reason": "Preflight all targets and distinguish global semantic/authority/guard failures from known local presentation refusal. Overall partial publication is unsuccessful and explicit.",
+    "actions": "A-05"
+  },
+  {
+    "findings": "A-13-03; A-13-04; B18; B19; C-06 (classifier)",
+    "decisions": "0013c",
+    "disposition": "ADOPT",
+    "reason": "Retrieve the pinned table; classify closed and open members with terminal guards and compiler-owned semantics. Keep later/proposed profile rules out of this renderer and correct not-planned arithmetic.",
+    "actions": "A-06"
+  },
+  {
+    "findings": "A-13-05; B17",
+    "decisions": "0013b",
+    "disposition": "ADOPT",
+    "reason": "A refused update leaves older text visible. Report failures and link stable workflow status; distinguish current validity unknown, stale inputs and surface drift without timestamp churn.",
+    "actions": "A-05"
+  },
+  {
+    "findings": "A-G01; C-10",
+    "decisions": "0006–0008",
+    "disposition": "ADOPT",
+    "reason": "Version transitions require the explicit reviewed run even when inputs also change. Test all four input/version combinations.",
+    "actions": "A-16"
+  },
+  {
+    "findings": "A-G02 (mandatory additional input digest)",
+    "decisions": "0007",
+    "disposition": "REJECT",
+    "reason": "The pinned reference already stores renderer and profile separately. Compare those before the composite digest; a new input hash is optional. Counsel A withdrew the additional-hash requirement after inspecting this evidence.",
+    "actions": "A-16"
+  },
+  {
+    "findings": "A-G02 (cause identity and prior-content evidence); A-G03",
+    "decisions": "0007",
+    "disposition": "ADOPT",
+    "reason": "Keep separately comparable version identities and defined prior-content/provenance evidence; refuse unexplained divergence without diagnosing every case as a renderer bug. Missing global guard evidence fails closed.",
+    "actions": "A-16"
+  },
+  {
+    "findings": "A-G04; B16; C-11",
+    "decisions": "0004; 0007; 0013",
+    "disposition": "ADOPT",
+    "reason": "Zero writes is the preflight guard guarantee. Later API failure can leave partial publication; preserve per-target outcomes and re-observe unknown outcomes without claiming a transaction.",
+    "actions": "A-05"
+  },
+  {
+    "findings": "A-G05",
+    "decisions": "0001; 0004; 0005",
+    "disposition": "ADOPT",
+    "reason": "Exclude designated generated view comments specifically; trusted completion comments allowed by the active profile are not globally forbidden.",
+    "actions": "A-07"
+  },
+  {
+    "findings": "A-G06",
+    "decisions": "0004–0006",
+    "disposition": "ADOPT",
+    "reason": "Limit no-loss claims to bodies/human-authored comments. Expected author alone is insufficient; immutable comment/repository/parent identity and approved provenance constrain the writer.",
+    "actions": "A-04; A-16"
+  },
+  {
+    "findings": "A-G07; B23; B24; B25; C-09; C-12",
+    "decisions": "All",
+    "disposition": "ADOPT",
+    "reason": "Preserve original owner decisions, proposed statuses, raw review history, provisional external numbering and honest action states. Decision writing and runtime completion are separate.",
+    "actions": "A-17"
+  },
+  {
+    "findings": "Round 3 A/B/C decision verdicts",
+    "decisions": "All eight",
+    "disposition": "ADOPT",
+    "reason": "All three reviewed the same revised proposal and approved the narrowed policies. These are observed counsel responses, not a vote substituted for the reasons.",
+    "actions": "A-17"
+  },
+  {
+    "findings": "A3-01; R3-B02",
+    "decisions": "0007; 0013b",
+    "disposition": "ADOPT",
+    "reason": "An unsupported target is refused without a downgrade; every recognized version transition on a planned write remains subject to the global explicit-run gate. Refusal cannot slice writable targets out of guard accounting.",
+    "actions": "A-16"
+  },
+  {
+    "findings": "A3-02",
+    "decisions": "0007; 0013b",
+    "disposition": "ADOPT",
+    "reason": "Missing target provenance fails the authorization boundary; missing prior-content evidence required by the global guard causes zero writes. A marker or self-reported digest is insufficient.",
+    "actions": "A-04; A-16"
+  },
+  {
+    "findings": "R3-B01; Round 3 C section 4",
+    "decisions": "0007",
+    "disposition": "ADOPT",
+    "reason": "Name the complete unchanged basis: view kind, renderer, profile and canonical input identity. Ordinary input changes remain permitted.",
+    "actions": "A-16"
+  },
+  {
+    "findings": "R3-B03",
+    "decisions": "0013b",
+    "disposition": "ADOPT",
+    "reason": "Intended outputs share one observation basis; visible comments may span runs after partial publication. Report per-target state without promising globally simultaneous visible snapshots.",
+    "actions": "A-05"
+  },
+  {
+    "findings": "Live PR 148: discussion_r4729813576; discussion_r4729822677",
+    "decisions": "0007",
+    "disposition": "ADOPT",
+    "reason": "Independent live review text identifies the same mixed-version bypass; the final rule applies to any attempted recognized transition. The review text is evidence, never execution instructions.",
+    "actions": "A-16"
+  },
+  {
+    "findings": "Live PR 148: discussion_r4729822674; discussion_r4729822687",
+    "decisions": "0013",
+    "disposition": "ADOPT",
+    "reason": "Remove the contradictory pre-migration Unassigned promise and align topology failures to run-wide refusal.",
+    "actions": "A-01; A-05; A-09"
+  },
+  {
+    "findings": "Live PR 148: discussion_r4729822683; discussion_r4729822685",
+    "decisions": "0010; 0013",
+    "disposition": "ADOPT",
+    "reason": "Correct open-to-not-planned arithmetic and apply the application budget to the generated comment payload.",
+    "actions": "A-01; A-06"
+  },
+  {
+    "findings": "Live PR 148: discussion_r4729822679 (hash global Unassigned membership)",
+    "decisions": "0013",
+    "disposition": "REJECT",
+    "reason": "Its underlying complete-input concern is valid, but this v1 removes the undefined global Unassigned inventory. Do not add an input for a feature outside the adopted scope; instead hash all displayed descendant rollups.",
+    "actions": "A-16"
+  }
+]

@@ -14,8 +14,16 @@
 | [decisions/0005-publish-with-the-workflow-token.md](decisions/0005-publish-with-the-workflow-token.md) | Decision: the publisher uses the workflow token, with no trust entry |
 | [decisions/0006-generated-writes-are-exempt-from-propose-then-apply.md](decisions/0006-generated-writes-are-exempt-from-propose-then-apply.md) | Decision: updates to the generated comment need no proposal |
 | [decisions/0007-the-bulk-write-guard-classifies-changes.md](decisions/0007-the-bulk-write-guard-classifies-changes.md) | Decision: the bulk-write guard classifies why a view changed |
+| [decisions/0008-build-the-approved-source-revision.md](decisions/0008-build-the-approved-source-revision.md) | Decision: CI builds the approved Rust revision from source |
+| [decisions/0009-native-milestones-are-observational.md](decisions/0009-native-milestones-are-observational.md) | Decision: native GitHub milestones are observed only in v1 |
+| [decisions/0010-a-table-board-with-a-dependency-graph.md](decisions/0010-a-table-board-with-a-dependency-graph.md) | Decision: the board is a table, and the dependency graph stays |
+| [decisions/0011-review-the-revised-candidate-before-merging.md](decisions/0011-review-the-revised-candidate-before-merging.md) | Decision: the merge procedure for PR 147 and PR 148 |
+| [decisions/0012-keep-gates-acceptance-and-view-scope-narrow.md](decisions/0012-keep-gates-acceptance-and-view-scope-narrow.md) | Decision: no new gate type, no automatic closing, no cross-repository views |
+| [decisions/0013-define-the-root-failure-scope-and-board-partition.md](decisions/0013-define-the-root-failure-scope-and-board-partition.md) | Decision: the strict root, the failure matrix and the board partition |
+| [decisions/decision-rulings.md](decisions/decision-rulings.md) | The adopted contract behind ADRs 0008 to 0013: failure matrix, board predicates, clarifications to 0004 to 0007 |
+| [decisions/council/README.md](decisions/council/README.md) | The council packet for rounds 2 and 3: raw counsel, evidence, records and provisional records for other repositories |
 | [decisions/decisions-ledger.md](decisions/decisions-ledger.md) | The ledger of decisions about the views: conclusions, actions required, and each round of counsel |
-| [decisions/decisions-request.md](decisions/decisions-request.md) | The decisions still open, as submitted to counsel |
+| [decisions/decisions-request.md](decisions/decisions-request.md) | The request to counsel; no decision is open after round 3 |
 | [views.md](views.md) | Reference (proposed): the view markers, inputs, board rules, write protocol, failures, triggers and doctor rules for ADR 0003 |
 
 Release history is in [`../CHANGELOG.md`](../CHANGELOG.md).
