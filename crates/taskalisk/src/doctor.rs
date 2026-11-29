@@ -8,8 +8,8 @@
 //! - **document** and **profile**: the findings the run itself reports
 //!   (frontmatter rules C, L, V, P3 and X1; the run's D3, D4, D5, X2, X3, G4);
 //! - **cause**: the part of a reference that resolves to nothing (D11 to
-//!   D13), for an incomplete run whose bundle records it; about that
-//!   reference when exactly one slot records it, else about no subject;
+//!   D13), for an incomplete run whose bundle records it, about the
+//!   reference whose lookup recorded it;
 //! - **body**: [`issue_dag_core::body_warnings`] of each open issue the run
 //!   admitted at its own reference, without its title, which a bundle does
 //!   not record;
@@ -35,14 +35,14 @@ use std::io::Write;
 use std::path::Path;
 
 use issue_dag_core::{
-    Bundle, Detail, Discovered, Finding, Graph, IssueState, LABELS, NotFound, Observed, Outcome,
+    Bundle, Cause, Detail, Discovered, Finding, Graph, IssueState, LABELS, Observed, Outcome,
     PlanDetail, Severity, body_warnings, code, plan_warnings, shape_warnings, trust_findings,
 };
 use serde_json::{Value, json};
 
 use crate::cli::{self, SECRETS, TOOL, VERSION};
 use crate::parley::{self, Run, Start, StartupFailure, schemas};
-use crate::{human, replay};
+use crate::{human, not_found, replay};
 
 /// How many receipts of this tool to keep, as `plan` keeps them.
 const RETENTION: usize = 50;
@@ -285,10 +285,7 @@ fn diagnose(run: &mut Run<'_>, file: &Path, strict: bool) -> u8 {
         Outcome::Incomplete {
             unavailable,
             cause: Some(cause),
-        } => (
-            "incomplete",
-            vec![cause_entry(&bundle, unavailable, *cause)],
-        ),
+        } => ("incomplete", vec![cause_entry(unavailable, cause)]),
         Outcome::Planned { findings, graph } => (
             "planned",
             entries(&bundle, findings, Some(graph), &graph.discovered()),
@@ -551,35 +548,16 @@ fn bodies(bundle: &Bundle, discovered: &Discovered) -> Vec<(Option<String>, Entr
 /// The cause of an incomplete run as a finding: its catalogued code, about
 /// the reference whose slot records it.
 ///
-/// The outcome carries the reason and the cause, not the reference. The
-/// run read a slot that records both, so when exactly one slot does, that
-/// slot is the one. When several do, any of them may be one the run never
-/// visited, and the finding names no subject.
-fn cause_entry(bundle: &Bundle, unavailable: &str, cause: NotFound) -> (Option<String>, Entry) {
-    let observations = &bundle.observations;
-    let mut recorded = observations
-        .not_found
-        .iter()
-        .filter(|(reference, c)| {
-            **c == cause
-                && matches!(observations.issues.get(*reference), Some(Observed::Unavailable(why)) if why == unavailable)
-        })
-        .map(|(reference, _)| reference.to_string());
-    let subject = match (recorded.next(), recorded.next()) {
-        (Some(only), None) => Some(only),
-        _ => None,
-    };
-    let message = match cause {
-        NotFound::Owner => {
-            "a reference resolves to nothing: no account has its owner's login (profile rule D11); the run is incomplete"
-        }
-        NotFound::Repository => {
-            "a reference resolves to nothing: its owner has no repository of that name (profile rule D12); the run is incomplete"
-        }
-        NotFound::Number => {
-            "a reference resolves to nothing: its repository has no issue or pull request of that number (profile rule D13); the run is incomplete"
-        }
-    };
+/// The outcome carries that reference (flyingrobots/taskalisk#51): a slot
+/// the run read, and the least such reference when several slots it read
+/// record the same reason and cause. Bundle rule OB16 orders reasons, then
+/// causes; the least reference is this tool's own tie-break. It is never
+/// read out of the bundle's other slots, which the run may not have
+/// visited.
+fn cause_entry(unavailable: &str, cause: &Cause) -> (Option<String>, Entry) {
+    let subject = Some(cause.reference.to_string());
+    let cause = cause.not_found;
+    let message = not_found::finding_message(cause);
     let code = cause.code();
     (
         subject,

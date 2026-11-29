@@ -92,7 +92,7 @@ mod tests {
     use crate::forge::{Forge, Observations, RecordedForge};
     use crate::label::Label;
     use crate::observation::{
-        Body, CodeownersFile, Issue, Lookup, NotFound, Observed, PullRequest, Repo,
+        Body, Cause, CodeownersFile, Issue, Lookup, NotFound, Observed, PullRequest, Repo,
     };
     use crate::reference::IssueRef;
 
@@ -194,7 +194,10 @@ mod tests {
     fn missing_99() -> EditRefusal {
         EditRefusal::Incomplete {
             unavailable: "404".to_owned(),
-            cause: Some(NotFound::Number),
+            cause: Some(Cause {
+                not_found: NotFound::Number,
+                reference: r("o/r#99"),
+            }),
         }
     }
 

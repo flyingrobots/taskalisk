@@ -18,7 +18,7 @@ use crate::carrier::{Parse, Slot, Value, parse};
 use crate::finding::{Code, Finding, Rule, Severity};
 use crate::forge::Forge;
 use crate::observation::{
-    Actor, Body, CodeownersFile, Issue, IssueState, Lookup, Missing, NotFound, Observed,
+    Actor, Body, Cause, CodeownersFile, Issue, IssueState, Lookup, Missing, NotFound, Observed,
     Parameters, PullRequest, Repo,
 };
 use crate::plan::{Outcome, Rejection, plan};
@@ -94,8 +94,9 @@ pub enum EditRefusal {
     Incomplete {
         /// Why, as the forge recorded it.
         unavailable: String,
-        /// Which part of a reference was not found, when recorded.
-        cause: Option<NotFound>,
+        /// Which part of a reference was not found, when recorded, with
+        /// that reference.
+        cause: Option<Cause>,
     },
     /// An observation was not recorded (bundle rule OB5).
     Missing(Missing),
@@ -243,7 +244,10 @@ fn admitted_child<F: Forge + ?Sized>(
         Observed::Unavailable(unavailable) => {
             return Err(EditRefusal::Incomplete {
                 unavailable,
-                cause: forge.not_found(child),
+                cause: forge.not_found(child).map(|not_found| Cause {
+                    not_found,
+                    reference: child.clone(),
+                }),
             });
         }
     };
@@ -570,7 +574,7 @@ mod tests {
     use crate::finding::Rule;
     use crate::forge::{Forge, Observations, RecordedForge};
     use crate::observation::{
-        Actor, Body, Issue, IssueState, NotFound, Observed, Parameters, ReadScope, Repo,
+        Actor, Body, Cause, Issue, IssueState, NotFound, Observed, Parameters, ReadScope, Repo,
         TRUST_POLICY, TrustParameters,
     };
     use crate::reference::IssueRef;
@@ -797,7 +801,10 @@ mod tests {
             refused,
             Err(EditRefusal::Incomplete {
                 unavailable: "404".to_owned(),
-                cause: Some(NotFound::Number)
+                cause: Some(Cause {
+                    not_found: NotFound::Number,
+                    reference: r("o/r#41"),
+                })
             })
         );
     }
@@ -874,7 +881,10 @@ mod tests {
             refused,
             Err(EditRefusal::Incomplete {
                 unavailable: "404".to_owned(),
-                cause: Some(NotFound::Number)
+                cause: Some(Cause {
+                    not_found: NotFound::Number,
+                    reference: r("o/r#98"),
+                })
             })
         );
     }

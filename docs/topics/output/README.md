@@ -446,9 +446,11 @@ It differs from the Python in these ways, each tested in `crates/taskalisk/tests
   (bundle rule OB17), the run's `parley.error` is `issue.not_found`, with `detail.rule` the
   profile rule (`D11` no such owner, `D12` no such repository, `D13` no such number),
   `detail.not_found` the cause (`owner`, `repository` or `number`) and `detail.reference` the
-  reference read, when the reason names one; exit 2. The core's catalogued codes (`profile.D11`
-  and the rest) are not used as error codes, because a `parley.error` code is lower case. Without
-  a recorded cause it is `gh.response_invalid`.
+  reference whose lookup recorded the cause, as the core reports it, never parsed out of the
+  reason; exit 2. For `repository` the problem says that a private repository the token cannot
+  see looks the same as a missing one. `plan`, a replay and `edit` print the same problem. The
+  core's catalogued codes (`profile.D11` and the rest) are not used as error codes, because a
+  `parley.error` code is lower case. Without a recorded cause it is `gh.response_invalid`.
 - **Symlinks are followed**, as the Python writer follows them: `.parley`, `receipts/` and `--repo`
   may be links. Every file the binary writes is created new (`O_EXCL`), so it never overwrites a
   file a link points at.
@@ -518,7 +520,7 @@ line checks read both directories. At the cutover (#32) the directory folds back
 | `_schema.id` | `event` | One line per |
 | --- | --- | --- |
 | `taskalisk.doctor` | `doctor` | run (first): the home repository, the plan's `outcome` (`planned`, `invalid` or `incomplete`), the `errors` and `warnings` counted over every finding, `strict`, and `ok` |
-| `taskalisk.doctor.issue` | `doctor.issue` | subject: an issue or pull request, in the order of its reference, then (`subject` null) the plan as a whole, which also holds a cause finding with no subject; its `findings`, sorted by code, then the reference they concern |
+| `taskalisk.doctor.issue` | `doctor.issue` | subject: an issue or pull request, in the order of its reference, then (`subject` null) the plan as a whole; its `findings`, sorted by code, then the reference they concern |
 
 A finding carries its `code`, an entry of `issue-dag-core`'s catalogue `CODES`
 (`docs/topics/findings/README.md`, which the schema's enum equals), the catalogue's `severity`, its
@@ -530,11 +532,11 @@ title check, since a bundle holds no title), `shape`, `plan` and `trust`. An unt
 is never judged. Nor is a closed issue's, a pull request's, or the body recorded under a
 transferred reference, which the run did not admit. No line carries a title or a line of a body.
 
-An incomplete run prints its cause finding and no other family. The run reports the reason and
-the cause, not the reference. When exactly one slot of the bundle records that reason and cause,
-the finding's subject is that reference. When more than one slot does, the subject is null: one of
-them may be a reference the run never read, and doctor does not guess. Check each slot that
-records the `not_found` and `unavailable` values in the finding's `detail`.
+An incomplete run prints its cause finding and no other family. The finding's subject is the
+reference whose lookup recorded the cause, as the run reports it (flyingrobots/taskalisk#51). It
+is always a reference the run read. When several slots the run read record the same reason and
+cause, it is the least of those references. For `profile.D12` the message says that a private
+repository the token cannot see looks the same as a missing one.
 
 `doctor` changes no issue and no file of the repository. Like `plan`, it writes its receipt under
 `.parley/receipts/` in the working directory and keeps the newest 50 receipts there. It deletes
