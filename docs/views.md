@@ -2,6 +2,9 @@
 
 Reference for the view contract that [ADR 0003](decisions/0003-milestone-and-roadmap-upkeep.md) decides. Status: proposed, not implemented. Nothing here is built yet; each rule names the test that will witness it.
 
+> [!WARNING]
+> This page describes views published inside issue bodies. [ADR 0004](decisions/0004-views-live-in-a-generated-comment.md) replaced that on 2026-11-28: views are published to one designated comment per container. The markers, the write protocol and the trust section below are superseded, and the write protocol's claim to detect a concurrent human edit is wrong. The view inputs, digests, board classification and size rules still apply. This page has not yet been rewritten.
+
 ## Roles and scope
 
 - **ROADMAP:** the container named by the `roadmap` input of the sync workflow (`owner/repo#N`). Discovery never picks it. Its children must be milestones.

@@ -2,6 +2,9 @@
 
 Status: Proposed, revision 2, 2026-11-28. Agent-written and not yet human-reviewed. Revision 2 applies the review in Reader's inbox (receipt: `FB` items, labelled by severity). Each decision can be overruled in review; the merge records acceptance. The contract details are in [views.md](../views.md).
 
+> [!WARNING]
+> Decisions 4, 5, 16, 19, 20 and 30 below are superseded by ADRs [0004](0004-views-live-in-a-generated-comment.md), [0005](0005-publish-with-the-workflow-token.md), [0006](0006-generated-writes-are-exempt-from-propose-then-apply.md) and [0007](0007-the-bulk-write-guard-classifies-changes.md), which the owner decided on 2026-11-28. Decision 5 says a concurrent human edit is detected. That is wrong: the protocol could overwrite one and report success. The text below has not yet been revised to match. The [Decisions Ledger](decisions-ledger.md) lists the work that remains.
+
 ## Context
 
 Taskalisk groups work with containers. A container (`.kind: container`) lists its members in `.children` and never blocks ([frontmatter model](../frontmatter-model.md)). Two repositories use the pattern by hand:
