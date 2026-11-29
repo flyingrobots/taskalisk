@@ -83,7 +83,7 @@ Facts checked for this revision:
 
 18. **The sync job fails closed, and the scope of a failure is explicit** ([0013](0013-define-the-root-failure-scope-and-board-partition.md)). An invalid or incomplete compile, a missing required prerequisite, a missing or duplicated root, a topology violation, an unclassified member, a target identity failure and a guard refusal each write nothing for the whole run. A known enrolled comment that is malformed, of an unsupported version or over budget is refused alone, and valid peers may publish; the run is then unsuccessful. The matrix is in [views.md](../views.md#failures).
 
-19. **Writes are protocol-bound.** Preflight validates the basis, the hierarchy, every target's identity and the guard before the first mutation, and a refusal there means zero writes. Publication then updates one comment at a time by its ID, reads it back, and records a per-target outcome: unchanged, written and verified, refused, failed, or outcome unknown. A run can end partially published, and it reports that. An outcome that is unknown is observed again before any retry. The steps are in [views.md](../views.md#write-protocol).
+19. **Writes are protocol-bound.** Preflight validates the basis, the hierarchy, every target's identity and the guard before the first mutation, and a refusal there means zero writes. Publication then updates one comment at a time by its ID, reads it back, and records a per-target outcome: unchanged, written and verified, refused, failed, mismatch, or outcome unknown. A run can end partially published, and it reports that. An outcome that is unknown is observed again before any retry. The steps are in [views.md](../views.md#write-protocol).
 
 ### Policy and execution
 
@@ -126,7 +126,7 @@ Nothing below is filed yet. The [Decisions Ledger](decisions-ledger.md) lists ea
 
 ## Open questions
 
-The questions that revisions 1 and 2 left open are decided in ADRs 0004 to 0013. What remains is listed in [views.md](../views.md#open-items): two points the decisions do not settle, and the checks to make against GitHub before the job is enabled.
+The questions that revisions 1 and 2 left open are decided in ADRs 0004 to 0013. What remains is listed in [views.md](../views.md#open-items): three points the decisions do not settle, and the checks to make against GitHub before the job is enabled.
 
 ## Alternatives considered
 

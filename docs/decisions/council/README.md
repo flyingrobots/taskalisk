@@ -14,7 +14,7 @@ This directory holds the supporting record for rounds 2 and 3 of the decisions a
 | [validation-report.md](validation-report.md) | The packet's own document checks and their limits | Verbatim |
 | `related/` | Two records for other repositories, with provisional ADR numbers | Links rewritten |
 
-_Table 1. The imported packet. Verbatim files keep the relative links of the packet's layout, so some of those links do not resolve here._
+_Table 1. The imported packet. Verbatim files keep the relative links of the packet's layout, so some of those links do not resolve here. The `../source/` links in `counsel/round-2-c.md` are the main case: they name the frozen packet sources, which are this repository's files at commit `9522dbd`. They are left unresolved on purpose, because pointing them at the live files would cite text counsel did not review._
 
 ## What the import changed
 

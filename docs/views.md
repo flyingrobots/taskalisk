@@ -174,7 +174,7 @@ The writer has two phases. Preflight decides what the run may write and can refu
 6. Check drift. A comment whose record parses, and whose bytes do not match its own `text` hash, was altered after the writer last wrote it. Ordinary publishing stops: the run writes nothing. The explicit reviewed run is for version changes only ([0007](decisions/0007-the-bulk-write-guard-classifies-changes.md)); it does not clear drift or the last row of the table above. How either is cleared is an open item. So is the scope of this step: an edit that breaks a section is both unparseable under step 4, which is local, and drift under this step, which stops the run.
 7. Apply the backstop. Count the comments the run would write, not their sections. If the count exceeds the configured bound, the run writes nothing. The bound is set from a dated inventory of the enrolled targets, not chosen in advance. A locally refused target is never removed from the count to bring a run under the bound.
 
-A refusal in steps 2, 3, 5, 6 or 7 means zero writes for the run.
+A refusal in steps 2, 3, 5 or 7 means zero writes for the run. So does step 6 as written, subject to the open item on its scope.
 
 **Publication, one target at a time:**
 
@@ -188,11 +188,13 @@ A refusal in steps 2, 3, 5, 6 or 7 means zero writes for the run.
     | `written-and-verified` | Written, and the read-back matches |
     | `refused` | Preflight refused this comment |
     | `failed` | The write was rejected |
+    | `mismatch` | The update was accepted, but the read-back differs from the intended text |
     | `outcome-unknown` | The request timed out or its response was lost |
 
-11. On `outcome-unknown`, observe the comment again before any retry. Never retry a write blind.
+11. On `outcome-unknown`, observe the comment again before any retry. Never retry a write blind. If the run ends before the outcome is known, it ends unsuccessful and reports the target as unknown.
+12. On `mismatch`, do not write again. Report both texts in the job summary.
 
-GitHub offers no transaction across comments. The zero-write guarantee belongs to preflight. After publication starts, a failure can leave some comments written and others not. The run reports every target's outcome, is marked unsuccessful if any target was refused or failed, and never claims atomicity. The intended outputs of a run share one compile, but the comments visible at one moment can come from different runs.
+GitHub offers no transaction across comments. The zero-write guarantee belongs to preflight. After publication starts, a failure can leave some comments written and others not. The run reports every target's outcome, is marked unsuccessful if any target ended `refused`, `failed`, `mismatch` or `outcome-unknown`, and never claims atomicity. The intended outputs of a run share one compile, but the comments visible at one moment can come from different runs.
 
 The update in step 8 is the only step that writes. Rate limits are measured against the real API before the job is enabled; the fake `gh` is not evidence for production cost.
 
@@ -209,7 +211,7 @@ The scope of a failure depends on what failed. A semantic, authority or guard fa
 | A member that no board rule classifies, including an unrecognised close reason | The run writes nothing | `view.unclassified` |
 | A target whose repository, parent, comment ID or author does not match, a missing target, or an ambiguous enrolment | The run writes nothing | `view.identity` |
 | A renderer or profile change without an explicit reviewed run | The run writes nothing | `view.upgrade` |
-| Rendered text differs with every identity unchanged, or a comment does not match its `text` hash | The run writes nothing | `view.divergence`, `view.drifted` |
+| Rendered text differs with every identity unchanged, or a comment does not match its `text` hash | The run writes nothing, as written; the scope for an edited comment is an open item | `view.divergence`, `view.drifted` |
 | The backstop count is exceeded | The run writes nothing | `view.bulk` |
 | A known enrolled comment is malformed, uses an unknown protocol, has a renderer newer than the binary's, or is over budget after degradation | That comment is refused; valid peers may publish; the run is unsuccessful | `view.malformed`, `view.version`, `view.size` |
 | An API or network failure after preflight | Earlier writes may remain; each outcome is recorded | Per-target outcome |
@@ -217,7 +219,7 @@ The scope of a failure depends on what failed. A semantic, authority or guard fa
 
 A refused milestone comment does not remove that milestone from the ROADMAP: its tasks came from the same complete compile, so the ROADMAP still counts them. If an implementation cannot keep semantic validation independent of a comment's formatting, it must refuse the whole run instead.
 
-A failing view is reported, never silently absent. A failed refresh leaves the previous comment unchanged, and the run report and the workflow status show the failure. A failed compile does not prove a view is wrong; it means the view's current correctness is unverified.
+A failing view is reported, never silently absent. A run that is refused in preflight leaves every comment unchanged. A run that fails during publication leaves unchanged only the comments it had not yet written; those it wrote keep their new text. In both cases the run report and the workflow status show the failure. A failed compile does not prove a view is wrong; it means the view's current correctness is unverified.
 
 ## Triggers
 
@@ -245,7 +247,7 @@ Writes made with `GITHUB_TOKEN` do not start workflows. The publisher therefore 
 
 ## Stopping and rollback
 
-- To stop writes, disable the workflow or cancel its queued runs. Removing a container from the enrolment list stops future writes to its comment.
+- To stop writes, disable the workflow and cancel both the queued run and the run in progress. A run that has started publication may already have written some comments; cancelling it stops the rest and does not undo those. Removing a container from the enrolment list stops future writes to its comment.
 - Removing an enrolment leaves the comment in place. A person deletes it. The body link is removed by a proposed, approved edit.
 
 ## Doctor rules
@@ -283,7 +285,8 @@ Each witness is a test or a recorded live check, named when it is implemented. N
 - A run of the publisher leaves every issue body and every human-authored comment byte for byte unchanged.
 - The four combinations of version change and input change behave as the preflight table says.
 - A comment edited by hand is never overwritten by an ordinary run. Whether the run's other comments still publish waits on the open item about precedence.
-- One comment whose record cannot be parsed is refused while two valid peers publish, and the run is unsuccessful.
+- One comment whose record cannot be parsed is refused while two valid peers publish, and the run is unsuccessful. This is the rule as written; the open item on precedence may change it.
+- An update whose read-back differs ends `mismatch`, and a lost response that is never resolved ends `outcome-unknown`; each makes the run unsuccessful.
 - A topology error, a missing required prerequisite, an identity failure and a guard refusal each produce zero writes.
 - The first target is written and the second request fails or is lost: the run reports both, and the unknown outcome is observed before any retry.
 - A long comment stays within budget by degrading, or is refused.
@@ -295,10 +298,10 @@ The regeneration exemption goes into `AGENTS.md` only after the boundary witness
 
 ## Open items
 
-Two points are not settled by any decision, and the implementation must not guess them:
+Three points are not settled by any decision, and the implementation must not guess them:
 
-- **Clearing drift and divergence.** A drifted comment, or one whose text differs with every identity unchanged, stops the run. No decision says what clears it: a person deleting the comment and enrolling again, a separate approved operation, or something else. Until one is decided, one such comment stops every view.
-- **Precedence between an unparseable comment and drift.** The [decision rulings](decisions/decision-rulings.md) (section 3) refuse a comment with malformed sections alone, and let its peers publish. The `text` hash on this page treats any edited byte as drift, which stops the run. Three cases therefore have two answers: an edit that breaks the record, an edit that breaks a section and leaves the record intact, and an edit that leaves both parseable. As written, the first gets the milder result. Which result each case gets is undecided.
+- **Clearing drift and divergence.** A drifted comment, or one whose text differs with every identity unchanged, stops the run. No decision says what clears it: a person deleting the comment and enrolling again, a separate approved operation, or something else. Until one is decided, one such comment stops every view, as the rules are written.
+- **Precedence between an unparseable comment and drift.** The [decision rulings](decisions/decision-rulings.md) (section 3) refuse a comment with malformed sections alone, and let its peers publish. The `text` hash on this page treats any edited byte as drift, which stops the run. Two cases therefore have two answers: an edit that breaks the record, which as written gets the milder result, and an edit that breaks a section and leaves the record intact, which matches both rules. An edit that leaves both parseable is drift only. Which result each case gets is undecided.
 - **Where drift evidence is held.** The rulings (section 5) say a self-reported digest alone is not enough for the guard. The `text` hash is self-reported. Whether the writer must keep prior-content evidence outside the comment, and where, is undecided.
 
 The rest are checks and details:
