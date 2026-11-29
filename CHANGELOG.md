@@ -18,16 +18,21 @@ schema version under `Unreleased` is a draft and may change in place.
   and `--emit-mermaid`, refused until now, write one `taskalisk.rendering` line after the other
   results for a plan that is `ok`, live or replayed; `--emit-mermaid` writes the coloured
   diagram, with the legend in the line's new optional `legend` field (the schema stays at
-  1.0.0, a draft). The block and the plain flowchart match the Python byte for byte on all 142
-  captured fixtures whose plan is `ok` (`tests/capture_render_parity.py` now also captures the
-  Python's views), and on a live backlog, but for one intended difference: a Mermaid label
-  also turns `[`, `]`, `{` and `}` into parentheses and drops control and bidirectional
-  characters, so no title closes its label or opens a Mermaid directive (threat model C5). The
+  1.0.0, a draft). `edit` refuses both flags (exit 3): a view belongs to `plan`. The block and
+  the plain flowchart match the Python byte for byte on all 144 captured fixtures whose plan is
+  `ok` (`tests/capture_render_parity.py` now also captures the Python's views), and the block
+  matches on the fake backlog of the binary's tests, but for two differences. The block names
+  the Rust artifact hash where the two hashes differ. A Mermaid label also turns `{` and `}`
+  into parentheses and drops control and bidirectional characters, so no title opens a Mermaid
+  directive (threat model C5). The binary's `--emit-mermaid` is not the Python's plain
+  flowchart: it is the coloured diagram, whose node keys also differ. The
   coloured diagrams are golden files under `tests/fixtures/render/views/rust/`; a new capture
   variant, `golden-plan-rich--every-status`, has a node in each state, and its `--titles` twin
   holds hostile titles (HTML, Mermaid syntax, Markdown, line breaks, NUL, bidirectional
   controls, a title past the limit). `SKILL.md` documents the legend and how to post the
-  diagram on a pinned container issue.
+  diagram on a pinned container issue. Tests check that no view shows the title of an untrusted
+  issue (C3). Not done yet: the Mermaid CLI check of the golden diagrams that #68 asks for
+  (`scripts/check_mermaid.py` and its CI job do not exist).
 
 - **The Rust binary's `edit`: an edge edit checked before its write** (flyingrobots/taskalisk#1;
   supersedes the Python draft #19). `taskalisk edit --add-edge|--remove-edge "<parent>-><child>"

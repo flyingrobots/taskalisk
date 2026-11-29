@@ -484,8 +484,9 @@ fn rendering(run: &Run) -> Value {
 }
 
 /// The text after `Artifact hash ` in a ROADMAP block, with the 16 digits
-/// it names replaced: the hash is the Rust document's, which holds the
-/// renderer's documented gaps, so it is not the Python's.
+/// it names replaced: the hash is the Rust document's, which holds an
+/// intended difference here (a frontmatter finding's message), so it is
+/// not the Python's.
 fn without_hash(block: &str) -> String {
     let start = block.find("Artifact hash `").expect("a hash") + "Artifact hash `".len();
     format!("{}<hash>{}", &block[..start], &block[start + 16..])
@@ -566,6 +567,43 @@ fn human_prints_the_diagram_and_the_legend() {
         "{text}"
     );
     assert!(!text.contains("{\""), "no JSON on stdout under --human");
+}
+
+/// `rich_state()` with the stranger's issue (flyingrobots/geordi#77, title
+/// "Stranger seed") named as a prerequisite of flyingrobots/geordi#2, so
+/// that it is a node of the plan and of every view.
+const STRANGER_IS_A_NODE: &str = "(lambda s: s['issues']['flyingrobots/geordi#2'].update(\
+    body=fm('flyingrobots/geordi#2', blocked_by=['flyingrobots/geordi#1', 'flyingrobots/geordi#77'])) \
+    or s)(rich_state())";
+
+/// No view shows the title of an untrusted issue: its node carries the
+/// fixed text 1.x gives it (threat model C3).
+#[test]
+fn no_view_shows_the_title_of_an_untrusted_issue() {
+    let fixture = Fixture::new(STRANGER_IS_A_NODE);
+    for flags in [
+        &["--emit-roadmap"][..],
+        &["--emit-mermaid"],
+        &["--emit-roadmap", "--human"],
+        &["--emit-mermaid", "--human"],
+    ] {
+        let mut args = vec!["--sem-capacity", "gpu=1"];
+        args.extend_from_slice(flags);
+        let run = fixture.plan(&args);
+        assert_eq!(run.status(), 0, "{flags:?}: {}", run.explain());
+        let text = run.text();
+        assert!(
+            !text.contains("Stranger seed"),
+            "{flags:?}: an untrusted title was written:\n{text}"
+        );
+        // The stranger's issue is in the view, and a trusted title is shown.
+        assert!(
+            text.contains("flyingrobots/geordi#77"),
+            "{flags:?}: the untrusted issue is a node:\n{text}"
+        );
+        assert!(text.contains("(untrusted issue)"), "{flags:?}:\n{text}");
+        assert!(text.contains("Home one"), "{flags:?}:\n{text}");
+    }
 }
 
 #[test]

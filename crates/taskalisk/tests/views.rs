@@ -8,7 +8,7 @@
 //! given the display input read from the Python's lines, equals it but for:
 //!
 //! - the artifact hash the block names, which is the Rust one where the
-//!   result document holds an intended difference or a gap ([`hash_differs`]);
+//!   result document holds an intended difference ([`hash_differs`]);
 //! - [`INTENDED_DIFFERENCE`]: a Mermaid label also drops control and
 //!   bidirectional characters and turns `{` and `}` into `(` and `)`.
 //!
@@ -25,7 +25,8 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
-use common::{cases, display_of, fixtures, hash_differs, planned, python};
+use common::{bundle_text, cases, display_of, fixtures, hash_differs, planned, python};
+use issue_dag_bundle::load;
 use taskalisk::render::{Display, lines};
 use taskalisk::views::{LEGEND, View, view};
 
@@ -369,5 +370,43 @@ fn hostile_titles_stay_inside_their_labels() {
         for directive in ["%%{", "<script", "-->  N_evil", ":::open --> N_evil"] {
             assert!(!diagram.contains(directive), "{directive} in:\n{diagram}");
         }
+    }
+}
+
+/// No view shows the title of an untrusted issue, whatever the display
+/// input holds (threat model C3). In this fixture strangers edited the body
+/// of flyingrobots/geordi#1; here every issue's title is hostile.
+#[test]
+fn no_untrusted_title_reaches_a_view() {
+    const CASE: &str = "trust-untrusted-editor--untrusted-editors";
+    const UNTRUSTED: &str = "flyingrobots/geordi#1";
+    let bundle = load(&bundle_text(CASE)).expect("bundle");
+    let mut display = Display::default();
+    for id in bundle.observations.issues.keys() {
+        display
+            .titles
+            .insert(id.clone(), format!("HOSTILE {id} title"));
+    }
+    assert!(
+        display.titles.keys().any(|id| id.to_string() == UNTRUSTED),
+        "the display input holds a title for the untrusted issue"
+    );
+    for which in [View::Roadmap, View::Mermaid, View::StatusMermaid] {
+        let text = rendered(CASE, Some(&display), which).expect("a view");
+        assert!(
+            !text.contains(&format!("HOSTILE {UNTRUSTED} title")),
+            "{which:?}: an untrusted title was rendered:\n{text}"
+        );
+        assert!(
+            text.contains(&format!("{UNTRUSTED}: (untrusted issue)")),
+            "{which:?}: the untrusted issue is a node:\n{text}"
+        );
+        // Trusted titles are rendered, so the check above is not vacuous.
+        assert!(
+            text.contains("HOSTILE flyingrobots/echo#5 title"),
+            "{which:?}: no trusted title:\n{text}"
+        );
+        // Nothing of a body either: the fixture's holds hostile text.
+        assert!(!text.contains("rm -rf"), "{which:?}:\n{text}");
     }
 }

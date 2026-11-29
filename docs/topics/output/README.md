@@ -408,12 +408,14 @@ It differs from the Python in these ways, each tested in `crates/taskalisk/tests
     and dotted edges, and a `classDef` per class whose light fills and dark text read on
     GitHub's light and dark themes alike. Node keys encode each byte of the id, so two ids never
     share one. The line also carries `legend`, one Markdown line to paste under the diagram.
-  - A Mermaid label also turns `[`, `]`, `{`, `}` into parentheses and drops control and
+  - A Mermaid label also turns `{` and `}` into parentheses and drops control and
     bidirectional characters (threat model C5); the Python keeps them. The plain flowchart and
     the ROADMAP block are otherwise the Python's byte for byte on every captured fixture
     (`crates/taskalisk/tests/views.rs`), and the coloured one is held by golden files in
     `tests/fixtures/render/views/rust/`.
   - `--human` prints the view as written, each line made safe, then the legend.
+  - No view shows the title of an untrusted issue: its node reads `(untrusted issue)` (threat
+    model C3; `no_view_shows_the_title_of_an_untrusted_issue` in `crates/taskalisk/tests/cli.rs`).
 - **Refused where the Python relocates.** The binary has no state-directory fallback; each case is
   a startup failure, exit 3, with no receipt. A `.parley` that cannot be written is
   `startup.receipt_unwritable`. A receipt path that would carry a declared secret's value (the
