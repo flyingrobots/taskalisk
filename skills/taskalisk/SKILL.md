@@ -77,8 +77,8 @@ Every task issue is filed from one of the canonical templates in
 `decision`, `research`, `investigation`, `spike` and `task`. Each one carries
 the frontmatter block, the six body sections that
 [`WRITING-TASKS.md`](WRITING-TASKS.md) requires (Outcome, Scope, Out of scope,
-Prerequisites, Safe intermediate state, Acceptance) in that order, then the
-type's own sections, its Test Plan where it has one, and its Definition of Done.
+Prerequisites, Safe intermediate state, Acceptance) in that order, then
+Background, the type's own sections, Risks and its Definition of Done.
 Do not write a task body freehand, and do not keep a repository-local fork of
 a template: change the canonical copy here.
 
