@@ -559,6 +559,49 @@ fn remove_edge_repairs_a_reference_outside_the_scope() {
     );
 }
 
+#[test]
+fn remove_edge_repairs_a_reference_to_an_issue_that_does_not_exist() {
+    // Oracle: edge-edit contract E6. 99 does not exist (HTTP 404) in a
+    // repository of the scope, so the plan without the edit is incomplete;
+    // the plan with the edit is complete, and the edit is applied.
+    let mut state = chain();
+    state["issues"]["o/r#5"]["body"] = json!(task("o/r#5", &["o/r#99", "o/r#1"]));
+    let fixture = Fixture::new(&state);
+    let run = fixture.run(&["--remove-edge", "o/r#99->o/r#5"]);
+    assert_eq!(run.status(), 0, "{}", run.describe());
+    assert_eq!(run.codes(), Vec::<String>::new(), "{}", run.describe());
+    assert_eq!(fixture.patches(), 1, "one PATCH");
+    assert_eq!(fixture.body("o/r#5"), task("o/r#5", &["o/r#1"]));
+    let edit = run.edge_edit().expect("an edge_edit line");
+    assert_eq!(edit["type"], "remove_blocked_by");
+    assert_eq!(edit["changed"], true);
+}
+
+// An applied write is told from a refusal by the edge_edit line, not by the
+// exit status (docs/topics/output/README.md, "Exit status of an edit").
+
+#[test]
+fn an_applied_edit_exits_2_when_the_plan_already_had_an_error() {
+    // 8 and 9 wait on each other before and after the edit, so E6 allows
+    // the edit and the plan that follows the write reports the cycle.
+    let mut state = chain();
+    state["issues"]["o/r#8"] = issue(8, &task("o/r#8", &["o/r#9"]));
+    state["issues"]["o/r#9"] = issue(9, &task("o/r#9", &["o/r#8"]));
+    let fixture = Fixture::new(&state);
+    let run = fixture.run(&["--add-edge", "o/r#1->o/r#5"]);
+    assert_eq!(run.status(), 2, "{}", run.describe());
+    assert_eq!(fixture.patches(), 1, "the edit was written");
+    assert_eq!(fixture.body("o/r#5"), task("o/r#5", &["o/r#1"]));
+    let edit = run.edge_edit().expect("an edge_edit line");
+    assert_eq!(edit["changed"], true, "{}", run.describe());
+    assert_eq!(
+        run.codes(),
+        vec!["graph.cycle".to_owned()],
+        "{}",
+        run.describe()
+    );
+}
+
 // The command line.
 
 #[test]

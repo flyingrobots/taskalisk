@@ -777,6 +777,57 @@ mod tests {
         assert!(checked.rewrite.body.contains(".blocked_by: [o/r#1]"));
     }
 
+    /// `chain`, with 5 waiting on each of `missing` and then on 1; no
+    /// `missing` issue exists (HTTP 404, in a repository of the scope).
+    fn five_waits_on_missing(missing: &[&str]) -> Observations {
+        let mut observations = chain();
+        let mut blocked_by = missing.to_vec();
+        blocked_by.push("o/r#1");
+        put(
+            &mut observations,
+            "o/r#5",
+            &task("o/r#5", &blocked_by),
+            &["owner"],
+        );
+        for id in missing {
+            observations
+                .issues
+                .insert(r(id), Observed::Unavailable("404".to_owned()));
+            observations.not_found.insert(r(id), NotFound::Number);
+        }
+        observations
+    }
+
+    #[test]
+    fn remove_repairs_a_reference_that_makes_the_plan_without_the_edit_incomplete() {
+        // Oracle: edge-edit contract E6. Only the plan with the edit must be
+        // complete; a problem already there does not refuse the edit that
+        // removes it.
+        let observations = five_waits_on_missing(&["o/r#99"]);
+        let checked = check(&observations, &[], "o/r#5", &remove("o/r#99"));
+        let checked = checked.expect("E6: the plan with the edit is complete, so the edit passes");
+        assert!(checked.rewrite.changed);
+        assert!(
+            checked.rewrite.body.contains(".blocked_by: [o/r#1]"),
+            "{}",
+            checked.rewrite.body
+        );
+    }
+
+    #[test]
+    fn remove_is_incomplete_while_the_plan_with_the_edit_still_is() {
+        // Oracle: E6 and E10. 98 is still unavailable after 99 is removed.
+        let observations = five_waits_on_missing(&["o/r#99", "o/r#98"]);
+        let refused = check(&observations, &[], "o/r#5", &remove("o/r#99"));
+        assert_eq!(
+            refused,
+            Err(EditRefusal::Incomplete {
+                unavailable: "404".to_owned(),
+                cause: Some(NotFound::Number)
+            })
+        );
+    }
+
     #[test]
     fn a_no_op_passes_unchanged() {
         let checked = check(&chain(), &[], "o/r#2", &add("o/r#1")).expect("passes");
