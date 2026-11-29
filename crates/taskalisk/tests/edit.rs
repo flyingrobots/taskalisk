@@ -107,6 +107,11 @@ impl Fixture {
 
     /// The binary with `args` after `--repo <the fixture's repository>`.
     fn run(&self, args: &[&str]) -> Run {
+        let output = self.command(args).output().expect("the binary runs");
+        Run { output }
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
         let cwd = self.dir.join("cwd");
         fs::create_dir_all(&cwd).expect("the working directory");
         let mut path = self.dir.join("bin").into_os_string();
@@ -128,14 +133,8 @@ impl Fixture {
             command.env_remove(name);
         }
         let repo = self.dir.join("repo");
-        let output = command
-            .arg("edit")
-            .arg("--repo")
-            .arg(&repo)
-            .args(args)
-            .output()
-            .expect("the binary runs");
-        Run { output }
+        command.arg("edit").arg("--repo").arg(&repo).args(args);
+        command
     }
 
     fn calls(&self) -> Vec<Vec<String>> {
@@ -577,6 +576,117 @@ fn remove_edge_repairs_a_reference_to_an_issue_that_does_not_exist() {
     assert_eq!(edit["changed"], true);
 }
 
+// E6 when the plan without the edit is incomplete: a problem that is already
+// there does not refuse the removal that repairs another one (E6, E6a).
+
+/// `chain`, with 5 waiting on 99, which does not exist, and then on `rest`.
+fn dangling(rest: &[&str]) -> Value {
+    let mut blocked_by = vec!["o/r#99"];
+    blocked_by.extend(rest);
+    let mut state = chain();
+    state["issues"]["o/r#5"]["body"] = json!(task("o/r#5", &blocked_by));
+    state
+}
+
+/// The removal of 99 from 5 was written once and left 5 waiting on `rest`;
+/// the plan that follows the write reports `codes`, which were there before.
+fn assert_99_removed(state: &Value, rest: &[&str], codes: &[&str]) {
+    let fixture = Fixture::new(state);
+    let run = fixture.run(&["--remove-edge", "o/r#99->o/r#5"]);
+    assert_eq!(fixture.patches(), 1, "one PATCH: {}", run.describe());
+    assert_eq!(fixture.body("o/r#5"), task("o/r#5", rest));
+    let edit = run.edge_edit().expect("an edge_edit line");
+    assert_eq!(edit["changed"], true, "{}", run.describe());
+    assert_eq!(run.codes(), codes, "{}", run.describe());
+    assert_eq!(run.status(), 2, "{}", run.describe());
+}
+
+#[test]
+fn a_missing_reference_is_removed_beside_a_cycle_elsewhere() {
+    let mut state = dangling(&["o/r#1"]);
+    state["issues"]["o/r#8"] = issue(8, &task("o/r#8", &["o/r#9"]));
+    state["issues"]["o/r#9"] = issue(9, &task("o/r#9", &["o/r#8"]));
+    assert_99_removed(&state, &["o/r#1"], &["graph.cycle"]);
+}
+
+#[test]
+fn a_missing_reference_is_removed_beside_invalid_frontmatter_elsewhere() {
+    let mut state = dangling(&["o/r#1"]);
+    let no_type = "```yaml\n.dag: issue-dag/2\n.id: o/r#7\n.kind: task\n```\n";
+    state["issues"]["o/r#7"] = issue(7, no_type);
+    assert_99_removed(&state, &["o/r#1"], &["frontmatter.invalid"]);
+}
+
+#[test]
+fn a_missing_reference_is_removed_beside_a_reference_outside_the_scope_elsewhere() {
+    let mut state = dangling(&["o/r#1"]);
+    state["issues"]["o/r#7"] = issue(7, &task("o/r#7", &["x/y#1"]));
+    assert_99_removed(
+        &state,
+        &["o/r#1"],
+        &["graph.unresolved_prerequisites", "frontmatter.invalid"],
+    );
+}
+
+#[test]
+fn a_missing_reference_is_removed_beside_another_problem_of_the_same_child() {
+    let state = dangling(&["x/y#1", "o/r#1"]);
+    assert_99_removed(
+        &state,
+        &["x/y#1", "o/r#1"],
+        &["graph.unresolved_prerequisites", "frontmatter.invalid"],
+    );
+}
+
+#[test]
+fn an_add_beside_a_missing_reference_is_refused_without_a_patch() {
+    // Oracle: E6 and E10. The plan with the edit still reads 99.
+    let mut state = dangling(&["o/r#1"]);
+    state["issues"]["o/r#8"] = issue(8, &task("o/r#8", &["o/r#9"]));
+    state["issues"]["o/r#9"] = issue(9, &task("o/r#9", &["o/r#8"]));
+    let fixture = Fixture::new(&state);
+    let run = fixture.run(&["--add-edge", "o/r#2->o/r#5"]);
+    assert_refused(&fixture, &run, "gh.response_invalid");
+    assert!(
+        run.errors()[0]["problem"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("o/r#99"),
+        "{}",
+        run.describe()
+    );
+}
+
+#[test]
+fn a_removal_that_cannot_be_compared_says_so_and_writes_nothing() {
+    // The limit: 20 is a root, transferred, that no issue names. With the
+    // plan without the edit incomplete, nothing shows that its finding is
+    // already there, and the refusal does not say that the edit brings it.
+    let mut state = dangling(&["o/r#1"]);
+    state["issues"]["o/s#20"] = issue(20, &task("o/s#20", &[]));
+    state["moved"] = json!({"o/r#20": "o/s#20"});
+    let fixture = Fixture::new(&state);
+    let run = fixture.run(&[
+        "--root",
+        "o/r#5",
+        "--root",
+        "o/r#20",
+        "--remove-edge",
+        "o/r#99->o/r#5",
+    ]);
+    assert_refused(&fixture, &run, "edge.graph_invalid");
+    let error = &run.errors()[0];
+    assert_eq!(
+        error["problem"],
+        "the plan without the edit is incomplete, so 1 error finding(s) of the plan with the edit o/r#99->o/r#5 cannot be shown to be there already"
+    );
+    assert_eq!(error["detail"]["compared"], false);
+    assert_eq!(
+        error["detail"]["findings"],
+        json!([{"subject": "o/r#20", "code": "profile.D5", "concerns": "o/r#20"}])
+    );
+}
+
 // An applied write is told from a refusal by the edge_edit line, not by the
 // exit status (docs/topics/output/README.md, "Exit status of an edit").
 
@@ -600,6 +710,25 @@ fn an_applied_edit_exits_2_when_the_plan_already_had_an_error() {
         "{}",
         run.describe()
     );
+}
+
+#[test]
+fn an_applied_edit_whose_output_is_lost_exits_4_with_no_line() {
+    // The one case besides gh.mutation_failed where no edge_edit line does
+    // not mean that nothing was written: nobody reads the standard output.
+    let fixture = Fixture::new(&chain());
+    let (reader, writer) = std::io::pipe().expect("a pipe");
+    drop(reader);
+    let output = fixture
+        .command(&["--add-edge", "o/r#1->o/r#5"])
+        .stdout(writer)
+        .stderr(Stdio::piped())
+        .output()
+        .expect("the binary runs");
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    assert_eq!(fixture.patches(), 1, "the edit was written");
+    assert_eq!(fixture.body("o/r#5"), task("o/r#5", &["o/r#1"]));
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
 }
 
 // The command line.

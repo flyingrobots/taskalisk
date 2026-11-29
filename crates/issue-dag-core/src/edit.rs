@@ -26,6 +26,10 @@ use crate::record::Kind;
 use crate::reference::IssueRef;
 use crate::rewrite::{EdgeEdit, Refusal, Rewrite, rewrite_blocked_by};
 
+mod incomplete_baseline;
+#[cfg(test)]
+mod removal_sweep;
+
 /// The forge write port: the one write an edge edit makes, and the account
 /// it is made as.
 pub trait ForgeWrite {
@@ -78,6 +82,11 @@ pub enum EditRefusal {
     /// The plan with the edit has violations, references outside the
     /// scope or unknown prerequisites that the plan without it lacks (E6a).
     NewFindings(Vec<Finding>),
+    /// The plan without the edit is incomplete, so there is no plan to
+    /// compare with, and these error findings of the plan with the edit are
+    /// not shown to be there already (E6). Whether the edit brings them in
+    /// is not known.
+    Uncompared(Vec<Finding>),
     /// The final reread observed a change (E7).
     Conflict(Conflict),
     /// An observation the checks need is unavailable (E10): the outcome is
@@ -310,26 +319,22 @@ fn validate<F: Forge + ?Sized>(
     edit: &EdgeEdit,
 ) -> Result<(), EditRefusal> {
     let child = &checked.child;
-    let mut seeded = parameters.clone();
-    if !seeded.roots.is_empty()
-        && !seeded
-            .roots
-            .iter()
-            .any(|r| IssueRef::parse(r).as_ref() == Some(child))
-    {
-        seeded.roots.push(child.to_string());
-    }
+    let seeded = seeded(parameters, child);
     let without = Proposed::new(forge, child, None).seeding();
     let with = Proposed::new(forge, child, Some(checked.rewrite.body.clone())).seeding();
-    // E6: only the plan with the edit must be complete. A plan without the
-    // edit that is incomplete has no findings to compare with, so every
-    // error of the plan with the edit counts as new (E6a).
+    // E6: only the plan with the edit must be complete.
     let after = settled(plan(&seeded, &with)?)?;
-    let before = baseline(plan(&seeded, &without)?)?;
-    let known: BTreeSet<(IssueRef, Code, Option<IssueRef>)> =
-        findings(&before).map(identity).collect();
-    let new: Vec<Finding> = findings(&after)
-        .filter(|f| f.severity() == Severity::Error && !known.contains(&identity(f)))
+    let errors = findings(&after).filter(|f| f.severity() == Severity::Error);
+    let known: BTreeSet<(IssueRef, Code, Option<IssueRef>)> = match plan(&seeded, &without)? {
+        Outcome::Rejected(rejection) => return Err(EditRefusal::Rejected(rejection)),
+        Outcome::Incomplete { .. } => {
+            let errors = errors.cloned().collect();
+            return without_a_baseline(parameters, &with, child, edit, errors);
+        }
+        before => findings(&before).map(identity).collect(),
+    };
+    let new: Vec<Finding> = errors
+        .filter(|f| !known.contains(&identity(f)))
         .cloned()
         .collect();
     let mut cyclic: Vec<IssueRef> = new
@@ -354,6 +359,49 @@ fn validate<F: Forge + ?Sized>(
     Ok(())
 }
 
+/// The run's parameters with the child among its roots, when it has roots
+/// (E6): both plans include the child even when the roots do not reach it.
+fn seeded(parameters: &Parameters, child: &IssueRef) -> Parameters {
+    let mut seeded = parameters.clone();
+    if !seeded.roots.is_empty()
+        && !seeded
+            .roots
+            .iter()
+            .any(|r| IssueRef::parse(r).as_ref() == Some(child))
+    {
+        seeded.roots.push(child.to_string());
+    }
+    seeded
+}
+
+/// E6 and E6a when the plan without the edit is incomplete: the plan with
+/// the edit is complete, with the error findings `errors`, and there is no
+/// plan to compare it with. A cycle is refused only when reachability shows
+/// that an add closes it (E6a); a finding refuses only when it is not shown
+/// to be there already ([`incomplete_baseline::not_shown_present`]), and
+/// the refusal then says that it was not compared, not that it is new.
+fn without_a_baseline<F: Forge + ?Sized>(
+    parameters: &Parameters,
+    with: &Proposed<'_, F>,
+    child: &IssueRef,
+    edit: &EdgeEdit,
+    errors: Vec<Finding>,
+) -> Result<(), EditRefusal> {
+    if let EdgeEdit::Add(parent) = edit
+        && closes_cycle(parameters, with, child, parent)?
+    {
+        let mut cyclic = vec![parent.clone(), child.clone()];
+        cyclic.sort();
+        return Err(EditRefusal::Cycle(cyclic));
+    }
+    let unshown = incomplete_baseline::not_shown_present(errors, child, edit);
+    if unshown.is_empty() {
+        Ok(())
+    } else {
+        Err(EditRefusal::Uncompared(unshown))
+    }
+}
+
 /// An outcome that has findings, or why the run has none (E10).
 fn settled(outcome: Outcome) -> Result<Outcome, EditRefusal> {
     match outcome {
@@ -361,15 +409,6 @@ fn settled(outcome: Outcome) -> Result<Outcome, EditRefusal> {
         Outcome::Incomplete { unavailable, cause } => {
             Err(EditRefusal::Incomplete { unavailable, cause })
         }
-        outcome => Ok(outcome),
-    }
-}
-
-/// The outcome of the plan without the edit, which may be incomplete (E6):
-/// a problem already there does not refuse the edit that removes it.
-fn baseline(outcome: Outcome) -> Result<Outcome, EditRefusal> {
-    match outcome {
-        Outcome::Rejected(rejection) => Err(EditRefusal::Rejected(rejection)),
         outcome => Ok(outcome),
     }
 }
@@ -537,7 +576,7 @@ mod tests {
     use crate::reference::IssueRef;
     use crate::rewrite::{EdgeEdit, Refusal};
 
-    fn r(text: &str) -> IssueRef {
+    pub(super) fn r(text: &str) -> IssueRef {
         IssueRef::parse(text).expect("a reference")
     }
 
@@ -548,7 +587,7 @@ mod tests {
         }
     }
 
-    fn task(id: &str, blocked_by: &[&str]) -> String {
+    pub(super) fn task(id: &str, blocked_by: &[&str]) -> String {
         format!(
             "```yaml\n.dag: issue-dag/2\n.id: {id}\n.kind: task\n.type: feature\n.blocked_by: [{}]\n```\n\n## Outcome\n\nText.\n",
             blocked_by.join(", ")
@@ -556,7 +595,7 @@ mod tests {
     }
 
     /// A backlog of `o/r`: each issue open, by the owner, with its body.
-    fn backlog(issues: &[(&str, String)]) -> Observations {
+    pub(super) fn backlog(issues: &[(&str, String)]) -> Observations {
         let mut observations = Observations {
             home_open_issues: Some(Observed::Value(
                 issues
@@ -574,7 +613,7 @@ mod tests {
         observations
     }
 
-    fn put(observations: &mut Observations, id: &str, body: &str, editors: &[&str]) {
+    pub(super) fn put(observations: &mut Observations, id: &str, body: &str, editors: &[&str]) {
         let reference = r(id);
         observations.issues.insert(
             reference.clone(),
@@ -596,7 +635,7 @@ mod tests {
         );
     }
 
-    fn parameters(roots: &[&str]) -> Parameters {
+    pub(super) fn parameters(roots: &[&str]) -> Parameters {
         Parameters {
             home: Repo::parse("o/r").expect("a repository"),
             roots: roots.iter().map(|&s| s.to_owned()).collect(),
@@ -613,16 +652,16 @@ mod tests {
         }
     }
 
-    fn add(parent: &str) -> EdgeEdit {
+    pub(super) fn add(parent: &str) -> EdgeEdit {
         EdgeEdit::Add(r(parent))
     }
 
-    fn remove(parent: &str) -> EdgeEdit {
+    pub(super) fn remove(parent: &str) -> EdgeEdit {
         EdgeEdit::Remove(r(parent))
     }
 
     /// 1 <- 2 <- 3 (2 waits on 1, 3 on 2), and 5 alone.
-    fn chain() -> Observations {
+    pub(super) fn chain() -> Observations {
         backlog(&[
             ("o/r#1", task("o/r#1", &[])),
             ("o/r#2", task("o/r#2", &["o/r#1"])),
@@ -631,7 +670,7 @@ mod tests {
         ])
     }
 
-    fn check(
+    pub(super) fn check(
         observations: &Observations,
         roots: &[&str],
         child: &str,
@@ -791,7 +830,7 @@ mod tests {
 
     /// `chain`, with 5 waiting on each of `missing` and then on 1; no
     /// `missing` issue exists (HTTP 404, in a repository of the scope).
-    fn five_waits_on_missing(missing: &[&str]) -> Observations {
+    pub(super) fn five_waits_on_missing(missing: &[&str]) -> Observations {
         let mut observations = chain();
         let mut blocked_by = missing.to_vec();
         blocked_by.push("o/r#1");

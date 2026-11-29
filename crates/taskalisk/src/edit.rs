@@ -18,8 +18,8 @@
 //! the checks can make the graph invalid; the next plan reports it.
 
 use issue_dag_core::{
-    Checked, Conflict, EdgeEdit, EditRefusal, ForgeWrite, IssueRef, NotFound, Observed, Parameters,
-    Proposed, Refusal, check_edit, plan, recheck, writer_admitted,
+    Checked, Conflict, EdgeEdit, EditRefusal, Finding, ForgeWrite, IssueRef, NotFound, Observed,
+    Parameters, Proposed, Refusal, check_edit, plan, recheck, writer_admitted,
 };
 use issue_dag_gh::{GhForge, WriteFailure, repository_of};
 use serde_json::{Value, json};
@@ -374,11 +374,19 @@ fn refuse(run: &mut Run<'_>, request: &Request, refusal: &EditRefusal) {
                 findings.len()
             ),
             "fix the issues the findings name first, then edit again",
-            json!({"findings": findings.iter().map(|f| json!({
-                "subject": f.subject.to_string(),
-                "code": f.code().as_str(),
-                "concerns": f.concerns.as_ref().map(ToString::to_string),
-            })).collect::<Vec<_>>()}),
+            json!({"findings": named(findings)}),
+        ),
+        // Not `would bring`: whether the edit brings them in is not known.
+        EditRefusal::Uncompared(findings) => request.refuse(
+            run,
+            "edge.graph_invalid",
+            &format!(
+                "the plan without the edit is incomplete, so {} error finding(s) of the plan with the edit {}->{child} cannot be shown to be there already",
+                findings.len(),
+                request.parent
+            ),
+            "fix the issues the findings name first, then edit again; nothing was written",
+            json!({"findings": named(findings), "compared": false}),
         ),
         EditRefusal::Conflict(conflict) => {
             let (what, why) = match conflict {
@@ -407,6 +415,20 @@ fn refuse(run: &mut Run<'_>, request: &Request, refusal: &EditRefusal) {
         ),
         EditRefusal::Rejected(rejection) => cli::reject(run, rejection),
     }
+}
+
+/// Each finding as an edit's refusal names it: by its identity (E6a).
+fn named(findings: &[Finding]) -> Vec<Value> {
+    findings
+        .iter()
+        .map(|f| {
+            json!({
+                "subject": f.subject.to_string(),
+                "code": f.code().as_str(),
+                "concerns": f.concerns.as_ref().map(ToString::to_string),
+            })
+        })
+        .collect()
 }
 
 /// An incomplete edit (E10): an observation it needs is unavailable, with
