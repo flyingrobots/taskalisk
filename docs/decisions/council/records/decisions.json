@@ -1,0 +1,159 @@
+{
+  "date": "2026-11-28",
+  "timezone": "America/Los_Angeles",
+  "decider": "Lead assistant under supplied delegation",
+  "authority": "James requested that the supplied ledger be filled and the decisions made. The supplied ledger, section 3, delegates its eight noncritical choices to the author after counsel, subject to owner override. These rulings are by the lead assistant exercising that delegation; they are not invented quotations or personal approvals by James.",
+  "reviewed_proposal_sha256": "20ad1129b53608b3580992ffb684d11c34f472b2679040889630b55726d2d76c",
+  "decisions": [
+    {
+      "id": "0008",
+      "request": 5,
+      "section": 7,
+      "option": "A",
+      "filename": "0008-build-the-approved-source-revision.md",
+      "title": "Build the approved source revision in CI",
+      "conclusion": "APPROVE A: build the approved immutable Rust revision with locked dependencies and a controlled cache",
+      "reason": "This follows ADR 0001's source-build policy and Python freeze. A release pipeline is not a prerequisite to this feature. The approved source identity must actually identify the executable used by the publisher.",
+      "alternatives": "Waiting for release binaries adds a dependency that does not currently supply the feature. Extending Python violates the accepted freeze. A moving branch or tag does not identify an immutable execution revision. Committing a binary to each consumer creates an artifact-distribution obligation without the corresponding provenance process.",
+      "actions": [
+        "A-02"
+      ],
+      "revisit": "Reconsider when a verified release distribution path exists or measured build cost materially impedes adoption.",
+      "remarks": "Record the actual build identity and executable digest; a cache key is not provenance and a source pin is not binary reproducibility.",
+      "artifact_path": "docs/decisions/0008-build-the-approved-source-revision.md",
+      "outcome": "APPROVE"
+    },
+    {
+      "id": "0009",
+      "request": 6,
+      "section": 8,
+      "option": "A",
+      "filename": "0009-native-milestones-are-observational.md",
+      "title": "Treat native milestones as observational metadata in v1",
+      "conclusion": "APPROVE A: no native-milestone writes or mismatch diagnostics in v1",
+      "reason": "Without a defined correspondence, a mismatch assertion has no defensible expected value. Observed native metadata may be shown, but cannot alter membership, planning, readiness or progress totals.",
+      "alternatives": "Mapping before v1 is a separate design cost without a demonstrated consumer need. Mirroring adds a second mutable store and an authority question. Titles and unrelated numeric identifiers are not a correspondence contract.",
+      "actions": [
+        "A-07"
+      ],
+      "revisit": "A concrete consumer requests reconciliation of identified containers and native milestones; open a new proposal defining stable identities, cardinality, lifecycle and authority.",
+      "remarks": "This adopts a present v1 scope. It does not create a separately deferred mapping project or promise future work.",
+      "artifact_path": "docs/decisions/0009-native-milestones-are-observational.md",
+      "outcome": "APPROVE"
+    },
+    {
+      "id": "0010",
+      "request": 7,
+      "section": 9,
+      "option": "A",
+      "filename": "0010-a-table-board-with-a-dependency-graph.md",
+      "title": "Use a table board and retain the dependency graph",
+      "conclusion": "APPROVE A: Markdown board table; retain the status-colored Mermaid dependency graph",
+      "reason": "The table presents the status partition with a small implementation surface; the graph still explains dependencies. Both consume the same compiler basis and profile.",
+      "alternatives": "A kanban-only board depends on destination rendering that was not verified in this exercise. Shipping both board forms duplicates output and validation work before a need is established. An image is not the specified deterministic text-rendering path.",
+      "actions": [
+        "A-06"
+      ],
+      "revisit": "A concrete request for kanban is accompanied by a representative live render, readable large-board behavior and a versioned view proposal.",
+      "remarks": "Budget the generated comment, preserve deterministic ordering and escaping, and validate the retained graph separately.",
+      "artifact_path": "docs/decisions/0010-a-table-board-with-a-dependency-graph.md",
+      "outcome": "APPROVE"
+    },
+    {
+      "id": "0011",
+      "request": 8,
+      "section": 10,
+      "option": "A",
+      "filename": "0011-review-the-revised-candidate-before-merging.md",
+      "title": "Use applicable review evidence before merging",
+      "conclusion": "APPROVE A as procedure: recover PR 147 evidence; revise PR 148 before focused review",
+      "reason": "Review must describe the candidate that would merge. PR 147 is independent of the view redesign; PR 148 should receive its focused review after its contradictory proposed text is revised.",
+      "alternatives": "A final review of PR 148's superseded body publisher would not cover the revised design. A narrower merge standard would bypass the repository gate. Copying an unrecovered READY label would invent evidence. Closing and replacing PR 148 would discard useful review history.",
+      "actions": [
+        "A-10",
+        "A-11"
+      ],
+      "revisit": "A candidate commit changes or previously applicable review evidence is invalidated; refresh only the affected review scope and current merge gates.",
+      "remarks": "Procedure adopted, not a READY verdict, merge permission or completed merge. Preserve the repository's actual three-part gate.",
+      "artifact_path": "docs/decisions/0011-review-the-revised-candidate-before-merging.md",
+      "outcome": "APPROVE"
+    },
+    {
+      "id": "0012",
+      "request": 11,
+      "section": 13,
+      "option": "A",
+      "filename": "0012-keep-gates-acceptance-and-view-scope-narrow.md",
+      "title": "Keep gates, acceptance and view scope narrow",
+      "conclusion": "APPROVE A: existing task types, human container acceptance, home-repository view membership and writes",
+      "reason": "The three independent refusals keep v1 within the existing type and authority contracts. The local publishing scope does not remove the compiler's existing external-prerequisite observation capability.",
+      "alternatives": "A new gate member in a closed type set needs a format decision. Automatic closure would equate task completion with acceptance of the milestone outcome. Cross-repository membership or publication needs a separate observation/identity/authority design. The latter two are not inherently format changes.",
+      "actions": [
+        "A-07",
+        "A-08"
+      ],
+      "revisit": "Open a separate proposal for the specific capability needed; do not reopen all three policies as an inseparable bundle.",
+      "remarks": "0012a: no new gate type. 0012b: no automatic container closure. 0012c: local view membership/publication; preserve external prerequisite edges.",
+      "artifact_path": "docs/decisions/0012-keep-gates-acceptance-and-view-scope-narrow.md",
+      "outcome": "APPROVE"
+    },
+    {
+      "id": "0013",
+      "request": 12,
+      "section": 14,
+      "option": "A",
+      "filename": "0013-define-the-root-failure-scope-and-board-partition.md",
+      "title": "Define the root, failure scope and board partition",
+      "conclusion": "APPROVE clarified A: migrate the root, fail globally on semantic/authority errors, isolate presentation failures, classify every member once",
+      "reason": "The strict hierarchy and complete compiler basis support reliable totals. A malformed comment does not invalidate valid peer data. The supplied predicate table needs explicit terminal-state guards and a complete member domain.",
+      "alternatives": "Treating the flat School root as valid would introduce a second undocumented root shape. Per-view semantic validity was not specified, so incomplete compilation still stops the whole run. Freezing all peers for a bad comment sacrifices availability without changing their valid inputs. Duplicate board columns break the partition. A global Unassigned row has no complete discovery universe in this v1 contract.",
+      "actions": [
+        "A-05",
+        "A-06",
+        "A-09",
+        "A-12"
+      ],
+      "revisit": "Measured refresh disruption and a concrete per-view validity design can motivate a successor failure-scope proposal; a defined complete task discovery scope can support a separate Unassigned report.",
+      "remarks": "0013a: strict migration and no pre-migration Unassigned promise. 0013b: explicit failure matrix. 0013c: complete first-match predicates and count arithmetic.",
+      "artifact_path": "docs/decisions/0013-define-the-root-failure-scope-and-board-partition.md",
+      "outcome": "APPROVE"
+    },
+    {
+      "id": "agents 0001 (provisional)",
+      "request": 9,
+      "section": 11,
+      "option": "C",
+      "filename": "agents-0001-installed-skill-tracking.md",
+      "title": "Track canonical skill sources and exact installation records",
+      "conclusion": "APPROVE C: install records for repository-backed skills; tracked canonical source for local-only skills",
+      "reason": "Source and installation are different responsibilities. The hybrid rule retains authoritative local-only content without duplicating every repository-backed installation's history.",
+      "alternatives": "Tracking every installed body improves offline availability but duplicates source history and upgrade diffs. Record-only tracking for all skills loses local-only source. Tracking nothing loses identity and recoverability. A single archive is less reviewable. A deliberate mirror remains possible if availability demands it.",
+      "actions": [
+        "A-13",
+        "A-14"
+      ],
+      "revisit": "A documented offline-retention requirement or new installation transform changes the actual identity/recovery requirements.",
+      "remarks": "A lock is not a backup. Refuse dirty destructive changes until durable preservation is verified; stage replacement before activation.",
+      "artifact_path": "related/agents-0001-installed-skill-tracking.md",
+      "outcome": "APPROVE"
+    },
+    {
+      "id": "skill-revise-from-feedback 0001 (provisional)",
+      "request": 10,
+      "section": 12,
+      "option": "A",
+      "filename": "skill-revise-from-feedback-0001-private-until-deliberate-publication.md",
+      "title": "Retain private visibility until deliberate publication",
+      "conclusion": "APPROVE A: retain the private policy; share only after preparation and an explicit owner choice",
+      "reason": "Interest from a second user neither supplies publication consent nor establishes that the skill's assumptions are documented. Private is a complete present policy.",
+      "alternatives": "Publishing now has an audience benefit but readiness and disclosure intent are not established by this packet. A second-user trigger tests the wrong property. A sanitized parallel copy could drift; a different name does not solve undocumented assumptions.",
+      "actions": [
+        "A-15"
+      ],
+      "revisit": "The owner requests sharing; inspect the actual content, dependencies, examples and intended audience before preparing a concrete publication action.",
+      "remarks": "No automatic trigger, scheduled visibility change, verified remote setting, or public-readiness attestation is implied.",
+      "artifact_path": "related/skill-revise-from-feedback-0001-private-until-deliberate-publication.md",
+      "outcome": "APPROVE"
+    }
+  ]
+}
