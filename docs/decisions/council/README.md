@@ -18,7 +18,7 @@ _Table 1. The imported packet. Verbatim files keep the relative links of the pac
 
 ## What the import changed
 
-The import itself changed only the layout, and four differences from the packet follow from that. Later commits then added the owner's ratification to the records in `related/` and to the documents one directory up.
+The import itself changed only the layout, and four differences from the packet follow from that. Later commits then added the owner's ratification to the records in `related/`, and ratification, done actions and corrections to the documents one directory up.
 
 1. **Links.** The ledger, the request, the adopted contract, ADRs 0008 to 0013 and the two records in `related/` had their relative links rewritten for this layout. Their digests therefore differ from `records/content-manifest.json`.
 2. **Sources.** The packet's `source/` directory and `source-packet.txt` were left out. They were compared byte for byte with this repository at commit `9522dbd` and are identical to it, so the commit is the source.

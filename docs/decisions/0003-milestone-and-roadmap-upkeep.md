@@ -13,7 +13,7 @@ The school views came from a prototype for #68, which colours the DAG by status.
 
 - `--emit-roadmap` prints a ROADMAP block with its own marker, `BEGIN GENERATED ISSUE DAG`, and a person pastes it. The Python compiler is frozen by [0001](0001-rust-issue-dag-contract.md).
 - The `edit` command rewrites a child's whole body to change one `.blocked_by` line. Its restore-on-failure path is for a failed run, not for a concurrent human edit.
-- The node schema has a field for the title of GitHub's native milestone. It is null in a plan compiled from GitHub, and nothing uses it.
+- GitHub's native milestone is read in one place: the frozen Python compiler's inventory command reads its title. The node schema has a `milestone` field, but it is carried from a `--verify-dag` spec and is null in a plan compiled from GitHub.
 - The `doctor` command is planned (#42, #49, #50, #52, #53) and is not built. The Parley doctor checks the output protocol and is a different tool.
 
 Facts checked for this revision:
@@ -91,7 +91,7 @@ Facts checked for this revision:
 
 21. **Views do not affect planning.** `plan`, the frontier, the ranking and the batch never read a generated comment. A container never blocks, so an unfinished milestone blocks nothing. The acceptance test edits a generated comment and checks that the planning result is unchanged.
 
-22. **The doctor and the sync job share validators.** Record, version, topology, identity, completeness and budget checks run in the sync job immediately. The doctor reuses them and adds the rules in [views.md](../views.md#doctor-rules). `taskalisk view sync --check` previews the rendered diffs and exits non-zero on drift, so a renderer change can be reviewed before it reaches a comment.
+22. **The doctor and the sync job share validators.** Record, version, topology, identity, completeness and budget checks run in the sync job immediately. The doctor reuses them and adds the rules in [views.md](../views.md#doctor-rules). `taskalisk view sync --check` previews the rendered diffs and exits non-zero when any comment would change or be refused, so a renderer change can be reviewed before it reaches a comment.
 
 23. **The renderer lives in the Rust binary.** The Rust binary has no renderer yet: it refuses `--emit-mermaid` and `--emit-roadmap`, which only the frozen Python compiler implements. The view renderers are new work in the Rust crate. That work does not wait for the cutover (#32), and the Python gets no new features.
 

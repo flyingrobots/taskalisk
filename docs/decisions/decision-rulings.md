@@ -1,6 +1,6 @@
 # Taskalisk: adopted decision rulings and implementation requirements
 
-Status: ratified by the owner on 2026-11-28, after this record was written; the text below is kept as the outside assistant wrote it. The eight design rulings below were recorded on 2026-11-28 in America/Los_Angeles by the lead assistant under the delegation described in section 1, after independent counsel on the original and revised packets. These are complete choices with implementation and integration actions still open. The four prior owner rulings remain intact. No repository mutation, message, merge, enrollment, migration or visibility change was performed in this exercise.
+Status: ratified by the owner on 2026-11-28, after this record was written. The text below is the outside assistant's, except three passages edited after the import: relative links throughout, the location of the evidence in section 1, and the second sentence of section 5, which now describes what ratification changed. The eight design rulings below were recorded on 2026-11-28 in America/Los_Angeles by the lead assistant under the delegation described in section 1, after independent counsel on the original and revised packets. These are complete choices with implementation and integration actions still open. The four prior owner rulings remain intact. No repository mutation, message, merge, enrollment, migration or visibility change was performed in this exercise.
 
 ## 1. Evidence and authority
 

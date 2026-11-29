@@ -159,7 +159,7 @@ The writer has two phases. Preflight decides what the run may write and can refu
 1. Compile once. Every view in the run is rendered from this one observation set.
 2. Check the basis and the hierarchy. A failure here is global (see *Failures*).
 3. Check every enrolled target's identity. A failure here is global.
-4. Read each target comment and its record. A comment that is malformed, uses an unknown protocol, carries a renderer newer than the binary's, or is over budget after degradation is refused as a whole. The writer never downgrades, migrates, recreates or rebinds it. This refusal is local.
+4. Read each target comment and its record. A comment whose record or sections cannot be parsed, that uses an unknown protocol, carries a renderer newer than the binary's, or is over budget after degradation is refused as a whole. The writer never downgrades, migrates, recreates or rebinds it. This refusal is local.
 5. Classify every remaining target, comparing the stored `renderer` and `profile` before the digest:
 
    | Renderer or profile | Inputs | Result |
@@ -171,7 +171,7 @@ The writer has two phases. Preflight decides what the run may write and can refu
    | Unchanged | Unchanged, but the rendered text differs from the stored text | Refuse; the run writes nothing |
 
    A version change needs the explicit run whether or not the inputs changed too, so an input change cannot carry a renderer upgrade through ([0007](decisions/0007-the-bulk-write-guard-classifies-changes.md), amended). The last row does not say why the bytes differ: a human edit, another workflow, corruption and nondeterminism all look the same.
-6. Check drift. A comment whose record parses, and whose bytes do not match its own `text` hash, was altered after the writer last wrote it. Ordinary publishing stops: the run writes nothing. The explicit reviewed run is for version changes only ([0007](decisions/0007-the-bulk-write-guard-classifies-changes.md)); it does not clear drift or the last row of the table above. How either is cleared is an open item.
+6. Check drift. A comment whose record parses, and whose bytes do not match its own `text` hash, was altered after the writer last wrote it. Ordinary publishing stops: the run writes nothing. The explicit reviewed run is for version changes only ([0007](decisions/0007-the-bulk-write-guard-classifies-changes.md)); it does not clear drift or the last row of the table above. How either is cleared is an open item. So is the scope of this step: an edit that breaks a section is both unparseable under step 4, which is local, and drift under this step, which stops the run.
 7. Apply the backstop. Count the comments the run would write, not their sections. If the count exceeds the configured bound, the run writes nothing. The bound is set from a dated inventory of the enrolled targets, not chosen in advance. A locally refused target is never removed from the count to bring a run under the bound.
 
 A refusal in steps 2, 3, 5, 6 or 7 means zero writes for the run.
@@ -282,7 +282,7 @@ Each witness is a test or a recorded live check, named when it is implemented. N
 - Wrong repository, wrong parent, wrong comment ID and wrong author are each refused, and so are an ambiguous enrolment and a deleted target. None is rebound.
 - A run of the publisher leaves every issue body and every human-authored comment byte for byte unchanged.
 - The four combinations of version change and input change behave as the preflight table says.
-- A comment edited by hand, with its record still intact, stops ordinary publishing.
+- A comment edited by hand is never overwritten by an ordinary run. Whether the run's other comments still publish waits on the open item about precedence.
 - One comment whose record cannot be parsed is refused while two valid peers publish, and the run is unsuccessful.
 - A topology error, a missing required prerequisite, an identity failure and a guard refusal each produce zero writes.
 - The first target is written and the second request fails or is lost: the run reports both, and the unknown outcome is observed before any retry.
@@ -298,7 +298,8 @@ The regeneration exemption goes into `AGENTS.md` only after the boundary witness
 Two points are not settled by any decision, and the implementation must not guess them:
 
 - **Clearing drift and divergence.** A drifted comment, or one whose text differs with every identity unchanged, stops the run. No decision says what clears it: a person deleting the comment and enrolling again, a separate approved operation, or something else. Until one is decided, one such comment stops every view.
-- **Precedence when an edit breaks the record.** A comment whose record cannot be parsed is refused alone. A comment whose record parses but whose text was edited stops the run. An edit that damages the record therefore gets the milder result. Whether that is acceptable, and whether drift evidence must be held outside the comment, is undecided.
+- **Precedence between an unparseable comment and drift.** The [decision rulings](decisions/decision-rulings.md) (section 3) refuse a comment with malformed sections alone, and let its peers publish. The `text` hash on this page treats any edited byte as drift, which stops the run. Three cases therefore have two answers: an edit that breaks the record, an edit that breaks a section and leaves the record intact, and an edit that leaves both parseable. As written, the first gets the milder result. Which result each case gets is undecided.
+- **Where drift evidence is held.** The rulings (section 5) say a self-reported digest alone is not enough for the guard. The `text` hash is self-reported. Whether the writer must keep prior-content evidence outside the comment, and where, is undecided.
 
 The rest are checks and details:
 

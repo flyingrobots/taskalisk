@@ -11,7 +11,7 @@ The prior request is preserved in [its original form](https://github.com/flyingr
 | [0008](0008-build-the-approved-source-revision.md) | APPROVE A: build the approved immutable Rust revision with locked dependencies and a controlled cache | A-02 |
 | [0009](0009-native-milestones-are-observational.md) | APPROVE A: no native-milestone writes or mismatch diagnostics in v1 | A-07 |
 | [0010](0010-a-table-board-with-a-dependency-graph.md) | APPROVE A: Markdown board table; retain the status-colored Mermaid dependency graph | A-06 |
-| [0011](0011-review-the-revised-candidate-before-merging.md) | APPROVE A as procedure: recover PR 147 evidence; revise PR 148 before focused review | A-10, A-11 |
+| [0011](0011-review-the-revised-candidate-before-merging.md) | APPROVE A as procedure: recover PR 147 evidence; revise PR 148 before focused review | A-11 (A-10 is done) |
 | [0012](0012-keep-gates-acceptance-and-view-scope-narrow.md) | APPROVE A: existing task types, human container acceptance, home-repository view membership and writes | A-07, A-08 |
 | [0013](0013-define-the-root-failure-scope-and-board-partition.md) | APPROVE clarified A: migrate the root, fail globally on semantic/authority errors, isolate presentation failures, classify every member once | A-05, A-06, A-09, A-12 |
 | [agents 0001 (provisional)](council/related/agents-0001-installed-skill-tracking.md) | APPROVE C: install records for repository-backed skills; tracked canonical source for local-only skills | A-13, A-14 |
