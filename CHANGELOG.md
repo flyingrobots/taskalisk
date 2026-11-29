@@ -35,7 +35,15 @@ schema version under `Unreleased` is a draft and may change in place.
   reference to an issue that does not exist; the first draft also refused when the plan without
   the edit was incomplete. The skill and the output contract now say that a run can write the
   edit and still exit 2 when the backlog already had an error, and that the `edge_edit` line with
-  `changed: true`, not the exit status, shows that the body was written.
+  `changed: true`, not the exit status, shows that the body was written. After the second review:
+  when the plan without the edit is incomplete, another error already in the backlog no longer
+  refuses the removal, and a removal is never refused as `edge.cycle` (E6, E6a). The binary works
+  out which errors of the plan with the edit are already there
+  (`crates/issue-dag-core/src/edit/incomplete_baseline.rs`). An error it cannot show to be there,
+  in practice the finding that a transferred `--root` receives about itself, is
+  refused as `edge.graph_invalid` with `detail.compared: false`, a new variant
+  `EditRefusal::Uncompared`. An applied edit whose stdout is lost exits 4 with no `edge_edit`
+  line; the skill and the output contract now name that exception.
 
 - **Trust findings** (flyingrobots/taskalisk#46). The admission policy now returns why it does not
   trust an actor alongside the decision: the login as recorded and the rule that decided

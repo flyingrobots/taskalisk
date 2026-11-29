@@ -148,7 +148,7 @@ a `frontmatter.violation` (the plan is not `ok`), and its line carries null; the
 | `root.out_of_scope` | a `--root` outside the trusted scope | false |
 | `edge.out_of_scope`, `edge.child_not_issue`, `edge.child_untrusted`, `edge.child_frontmatter_missing`, `edge.child_frontmatter_invalid`, `edge.rewrite_impossible` | an edit refused before any write | false |
 | `edge.rollback_failed` | an added edge could not be removed after the run failed (Python only: the Rust binary never restores) | true |
-| `edge.cycle`, `edge.graph_invalid` | Rust binary only: the plan with the edit, compiled in memory before any write, has a cycle, or a violation, out-of-scope reference or unknown prerequisite, that the plan without it lacks (edge-edit rules E6, E6a) | false |
+| `edge.cycle`, `edge.graph_invalid` | Rust binary only: the plan with the edit, compiled in memory before any write, has a cycle, or a violation, out-of-scope reference or unknown prerequisite, that the plan without it lacks (edge-edit rules E6, E6a). `edge.graph_invalid` with `detail.compared: false` means the plan without the edit is incomplete and `detail.findings` could not be shown to be there already; it does not say that the edit brings them | false |
 | `edge.writer_untrusted` | Rust binary only: the account `gh` writes as (`gh api user`) is not admitted in the child's repository under the trust policy (E7) | false |
 | `edge.conflict` | Rust binary only: the final reread of the child, just before the write, observed a changed address, body or editor admission (E7); `detail.conflict` is `address`, `body` or `trust`, `detail.child` names the issue; nothing was written | false |
 | `frontmatter.invalid` | an issue in the closure has invalid frontmatter | false |
@@ -427,8 +427,17 @@ It differs from the Python in these ways, each tested in `crates/taskalisk/tests
   admission; then one `PATCH`. A failed lookup at any step is reported before any write (phase
   `edge_edit`). A no-op writes nothing and asks for no writer. Removing a reference outside the
   scope is allowed, and that parent is never read. Only the plan with the edit must be complete
-  (E6): removing a reference to an issue that does not exist is allowed, though the plan without
-  the edit is incomplete. A failed `PATCH` is `gh.mutation_failed` with
+  (E6): removing a reference to an issue that does not exist is allowed when the plan with the
+  edit is complete, though the plan without the edit is incomplete. An incomplete plan has no
+  findings to compare with, so the binary works out which errors are already there. A removal
+  is never refused for a cycle (E6a). An error on another issue, or one of the child about
+  another reference, is already there and does not refuse the removal. Three kinds of error are
+  not shown to be already there: one on the removed parent or about it, one in the child's own
+  document, and the finding that a transferred `--root` receives about itself when no issue in
+  the plan names it (`profile.D5`). Of these, only the last is known to occur. The edit is then refused as `edge.graph_invalid`
+  with `detail.compared: false`; the problem says that the findings could not be compared, not
+  that the edit brings them. An add through an incomplete plan is refused as incomplete,
+  because the plan with the edit is incomplete too. A failed `PATCH` is `gh.mutation_failed` with
   `detail.write_outcome: unknown`: never retried, never undone. `edge_edit` has no `rolled_back`.
   The plan that follows is the run's plan over the validated proposal, not a new read of GitHub.
   **The check is optimistic** (E8): GitHub documents no conditional update of an issue, so an
@@ -441,11 +450,14 @@ It differs from the Python in these ways, each tested in `crates/taskalisk/tests
 - **An applied edit can exit 2.** Exit status alone does not tell an applied write from a
   refusal. The plan follows the write. When the backlog already had an error that the edit did
   not introduce (E6 allows such an edit), such as `graph.cycle` or `frontmatter.invalid`, the run
-  writes the body, prints `edge_edit`, reports that error and exits 2. The error line does not
+  writes the body, prints `edge_edit`, reports that error and exits 2. The one exception is the
+  refusal with `detail.compared: false` described under the edge edit above. The error line does not
   mention the write. The `edge_edit` line on stdout is the signal. With `changed: true` the body
   was written. With `changed: false` the edit was a no-op and nothing was written. With no
-  `edge_edit` line the edit was refused and nothing was written, except for `gh.mutation_failed`,
-  where the outcome is unknown. Running the same edit again after an applied write is a no-op.
+  `edge_edit` line the edit was refused and nothing was written, with two exceptions. One is
+  `gh.mutation_failed`, where the outcome is unknown. The other is exit 4, where the output was
+  lost: the run does not stop before the `PATCH` when nothing reads its stdout, so the body may
+  have been written with no line and no error. After exit 4, read the issue. Running the same edit again after an applied write is a no-op.
 
 ## Conformance
 
