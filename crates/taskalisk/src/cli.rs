@@ -12,7 +12,8 @@
 //! `plan`, as in 1.x), `edit`'s `--add-edge`, `--remove-edge` and `--reason`,
 //! and the writer's `--human` and `--help`. Every other
 //! flag of the Python's, and every other command, is refused before the run
-//! starts (exit 3), never ignored.
+//! starts (exit 3), never ignored. The binary's own `doctor` command, named
+//! first, is handed to its own module (flyingrobots/taskalisk#49).
 //!
 //! Its own flags capture and replay a plan's observations
 //! (flyingrobots/taskalisk#59, its `replay` module): `--capture-bundle`
@@ -55,7 +56,7 @@ const RETENTION: usize = 50;
 /// The declared input of a plan: the issues discovery observed.
 const OBSERVATIONS_INPUT: &str = "github:issues";
 /// Every token variable `gh help environment` names.
-const SECRETS: [&str; 4] = [
+pub(crate) const SECRETS: [&str; 4] = [
     "GH_TOKEN",
     "GITHUB_TOKEN",
     "GH_ENTERPRISE_TOKEN",
@@ -169,6 +170,9 @@ struct WriterFlags {
 pub(crate) struct Arguments {
     /// `plan` or `edit`.
     command: &'static str,
+    /// No command was named or inferred, which only `--help` allows: the
+    /// help lists every command.
+    unnamed: bool,
     /// The argument vector with the command first, as the receipt shows it.
     argv: Vec<String>,
     inferred: bool,
@@ -267,6 +271,7 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
     let (name, rest, inferred) = command(raw);
     let mut parsed = Arguments {
         inferred,
+        unnamed: name.is_none(),
         ..Arguments::default()
     };
     parsed.command = match name.as_deref() {
@@ -454,6 +459,9 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
         let failure = usage("an argument is not UTF-8");
         return parley::startup_failed(TOOL, VERSION, &failure, human_asked, &secrets, stderr);
     }
+    if raw.first().is_some_and(|c| c == "doctor") {
+        return crate::doctor::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
+    }
     let arguments = match parse(&raw) {
         Ok(arguments) => arguments,
         Err(failure) => {
@@ -507,30 +515,44 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
     };
     if arguments.writer.help {
         help(&mut run, arguments.command);
+        if arguments.unnamed {
+            crate::doctor::list(&mut run);
+        }
     } else {
-        if arguments.inferred {
-            run.step(
-                &format!("command {} inferred from the 1.x mode flags", arguments.command),
-                "no command was named; --add-edge or --remove-edge means edit, --from-github plan, --verify-dag verify, none of them inventory",
-                None,
-            );
-        }
-        match recorded {
-            Some((source, file)) => replay::replay(&mut run, source, &file),
-            None if arguments.offline() => run.error(
-                "plan.reads_disabled",
-                "--offline disables the gh and git reads, and no recorded source was given",
-                Some("add --from-bundle FILE or --from-record FILE, or drop --offline to read GitHub"),
-                Some(false),
-                Some(json!({"phase": "discovery"})),
-            ),
-            None => match &arguments.edge {
-                Some(request) => edit::edit_live(&mut run, &arguments, request, &repo_dir),
-                None => plan_live(&mut run, &arguments, &repo_dir),
-            },
-        }
+        execute(&mut run, &arguments, recorded, &repo_dir);
     }
     run.end()
+}
+
+/// The command of a started run that is not `--help`: a replay of the
+/// recorded source, or a live `edit` or `plan`.
+fn execute(
+    run: &mut Run<'_>,
+    arguments: &Arguments,
+    recorded: Option<(Source, PathBuf)>,
+    repo_dir: &Path,
+) {
+    if arguments.inferred {
+        run.step(
+            &format!("command {} inferred from the 1.x mode flags", arguments.command),
+            "no command was named; --add-edge or --remove-edge means edit, --from-github plan, --verify-dag verify, none of them inventory",
+            None,
+        );
+    }
+    match recorded {
+        Some((source, file)) => replay::replay(run, source, &file),
+        None if arguments.offline() => run.error(
+            "plan.reads_disabled",
+            "--offline disables the gh and git reads, and no recorded source was given",
+            Some("add --from-bundle FILE or --from-record FILE, or drop --offline to read GitHub"),
+            Some(false),
+            Some(json!({"phase": "discovery"})),
+        ),
+        None => match &arguments.edge {
+            Some(request) => edit::edit_live(run, arguments, request, repo_dir),
+            None => plan_live(run, arguments, repo_dir),
+        },
+    }
 }
 
 /// What the run reads and writes: a live plan reads GitHub and git, and
@@ -604,7 +626,7 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
 }
 
 /// `path` relative to `base`, both resolved, as `os.path.relpath` writes it.
-fn relative(path: &Path, base: &Path) -> String {
+pub(crate) fn relative(path: &Path, base: &Path) -> String {
     let resolve = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_owned());
     let (path, base) = (resolve(path), resolve(base));
     let to: Vec<Component<'_>> = path.components().collect();
@@ -665,7 +687,7 @@ fn help(run: &mut Run<'_>, command: &str) {
 }
 
 /// The version a schema document pins in `_schema`.
-fn schema_version(text: &str) -> String {
+pub(crate) fn schema_version(text: &str) -> String {
     serde_json::from_str::<Value>(text)
         .ok()
         .and_then(|doc| {

@@ -11,6 +11,7 @@
 //! (flyingrobots/taskalisk#1).
 
 pub mod cli;
+mod doctor;
 mod edit;
 mod human;
 pub mod parley;
