@@ -403,6 +403,9 @@ fn hostile_titles_stay_inside_their_labels() {
             let title = label.split_once(": ").map_or("", |(_, t)| t);
             assert!(title.chars().count() <= 48, "{label}");
         }
+        // The fixture's entity code reaches its label whole, not cut before
+        // its `;` by the title limit. A label keeps it as written.
+        assert!(diagram.contains(": T4 #quot; "), "{diagram}");
         for directive in ["%%{", "<script", "-->  N_evil", ":::open --> N_evil"] {
             assert!(!diagram.contains(directive), "{directive} in:\n{diagram}");
         }

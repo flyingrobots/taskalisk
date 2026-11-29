@@ -92,7 +92,8 @@ def _titled_forge(title: Any) -> type:
 # HTML, Mermaid syntax (a closing quote and bracket, an edge, a class, `end`, an init directive, an
 # entity code), Markdown (a pipe, a link, a mention, a character reference, backticks), line breaks,
 # an escape sequence, NUL, bidirectional controls and a title far past the label limit. Its fixture
-# is `<case>--titles` too.
+# is `<case>--titles` too. A label keeps 45 characters of a long title, so the entity code comes
+# first in its title: cut before its `;` it would be no entity code.
 TITLED_VIEWS = "golden-plan-rich--every-status"
 # By issue number: the variant's open nodes are #1 to #6 and #110 (two repositories hold a #110).
 VIEW_TITLES = {
@@ -100,7 +101,7 @@ VIEW_TITLES = {
     1: '"]:::open --> N_evil["pwned"] %% comment',
     2: '%%{init: {"theme":"dark"}}%% {braces}',
     3: "end\nsubgraph X\nclick N_x call alert(1)\r\nclassDef open fill:#f00",
-    4: "[link](https://evil.example) | a & b #quot; &#64; @someone `code` www.example.com",
+    4: "#quot; [link](https://evil.example) | a & b &#64; @someone `code` www.example.com",
     5: "‮evil⁦ bidi \x1b[31m red \x00 nul   sep \x85 nel \x1c fs",
     6: "A very long title " + "that goes on and on " * 12 + "and ends here",
 }
