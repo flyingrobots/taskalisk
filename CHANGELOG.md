@@ -17,14 +17,23 @@ schema version under `Unreleased` is a draft and may change in place.
   review, with fills that read on GitHub's light and dark themes. The binary's `--emit-roadmap`
   and `--emit-mermaid`, refused until now, write one `taskalisk.rendering` line after the other
   results for a plan that is `ok`, live or replayed; `--emit-mermaid` writes the coloured
-  diagram, with the legend in the line's new optional `legend` field (the schema stays at
-  1.0.0, a draft). `edit` refuses both flags (exit 3): a view belongs to `plan`. The block and
+  diagram, with the legend in the line's new optional `legend` field. The binary writes the
+  line at a new schema version, `taskalisk.rendering` 1.1.0
+  (`skills/taskalisk/schemas/binary/taskalisk.rendering.schema.json`): `legend` is new, and
+  `format: "mermaid"` now means the coloured diagram. The 1.0.0 schema that release 2.0.0
+  shipped, which the Python still writes, is unchanged, and `tests/test_binary_schemas.py`
+  now holds the digest of each schema that release named (decision 0002: a change after the
+  first release is a new version, never an edit in place). `edit` refuses both flags (exit
+  3): a view belongs to `plan`, and `edit --help` does not list the message. The block and
   the plain flowchart match the Python byte for byte on all 144 captured fixtures whose plan is
   `ok` (`tests/capture_render_parity.py` now also captures the Python's views), and the block
-  matches on the fake backlog of the binary's tests, but for two differences. The block names
+  matches on the fake backlog of the binary's tests, but for three differences. The block names
   the Rust artifact hash where the two hashes differ. A Mermaid label also turns `{` and `}`
   into parentheses and drops control and bidirectional characters, so no title opens a Mermaid
-  directive (threat model C5). The binary's `--emit-mermaid` is not the Python's plain
+  directive (threat model C5). A title in the block has each backtick escaped, so no title
+  opens, closes or unbalances a code span and a resource key stays in its own (C5); in the
+  Python's block, which is frozen, one backtick in a title takes the key beside it out of its
+  code span. The binary's `--emit-mermaid` is not the Python's plain
   flowchart: it is the coloured diagram, whose node keys also differ. The
   coloured diagrams are golden files under `tests/fixtures/render/views/rust/`; a new capture
   variant, `golden-plan-rich--every-status`, has a node in each state, and its `--titles` twin

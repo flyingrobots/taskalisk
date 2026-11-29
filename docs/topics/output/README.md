@@ -64,7 +64,7 @@ All are drafts at `1.0.0` until a release names them in `CHANGELOG.md`.
 | `taskalisk.wave` | 1.0.0 | `wave` | wave, with its ids in rank order |
 | `taskalisk.edge` | 1.0.0 | `edge` | edge of the reduced graph, with its evidence |
 | `taskalisk.finding` | 1.0.0 | `finding` | thing a reader must see (codes below) |
-| `taskalisk.rendering` | 1.0.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text` (and, from the Rust binary's `--emit-mermaid`, the legend in `legend`) |
+| `taskalisk.rendering` | 1.0.0 (Python), 1.1.0 (Rust binary) | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 1.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.inventory.summary` | 1.0.0 | `inventory.summary` | inventory (first) |
 | `taskalisk.inventory.worktree` | 1.0.0 | `inventory.worktree` | worktree |
@@ -397,8 +397,16 @@ It differs from the Python in these ways, each tested in `crates/taskalisk/tests
     from it offline.
 - **Views** (flyingrobots/taskalisk#68). `--emit-roadmap` and `--emit-mermaid` (one of them;
   both together is exit 3) write one `taskalisk.rendering` line after every other result, only
-  for a plan that is `ok`, live or replayed; `resolved.options.emit` records which. They are
+  for a plan that is `ok`, live or replayed. A live run's receipt records which in
+  `resolved.options.emit`. A replay's `resolved` holds the question alone and has no `options`:
+  its receipt records the view in `argv` and in its copy of the line. They are
   rendered by `crates/taskalisk/src/views.rs`, which does no I/O.
+  - The binary writes the line at version 1.1.0, whose schema is
+    `skills/taskalisk/schemas/binary/taskalisk.rendering.schema.json`. The Python writes 1.0.0,
+    which release 2.0.0 shipped and which is kept as shipped (decision 0002: a change after
+    the first release is a new version; `tests/test_binary_schemas.py` holds the digest of each
+    released schema). 1.1.0 adds the optional `legend`, and its `format: "mermaid"` is the
+    status-coloured flowchart, not the plain one. A reader selects by `_schema.version`.
   - `--emit-roadmap` writes the Python's ROADMAP block. Its artifact hash is the Rust
     document's (see `artifact_hash` above).
   - `--emit-mermaid` writes the status-coloured flowchart: the Python's waves and edges, each
@@ -409,7 +417,10 @@ It differs from the Python in these ways, each tested in `crates/taskalisk/tests
     GitHub's light and dark themes alike. Node keys encode each byte of the id, so two ids never
     share one. The line also carries `legend`, one Markdown line to paste under the diagram.
   - A Mermaid label also turns `{` and `}` into parentheses and drops control and
-    bidirectional characters (threat model C5); the Python keeps them. The plain flowchart and
+    bidirectional characters (threat model C5); the Python keeps them. A title in the ROADMAP
+    block also has each backtick escaped (`` \` ``), so it cannot pair with the fence of a
+    resource key's code span; the Python leaves it, and the key can then leave its span. The
+    plain flowchart and
     the ROADMAP block are otherwise the Python's byte for byte on every captured fixture
     (`crates/taskalisk/tests/views.rs`), and the coloured one is held by golden files in
     `tests/fixtures/render/views/rust/`.
@@ -500,8 +511,9 @@ JSON lines are the default, so `--json` changes nothing and is refused with `--h
 Its results are two messages, each `1.0.0`. Their schemas are in `skills/taskalisk/schemas/binary/`
 (decision D22), the directory of schemas only the Rust binary writes: the Python's `--schema`
 lists the top level alone, and `tests/test_binary_schemas.py` fails when a schema there is one the
-binary does not embed or one a Python command lists. The suite's line checks read both
-directories. At the cutover (#32) the directory folds back into the top level.
+binary does not embed or one a Python command lists at that version. The directory also holds
+`taskalisk.rendering` 1.1.0, a later version of a message the Python writes at 1.0.0. The suite's
+line checks read both directories. At the cutover (#32) the directory folds back into the top level.
 
 | `_schema.id` | `event` | One line per |
 | --- | --- | --- |

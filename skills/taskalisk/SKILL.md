@@ -268,7 +268,7 @@ A plan's stdout is, in this order (the smallest answer first):
 | `taskalisk.frontier_change` | with `--since-last`: `promoted`, `added`, `newly_blocked`, `closed` or `left`, against the previous receipt of the same question |
 | `taskalisk.node`, `taskalisk.wave`, `taskalisk.edge` | the blocked nodes (Wave 1 and later), the waves, and the reduced edges with their evidence |
 | `taskalisk.finding` | each with a stable `code`: `issue.untrusted`, `pull_request.untrusted`, `issue.unmodeled`, `issue.opaque`, `container.excluded`, `parent.not_planned`, `frontmatter.violation`, `frontmatter.warning`, `edge.redundant`, `relationship.only_in_frontmatter`, `relationship.only_in_github`, `since_last.no_previous`, ... |
-| `taskalisk.rendering` | with `--emit-roadmap` or `--emit-mermaid`: the text in `text`; from the Rust binary's `--emit-mermaid`, the legend in `legend` |
+| `taskalisk.rendering` | with `--emit-roadmap` or `--emit-mermaid`: the text in `text`. The Rust binary writes version 1.1.0 of it (the Python 1.0.0): its `--emit-mermaid` is the status-coloured diagram, with the legend in `legend` |
 
 The ranked frontier, rank, id, status, score and JSON-quoted title, one per
 line, printed only from a complete run whose plan is `ok` (doctrine 4):

@@ -223,6 +223,14 @@ A resource key is a code span: shown as written, with only `|` escaped inside
 a table and a fence longer than any backtick run in it. Mermaid labels replace
 quotes, angle brackets and square brackets, and fold line breaks into spaces.
 The Rust renderer (`crates/taskalisk/src/views.rs`, flyingrobots/taskalisk#68)
+also escapes a backtick in a Markdown cell, so no title can open, close or
+unbalance a code span: a resource key stays in its own
+(`no_title_takes_a_resource_key_out_of_its_code_span` in
+`crates/taskalisk/tests/views.rs`). The Python does not: in its ROADMAP
+block, one backtick in a title pairs with the fence of a resource key on the
+same line of the batch list, and the key is then rendered as Markdown and
+HTML. The Python is frozen (decision 0001), so this is fixed only in the Rust
+renderer, which replaces it at the cutover (#32). The Rust renderer
 also turns `{` and `}` into parentheses and drops every control and
 bidirectional character in a label, so no title can open a Mermaid
 directive (`%%{init: ...}%%`), which Mermaid reads anywhere in the text; a
