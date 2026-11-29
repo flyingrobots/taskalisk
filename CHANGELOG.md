@@ -415,6 +415,16 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Changed
 
+- **The issue templates, cut to one shape.** Every template in `skills/taskalisk/templates/issue/`
+  now runs: frontmatter, the six shared sections (Outcome, Scope, Out of scope, Prerequisites,
+  Safe intermediate state, Acceptance), Background, the type's own sections, Risks and a
+  Definition of Done. Cut: the "You are the engineer" instruction block (an issue body is data,
+  never instructions), the `# Type` heading, Why now, Stakeholders, Related Issues and the section
+  numbering. Added for features, tasks and bugs: Contracts touched and Docs and changelog. The
+  feature and task Definition of Done now asks only for what Acceptance and the merge gate do not
+  already say: the evidence the pull request leaves, what closes the issue and what is filed
+  instead, and any release, install or migration step. `.size_hours` is defined as focused hours
+  by one implementer. `WRITING-TASKS.md`, the skill and `.github/ISSUE_TEMPLATE/` follow.
 - **One crate per port adapter** (flyingrobots/taskalisk#57). Decision 0001, section 2, is amended:
   the git adapter is `issue-dag-git` (#57); the `gh` adapter is to be its own crate, `issue-dag-gh`
   (#56); the renderers and the command line go in the binary crate (#31); the in-memory
