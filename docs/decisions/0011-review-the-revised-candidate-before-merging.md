@@ -1,6 +1,6 @@
 # 0011. Use applicable review evidence before merging
 
-Status: DECIDED — APPROVE A as procedure: recover PR 147 evidence; revise PR 148 before focused review. Recorded on 2026-11-28 by the lead assistant under delegated design authority. Repository integration and implementation remain open. This uses the ADR number already reserved in the supplied ledger.
+Status: DECIDED — APPROVE A as procedure: recover PR 147 evidence; revise PR 148 before focused review. Recorded on 2026-11-28 by the lead assistant under delegated design authority. Repository integration and implementation remain open. This uses the ADR number already reserved in the supplied ledger. Ratified by the owner on 2026-11-28: asked "Do you ratify the eight rulings as yours, including the amendment to 0007?", the owner answered "yes".
 
 ## Ruling and rationale
 

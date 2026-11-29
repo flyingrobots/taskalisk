@@ -24,3 +24,7 @@ The publisher authenticates with the workflow's `GITHUB_TOKEN`. No identity is a
 - The publisher's writes do not start new workflow runs, so the sync job cannot trigger itself.
 - The publisher cannot write to another repository. Cross-repository publishing would reopen this decision.
 - If views ever move back into issue bodies, this decision is void, and a trust decision is needed first.
+
+## Clarification
+
+"Comments are not compiler input" in *Context* is too broad. [0001](0001-rust-issue-dag-contract.md) allows a trusted completion comment for some task types under the `/3` profile. The rule this decision relies on is narrower: the designated generated view comments are excluded from planning and from completion evidence. The owner ratified this wording on 2026-11-28 with the round 3 rulings ([decision rulings](decision-rulings.md), section 5).

@@ -1,6 +1,6 @@
 # 0013. Define the root, failure scope and board partition
 
-Status: DECIDED — APPROVE clarified A: migrate the root, fail globally on semantic/authority errors, isolate presentation failures, classify every member once. Recorded on 2026-11-28 by the lead assistant under delegated design authority. Repository integration and implementation remain open. This uses the ADR number already reserved in the supplied ledger.
+Status: DECIDED — APPROVE clarified A: migrate the root, fail globally on semantic/authority errors, isolate presentation failures, classify every member once. Recorded on 2026-11-28 by the lead assistant under delegated design authority. Repository integration and implementation remain open. This uses the ADR number already reserved in the supplied ledger. Ratified by the owner on 2026-11-28: asked "Do you ratify the eight rulings as yours, including the amendment to 0007?", the owner answered "yes".
 
 ## Ruling and rationale
 

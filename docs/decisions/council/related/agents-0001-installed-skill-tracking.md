@@ -1,6 +1,6 @@
 # agents 0001 (provisional). Track canonical skill sources and exact installation records
 
-Status: DECIDED — APPROVE C: install records for repository-backed skills; tracked canonical source for local-only skills. Recorded on 2026-11-28 by the lead assistant under delegated design authority. Repository integration and implementation remain open. The external ADR identifier is provisional and must be checked before placement in its repository.
+Status: DECIDED — APPROVE C: install records for repository-backed skills; tracked canonical source for local-only skills. Recorded on 2026-11-28 by the lead assistant under delegated design authority. Repository integration and implementation remain open. The external ADR identifier is provisional and must be checked before placement in its repository. Ratified by the owner on 2026-11-28: asked "Do you ratify the eight rulings as yours, including the amendment to 0007?", the owner answered "yes".
 
 ## Ruling and rationale
 
