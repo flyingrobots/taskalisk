@@ -492,6 +492,17 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Fixed
 
+- **The release perf job checks every bound that exists** (flyingrobots/taskalisk#120). The job
+  "Rust planning bounds (release)" required a minimum number of `perf_` tests to pass. The number
+  was written into the workflow by hand: six, then eight. A new bound did not fail the job until
+  someone raised the number, and until then losing any one bound passed unnoticed.
+  It now lists the `perf_` tests, runs the ignored ones, and `scripts/check_perf_tests.py` fails
+  unless every listed test passed. A test is its binary and its name. The script names each test
+  that did not pass, and prints its count even when none did. A `perf_` test that loses its
+  `#[ignore]` is listed but not run, so the job fails on it. A new offline test requires every test
+  ignored as a wall-clock bound to be named `perf_`, and the reverse, so a bound renamed out of the
+  filter fails the Python suite.
+
 - **The gh adapter's tests no longer fail on Linux with "Text file busy"** (flyingrobots/taskalisk#122).
   Each forge test wrote its fake `gh` as a new executable file while other test threads spawned
   processes. Linux refuses to run a file that any process holds open for writing, and a child
