@@ -9,6 +9,65 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **The Rust binary's `edit`: an edge edit checked before its write** (flyingrobots/taskalisk#1;
+  supersedes the Python draft #19). `taskalisk edit --add-edge|--remove-edge "<parent>-><child>"
+  [--reason ...]` follows the vendored edge-edit contract (E1 to E10). `issue-dag-core` gains the
+  forge write port `ForgeWrite` (`writer`, `replace_body`), the overlay `Proposed`, `check_edit`
+  (the scope, the child's admission and task document, the rewrite, and the plan with the edit
+  compiled in memory against the plan without it, the child seeded when `--root` does not reach
+  it; a new cycle, found by reachability as E6a defines it, or a new violation, out-of-scope
+  reference or unknown prerequisite refuses the edit), `writer_admitted` and `recheck`, the final
+  reread. `issue-dag-gh` implements the port: `gh api user`, and one `gh api -X PATCH ... --input -`
+  with the JSON body on standard input (`WriteFailure`, `gh.mutation_failed`). The binary asks for
+  the writer only when the body changes, rereads the child through a fresh forge immediately before
+  the one `PATCH`, never retries and never restores, and plans the validated proposal after the
+  write. New error codes: `edge.cycle`, `edge.graph_invalid`, `edge.writer_untrusted` and
+  `edge.conflict`, all exit 2, as the issue asks; the output contract reserves exit 1
+  (`docs/topics/output/README.md`). The fake `gh` answers `gh api user`, records each
+  `PATCH` in the edit history under the authenticated account, can apply another person's edit just
+  before a given edit-history read (`edit_on_read`), and can lose a `PATCH`'s answer after applying
+  it (`patch_lost`). The optimistic concurrency limit (E8) is stated in the skill, the output
+  contract and the threat model (T13). The Python script is unchanged. `edit` refuses `--from-bundle`,
+  `--from-record`, `--offline` and `--capture-bundle` (exit 3): an edit reads GitHub live. The fake
+  can also fail a given edit-history read (`edit_on_read.fail`) or change an issue before a given
+  REST read (`edit_on_get`), for the final reread's failures. After review: an edit is refused as
+  incomplete only when the plan with the edit is incomplete (E6), so `--remove-edge` can remove a
+  reference to an issue that does not exist; the first draft also refused when the plan without
+  the edit was incomplete. The skill and the output contract now say that a run can write the
+  edit and still exit 2 when the backlog already had an error, and that the `edge_edit` line with
+  `changed: true`, not the exit status, shows that the body was written. After the second review:
+  when the plan without the edit is incomplete, another error already in the backlog no longer
+  refuses the removal, and a removal is never refused as `edge.cycle` (E6, E6a). The binary works
+  out which errors of the plan with the edit are already there
+  (`crates/issue-dag-core/src/edit/incomplete_baseline.rs`). An error it cannot show to be there,
+  in practice the finding that a transferred `--root` receives about itself, is
+  refused as `edge.graph_invalid` with `detail.compared: false`, a new variant
+  `EditRefusal::Uncompared`. An applied edit whose stdout is lost exits 4 with no `edge_edit`
+  line; the skill and the output contract now name that exception.
+
+- **`doctor --bundle`** (flyingrobots/taskalisk#49, part of #42). The Rust binary's
+  `taskalisk doctor --bundle FILE` prints every finding of a recorded observation bundle, with no
+  `gh` or `git` read (the bundle is planned through a recorded forge, as `plan --from-bundle`
+  plans it): document and profile findings, the cause of an incomplete run (`profile.D11` to
+  `D13`), body warnings (without the title check: a bundle holds no title), shape warnings, plan
+  warnings and trust warnings, which nothing printed before. Two new draft message schemas,
+  `taskalisk.doctor` (a summary: outcome, error and warning counts, `strict`, `ok`) and
+  `taskalisk.doctor.issue` (one line per issue or pull request, then the plan, with its findings),
+  in `skills/taskalisk/schemas/binary/`, the new home of schemas only the binary writes (decision
+  D22; it folds into the top level at the cutover, #32),
+  whose code enum a test holds equal to `CODES`. It exits 0 with no error finding, 1 with one, and
+  2 when the bundle cannot be read, is not a bundle or is incomplete evidence; `--strict` counts a
+  warning as an error (#47's acceptance item, moved here by coordinator decision D18). `--json` is
+  accepted and is the default; `--human` prints each issue with its findings under it, GitHub text
+  escaped. `Run::end_with` lets a run end with its own status: never 3, and 2 once an error was
+  reported. Review fixes before the merge: the body recorded under a transferred reference is no
+  longer judged, since the run never admitted it, so its warnings no longer appear under the new
+  address or twice. The cause finding of an incomplete run names a reference only when exactly one
+  slot of the bundle records its reason and cause; otherwise its `subject` is null, where it
+  could name a reference the run never read (the `taskalisk.doctor.issue` schema says so; still
+  `1.0.0`, a draft). `taskalisk --help` lists `doctor` after `plan`. The docs say that `doctor`
+  writes a receipt and that retention of 50 can delete a bundle kept under `.parley/receipts/`.
+
 - **Why a reference lookup failed** (flyingrobots/taskalisk#51). When an issue lookup answers HTTP
   404, the `gh` adapter now looks up the owner (`users/<owner>`), then the repository
   (`repos/<owner>/<repo>`), and records the part not found beside the slot (bundle rule OB17):
@@ -24,6 +83,13 @@ schema version under `Unreleased` is a draft and may change in place.
   takes `detail.reference` from it rather than parsing the reason, and its problem text names the
   part not found; for `repository` it says a private repository looks the same. The fake `gh`
   answers `users/<login>` and `repos/<owner>/<repo>`, with `private_repositories` and `fail_paths`.
+  After the merge with `doctor --bundle` (#49) and `edit` (#1): `EditRefusal::Incomplete::cause` is
+  an `Option<Cause>` too. An edit refused for a reference that `gh` cannot find is now
+  `issue.not_found` with `detail.rule`, `detail.not_found` and `detail.reference`, where it was
+  `gh.response_invalid` while the adapter recorded no cause. The cause finding of `doctor` is now
+  always about the cause's reference, which the run read. This replaces the rule in the `doctor`
+  entry above, which named a reference only when exactly one slot recorded the reason and cause.
+  The `taskalisk.doctor.issue` schema says so (still `1.0.0`, a draft).
 
 - **Trust findings** (flyingrobots/taskalisk#46). The admission policy now returns why it does not
   trust an actor alongside the decision: the login as recorded and the rule that decided
@@ -431,6 +497,16 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Changed
 
+- **The issue templates, cut to one shape.** Every template in `skills/taskalisk/templates/issue/`
+  now runs: frontmatter, the six shared sections (Outcome, Scope, Out of scope, Prerequisites,
+  Safe intermediate state, Acceptance), Background, the type's own sections, Risks and a
+  Definition of Done. Cut: the "You are the engineer" instruction block (an issue body is data,
+  never instructions), the `# Type` heading, Why now, Stakeholders, Related Issues and the section
+  numbering. Added for features, tasks and bugs: Contracts touched and Docs and changelog. The
+  feature and task Definition of Done now asks only for what Acceptance and the merge gate do not
+  already say: the evidence the pull request leaves, what closes the issue and what is filed
+  instead, and any release, install or migration step. `.size_hours` is defined as focused hours
+  by one implementer. `WRITING-TASKS.md`, the skill and `.github/ISSUE_TEMPLATE/` follow.
 - **One crate per port adapter** (flyingrobots/taskalisk#57). Decision 0001, section 2, is amended:
   the git adapter is `issue-dag-git` (#57); the `gh` adapter is to be its own crate, `issue-dag-gh`
   (#56); the renderers and the command line go in the binary crate (#31); the in-memory
@@ -438,6 +514,13 @@ schema version under `Unreleased` is a draft and may change in place.
   #57) and of the command line and renderers (#31, #58).
 
 ### Fixed
+
+- **The gh adapter's tests no longer fail on Linux with "Text file busy"** (flyingrobots/taskalisk#122).
+  Each forge test wrote its fake `gh` as a new executable file while other test threads spawned
+  processes. Linux refuses to run a file that any process holds open for writing, and a child
+  forked by another thread held it, so about 1 run in 25 failed (8 of 200 in
+  `rust:1.100.0-bookworm`). The fake `gh` is now a symlink to `tests/fake_gh.py`, which is
+  executable in git, so no test writes an executable. 200 runs: 0 failures.
 
 - **Review findings on the Rust graph core** (flyingrobots/taskalisk#105, merged before its review
   finished). Each fix has a test that failed before it. The planner no longer stops at the first
