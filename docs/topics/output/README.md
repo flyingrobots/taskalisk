@@ -52,7 +52,8 @@ inferred. A bare `--help` or `--schema` describes every command.
 ## Messages
 
 Each message type is versioned on its own, independently of the compiler's version (`2.0.0`).
-All are drafts at `1.0.0` until a release names them in `CHANGELOG.md`.
+The table gives each one's version. A version is a draft until a release names it in
+`CHANGELOG.md`.
 
 | `_schema.id` | Version | `event` | One line per |
 | --- | --- | --- | --- |
