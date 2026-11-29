@@ -519,7 +519,10 @@ fn block_with(title: &str, key: &str) -> String {
 /// A resource key is a code span, shown as written, whatever the title
 /// beside it holds (threat model C5): no title opens, closes or unbalances
 /// a code span, and a key that holds backticks is still one span. The
-/// oracle is [`code_spans`], the specification's rule.
+/// oracle is [`code_spans`], the specification's rule. It cannot see one
+/// limit of a real renderer: cmark-gfm does not take a run of 80 or more
+/// backticks as a delimiter, so a key with such a run is not a code span
+/// there. flyingrobots/taskalisk#151 makes a backtick in a key invalid.
 #[test]
 fn no_title_takes_a_resource_key_out_of_its_code_span() {
     let titles = [
