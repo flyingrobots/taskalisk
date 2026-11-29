@@ -22,15 +22,20 @@ schema version under `Unreleased` is a draft and may change in place.
   the writer only when the body changes, rereads the child through a fresh forge immediately before
   the one `PATCH`, never retries and never restores, and plans the validated proposal after the
   write. New error codes: `edge.cycle`, `edge.graph_invalid`, `edge.writer_untrusted` and
-  `edge.conflict`, all exit 2; the issue's exit 1 for a conflict is reconciled to the output
-  contract's 2 (`docs/topics/output/README.md`). The fake `gh` answers `gh api user`, records each
+  `edge.conflict`, all exit 2, as the issue asks; the output contract reserves exit 1
+  (`docs/topics/output/README.md`). The fake `gh` answers `gh api user`, records each
   `PATCH` in the edit history under the authenticated account, can apply another person's edit just
   before a given edit-history read (`edit_on_read`), and can lose a `PATCH`'s answer after applying
   it (`patch_lost`). The optimistic concurrency limit (E8) is stated in the skill, the output
   contract and the threat model (T13). The Python script is unchanged. `edit` refuses `--from-bundle`,
   `--from-record`, `--offline` and `--capture-bundle` (exit 3): an edit reads GitHub live. The fake
   can also fail a given edit-history read (`edit_on_read.fail`) or change an issue before a given
-  REST read (`edit_on_get`), for the final reread's failures.
+  REST read (`edit_on_get`), for the final reread's failures. After review: an edit is refused as
+  incomplete only when the plan with the edit is incomplete (E6), so `--remove-edge` can remove a
+  reference to an issue that does not exist; the first draft also refused when the plan without
+  the edit was incomplete. The skill and the output contract now say that a run can write the
+  edit and still exit 2 when the backlog already had an error, and that the `edge_edit` line with
+  `changed: true`, not the exit status, shows that the body was written.
 
 - **Trust findings** (flyingrobots/taskalisk#46). The admission policy now returns why it does not
   trust an actor alongside the decision: the login as recorded and the rule that decided

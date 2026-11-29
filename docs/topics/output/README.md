@@ -426,17 +426,26 @@ It differs from the Python in these ways, each tested in `crates/taskalisk/tests
   reread of the child through a fresh read, refused on a changed address, body or editor
   admission; then one `PATCH`. A failed lookup at any step is reported before any write (phase
   `edge_edit`). A no-op writes nothing and asks for no writer. Removing a reference outside the
-  scope is allowed, and that parent is never read. A failed `PATCH` is `gh.mutation_failed` with
+  scope is allowed, and that parent is never read. Only the plan with the edit must be complete
+  (E6): removing a reference to an issue that does not exist is allowed, though the plan without
+  the edit is incomplete. A failed `PATCH` is `gh.mutation_failed` with
   `detail.write_outcome: unknown`: never retried, never undone. `edge_edit` has no `rolled_back`.
   The plan that follows is the run's plan over the validated proposal, not a new read of GitHub.
   **The check is optimistic** (E8): GitHub documents no conditional update of an issue, so an
   edit to the child made between the final reread and the `PATCH` can be lost, and an edit to
   another issue after the checks can make the graph cyclic or invalid; the next plan reports it.
-- **Exit status of a refused edit.** flyingrobots/taskalisk#1 asks for exit 1 on an observed
-  conflict and 2 on a lookup failure. This contract reserves 1 (see the status table) and gives 2
-  to every reported error, the distinction carried by the code instead, so a conflict exits 2
-  with `edge.conflict`, which names the issue in `problem` and `detail.child`; a lookup failure
-  exits 2 with a `gh.` code or `issue.not_found`.
+- **Exit status of an edit.** This contract reserves 1 (see the status table) and gives 2 to
+  every reported error; the code carries the distinction. As flyingrobots/taskalisk#1 asks, a
+  conflict exits 2 with `edge.conflict`, which names the issue in `problem` and `detail.child`,
+  and a lookup failure exits 2 with a `gh.` code or `issue.not_found`.
+- **An applied edit can exit 2.** Exit status alone does not tell an applied write from a
+  refusal. The plan follows the write. When the backlog already had an error that the edit did
+  not introduce (E6 allows such an edit), such as `graph.cycle` or `frontmatter.invalid`, the run
+  writes the body, prints `edge_edit`, reports that error and exits 2. The error line does not
+  mention the write. The `edge_edit` line on stdout is the signal. With `changed: true` the body
+  was written. With `changed: false` the edit was a no-op and nothing was written. With no
+  `edge_edit` line the edit was refused and nothing was written, except for `gh.mutation_failed`,
+  where the outcome is unknown. Running the same edit again after an applied write is a no-op.
 
 ## Conformance
 
