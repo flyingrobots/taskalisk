@@ -38,11 +38,6 @@ impl Fake {
         Self { dir }
     }
 
-    /// The `gh` this fake puts first on `PATH`.
-    pub fn gh(&self) -> PathBuf {
-        self.dir.join("bin/gh")
-    }
-
     /// A forge for `home` that finds this fake as `gh` on `PATH`.
     pub fn forge(&self, home: &str) -> GhForge {
         let mut path = OsString::from(self.dir.join("bin"));
@@ -66,7 +61,20 @@ impl Fake {
     }
 }
 
+// Each test binary that includes this module uses only some of these.
+#[allow(dead_code)]
 impl Fake {
+    /// The `gh` this fake puts first on `PATH`.
+    pub fn gh(&self) -> PathBuf {
+        self.dir.join("bin/gh")
+    }
+
+    /// The fake's state now, as its writes left it.
+    pub fn state(&self) -> Value {
+        serde_json::from_str(&fs::read_to_string(self.dir.join("state.json")).expect("the state"))
+            .expect("a JSON state")
+    }
+
     /// For each run, the variables the state's `record_env` names, as `gh`
     /// saw them (`null` when unset).
     pub fn environments(&self) -> Vec<Value> {

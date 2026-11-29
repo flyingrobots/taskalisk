@@ -9,6 +9,42 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **The Rust binary's `edit`: an edge edit checked before its write** (flyingrobots/taskalisk#1;
+  supersedes the Python draft #19). `taskalisk edit --add-edge|--remove-edge "<parent>-><child>"
+  [--reason ...]` follows the vendored edge-edit contract (E1 to E10). `issue-dag-core` gains the
+  forge write port `ForgeWrite` (`writer`, `replace_body`), the overlay `Proposed`, `check_edit`
+  (the scope, the child's admission and task document, the rewrite, and the plan with the edit
+  compiled in memory against the plan without it, the child seeded when `--root` does not reach
+  it; a new cycle, found by reachability as E6a defines it, or a new violation, out-of-scope
+  reference or unknown prerequisite refuses the edit), `writer_admitted` and `recheck`, the final
+  reread. `issue-dag-gh` implements the port: `gh api user`, and one `gh api -X PATCH ... --input -`
+  with the JSON body on standard input (`WriteFailure`, `gh.mutation_failed`). The binary asks for
+  the writer only when the body changes, rereads the child through a fresh forge immediately before
+  the one `PATCH`, never retries and never restores, and plans the validated proposal after the
+  write. New error codes: `edge.cycle`, `edge.graph_invalid`, `edge.writer_untrusted` and
+  `edge.conflict`, all exit 2, as the issue asks; the output contract reserves exit 1
+  (`docs/topics/output/README.md`). The fake `gh` answers `gh api user`, records each
+  `PATCH` in the edit history under the authenticated account, can apply another person's edit just
+  before a given edit-history read (`edit_on_read`), and can lose a `PATCH`'s answer after applying
+  it (`patch_lost`). The optimistic concurrency limit (E8) is stated in the skill, the output
+  contract and the threat model (T13). The Python script is unchanged. `edit` refuses `--from-bundle`,
+  `--from-record`, `--offline` and `--capture-bundle` (exit 3): an edit reads GitHub live. The fake
+  can also fail a given edit-history read (`edit_on_read.fail`) or change an issue before a given
+  REST read (`edit_on_get`), for the final reread's failures. After review: an edit is refused as
+  incomplete only when the plan with the edit is incomplete (E6), so `--remove-edge` can remove a
+  reference to an issue that does not exist; the first draft also refused when the plan without
+  the edit was incomplete. The skill and the output contract now say that a run can write the
+  edit and still exit 2 when the backlog already had an error, and that the `edge_edit` line with
+  `changed: true`, not the exit status, shows that the body was written. After the second review:
+  when the plan without the edit is incomplete, another error already in the backlog no longer
+  refuses the removal, and a removal is never refused as `edge.cycle` (E6, E6a). The binary works
+  out which errors of the plan with the edit are already there
+  (`crates/issue-dag-core/src/edit/incomplete_baseline.rs`). An error it cannot show to be there,
+  in practice the finding that a transferred `--root` receives about itself, is
+  refused as `edge.graph_invalid` with `detail.compared: false`, a new variant
+  `EditRefusal::Uncompared`. An applied edit whose stdout is lost exits 4 with no `edge_edit`
+  line; the skill and the output contract now name that exception.
+
 - **`doctor --bundle`** (flyingrobots/taskalisk#49, part of #42). The Rust binary's
   `taskalisk doctor --bundle FILE` prints every finding of a recorded observation bundle, with no
   `gh` or `git` read (the bundle is planned through a recorded forge, as `plan --from-bundle`
