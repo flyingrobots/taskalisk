@@ -35,15 +35,14 @@ use std::io::Write;
 use std::path::Path;
 
 use issue_dag_core::{
-    Bundle, Cause, Detail, Discovered, Finding, Graph, IssueState, LABELS, NotFound, Observed,
-    Outcome, PlanDetail, Severity, body_warnings, code, plan_warnings, shape_warnings,
-    trust_findings,
+    Bundle, Cause, Detail, Discovered, Finding, Graph, IssueState, LABELS, Observed, Outcome,
+    PlanDetail, Severity, body_warnings, code, plan_warnings, shape_warnings, trust_findings,
 };
 use serde_json::{Value, json};
 
 use crate::cli::{self, SECRETS, TOOL, VERSION};
 use crate::parley::{self, Run, Start, StartupFailure, schemas};
-use crate::{human, replay};
+use crate::{human, not_found, replay};
 
 /// How many receipts of this tool to keep, as `plan` keeps them.
 const RETENTION: usize = 50;
@@ -551,22 +550,14 @@ fn bodies(bundle: &Bundle, discovered: &Discovered) -> Vec<(Option<String>, Entr
 ///
 /// The outcome carries that reference (flyingrobots/taskalisk#51): a slot
 /// the run read, and the least such reference when several slots it read
-/// record the same reason and cause (bundle rule OB16). It is never read
-/// out of the bundle's other slots, which the run may not have visited.
+/// record the same reason and cause. Bundle rule OB16 orders reasons, then
+/// causes; the least reference is this tool's own tie-break. It is never
+/// read out of the bundle's other slots, which the run may not have
+/// visited.
 fn cause_entry(unavailable: &str, cause: &Cause) -> (Option<String>, Entry) {
     let subject = Some(cause.reference.to_string());
     let cause = cause.not_found;
-    let message = match cause {
-        NotFound::Owner => {
-            "a reference resolves to nothing: no account has its owner's login (profile rule D11); the run is incomplete"
-        }
-        NotFound::Repository => {
-            "a reference resolves to nothing: its owner has no repository of that name (profile rule D12); the run is incomplete"
-        }
-        NotFound::Number => {
-            "a reference resolves to nothing: its repository has no issue or pull request of that number (profile rule D13); the run is incomplete"
-        }
-    };
+    let message = not_found::finding_message(cause);
     let code = cause.code();
     (
         subject,

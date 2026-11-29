@@ -33,8 +33,8 @@ use std::path::{Component, Path, PathBuf};
 
 use issue_dag_bundle::{Evaluator, unretained};
 use issue_dag_core::{
-    Cause, Identity, IssueRef, IssueState, NotFound, Observations, Observed, Outcome, Parameters,
-    ReadScope, Rejection, Repo, TRUST_POLICY, TrustParameters, codeowners_persons, is_name, plan,
+    Cause, Identity, IssueRef, IssueState, Observations, Observed, Outcome, Parameters, ReadScope,
+    Rejection, Repo, TRUST_POLICY, TrustParameters, codeowners_persons, is_name, plan,
 };
 use issue_dag_gh::{GhError, GhForge, Shown, repository_of};
 use issue_dag_git::{GitError, GitRepository};
@@ -44,7 +44,7 @@ use crate::edit;
 use crate::parley::{self, Run, Start, StartupFailure, schemas};
 use crate::render::{self, Display};
 use crate::replay::{self, Source};
-use crate::{human, sha256};
+use crate::{human, not_found, sha256};
 
 /// The tool's name in every line and receipt: the Python's, because this
 /// binary is the same tool under the same output contract (decision 0002).
@@ -1061,25 +1061,9 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
 /// is in the detail.
 pub(crate) fn not_found(run: &mut Run<'_>, unavailable: &str, cause: &Cause, source: &str) {
     let reference = &cause.reference;
-    let repo = Repo::of(reference);
-    let problem = match cause.not_found {
-        NotFound::Owner => format!(
-            "{reference}: no account named {} was found",
-            reference.owner()
-        ),
-        // OB17: GitHub answers a repository the token cannot see as one
-        // that does not exist.
-        NotFound::Repository => format!(
-            "{reference}: the repository {repo} was not found; a private repository the token cannot see looks the same"
-        ),
-        NotFound::Number => format!(
-            "{reference}: {repo} has no issue or pull request numbered {} that the token can see",
-            reference.number()
-        ),
-    };
     run.error(
         "issue.not_found",
-        &one_sentence(&problem),
+        &one_sentence(&not_found::problem(cause)),
         Some("fix the reference: its owner, repository or number names nothing gh can see"),
         Some(false),
         Some(json!({

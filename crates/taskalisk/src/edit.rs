@@ -25,6 +25,7 @@ use issue_dag_gh::{GhForge, WriteFailure, repository_of};
 use serde_json::{Value, json};
 
 use crate::cli::{self, Arguments, Failure, one_sentence};
+use crate::not_found;
 use crate::parley::Run;
 
 /// What `edit --help` says the command does.
@@ -431,20 +432,24 @@ fn named(findings: &[Finding]) -> Vec<Value> {
         .collect()
 }
 
-/// An incomplete edit (E10): an observation it needs is unavailable, with
-/// the not-found cause when one was recorded, reported as a plan reports
-/// it: the rule, the part not found, and the cause's reference.
+/// An incomplete edit (E10): an observation it needs is unavailable. With
+/// a recorded not-found cause it is reported as a plan reports it: the
+/// plan's problem text ([`not_found::problem`]), the rule, the part not
+/// found, and the cause's reference. Without one, the problem is the
+/// reason.
 fn incomplete(run: &mut Run<'_>, unavailable: &str, cause: Option<&Cause>) {
     let mut detail = json!({"source": "gh", "error": unavailable, "phase": PHASE});
+    let mut problem = unavailable.to_owned();
     let code = cause.map_or("gh.response_invalid", |cause| {
         detail["rule"] = json!(cause.not_found.label());
         detail["not_found"] = json!(cause.not_found.as_str());
         detail["reference"] = json!(cause.reference.to_string());
+        problem = not_found::problem(cause);
         "issue.not_found"
     });
     run.error(
         code,
-        &one_sentence(unavailable),
+        &one_sentence(&problem),
         Some("fix the reference or the read, then edit again; nothing was written"),
         Some(false),
         Some(detail),
