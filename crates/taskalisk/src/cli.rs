@@ -150,7 +150,7 @@ const DESCRIBED: [(&str, &str); 10] = [
     ),
     (
         "taskalisk.rendering",
-        include_str!("../../../skills/taskalisk/schemas/taskalisk.rendering.schema.json"),
+        include_str!("../../../skills/taskalisk/schemas/binary/taskalisk.rendering.schema.json"),
     ),
     (
         "parley.error",
@@ -685,9 +685,11 @@ pub(crate) fn relative(path: &Path, base: &Path) -> String {
 /// results and errors.
 fn help(run: &mut Run<'_>, command: &str) {
     let described: Vec<(&str, &str)> = if command == "edit" {
+        // `edit` refuses both view flags, so it writes no rendering.
         edit::DESCRIBED
             .iter()
             .chain(DESCRIBED.iter())
+            .filter(|(id, _)| *id != "taskalisk.rendering")
             .copied()
             .collect()
     } else {

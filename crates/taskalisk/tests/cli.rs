@@ -504,6 +504,10 @@ fn emit_roadmap_writes_the_pythons_block_on_the_same_backlog() {
     assert_valid(std::slice::from_ref(&ours));
     assert_eq!(ours["format"], "roadmap");
     assert!(ours.get("legend").is_none(), "a block has no legend");
+    // The binary writes the message at 1.1.0; the Python's is the released
+    // 1.0.0 (decision 0002, item 2).
+    assert_eq!(ours["_schema"]["version"], "1.1.0");
+    assert_eq!(theirs["_schema"]["version"], "1.0.0");
     let text = ours["text"].as_str().expect("text");
     assert!(text.starts_with(taskalisk::views::ROADMAP_BEGIN), "{text}");
     assert!(text.ends_with(taskalisk::views::ROADMAP_END), "{text}");
@@ -527,6 +531,7 @@ fn emit_mermaid_writes_the_status_coloured_diagram_and_its_legend() {
     assert_valid(std::slice::from_ref(&line));
     assert_eq!(line["format"], "mermaid");
     assert_eq!(line["legend"], taskalisk::views::LEGEND);
+    assert_eq!(line["_schema"]["version"], "1.1.0");
     let text = line["text"].as_str().expect("text");
     assert!(text.starts_with("flowchart TD\n"), "{text}");
     // geordi#3 has a draft pull request by a trusted author: active.
@@ -848,11 +853,13 @@ fn help_describes_the_plan_command_and_its_schemas() {
     ] {
         assert!(schemas.contains(&id), "{id} in {schemas:?}");
     }
-    // The legend a status-coloured diagram carries is a declared field.
+    // The legend a status-coloured diagram carries is a declared field of
+    // the version the binary writes.
     let rendering = of(&out, "parley.schema")
         .into_iter()
         .find(|l| l["id"] == "taskalisk.rendering")
         .expect("the rendering schema");
+    assert_eq!(rendering["version"], "1.1.0", "{rendering}");
     assert_eq!(
         rendering["schema"]["properties"]["legend"]["type"], "string",
         "{rendering}"

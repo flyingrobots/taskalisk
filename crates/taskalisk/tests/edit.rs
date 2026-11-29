@@ -781,4 +781,19 @@ fn edit_help_describes_the_edge_edit_result() {
             .iter()
             .any(|l| l["event"] == "schema" && l["id"] == "taskalisk.edge_edit")
     );
+    // `edit` refuses both view flags, so it never writes a rendering.
+    let named: Vec<&Value> = stdout
+        .iter()
+        .filter(|l| l["event"] == "schema")
+        .map(|l| &l["id"])
+        .chain(
+            command["emits"]
+                .as_array()
+                .expect("emits")
+                .iter()
+                .map(|e| &e["id"]),
+        )
+        .collect();
+    assert!(named.contains(&&json!("taskalisk.plan")), "{named:?}");
+    assert!(!named.contains(&&json!("taskalisk.rendering")), "{named:?}");
 }

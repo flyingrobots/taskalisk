@@ -48,7 +48,8 @@ use serde_json::{Map, Value, json};
 
 use crate::sha256;
 
-/// The version of every message this module writes.
+/// The version of every message this module writes. A view's line has its
+/// own ([`crate::views::RENDERING_VERSION`]).
 pub const SCHEMA_VERSION: &str = "1.0.0";
 
 /// The title 1.x gives an untrusted issue, whose own is never shown
@@ -254,11 +255,17 @@ impl Shown<'_> {
 }
 
 /// One message: its fields, its event and its schema.
-pub(crate) fn message(name: &str, mut fields: Map<String, Value>) -> Value {
+pub(crate) fn message(name: &str, fields: Map<String, Value>) -> Value {
+    message_at(name, SCHEMA_VERSION, fields)
+}
+
+/// One message at a version of its schema: its fields, its event and its
+/// schema.
+pub(crate) fn message_at(name: &str, version: &str, mut fields: Map<String, Value>) -> Value {
     fields.insert("event".into(), json!(name));
     fields.insert(
         "_schema".into(),
-        json!({"id": format!("taskalisk.{name}"), "version": SCHEMA_VERSION}),
+        json!({"id": format!("taskalisk.{name}"), "version": version}),
     );
     Value::Object(fields)
 }

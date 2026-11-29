@@ -35,7 +35,7 @@ use std::fmt::Write as _;
 use issue_dag_core::{Outcome, Parameters};
 use serde_json::Value;
 
-use crate::render::{Display, NotRendered, message, result_document};
+use crate::render::{Display, NotRendered, message_at, result_document};
 
 /// A view of a plan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +62,13 @@ impl View {
         }
     }
 }
+
+/// The version of the `taskalisk.rendering` line this module writes.
+///
+/// The Python writes 1.0.0, released in 2.0.0 and never edited (decision
+/// 0002). 1.1.0 adds `legend`, and its `mermaid` is the status-coloured
+/// flowchart. Its schema is `skills/taskalisk/schemas/binary/`'s.
+pub const RENDERING_VERSION: &str = "1.1.0";
 
 /// The first line of the ROADMAP block.
 pub const ROADMAP_BEGIN: &str =
@@ -150,7 +157,7 @@ pub fn rendering(
         if which == View::StatusMermaid {
             fields.insert("legend".into(), Value::from(LEGEND));
         }
-        message("rendering", fields)
+        message_at("rendering", RENDERING_VERSION, fields)
     }))
 }
 

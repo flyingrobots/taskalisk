@@ -767,6 +767,22 @@ fn a_replay_renders_the_status_coloured_diagram() {
         assert!(text.contains(node), "{node}:\n{text}");
     }
     assert_eq!(lines[0]["legend"], taskalisk::views::LEGEND);
+    assert_eq!(lines[0]["_schema"]["version"], "1.1.0");
+    // What a replay's receipt records of the view: the flag in `argv` and
+    // a copy of the line. Its `resolved` holds the question alone.
+    let receipt = run.receipt();
+    let argv: Vec<&str> = receipt[0]["argv"]
+        .as_array()
+        .expect("argv")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(argv.contains(&"--emit-mermaid"), "{argv:?}");
+    assert_eq!(receipt[0]["resolved"].get("options"), None);
+    assert!(
+        receipt.contains(&lines[0]),
+        "the receipt lacks the rendering"
+    );
 }
 
 #[test]
