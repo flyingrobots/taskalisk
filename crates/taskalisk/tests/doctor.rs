@@ -576,6 +576,202 @@ fn a_group_is_one_issue_and_carries_each_findings_severity_and_detail() {
     assert_eq!(cause["detail"]["not_found"], "owner");
 }
 
+// ---- Subjects --------------------------------------------------------------
+
+/// A task body with none of the three sections, which draws the three
+/// section warnings when it is judged.
+fn unsectioned(id: &str) -> String {
+    document(
+        id,
+        ".kind: task\n.type: feature\n.blocked_by: []\n.size_hours: 2\n",
+        "\n# Feature\n\nBody text.\n",
+    )
+}
+
+/// The slot recorded under `reference`: what `issue` builds for `address`,
+/// with `text` as its body.
+fn slot(reference: &str, address: &str, text: &str) -> (String, Value) {
+    let (_, value) = issue(address, text, &[]);
+    (reference.to_owned(), value)
+}
+
+/// A bundle whose root `o/r#1` is a well-written task blocked by
+/// `prerequisites`, with the slots `others`.
+fn blocked(prerequisites: &str, others: Vec<(String, Value)>) -> Value {
+    let mut issues = vec![issue("o/r#1", &task("o/r#1", prerequisites), &[])];
+    issues.extend(others);
+    bundle(&["o/r#1"], issues, &[])
+}
+
+impl Run {
+    /// Every finding of `family` as `subject code`, in output order.
+    fn family(&self, family: &str) -> Vec<String> {
+        self.groups()
+            .iter()
+            .flat_map(|g| {
+                let subject = g["subject"].as_str().unwrap_or("(plan)").to_owned();
+                g["findings"]
+                    .as_array()
+                    .expect("findings")
+                    .iter()
+                    .filter(|f| f["family"] == family)
+                    .map(move |f| format!("{subject} {}", f["code"].as_str().expect("a code")))
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+}
+
+/// The planner stops at a transferred reference before it admits anyone
+/// (profile rule D5), so the body its slot records was never admitted.
+#[test]
+fn a_transferred_slots_body_is_not_judged() {
+    let fixture = Fixture::new();
+    let moved = slot("o/r#2", "o/r#9", &unsectioned("o/r#9"));
+    let file = fixture.bundle("moved.json", &blocked("o/r#2", vec![moved]));
+    let run = fixture.doctor(&file, &[]);
+    assert!(
+        run.findings().contains(&"o/r#1 profile.D5".to_owned()),
+        "the slot was not visited as transferred: {}",
+        run.explain()
+    );
+    assert_eq!(run.family("body"), [] as [&str; 0], "{}", run.explain());
+    run.validate();
+}
+
+#[test]
+fn a_slot_transferred_outside_the_read_scope_is_not_judged() {
+    let fixture = Fixture::new();
+    let moved = slot("o/r#2", "x/y#5", &unsectioned("x/y#5"));
+    let file = fixture.bundle("moved-out.json", &blocked("o/r#2", vec![moved]));
+    let run = fixture.doctor(&file, &[]);
+    assert!(
+        run.findings().contains(&"o/r#1 profile.D5".to_owned()),
+        "the slot was not visited as transferred: {}",
+        run.explain()
+    );
+    assert_eq!(run.family("body"), [] as [&str; 0], "{}", run.explain());
+    assert!(
+        run.groups().iter().all(|g| g["subject"] != "x/y#5"),
+        "an address outside the read scope is a subject: {}",
+        run.explain()
+    );
+    run.validate();
+}
+
+/// The old reference and the new one are both visited; the body is judged
+/// once, at the address the run admitted.
+#[test]
+fn a_body_reached_by_its_old_and_new_reference_is_judged_once() {
+    let fixture = Fixture::new();
+    let text = unsectioned("o/r#9");
+    let slots = vec![slot("o/r#2", "o/r#9", &text), slot("o/r#9", "o/r#9", &text)];
+    let file = fixture.bundle("moved-both.json", &blocked("o/r#2, o/r#9", slots));
+    let run = fixture.doctor(&file, &[]);
+    assert_eq!(
+        run.family("body"),
+        [
+            "o/r#9 taskalisk.acceptance-missing",
+            "o/r#9 taskalisk.outcome-missing",
+            "o/r#9 taskalisk.scope-missing",
+        ],
+        "{}",
+        run.explain()
+    );
+    let counted: u64 = run
+        .groups()
+        .iter()
+        .map(|g| g["warnings"].as_u64().expect("a count"))
+        .sum();
+    assert_eq!(run.summary()["warnings"], counted, "{}", run.explain());
+    run.validate();
+}
+
+/// The planner admits no pull request (profile rule D4), so a body its
+/// slot carries was never admitted.
+#[test]
+fn a_pull_request_slots_body_is_not_judged() {
+    let fixture = Fixture::new();
+    let mut pull = slot("o/r#2", "o/r#2", &unsectioned("o/r#2"));
+    pull.1["value"]["pull_request"] = json!(true);
+    let file = fixture.bundle("pull.json", &blocked("o/r#2", vec![pull]));
+    let run = fixture.doctor(&file, &[]);
+    assert!(
+        run.findings().contains(&"o/r#2 profile.D4".to_owned()),
+        "the slot was not visited as a pull request: {}",
+        run.explain()
+    );
+    assert_eq!(run.family("body"), [] as [&str; 0], "{}", run.explain());
+    run.validate();
+}
+
+#[test]
+fn a_closed_issues_body_is_not_judged() {
+    let fixture = Fixture::new();
+    let mut closed = slot("o/r#2", "o/r#2", &unsectioned("o/r#2"));
+    closed.1["value"]["state"] = json!("closed");
+    closed.1["value"]["state_reason"] = json!("completed");
+    let file = fixture.bundle("closed.json", &blocked("o/r#2", vec![closed]));
+    let run = fixture.doctor(&file, &[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert!(run.errors().is_empty(), "{}", run.explain());
+    assert_eq!(run.family("body"), [] as [&str; 0], "{}", run.explain());
+    run.validate();
+}
+
+/// Two slots record the same cause and reason, and the run visits only its
+/// root `o/r#2`. The cause is not blamed on `o/r#1`, which the run never
+/// read: with more than one candidate the finding names no subject.
+#[test]
+fn a_cause_two_slots_record_is_not_blamed_on_an_unvisited_reference() {
+    let fixture = Fixture::new();
+    let gone = || json!({"not_found": "number", "unavailable": "HTTP 404"});
+    let bundle = bundle(
+        &["o/r#2"],
+        vec![("o/r#1".to_owned(), gone()), ("o/r#2".to_owned(), gone())],
+        &[],
+    );
+    let run = fixture.doctor(&fixture.bundle("two-gone.json", &bundle), &[]);
+    assert_eq!(run.status(), 1, "{}", run.explain());
+    assert_eq!(run.findings(), ["(plan) profile.D13"], "{}", run.explain());
+    assert_eq!(run.summary()["outcome"], "incomplete", "{}", run.explain());
+    run.validate();
+}
+
+/// `taskalisk --help` names no command, so it lists every command the
+/// binary has; `plan --help` lists `plan` alone (tests/cli.rs).
+#[test]
+fn help_with_no_command_lists_doctor_beside_plan() {
+    let fixture = Fixture::new();
+    let run = fixture.run("work", &["--help"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let commands: Vec<&str> = lines
+        .iter()
+        .filter(|l| l["event"] == "command")
+        .filter_map(|l| l["name"].as_str())
+        .collect();
+    assert_eq!(commands, ["plan", "doctor"], "{}", run.explain());
+    let described: Vec<&str> = lines
+        .iter()
+        .filter(|l| l["event"] == "schema")
+        .filter_map(|l| l["id"].as_str())
+        .collect();
+    for id in [
+        "taskalisk.plan",
+        "taskalisk.doctor",
+        "taskalisk.doctor.issue",
+    ] {
+        assert_eq!(
+            described.iter().filter(|d| **d == id).count(),
+            1,
+            "{id}: {}",
+            run.explain()
+        );
+    }
+    run.validate();
+}
+
 // ---- Exit statuses ---------------------------------------------------------
 
 #[test]
