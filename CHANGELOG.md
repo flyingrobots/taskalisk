@@ -493,8 +493,9 @@ schema version under `Unreleased` is a draft and may change in place.
 ### Fixed
 
 - **The release perf job checks every bound that exists** (flyingrobots/taskalisk#120). The job
-  "Rust planning bounds (release)" required at least six `perf_` tests to pass, a number written
-  into the workflow by hand. Once a seventh test existed, losing any one bound passed unnoticed.
+  "Rust planning bounds (release)" required a minimum number of `perf_` tests to pass. The number
+  was written into the workflow by hand: six, then eight. A new bound did not fail the job until
+  someone raised the number, and until then losing any one bound passed unnoticed.
   It now lists the `perf_` tests, runs the ignored ones, and `scripts/check_perf_tests.py` fails
   unless every listed test passed. A test is its binary and its name. The script names each test
   that did not pass, and prints its count even when none did. A `perf_` test that loses its
