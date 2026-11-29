@@ -11,7 +11,11 @@
 //! - A characterisation case without a normative twin is one where the
 //!   Python and the specification agree; the crate must equal it exactly.
 //!
-//! `findings` compare as a set (CC6), and in a normative planned case every
+//! A bundle that lacks a slot the run reads is `unusable`, with the slot
+//! reported as `missing`; an incomplete run reports its `unavailable` reason
+//! (OB16), which only a normative case states (CC6).
+//!
+//! `findings` compare as sorted lists with repeats (CC8), and in a normative planned case every
 //! member of the expected batch must be dispatchable (Q2). Every other
 //! member compares exactly: `ready` in rank order (K6), `scores` (K5),
 //! `waves` (K7), `critical_path` (K8), `batch` in order of selection,
@@ -23,7 +27,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use issue_dag_bundle::{in_result_order, load, outcome_json};
-use issue_dag_core::{Outcome, RecordedForge, plan};
+use issue_dag_core::{NotFound, Outcome, RecordedForge, plan};
 use serde_json::{Map, Value, json};
 
 /// The members that describe the graph (CC6), its ranking and its batch,
@@ -63,12 +67,29 @@ type Dispatchable = BTreeSet<String>;
 fn result_json(bundle_text: &str) -> Result<(Map<String, Value>, Option<Dispatchable>), String> {
     let bundle = load(bundle_text).map_err(|e| format!("bundle rejected: {e}"))?;
     let forge = RecordedForge::new(&bundle.observations);
-    let outcome = plan(&bundle.parameters, &forge).map_err(|e| e.to_string())?;
-    let out = outcome_json(&outcome, &bundle.parameters.capacities);
+    let outcome = match plan(&bundle.parameters, &forge) {
+        Ok(outcome) => outcome,
+        Err(missing) => {
+            // OB5: the bundle is unusable; `missing` is the slot reported (OB16).
+            let mut out = Map::new();
+            out.insert("outcome".into(), json!("unusable"));
+            out.insert("missing".into(), json!(missing.path));
+            return Ok((out, None));
+        }
+    };
+    let mut out = outcome_json(&outcome, &bundle.parameters.capacities);
     let graph = match &outcome {
         Outcome::Invalid { graph, .. } => graph.as_ref(),
         Outcome::Planned { graph, .. } => Some(graph),
-        Outcome::Rejected(_) | Outcome::Incomplete { .. } => None,
+        Outcome::Incomplete { unavailable, cause } => {
+            // OB16: the reason reported, and the cause recorded with it
+            // (OB17) as the label of its rule, or null, which a normative case
+            // may state (CC6).
+            out.insert("unavailable".into(), json!(unavailable));
+            out.insert("cause".into(), json!(cause.map(NotFound::label)));
+            None
+        }
+        Outcome::Rejected(_) => None,
     };
     let dispatchable = graph.map(|g| g.dispatchable().iter().map(ToString::to_string).collect());
     Ok((out, dispatchable))
@@ -96,7 +117,7 @@ fn batch_not_dispatchable(
 }
 
 /// Brings a member of an expected result into the form it is compared in:
-/// `findings` as a set.
+/// `findings` as a sorted list with repeats (CC8).
 fn comparable(member: &str, value: &Value) -> Value {
     match (member, value) {
         ("findings", Value::Array(items)) => in_result_order(items.clone()),
@@ -214,6 +235,11 @@ fn every_graph_case_of_the_corpus() {
                 normative_mismatch(expected.as_object().expect("object"), &actual)
             }
             (Some("characterisation"), None) => {
+                // CC6: only a normative case states the unavailable slot
+                // reported and its cause; the Python reports neither.
+                let mut actual = actual;
+                actual.remove("unavailable");
+                actual.remove("cause");
                 let expected = read_json(&dir.join("expected.json"));
                 exact_mismatch(expected.as_object().expect("object"), &actual)
             }

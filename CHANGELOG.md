@@ -9,16 +9,143 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **The Rust binary's `edit`: an edge edit checked before its write** (flyingrobots/taskalisk#1;
+  supersedes the Python draft #19). `taskalisk edit --add-edge|--remove-edge "<parent>-><child>"
+  [--reason ...]` follows the vendored edge-edit contract (E1 to E10). `issue-dag-core` gains the
+  forge write port `ForgeWrite` (`writer`, `replace_body`), the overlay `Proposed`, `check_edit`
+  (the scope, the child's admission and task document, the rewrite, and the plan with the edit
+  compiled in memory against the plan without it, the child seeded when `--root` does not reach
+  it; a new cycle, found by reachability as E6a defines it, or a new violation, out-of-scope
+  reference or unknown prerequisite refuses the edit), `writer_admitted` and `recheck`, the final
+  reread. `issue-dag-gh` implements the port: `gh api user`, and one `gh api -X PATCH ... --input -`
+  with the JSON body on standard input (`WriteFailure`, `gh.mutation_failed`). The binary asks for
+  the writer only when the body changes, rereads the child through a fresh forge immediately before
+  the one `PATCH`, never retries and never restores, and plans the validated proposal after the
+  write. New error codes: `edge.cycle`, `edge.graph_invalid`, `edge.writer_untrusted` and
+  `edge.conflict`, all exit 2, as the issue asks; the output contract reserves exit 1
+  (`docs/topics/output/README.md`). The fake `gh` answers `gh api user`, records each
+  `PATCH` in the edit history under the authenticated account, can apply another person's edit just
+  before a given edit-history read (`edit_on_read`), and can lose a `PATCH`'s answer after applying
+  it (`patch_lost`). The optimistic concurrency limit (E8) is stated in the skill, the output
+  contract and the threat model (T13). The Python script is unchanged. `edit` refuses `--from-bundle`,
+  `--from-record`, `--offline` and `--capture-bundle` (exit 3): an edit reads GitHub live. The fake
+  can also fail a given edit-history read (`edit_on_read.fail`) or change an issue before a given
+  REST read (`edit_on_get`), for the final reread's failures. After review: an edit is refused as
+  incomplete only when the plan with the edit is incomplete (E6), so `--remove-edge` can remove a
+  reference to an issue that does not exist; the first draft also refused when the plan without
+  the edit was incomplete. The skill and the output contract now say that a run can write the
+  edit and still exit 2 when the backlog already had an error, and that the `edge_edit` line with
+  `changed: true`, not the exit status, shows that the body was written. After the second review:
+  when the plan without the edit is incomplete, another error already in the backlog no longer
+  refuses the removal, and a removal is never refused as `edge.cycle` (E6, E6a). The binary works
+  out which errors of the plan with the edit are already there
+  (`crates/issue-dag-core/src/edit/incomplete_baseline.rs`). An error it cannot show to be there,
+  in practice the finding that a transferred `--root` receives about itself, is
+  refused as `edge.graph_invalid` with `detail.compared: false`, a new variant
+  `EditRefusal::Uncompared`. An applied edit whose stdout is lost exits 4 with no `edge_edit`
+  line; the skill and the output contract now name that exception.
+
+- **`doctor --bundle`** (flyingrobots/taskalisk#49, part of #42). The Rust binary's
+  `taskalisk doctor --bundle FILE` prints every finding of a recorded observation bundle, with no
+  `gh` or `git` read (the bundle is planned through a recorded forge, as `plan --from-bundle`
+  plans it): document and profile findings, the cause of an incomplete run (`profile.D11` to
+  `D13`), body warnings (without the title check: a bundle holds no title), shape warnings, plan
+  warnings and trust warnings, which nothing printed before. Two new draft message schemas,
+  `taskalisk.doctor` (a summary: outcome, error and warning counts, `strict`, `ok`) and
+  `taskalisk.doctor.issue` (one line per issue or pull request, then the plan, with its findings),
+  in `skills/taskalisk/schemas/binary/`, the new home of schemas only the binary writes (decision
+  D22; it folds into the top level at the cutover, #32),
+  whose code enum a test holds equal to `CODES`. It exits 0 with no error finding, 1 with one, and
+  2 when the bundle cannot be read, is not a bundle or is incomplete evidence; `--strict` counts a
+  warning as an error (#47's acceptance item, moved here by coordinator decision D18). `--json` is
+  accepted and is the default; `--human` prints each issue with its findings under it, GitHub text
+  escaped. `Run::end_with` lets a run end with its own status: never 3, and 2 once an error was
+  reported. Review fixes before the merge: the body recorded under a transferred reference is no
+  longer judged, since the run never admitted it, so its warnings no longer appear under the new
+  address or twice. The cause finding of an incomplete run names a reference only when exactly one
+  slot of the bundle records its reason and cause; otherwise its `subject` is null, where it
+  could name a reference the run never read (the `taskalisk.doctor.issue` schema says so; still
+  `1.0.0`, a draft). `taskalisk --help` lists `doctor` after `plan`. The docs say that `doctor`
+  writes a receipt and that retention of 50 can delete a bundle kept under `.parley/receipts/`.
+
+- **Trust findings** (flyingrobots/taskalisk#46). The admission policy now returns why it does not
+  trust an actor alongside the decision: the login as recorded and the rule that decided
+  (`Distrust`: `AD5.1` a deleted account, `AD2` outside the scope, `AD5.3` a bot, `AD5.6` an
+  association, `AD5.7` a permission below `write` or none; `AD9` for a pull request whose head is
+  not a branch of the home repository). A run keeps the reasons in `Graph` and `Discovered`
+  (`untrusted_issue_reasons`, `untrusted_pull_request_reasons`), so an invalid run reports them
+  too (decision D13). In the public `Discovered`, these reason maps replace the fields `untrusted`
+  and `untrusted_pull_request_order` (their keys and numbers, in the same order), while `Graph` keeps both. `issue-dag-core`'s
+  new `trust_findings` reports one warning per actor
+  that failed: `taskalisk.untrusted-author`, `taskalisk.untrusted-editor` and
+  `taskalisk.untrusted-pull-request`, catalogued in `CODES` and documented in
+  `docs/topics/findings/README.md`. A `TrustFinding` carries its subject (a `TrustSubject`: an
+  issue, or a pull request by repository and number as observed, so none is dropped for a number
+  no reference can hold), the login and the rule, and never a title or a line of a body; tests check this with hostile body text and hostile titles.
+  The Rust renderer writes the trust gate's message and reasons in `issue.untrusted` and
+  `pull_request.untrusted` as the Python does, which closes the renderer's last gap: the parity
+  tests and the Python fixture check allow no missing field, the binary's CLI tests validate every
+  line with no exception (`tests/validate_lines.py` drops `--allow-render-gaps`), and the
+  `artifact_hash` equals the Python's in 143 of the 173 cases. Two capture variants reach several
+  untrusted editors of one body (with hostile text appended to it) and a stranger's pull request
+  closing two issues.
+
+- **Capture an observation bundle and replan from it offline** (flyingrobots/taskalisk#59). The
+  Rust binary's `plan --capture-bundle` (off by default) writes the `issue-dag-observations/1`
+  bundle a live plan was made from, and its retained `taskalisk-evaluation/1` record, to
+  `.parley/receipts/<run>/bundle.json` and `evaluation.json`, beside the receipt, gitignored and
+  retained with it, every declared secret redacted. `plan --from-bundle FILE` and
+  `plan --from-record FILE` replan with no `gh` or `git` read (the record through
+  `issue-dag-bundle::replay`, decision D14); `--offline` disables those reads, and without a
+  recorded source exits 2 (`plan.reads_disabled`). A missing slot is `bundle.incomplete` (OB5),
+  an unavailable one `observation.unavailable`; neither is read as empty. `issue-dag-bundle` gains
+  `dump`, the inverse of `load`, which writes every corpus bundle back to the same JSON. A replayed
+  node's title is `(title not recorded in the bundle)` and its URL null, because a bundle holds no
+  display (OB12); the renderer now writes `url: null` for a shown issue whose URL is unknown
+  rather than leaving the required member out. `tests/fixtures/bundles/` holds a bundle of
+  flyingrobots/taskalisk and the result it planned to. See `docs/topics/output/README.md`, *The
+  Rust binary*.
+
+- **An invalid run reports what discovery read** (flyingrobots/taskalisk#44). Under decision D13 a
+  run whose edges form a cycle or name an unknown prerequisite, which reports no graph (profile
+  rule F3), still reports its containers, unmodeled, untrusted and opaque issues, untrusted pull
+  requests and not-planned prerequisites: `issue-dag-core` gains `Discovered`, carried by
+  `Outcome::Invalid::discovered` and given by `Graph::discovered`, and the Rust renderer lists
+  them as the Python does. This closes the renderer's gap for such runs: the parity test no longer
+  leaves their discovery findings out, and a cyclic run's `artifact_hash` now equals the Python's,
+  in 87 of the 171 cases. Four capture variants reach a three-issue cycle beside an unmodeled
+  issue, a cycle beside not-planned prerequisites read out of order, and an unknown prerequisite
+  beside a stranger's pull request and beside untrusted issues. New core tests keep and break each
+  cross-document rule (X1, X2, X3) and G4; a three-issue cycle gives each of its issues a G4
+  finding (F5). The renderer's intended difference stays: with an unknown prerequisite and a cycle
+  together, the 1.x document names no cyclic node.
+
+- **Which part of a reference could not be found** (flyingrobots/taskalisk#126). The vendored
+  issue-dag specification (flyingrobots/issue-dag#9) adds bundle rule OB17: an unavailable issue
+  slot may record `not_found` (`owner`, `repository` or `number`) beside its free-text reason, and
+  any other value or placement is refused. Profile rules D11 to D13 name the three causes; D10
+  keeps the run incomplete whatever the cause, and a cause is no finding. `issue-dag-core` gains
+  `NotFound`, `Observations::not_found`, `Forge::not_found` (default `None`) and
+  `Outcome::Incomplete::cause`, reported under OB16 for the slot with the least reason (no cause
+  first); its codes `profile.D11`, `profile.D12` and `profile.D13` are in `CODES` and
+  `docs/topics/findings/README.md`. `issue-dag-bundle` reads and checks OB17. The corpus tooling
+  validates OB17, allows `cause` only in normative cases, compares findings with repeats (CC8), and
+  keeps one X3 per occurrence in the Python projection. #125's D10 test now pins the causes. A task
+  that names the same unknown prerequisite twice gets one X3 finding (F5); the Python's one per
+  occurrence is difference 27. 25 new graph cases; corpus digest
+  `sha256:4f008167c292e543961fbdd3604bfc96267323e86ce52fa37c5ccccb22674ab3`. The `gh` adapter
+  records no cause yet (flyingrobots/taskalisk#51).
+
 - **The Rust document core** (flyingrobots/taskalisk#27). A Cargo workspace at the repository root
   (Rust 1.100.0, pinned in `rust-toolchain.toml`) holds `crates/issue-dag-core`, a library with no
   I/O and no dependencies: a hand-written `issue-dag/2` carrier parser and validator, the typed
   record a valid document decodes to, and the `.blocked_by` rewrite of edge-edit rule E4, which
   changes that one line and keeps every other byte, CRLF line ends included. All 165 document cases
-  of the vendored corpus pass; for each `--python` twin the crate matches the normative case. Pending
-  their specification text: a key repeated under C7 is present but judged by no other rule, while the
-  rest of the document is judged; a repeated `.dag` leaves the version unknown, so C7 is the
-  document's only violation, as C4 and P3 stop judging; an invalid document reports no warnings. CI
-  runs the job "Rust workspace": `cargo fmt`, `clippy -D warnings` and `cargo test`, all locked.
+  of the vendored corpus pass; for each `--python` twin the crate matches the normative case.
+  Pending their specification text: a key repeated under C7 is present but judged by no other rule,
+  while the rest of the document is judged; a repeated `.dag` leaves the version unknown, so C7 is
+  the document's only violation, as C4 and P3 stop judging; an invalid document reports no warnings.
+  CI runs the job "Rust workspace": `cargo fmt`, `clippy -D warnings` and `cargo test`, all locked.
 
 - **The Rust graph core** (flyingrobots/taskalisk#28). `issue-dag-core` now plans over recorded
   observations, still with no I/O: the run parameters and observation slots as domain values, the
@@ -42,9 +169,10 @@ schema version under `Unreleased` is a draft and may change in place.
   Choices the specification leaves open: an admitted pull request's draft flag is read only where
   S2 needs it, for an open node of the home repository the pull request closes (I5); an invalid
   run reports its graph unless a prerequisite is unknown (X3) or the edges form a cycle (G4); a
-  key repeated in an invalid document contributes nothing to its reading; a bot's `app/` prefix
-  and `[bot]` suffix are matched without regard to case; a bundle with an `observations` member
-  the bundle rules do not define is rejected.
+  bot's `app/` prefix and `[bot]` suffix are matched without regard to case; a bundle with an
+  `observations` member the bundle rules do not define is rejected. A key repeated in an invalid
+  document contributes nothing to its reading, as format rule C7 now rules
+  (flyingrobots/taskalisk#104).
 
 - **The gh adapter** (flyingrobots/taskalisk#56). A new crate, `crates/issue-dag-gh`, implements
   the core's `Forge` port by running `gh` (an argument vector, never a shell string; `gh` on `PATH`
@@ -122,6 +250,45 @@ schema version under `Unreleased` is a draft and may change in place.
   reports one); the critical path is empty when no node is open; `unknown_capacity` and each
   skip's semaphores are in ascending order.
 
+- **The Rust plan renders to the skill's JSON lines** (flyingrobots/taskalisk#58). A new library
+  crate, `crates/taskalisk`, whose `render` module turns the outcome of a `/2` run, ranked by
+  `rank` and batched by `select`, into the `taskalisk.plan`, `frontier_node`, `batch`, `node`,
+  `wave`, `edge` and `finding` messages in the contract's line order, without the writer's
+  envelope; keys are sorted, so equal plans give identical bytes. It performs no I/O; the command
+  line that writes the lines is #31. For it (decision D13) the core's `Node` now carries the
+  record's `.type` and a valid `.size_hours`, and the admitted pull requests S2 reads (number and
+  draft flag), and `Ranking` exposes each node's score terms (`Terms`, with their weights and
+  points). An optional `Display` input supplies what only the adapters read: issue and pull request
+  titles and URLs, recoverable branches, and the CODEOWNERS persons and teams. The plan line always
+  carries `artifact_hash`: the SHA-256 (by the RustCrypto `sha2` crate, MIT or Apache-2.0) of the
+  result document the renderer emits, in the 1.x shape, written as Python's `json.dumps` writes it,
+  DEL, controls and astral characters included. It equals the Python's hash only where that
+  document holds no intended difference and no gap; elsewhere it is a different, deterministic
+  hash, a permanent exception recorded in `docs/topics/output/README.md`. On the 157 graph cases of
+  the corpus where the Python and the specification agree, on one planned again with titles that
+  hold control, Latin-1, astral and line-separator characters, and on nine variants that reach
+  what no case does (an opaque issue a container and a task name, whose `referenced_by` lists
+  both in the order read, from the core's new `Node.named_by`; containers, opaque and untrusted
+  issues read out of sorted order, listed in the order read, from the core's new
+  `Graph.visit_order`; not-planned prerequisites listed by task read, then in the task's
+  `.blocked_by` order, from `Graph.not_planned_order`, two tasks naming them in opposite orders
+  included; strangers' pull requests listed out of order, from
+  `Graph.untrusted_pull_request_order`; and a run with both an unknown prerequisite and a cycle,
+  which is `unresolved` as in 1.x, which checks prerequisites first; the core still reports its G4
+  findings, and the output README records the omission as the renderer's intended difference;
+  and unknown prerequisites listed by task, then as declared, from `Outcome::Invalid::unknown`),
+  every line equals the Python's (`tests/capture_render_parity.py`), `artifact_hash` in 82 of the 167, once these gaps are
+  removed, and the suite checks the list is exact: the trust gate's reasons in `issue.untrusted`
+  and `pull_request.untrusted` (#46), and the discovery findings of a run whose graph is not
+  reported, a cycle or an unknown prerequisite (#44). Every rendered line validates against its
+  schema except for those fields. One difference is intended, not a gap: a frontmatter finding
+  compares by `code` and `subject`, which the skill reads; its message is prose the schema does
+  not fix, and the core writes fixed text, one line per rule. On a dense graph the renderer no longer
+  scans per edge: redundant edges are looked up by key and reachability is a bit set per
+  node, so a 400-node graph where every node blocks every later one renders in under a second in a
+  release build, down from minutes. A new `perf_` test bounds it (`cargo test --release --
+  --ignored perf_`), with a default-suite twin that checks the result.
+
 - **Evaluation records and offline replay** (flyingrobots/taskalisk#30). `issue-dag-bundle` gains
   the evaluation record `taskalisk-evaluation/1`: the observation bundle a run planned from, held
   whole in an observation slot, the evaluator's name and version, and the result in the corpus's
@@ -158,6 +325,23 @@ schema version under `Unreleased` is a draft and may change in place.
   `--python` twin is now its disagreement note, what the compiler does, rather than the normative
   claim it disagrees with.
 
+- **Which lookup a run reports when several could not be made** (flyingrobots/taskalisk#117).
+  The vendored issue-dag specification states the rule the Rust core follows (new bundle rule
+  OB16): a run reads every slot the rules reach, reports a missing slot before an unavailable one,
+  and reports the least of each kind (missing slots by their path from `observations`,
+  unavailable ones by reason), so the order of the roots never changes the result. Corpus rule
+  CC6 gains the outcome `unusable` with the `missing` slot, and the `unavailable` reason of an
+  incomplete run in normative cases. The corpus gains 22 normative graph cases, `graph/ob16-*`,
+  each in both orders of its roots, and 16 `--python` twins (differences 25 and 26, compatibility
+  exceptions), digest `sha256:5d8d5e86…`. `issue-dag-core`: a `Missing` slot carries its path and
+  is ordered by it, and every unavailable draft flag S2 reads is read, the least reason reported,
+  instead of stopping at the first. `scripts/corpus/` replays a normative case or twin whose bundle
+  lacks a slot as `unusable`, and still refuses any other case with a lacking slot; its bundle
+  validator accepts an issue without a body (OB8, OB14) and a bundle without the home pull
+  requests (OB5, OB15), as the Rust reader does. The evaluation-record test of #118 now also
+  requires each `unusable` case to be refused for want of exactly its `missing` slot, and counts
+  both kinds.
+
 - **Document findings with stable codes** (flyingrobots/taskalisk#43). `issue-dag-core`
   judges a body with its issue's address, so rule X1 always applies, and returns findings: a stable
   code, a severity (error, or warning for the V10 advisory), the address as subject, and a message.
@@ -166,13 +350,140 @@ schema version under `Unreleased` is a draft and may change in place.
   Findings sort by subject, then code text. A message is fixed text that names keys and rules only,
   never a value or a line of the body; a body without a document has no findings.
 
+- **Body warnings for a task** (flyingrobots/taskalisk#48). `issue-dag-core`'s `body_warnings`
+  checks a valid task document's body against Taskalisk's writing convention
+  (`skills/taskalisk/WRITING-TASKS.md`), not the format, so its codes carry the prefix `taskalisk.`:
+  `taskalisk.outcome-missing`, `taskalisk.scope-missing` and `taskalisk.acceptance-missing` for a
+  missing level-2 heading, matched exactly and case-sensitively outside code blocks and comments;
+  `taskalisk.outcome-sentences` and `taskalisk.outcome-items` for an Outcome of more than one
+  sentence or list item; `taskalisk.title-joins` for a title that joins two things with "and" or a
+  semicolon. The title is an optional input, since the observation bundle records none; without
+  it that check is skipped. Each is a warning with fixed text, tabled with the document codes and
+  sorted the same way; a body filled minimally from each canonical template has none. A missing
+  section's message names the exact heading it requires. `CODES` is the one public catalogue of
+  every finding code with its severity, document codes, then profile codes, then body warnings;
+  every family of findings registers there. The body is read as CommonMark renders it, parsed by
+  `pulldown-cmark` (no default features, no extensions): headings may be ATX or setext, and
+  code spans, code blocks and HTML, and real paragraph boundaries, are the parser's.
+  `issue-dag-core` thus gains its first dependency: it still does no I/O, and depends only on
+  `pulldown-cmark`, which supersedes "no dependencies" in the #27 entry above.
+
+- **A reference page for the finding codes** (flyingrobots/taskalisk#60). `docs/topics/findings/README.md`
+  has one entry per code of the catalogue `CODES`: the document codes, the planning profile's codes
+  (`profile.D3` to `profile.G4`) and the six `taskalisk.*` body warnings, each with its severity,
+  the rule or convention section it cites, an example, and what to do about it. `version.P3` gives
+  separate advice for a retired version and for an unknown one. The test `finding_reference`
+  enumerates the codes from `CODES`, so a code without an entry, or an entry for no code, fails it,
+  as does a link or anchor on the page that does not resolve.
+- **A finding's code is a catalogued `Code`** (flyingrobots/taskalisk#60). A finding's code is now
+  an `issue_dag_core::Code` instead of a `&'static str`. A `Code` has no public constructor: the
+  crate builds one only from an entry of `CODES`, so no emitter can give a finding a code that is
+  in no catalogue. `Code::as_str`, its `Display` and its `Debug` give the unchanged code text, and
+  codes order by it. `Code::severity` reads the catalogue, the one place each code's severity is
+  defined, and every finding takes its severity from its code; `Code::all` lists the catalogue.
+  `Finding`'s `code` and `severity` are no longer public fields: they are read with
+  `Finding::code()` and `Finding::severity()` and cannot be assigned, so a finding's severity
+  always matches its code. A caller that read `finding.code` as a string uses
+  `finding.code().as_str()`, and one that read `finding.severity` uses `finding.severity()`.
+- **A warning for a redundant edge** (flyingrobots/taskalisk#62). `issue-dag-core` gains a family
+  of plan-shape warnings, `shape_warnings`, read from a plan's `Graph` and registered in `CODES`
+  after the body warnings: Taskalisk's advisories from the skill's doctrine on graph health, which
+  never make a run invalid. Its first code, `taskalisk.redundant-edge`, is given once per edge the
+  transitive reduction removes (G5): the subject is the dependent, the finding concerns the
+  prerequisite, and its detail is the node the edge is implied via: the first child of the
+  prerequisite, in reference text order, that reaches the dependent, the Python compiler's
+  `implied_via` for the same edge, `edge.redundant`. The descendant sets are built once, so the
+  4,998 redundant edges of a 5,000-task chain whose every task is also blocked by its first take
+  well under a second; a `perf_` test guards it, and the CI perf guard now expects 8.
+- **A warning for an open task with no edges** (flyingrobots/taskalisk#47). `shape_warnings` gains
+  `taskalisk.isolated-task`, given once per open node with no edge in or out, when the plan has at
+  least two open nodes; a plan of a single task draws none. Edges are those between open nodes, as
+  for the Python compiler's `isolated_open_nodes` metric. `ShapeFinding::detail` becomes an
+  `Option<Detail>`: `None` for a warning that measures nothing beyond its finding.
+- **A warning for a container with one child or none** (flyingrobots/taskalisk#63).
+  `shape_warnings` gains `taskalisk.small-container`, given once per open container whose
+  `.children` names fewer than two distinct issues. `Graph` gains `closed_containers`, the
+  containers whose issue the run observed closed. `ShapeFinding::detail` becomes an
+  `Option<Detail>`: `None` for a warning that measures nothing beyond its finding.
+- **A warning when edge density is outside its band** (flyingrobots/taskalisk#61).
+  `issue-dag-core` gains plan warnings, `plan_warnings`, read from a plan's `Graph`: advisories
+  on a plan as a whole, from the skill's doctrine on graph health. A `PlanWarning` is not a
+  `Finding`, since it concerns no single issue: it has a catalogued `Code` (registered in `CODES`
+  after the shape warnings, listed in `PLAN_WARNINGS`), its code's severity, a fixed message and a
+  `PlanDetail`. Its first code, `taskalisk.edge-density`, is given once when the plan has more than
+  one open node and its density, `edge_density`, reduced edges over `n(n-1)/2` rounded to four
+  places with ties to even (as Python's `round`, and now also the renderer's metric), is outside
+  `DENSITY_BAND`, `0.01` to `0.50` inclusive; the detail gives the reduced edges, the open nodes,
+  the density and the band. The Python compiler's `edge_density` and band are the same.
+- **A warning for an open task with no estimate** (flyingrobots/taskalisk#64). `shape_warnings`
+  gains `taskalisk.estimate-missing`, given once per open task with a document whose
+  `Node::size_hours` (#114) is absent; closed tasks, opaque nodes and containers draw none. Its
+  detail is `None`.
+
+- **Why a reference could not be read, in part** (flyingrobots/taskalisk#45). The test
+  `unreadable_references` pins the three causes today's observations tell apart: outside the read
+  scope (`profile.D3`), a pull request (`profile.D4`, with `profile.X3` to each open task that
+  writes it) and transferred (`profile.D5`). Each gives one finding with its code, and a D3 or D5
+  reference written by two documents gives each one. The finding reference gains a section on
+  them. Owner, repository and issue number not found are not told apart and get no code: bundle
+  rule OB8 records a reference that resolves to no issue as one unavailable slot with a free-text
+  reason, and profile rule D10 makes the run incomplete, with no findings. Telling them apart needs
+  a change to the issue-dag specification first, which is flyingrobots/taskalisk#126.
+
 - **A provenance check for the vendored Parley writer** (flyingrobots/taskalisk#77).
   `scripts/check_vendored_writer.py` fetches the writer from flyingrobots/parley at the pinned
   commit and requires it to equal the pin and the copy; CI runs it. The offline pin test proves
   only that copy and pin agree, and the output reference now says which check proves what.
 
+- **The Rust binary plans a live backlog** (flyingrobots/taskalisk#31). `crates/taskalisk` gains a
+  binary, `taskalisk`, with one command, `plan` (`taskalisk plan --repo <checkout>`, or the 1.x
+  `--from-github`). It resolves the home repository with `gh repo view`, reads the branches through
+  `issue-dag-git` and the backlog through `issue-dag-gh`, plans with the core, and writes the
+  renderer's lines with the display input filled from the adapters (decision D13): issue titles and
+  URLs, recoverable branches, and the CODEOWNERS persons and teams. It accepts `--repo`, `--root`,
+  `--sem-capacity`, `--trust`, `--trust-owner`, `--trust-repo`, `--trust-codeowners`, `--human`
+  and `--help`; every other flag of the Python's (`--emit-roadmap`, `--emit-mermaid`,
+  `--since-last`, `--compare-relationships`, `--min-confidence`, `--milestone`, `--dry-run`,
+  `--schema`, the edge flags) and the `edit`, `verify` and `inventory` commands are a startup
+  failure, exit 3, never ignored. The Parley envelope is a Rust port of the vendored writer's, not
+  a call to it: the bootstrap line, one sequence across stdout, stderr and the receipt,
+  `.parley/receipts/<run>.jsonl` with the head, steps, a copy of every result and error, the
+  declared input `github:issues` and `inv`, and `end`; the `gh` token variables redacted; sidecars;
+  retention by count (50); `--human`. A failed `gh` or `git` read exits 2 with `parley.error` lines
+  and no plan; a cycle, an unresolved prerequisite or invalid frontmatter exits 2 after the plan's
+  lines; a sink failure exits 4. Every plan records its evaluation (`taskalisk-evaluation/1`, from
+  `issue-dag-bundle`'s `unretained`) as a receipt step; the live bundle is not retained, so its
+  replay is unavailable until #59. A declared secret's value is redacted from `resolved` too,
+  before the head and `inv`, with its pointers in `redacted.resolved`. Where the Python writer
+  relocates a receipt, the binary refuses to start (exit 3): `startup.secret_in_path` when the
+  working directory's path holds a token's value, `startup.receipt_stageable` when a user's
+  `.parley/.gitignore` has no line `*` or a negation that can re-include `receipts/`. An incomplete run whose not-found cause
+  the core records (#133) reports `issue.not_found`, with the rule (`D11`, `D12` or `D13`), the
+  cause and the reference in its `detail`. A plan the core makes while the gh
+  adapter recorded a failed read exits 2 with the failures and no plan. Against
+  `tests/fake_gh.py` its result lines equal the Python's on the same backlog but for one gap: an
+  untrusted issue's or pull request's finding lacks the trust gate's reasons (#46), so those lines
+  do not validate yet. A live run on this
+  repository's backlog (`crates/taskalisk/tests/live.rs`, opt-in) gives the Python's outcome,
+  frontier, batch and metrics, with no untrusted issue. `issue-dag-gh` now keeps each issue's title
+  and URL from the answers it already has, and each open pull request's URL, now asked of
+  `gh pr list` (`url` joins its `--json` fields), in `GhForge::shown`; the URL is shown only,
+  never in `PullRequest`, so the bundle format and the corpus digest do not change. It runs `gh` in a given directory
+  (`current_dir`), and resolves a directory's repository (`repository_of`). The skill still runs
+  the Python.
+
 ### Changed
 
+- **The issue templates, cut to one shape.** Every template in `skills/taskalisk/templates/issue/`
+  now runs: frontmatter, the six shared sections (Outcome, Scope, Out of scope, Prerequisites,
+  Safe intermediate state, Acceptance), Background, the type's own sections, Risks and a
+  Definition of Done. Cut: the "You are the engineer" instruction block (an issue body is data,
+  never instructions), the `# Type` heading, Why now, Stakeholders, Related Issues and the section
+  numbering. Added for features, tasks and bugs: Contracts touched and Docs and changelog. The
+  feature and task Definition of Done now asks only for what Acceptance and the merge gate do not
+  already say: the evidence the pull request leaves, what closes the issue and what is filed
+  instead, and any release, install or migration step. `.size_hours` is defined as focused hours
+  by one implementer. `WRITING-TASKS.md`, the skill and `.github/ISSUE_TEMPLATE/` follow.
 - **One crate per port adapter** (flyingrobots/taskalisk#57). Decision 0001, section 2, is amended:
   the git adapter is `issue-dag-git` (#57); the `gh` adapter is to be its own crate, `issue-dag-gh`
   (#56); the renderers and the command line go in the binary crate (#31); the in-memory
@@ -190,6 +501,13 @@ schema version under `Unreleased` is a draft and may change in place.
   `#[ignore]` is listed but not run, so the job fails on it. A new offline test requires every test
   ignored as a wall-clock bound to be named `perf_`, and the reverse, so a bound renamed out of the
   filter fails the Python suite.
+
+- **The gh adapter's tests no longer fail on Linux with "Text file busy"** (flyingrobots/taskalisk#122).
+  Each forge test wrote its fake `gh` as a new executable file while other test threads spawned
+  processes. Linux refuses to run a file that any process holds open for writing, and a child
+  forked by another thread held it, so about 1 run in 25 failed (8 of 200 in
+  `rust:1.100.0-bookworm`). The fake `gh` is now a symlink to `tests/fake_gh.py`, which is
+  executable in git, so no test writes an executable. 200 runs: 0 failures.
 
 - **Review findings on the Rust graph core** (flyingrobots/taskalisk#105, merged before its review
   finished). Each fix has a test that failed before it. The planner no longer stops at the first

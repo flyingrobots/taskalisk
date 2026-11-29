@@ -5,7 +5,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::forge::Forge;
-use crate::observation::{Actor, Body, Lookup, Missing, Observed, PullRequest, ReadScope, Repo};
+use crate::observation::{
+    Actor, Body, Lookup, Missing, NotFound, Observed, PullRequest, ReadScope, Repo,
+};
 
 /// An actor's identity (rule AD3): whether it is a bot, and its name in
 /// ASCII lower case. A bot and a person never share an identity.
@@ -102,6 +104,11 @@ pub enum Undecided {
     /// A lookup the rules reach is unavailable (rule AD10): the run is
     /// incomplete.
     Unavailable(String),
+    /// A reference resolves to no issue, and its unavailable slot records
+    /// which part was not found (bundle rule OB17, profile rules D10 to
+    /// D13): the run is incomplete, as for [`Undecided::Unavailable`], with
+    /// the reason and the cause.
+    NotFound(String, NotFound),
     /// A lookup the rules reach was not recorded (bundle rule OB5).
     Missing(Missing),
 }
@@ -115,12 +122,15 @@ impl From<Missing> for Undecided {
 /// The lookups that could not be made, gathered so that none hides another.
 /// A caller notes each one and goes on reading whatever the rules still
 /// reach. A missing slot (bundle rule OB5) takes precedence over an
-/// unavailable one (AD10, profile rule F1), and the one reported is the
-/// least of its kind, so the order of reading never changes the result
-/// (profile rule D2).
+/// unavailable one (AD10, profile rule F1). The one reported is the least
+/// of its kind (bundle rule OB16): of missing slots, the least path from
+/// `observations`; of unavailable ones, the least reason, and of those with
+/// that reason the least cause (OB17), no cause first. So the order of
+/// reading never changes the result (profile rule D2).
 #[derive(Debug, Default)]
 pub struct Gaps {
-    unavailable: BTreeSet<String>,
+    /// Each reason with its cause; `None` sorts before every cause.
+    unavailable: BTreeSet<(String, Option<NotFound>)>,
     missing: BTreeSet<Missing>,
 }
 
@@ -130,7 +140,11 @@ impl Gaps {
         match result {
             Ok(v) => Some(v),
             Err(Undecided::Unavailable(why)) => {
-                self.unavailable.insert(why);
+                self.unavailable.insert((why, None));
+                None
+            }
+            Err(Undecided::NotFound(why, cause)) => {
+                self.unavailable.insert((why, Some(cause)));
                 None
             }
             Err(Undecided::Missing(missing)) => {
@@ -145,10 +159,11 @@ impl Gaps {
         if let Some(missing) = self.missing.into_iter().next() {
             return Err(Undecided::Missing(missing));
         }
-        if let Some(why) = self.unavailable.into_iter().next() {
-            return Err(Undecided::Unavailable(why));
+        match self.unavailable.into_iter().next() {
+            Some((why, None)) => Err(Undecided::Unavailable(why)),
+            Some((why, Some(cause))) => Err(Undecided::NotFound(why, cause)),
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -162,6 +177,89 @@ fn value<T>(slot: Observed<T>) -> Result<T, Undecided> {
     match slot {
         Observed::Value(v) => Ok(v),
         Observed::Unavailable(why) => Err(Undecided::Unavailable(why)),
+    }
+}
+
+/// Why an actor is not trusted in a repository (rule AD5): the step that
+/// decided. Each variant holds what that step read, never issue text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Distrust {
+    /// AD5 step 1: the actor is null, a deleted account.
+    Deleted,
+    /// AD2: the repository is outside the read scope, where nobody is
+    /// trusted.
+    OutOfScope,
+    /// AD5 step 3: a bot that is not on the allowlist.
+    Bot,
+    /// AD5 step 6: an author association other than `OWNER`, `MEMBER` or
+    /// `COLLABORATOR`, as recorded.
+    Association(String),
+    /// AD5 step 7: the permission on the repository is below `write`, as
+    /// recorded, or `None`: not a collaborator.
+    Permission(Option<String>),
+}
+
+impl Distrust {
+    /// The rule that did not trust the actor: `AD2`, or `AD5.<step>`.
+    #[must_use]
+    pub const fn rule(&self) -> &'static str {
+        match self {
+            Self::Deleted => "AD5.1",
+            Self::OutOfScope => "AD2",
+            Self::Bot => "AD5.3",
+            Self::Association(_) => "AD5.6",
+            Self::Permission(_) => "AD5.7",
+        }
+    }
+}
+
+/// An actor that is not trusted, with why (rule AD5).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Distrusted {
+    /// The actor's login as recorded; `None` for a deleted account.
+    pub login: Option<String>,
+    /// Why it is not trusted.
+    pub why: Distrust,
+}
+
+impl Distrusted {
+    fn of(actor: Option<&Actor>, why: Distrust) -> Self {
+        Self {
+            login: actor.map(|a| a.login.clone()),
+            why,
+        }
+    }
+}
+
+/// Why an issue is not admitted (rule AD8).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotAdmitted {
+    /// Step 1: its author is not trusted. The body was not read.
+    Author(Distrusted),
+    /// Step 3: these editors of its body are not trusted, each once, in
+    /// the order of the edit history. Never empty.
+    Editors(Vec<Distrusted>),
+}
+
+/// Why a pull request that closes an issue is not admitted (rule AD9).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PullNotAdmitted {
+    /// Its head is not a branch of the home repository: `cross_repository`
+    /// is true or was not observed. Its author is not judged.
+    NotSameRepository,
+    /// Its author is not trusted in the home repository.
+    Author(Distrusted),
+}
+
+impl PullNotAdmitted {
+    /// The rule that did not admit it: `AD9` for its head, or its author's
+    /// [`Distrust::rule`].
+    #[must_use]
+    pub const fn rule(&self) -> &'static str {
+        match self {
+            Self::NotSameRepository => "AD9",
+            Self::Author(d) => d.why.rule(),
+        }
     }
 }
 
@@ -198,35 +296,53 @@ impl<'a, F: Forge + ?Sized> Admission<'a, F> {
         repo: &Repo,
         association: Option<&str>,
     ) -> Result<bool, Undecided> {
+        Ok(self.distrust(actor, repo, association)?.is_none())
+    }
+
+    /// Rule AD5: why `actor` is not trusted in `repo`, or `None` when it is
+    /// trusted. The association is the author's, when the actor is an
+    /// issue's author. The reason is the step that decided (AD2 for a
+    /// repository outside the scope), never a guess: a lookup that cannot be
+    /// made is no reason (AD10).
+    ///
+    /// # Errors
+    ///
+    /// [`Undecided`] when a lookup the steps reach is unavailable or missing.
+    pub fn distrust(
+        &mut self,
+        actor: Option<&Actor>,
+        repo: &Repo,
+        association: Option<&str>,
+    ) -> Result<Option<Distrust>, Undecided> {
         let Some(actor) = actor else {
-            return Ok(false);
+            return Ok(Some(Distrust::Deleted));
         };
         if !self.scope.contains(repo) {
             // A repository outside the scope is never judged (AD2), so not
             // even the allowlist trusts anyone there.
-            return Ok(false);
+            return Ok(Some(Distrust::OutOfScope));
         }
         let identity = Identity::of(actor);
         if self.allowlist.contains(&identity) {
-            return Ok(true);
+            return Ok(None);
         }
         if identity.bot {
-            return Ok(false);
+            return Ok(Some(Distrust::Bot));
         }
         if self.read_codeowners && self.named_in_codeowners(repo, &identity.name)? {
-            return Ok(true);
+            return Ok(None);
         }
         match association {
-            Some("OWNER") => return Ok(true),
+            Some("OWNER") => return Ok(None),
             Some("MEMBER" | "COLLABORATOR") | None => {}
-            Some(_) => return Ok(false),
+            Some(other) => return Ok(Some(Distrust::Association(other.to_owned()))),
         }
         let login = actor.login.to_ascii_lowercase();
         let permission = value(self.forge.permission(repo, &login)?)?;
-        Ok(matches!(
-            permission.as_deref(),
-            Some("admin" | "maintain" | "write")
-        ))
+        if matches!(permission.as_deref(), Some("admin" | "maintain" | "write")) {
+            return Ok(None);
+        }
+        Ok(Some(Distrust::Permission(permission)))
     }
 
     fn named_in_codeowners(&mut self, repo: &Repo, name: &str) -> Result<bool, Undecided> {
@@ -251,8 +367,26 @@ impl<'a, F: Forge + ?Sized> Admission<'a, F> {
         body: &Body,
         repo: &Repo,
     ) -> Result<bool, Undecided> {
+        Ok(self.untrusted_editors(author, body, repo)?.is_empty())
+    }
+
+    /// Rule AD8, steps 2 and 3: each editor whose identity differs from the
+    /// author's and from every editor before it, and who is not trusted,
+    /// with why, in the order of the edit history. Every such editor is
+    /// judged, even after one is not trusted; the issue is admitted when the
+    /// list is empty.
+    ///
+    /// # Errors
+    ///
+    /// [`Undecided`] when a lookup is unavailable or missing.
+    pub fn untrusted_editors(
+        &mut self,
+        author: Option<&Actor>,
+        body: &Body,
+        repo: &Repo,
+    ) -> Result<Vec<Distrusted>, Undecided> {
         let mut seen: BTreeSet<Option<Identity>> = BTreeSet::from([author.map(Identity::of)]);
-        let mut all = true;
+        let mut untrusted = Vec::new();
         // Every editor is judged, even after one is undecided: a later
         // missing lookup must not hide behind an earlier unavailable one.
         let mut gaps = Gaps::default();
@@ -260,12 +394,12 @@ impl<'a, F: Forge + ?Sized> Admission<'a, F> {
             if !seen.insert(editor.as_ref().map(Identity::of)) {
                 continue;
             }
-            if let Some(trusted) = gaps.note(self.trusted(editor.as_ref(), repo, None)) {
-                all &= trusted;
+            if let Some(Some(why)) = gaps.note(self.distrust(editor.as_ref(), repo, None)) {
+                untrusted.push(Distrusted::of(editor.as_ref(), why));
             }
         }
         gaps.check()?;
-        Ok(all)
+        Ok(untrusted)
     }
 
     /// Rule AD9: whether a pull request of the home repository `home` is
@@ -279,10 +413,28 @@ impl<'a, F: Forge + ?Sized> Admission<'a, F> {
         pull: &PullRequest,
         home: &Repo,
     ) -> Result<bool, Undecided> {
+        Ok(self.pull_request_not_admitted(pull, home)?.is_none())
+    }
+
+    /// Rule AD9: why a pull request of the home repository `home` is not
+    /// admitted, or `None` when it is. The caller judges only one that
+    /// closes an issue.
+    ///
+    /// # Errors
+    ///
+    /// [`Undecided`] when a lookup is unavailable or missing.
+    pub fn pull_request_not_admitted(
+        &mut self,
+        pull: &PullRequest,
+        home: &Repo,
+    ) -> Result<Option<PullNotAdmitted>, Undecided> {
         if pull.cross_repository != Some(false) {
-            return Ok(false);
+            return Ok(Some(PullNotAdmitted::NotSameRepository));
         }
-        self.trusted(pull.author.as_ref(), home, None)
+        let author = pull.author.as_ref();
+        Ok(self
+            .distrust(author, home, None)?
+            .map(|why| PullNotAdmitted::Author(Distrusted::of(author, why))))
     }
 }
 
@@ -292,9 +444,87 @@ mod tests {
 
     use std::collections::BTreeMap;
 
-    use super::{Admission, Identity, Undecided, codeowners_persons};
+    use super::{Admission, Gaps, Identity, Undecided, codeowners_persons};
     use crate::forge::{Observations, RecordedForge};
-    use crate::observation::{Actor, Body, Observed, ReadScope, Repo};
+    use crate::observation::{Actor, Body, Missing, Observed, ReadScope, Repo};
+
+    /// What `Gaps` reports after noting `gaps` in this order and then in
+    /// the reverse order; the two must agree (OB16).
+    fn reported(gaps: &[Undecided]) -> Result<(), Undecided> {
+        let run = |order: &mut dyn Iterator<Item = &Undecided>| {
+            let mut noted = Gaps::default();
+            for gap in order {
+                assert_eq!(noted.note::<()>(Err(gap.clone())), None);
+            }
+            noted.check()
+        };
+        let forward = run(&mut gaps.iter());
+        assert_eq!(forward, run(&mut gaps.iter().rev()));
+        forward
+    }
+
+    fn missing(path: &[&str], what: &str) -> Undecided {
+        Undecided::Missing(Missing::at(path, what.to_owned()))
+    }
+
+    fn missing_path(result: Result<(), Undecided>) -> Vec<String> {
+        match result {
+            Err(Undecided::Missing(m)) => m.path,
+            other => panic!("expected a missing slot, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ob16_a_missing_slot_is_reported_before_an_unavailable_one() {
+        let gaps = [
+            Undecided::Unavailable("A".to_owned()),
+            missing(
+                &["permissions", "o/r", "zed"],
+                "the permission of zed on o/r",
+            ),
+        ];
+        assert_eq!(missing_path(reported(&gaps)), ["permissions", "o/r", "zed"]);
+    }
+
+    #[test]
+    fn ob16_the_least_missing_path_is_reported() {
+        // Member name by member name, each by its bytes: the home pull
+        // requests before an issue, the repository of a permission before
+        // its login, `o/r#10` before `o/r#2`, and a body by its issue's
+        // reference. The words of the least sort last, so that ordering by
+        // them, not by path, fails. The home listing against an issue is
+        // tested only here: the listing is read only in a run without
+        // roots, where it is the only source of seeds, so a run that lacks
+        // it reads no issue and no corpus case can hold both.
+        let cases: [(&[&str], &[&str]); 5] = [
+            (&["home_open_issues"], &["issues", "o/r#2"]),
+            (&["home_open_pull_requests"], &["issues", "o/r#2"]),
+            (
+                &["permissions", "o/r", "dave"],
+                &["permissions", "o/s", "carol"],
+            ),
+            (&["issues", "o/r#10"], &["issues", "o/r#2"]),
+            (&["issues", "o/r#2", "value", "body"], &["issues", "o/r#3"]),
+        ];
+        for (least, other) in cases {
+            assert_eq!(
+                missing_path(reported(&[missing(other, "a"), missing(least, "z")])),
+                least
+            );
+        }
+    }
+
+    #[test]
+    fn ob16_the_least_unavailable_reason_is_reported() {
+        let gaps = [
+            Undecided::Unavailable("timeout".to_owned()),
+            Undecided::Unavailable("HTTP 502".to_owned()),
+        ];
+        assert_eq!(
+            reported(&gaps),
+            Err(Undecided::Unavailable("HTTP 502".to_owned()))
+        );
+    }
 
     #[test]
     fn ad2_an_allowlisted_actor_is_not_trusted_outside_the_scope() {

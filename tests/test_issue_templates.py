@@ -86,7 +86,7 @@ class IssueTemplatesTest(unittest.TestCase):
     def test_every_template_keeps_its_definition_of_done(self):
         for name in TYPES:
             with self.subTest(template=name):
-                self.assertRegex(filed_body(name), r"(?m)^## [0-9]+\. Definition of Done$")
+                self.assertRegex(filed_body(name), r"(?m)^## Definition of Done$")
 
 
 INSTALLED = ROOT / ".github" / "ISSUE_TEMPLATE"

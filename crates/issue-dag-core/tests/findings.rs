@@ -8,7 +8,10 @@
 use std::fs;
 use std::path::Path;
 
-use issue_dag_core::{Finding, IssueRef, LABELS, Label, PROFILE_RULES, Severity, code, findings};
+use issue_dag_core::{
+    BODY_WARNINGS, CODES, Finding, IssueRef, LABELS, Label, NotFound, PLAN_WARNINGS, PROFILE_RULES,
+    SHAPE_WARNINGS, Severity, TRUST_WARNINGS, code, findings,
+};
 
 /// Marker text placed in the values of every fixture.
 const MARK: &str = "ZQXMARK";
@@ -183,7 +186,7 @@ fn judge(body: &str) -> Vec<Finding> {
 }
 
 fn codes(found: &[Finding]) -> Vec<&'static str> {
-    found.iter().map(|f| f.code).collect()
+    found.iter().map(|f| f.code().as_str()).collect()
 }
 
 #[test]
@@ -236,9 +239,47 @@ fn codes_are_stable_strings_one_per_label() {
     assert_eq!(all, expected);
 }
 
-/// The one table of codes in the crate docs lists exactly the codes, with
-/// their severities: the labels' in `LABELS` order, then the planning
-/// profile's in `PROFILE_RULES` order.
+/// `CODES` is the one public catalogue: the document codes in `LABELS`
+/// order with their severities, then the planning profile's in
+/// `PROFILE_RULES` order, all errors, then the causes of a reference not
+/// found in `NotFound::ALL` order, all errors (flyingrobots/taskalisk#126),
+/// then Taskalisk's body warnings in
+/// `BODY_WARNINGS` order (flyingrobots/taskalisk#48), then its shape warnings in
+/// `SHAPE_WARNINGS` order (flyingrobots/taskalisk#42), then its plan warnings in
+/// `PLAN_WARNINGS` order (flyingrobots/taskalisk#61), then its trust warnings
+/// in `TRUST_WARNINGS` order (flyingrobots/taskalisk#46), each code once.
+#[test]
+fn codes_catalogue_registers_every_finding_family() {
+    let expected: Vec<(&str, Severity)> = LABELS
+        .iter()
+        .map(|l| {
+            let severity = if *l == Label::V10 {
+                Severity::Warning
+            } else {
+                Severity::Error
+            };
+            (code(*l), severity)
+        })
+        .chain(PROFILE_RULES.iter().map(|r| (r.code(), Severity::Error)))
+        .chain(
+            NotFound::ALL
+                .iter()
+                .map(|c| (c.code().as_str(), Severity::Error)),
+        )
+        .chain(BODY_WARNINGS.iter().map(|w| (w.code(), Severity::Warning)))
+        .chain(SHAPE_WARNINGS.iter().map(|w| (w.code(), Severity::Warning)))
+        .chain(PLAN_WARNINGS.iter().map(|c| (*c, Severity::Warning)))
+        .chain(TRUST_WARNINGS.iter().map(|c| (*c, Severity::Warning)))
+        .collect();
+    assert_eq!(CODES, expected.as_slice());
+    let mut distinct: Vec<&str> = CODES.iter().map(|(c, _)| *c).collect();
+    distinct.sort_unstable();
+    distinct.dedup();
+    assert_eq!(distinct.len(), CODES.len());
+}
+
+/// The one table of codes in the crate docs lists exactly the catalogue
+/// `CODES`, in its order, with its severities.
 #[test]
 fn the_documented_table_matches_the_codes() {
     let source = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/finding.rs"))
@@ -254,17 +295,9 @@ fn the_documented_table_matches_the_codes() {
             )
         })
         .collect();
-    let expected: Vec<(String, String)> = LABELS
+    let expected: Vec<(String, String)> = CODES
         .iter()
-        .map(|l| {
-            let severity = if *l == Label::V10 { "warning" } else { "error" };
-            (code(*l).to_owned(), severity.to_owned())
-        })
-        .chain(
-            PROFILE_RULES
-                .iter()
-                .map(|r| (r.code().to_owned(), "error".to_owned())),
-        )
+        .map(|(c, s)| ((*c).to_owned(), s.as_str().to_owned()))
         .collect();
     assert_eq!(rows, expected);
 }
@@ -273,10 +306,10 @@ fn the_documented_table_matches_the_codes() {
 fn a_violation_is_an_error_and_the_advisory_a_warning() {
     let found = judge(&task(&[(".size_hours", Some(".size_hours: 9"))]));
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].severity, Severity::Warning);
+    assert_eq!(found[0].severity(), Severity::Warning);
     let found = judge(&task(&[(".status", Some(".status: ZQXMARK"))]));
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].severity, Severity::Error);
+    assert_eq!(found[0].severity(), Severity::Error);
 }
 
 #[test]
@@ -320,7 +353,7 @@ fn findings_of_several_documents_sort_by_subject_then_code() {
     all.sort();
     let order: Vec<(String, &str)> = all
         .iter()
-        .map(|f| (f.subject.to_string(), f.code))
+        .map(|f| (f.subject.to_string(), f.code().as_str()))
         .collect();
     assert_eq!(
         order,
@@ -370,14 +403,14 @@ fn no_message_carries_body_text() {
                 assert!(
                     !finding.message.contains("ZQX") && !finding.message.contains("MARK"),
                     "{}: {:?}",
-                    finding.code,
+                    finding.code(),
                     finding.message
                 );
                 for line in body.lines().map(str::trim).filter(|l| !l.is_empty()) {
                     assert!(
                         !finding.message.contains(line),
                         "{}: {:?} carries the line {line:?}",
-                        finding.code,
+                        finding.code(),
                         finding.message
                     );
                 }

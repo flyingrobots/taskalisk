@@ -25,8 +25,20 @@ STATES = ("open", "closed")
 # --------------------------------------------------------------------------- #
 
 
-def _slot(problems: list[str], where: str, slot: Any) -> tuple[bool, Any]:
-    """OB4: a slot is {"value": v} or {"unavailable": "reason"}. Returns (observed, value)."""
+NOT_FOUND = ("owner", "repository", "number")
+
+
+def _slot(problems: list[str], where: str, slot: Any, may_record_cause: bool = False) -> tuple[bool, Any]:
+    """OB4: a slot is {"value": v} or {"unavailable": "reason"}. Returns (observed, value).
+
+    OB17: with `may_record_cause`, the slot of an issue, an unavailable slot may also hold `not_found`,
+    one of NOT_FOUND. Any other slot that holds it, and any other value, is refused."""
+    if isinstance(slot, dict) and "not_found" in slot:
+        if not may_record_cause or "unavailable" not in slot:
+            problems.append(f"{where}: only the unavailable slot of an issue records which part was not found (OB17)")
+        elif slot["not_found"] not in NOT_FOUND:
+            problems.append(f"{where}.not_found: one of {', '.join(NOT_FOUND)} (OB17)")
+        slot = {k: v for k, v in slot.items() if k != "not_found"}
     if not isinstance(slot, dict) or len(slot) != 1 or not ({"value", "unavailable"} & set(slot)):
         problems.append(f"{where}: an observation is exactly one of {{\"value\": ...}} or {{\"unavailable\": \"reason\"}} (OB4)")
         return False, None
@@ -101,7 +113,8 @@ def validate(bundle: Any) -> list[str]:
         if not isinstance(caps, dict) or not all(isinstance(k, str) and k and type(v) is int and v >= 1 for k, v in caps.items()):
             p.append("parameters.capacities: names to positive integers (OB3)")
     obs = bundle.get("observations")
-    if not _keys(p, "observations", obs, {"home_open_pull_requests", "issues", "permissions"}, {"home_open_issues", "codeowners"}):
+    # OB5: a bundle without the pull-request list is still a bundle; a run that reads it is unusable.
+    if not _keys(p, "observations", obs, {"issues", "permissions"}, {"home_open_pull_requests", "home_open_issues", "codeowners"}):
         if not isinstance(obs, dict):
             return p
     params = params if isinstance(params, dict) else {}
@@ -156,8 +169,9 @@ def validate(bundle: Any) -> list[str]:
             continue
         if not _in_scope(params, ref.split("#", 1)[0]):
             p.append(f"{where}: a reference outside the read scope is never read (OB8)")
-        ok, it = _slot(p, where, slot)
-        if not ok or not _keys(p, where, it, {"address", "pull_request", "state", "state_reason", "author", "author_association", "body"}):
+        ok, it = _slot(p, where, slot, may_record_cause=True)
+        # OB8, OB14: `body` may be left out when the run does not read it.
+        if not ok or not _keys(p, where, it, {"address", "pull_request", "state", "state_reason", "author", "author_association"}, {"body"}):
             continue
         _ref(p, f"{where}.address", it["address"])
         if not isinstance(it["pull_request"], bool):
@@ -169,6 +183,8 @@ def validate(bundle: Any) -> list[str]:
         _actor(p, f"{where}.author", it["author"])
         if it["author_association"] is not None and not isinstance(it["author_association"], str):
             p.append(f"{where}.author_association: a string or null (OB8)")
+        if "body" not in it:
+            continue
         ok, body = _slot(p, f"{where}.body", it["body"])
         if ok and _keys(p, f"{where}.body", body, {"text", "editors"}):
             if not isinstance(body["text"], str):

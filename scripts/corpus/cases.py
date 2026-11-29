@@ -822,6 +822,186 @@ NORMATIVE_GRAPHS.append(
       {"outcome": "rejected"}, ["I2", "I6", "F1"]))
 
 
+# Which lookup a run reports when several could not be made: bundle rule OB16 (flyingrobots/taskalisk#117).
+# Each case comes in both orders of its roots, and the slot reported is never the first root's, in one
+# of them, so a planner that stops at the first lookup it cannot make fails one of the pair.
+R10 = f"{R}#10"
+
+
+def slots(changes: dict[str, str | None], codeowners_of: str | None = None) -> Callable[[dict[str, Any]], None]:
+    """For each reference: None leaves its issue slot out of the bundle (OB5); any other text records
+    the issue as unavailable with that reason (OB4). `codeowners_of` leaves out that repository's
+    CODEOWNERS slot."""
+    def go(b: dict[str, Any]) -> None:
+        issues = b["observations"]["issues"]
+        for ref, change in changes.items():
+            if change is None:
+                del issues[ref]
+            else:
+                issues[ref] = {"unavailable": change}
+        if codeowners_of is not None:
+            del b["observations"]["codeowners"][codeowners_of]
+    return go
+
+
+def no_body(ref: str) -> Callable[[dict[str, Any]], None]:
+    """Leaves out the body of `ref` (OB8, OB14), which the run reads."""
+    def go(b: dict[str, Any]) -> None:
+        del b["observations"]["issues"][ref]["value"]["body"]
+    return go
+
+
+def no_permission(repo: str, login: str) -> Callable[[dict[str, Any]], None]:
+    def go(b: dict[str, Any]) -> None:
+        b["observations"]["permissions"].get(repo, {}).pop(login, None)
+    return go
+
+
+def no_pull_requests(b: dict[str, Any]) -> None:
+    """Leaves out the list of the home pull requests (OB7), which every run reads."""
+    del b["observations"]["home_open_pull_requests"]
+
+
+def drafts(reasons: dict[int, str]) -> Callable[[dict[str, Any]], None]:
+    """Records the draft flag of each pull request numbered in `reasons` as unavailable, with that reason (OB7)."""
+    def go(b: dict[str, Any]) -> None:
+        for item in b["observations"]["home_open_pull_requests"]["value"]:
+            if item["number"] in reasons:
+                item["draft"] = {"unavailable": reasons[item["number"]]}
+    return go
+
+
+def steps(*fns: Callable[[dict[str, Any]], None]) -> Callable[[dict[str, Any]], None]:
+    def go(b: dict[str, Any]) -> None:
+        for fn in fns:
+            fn(b)
+    return go
+
+
+def both_orders(name: str, title: str, first: str, second: str, mutate: Callable[[dict[str, Any]], None],
+                expected: dict[str, Any], cites: list[str], disagreement: dict[str, Any] | None,
+                issues: dict[str, dict[str, Any]] | None = None, **opts: Any) -> list[Graph]:
+    issues = issues or {first: i(d(first)), second: i(d(second))}
+    return [G(f"{name}{suffix}", f"{title}{note}", bundle(issues, roots=roots, mutate=mutate, **opts), expected, cites, disagreement=disagreement)
+            for suffix, note, roots in (("", "", (first, second)), ("-roots-reversed", ", with the roots in the other order", (second, first)))]
+
+
+# Two open home tasks, each closed by an admitted pull request (S1): #10 closes o/r#2, #11 closes o/r#3.
+LINKED = (pr(10, [2]), pr(11, [3]))
+STOPS = "the compiler stops at the first lookup it cannot make"
+NO_REASON = "the compiler reports an incomplete run without the reason recorded in any slot"
+NORMATIVE_GRAPHS += [
+    *both_orders("ob16-missing-over-unavailable", "A missing slot is reported, not an unavailable one", R2, R3,
+                 slots({R2: "HTTP 502", R3: None}), {"outcome": "unusable", "missing": ["issues", R3]}, ["OB16", "OB5", "F1"],
+                 exception(25, f"{STOPS}: it reads the unavailable o/r#2 first and reports an incomplete run")),
+    *both_orders("ob16-least-of-two-missing", "Of two missing slots, the least is reported: `o/r#10` before `o/r#2`", R2, R10,
+                 slots({R2: None, R10: None}), {"outcome": "unusable", "missing": ["issues", R10]}, ["OB16", "OB5"],
+                 exception(25, f"{STOPS}: it reads o/r#2 first and reports it")),
+    *both_orders("ob16-missing-codeowners-before-missing-issue", "A missing CODEOWNERS comes before a missing issue", R2, R3,
+                 slots({R2: None}, codeowners_of=R), {"outcome": "unusable", "missing": ["codeowners", R]}, ["OB16", "OB5", "AD10"],
+                 exception(25, f"{STOPS}: it reads the issue o/r#2 first and reports it"), codeowners=True),
+    *both_orders("ob16-least-of-two-unavailable", "Of two unavailable slots, the least reason is reported", R2, R3,
+                 slots({R2: "timeout", R3: "HTTP 502"}), {"outcome": "incomplete", "unavailable": "HTTP 502"}, ["OB16", "F1", "I5"],
+                 exception(26, NO_REASON)),
+    # The draft flags S2 reads: the least reason, whichever node holds it.
+    *both_orders("ob16-least-draft-flag-on-the-last-node", "Of two unavailable draft flags, the least reason is reported, on the later node",
+                 R2, R3, drafts({10: "timeout", 11: "HTTP 502"}), {"outcome": "incomplete", "unavailable": "HTTP 502"},
+                 ["OB16", "S2", "I5"], exception(26, NO_REASON), prs=LINKED),
+    *both_orders("ob16-least-draft-flag-on-the-first-node", "Of two unavailable draft flags, the least reason is reported, on the earlier node",
+                 R2, R3, drafts({10: "HTTP 502", 11: "timeout"}), {"outcome": "incomplete", "unavailable": "HTTP 502"},
+                 ["OB16", "S2", "I5"], exception(26, NO_REASON), prs=LINKED),
+    *both_orders("ob16-unavailable-issue-before-draft-flag", "An unavailable issue is reported, not a draft flag with a lesser reason: "
+                 "S2 is not reached", R2, R3, steps(slots({R2: "timeout"}), drafts({11: "HTTP 502"})),
+                 {"outcome": "incomplete", "unavailable": "timeout"}, ["OB16", "S2", "F2"], exception(26, NO_REASON), prs=LINKED),
+    # Missing slots by path (OB16): kinds that the order of the bundle's member names decides.
+    *both_orders("ob16-missing-issue-before-a-later-body", "The missing issue o/r#2 comes before the missing body of o/r#3", R2, R3,
+                 steps(slots({R2: None}), no_body(R3)), {"outcome": "unusable", "missing": ["issues", R2]}, ["OB16", "OB5"], None),
+    *both_orders("ob16-missing-pull-requests-before-missing-issue", "The missing home pull requests come before a missing issue",
+                 R2, R3, steps(slots({R3: None}), no_pull_requests), {"outcome": "unusable", "missing": ["home_open_pull_requests"]},
+                 ["OB16", "OB5", "I4"], None),
+    *both_orders("ob16-missing-codeowners-before-missing-pull-requests", "A missing CODEOWNERS comes before the missing home pull requests",
+                 R2, R3, steps(slots({}, codeowners_of=R), no_pull_requests), {"outcome": "unusable", "missing": ["codeowners", R]},
+                 ["OB16", "OB5", "AD10"], exception(25, f"{STOPS}: it reads the home pull requests first and reports them"), codeowners=True),
+    *both_orders("ob16-least-of-two-permissions", "Of two missing permissions, the one on o/r comes first, whatever the logins",
+                 R2, S3, steps(no_permission(R, "dave"), no_permission("o/s", CAROL)),
+                 {"outcome": "unusable", "missing": ["permissions", R, "dave"]}, ["OB16", "OB5", "AD5"], None,
+                 issues={R2: i(d(R2), **as_("COLLABORATOR", "dave")), S3: i(d(S3), **as_("COLLABORATOR"))}),
+]
+
+
+# Which part of a reference was not found: bundle rule OB17, profile rules D10 to D13
+# (flyingrobots/taskalisk#126). `gone/r` is an owner in the read scope that no lookup finds, `o/gone` a
+# repository of the home owner that no lookup finds.
+GONE_OWNER, GONE_REPO = "gone/r#2", "o/gone#2"
+NO_CAUSE = f"{NO_REASON}, and no cause (OB17)"
+
+
+def not_found(changes: dict[str, tuple[str, str | None]]) -> Callable[[dict[str, Any]], None]:
+    """For each reference, records its issue as unavailable with the reason, and with `not_found` set
+    to the cause unless it is None (OB17)."""
+    def go(b: dict[str, Any]) -> None:
+        for ref, (reason, cause) in changes.items():
+            slot: dict[str, Any] = {"unavailable": reason}
+            if cause is not None:
+                slot["not_found"] = cause
+            b["observations"]["issues"][ref] = slot
+    return go
+
+
+def blocked_on(target: str, reason: str, cause: str | None, **opts: Any) -> dict[str, Any]:
+    """A run from the root o/r#1, a task blocked by `target`, whose issue was not found."""
+    return bundle({R1: i(d(R1, (target,)))}, roots=(R1,), mutate=not_found({target: (reason, cause)}), **opts)
+
+
+NORMATIVE_GRAPHS += [
+    G("d11-owner-not-found", "A reference whose owner was not found: the run is incomplete, with cause D11",
+      blocked_on(GONE_OWNER, "HTTP 404", "owner", owners=("gone",)),
+      {"outcome": "incomplete", "unavailable": "HTTP 404", "cause": "D11"}, ["D11", "D10", "OB17", "OB16", "F2"],
+      disagreement=exception(26, NO_CAUSE)),
+    G("d12-repository-not-found", "A reference whose repository was not found: the run is incomplete, with cause D12",
+      blocked_on(GONE_REPO, "HTTP 404", "repository"),
+      {"outcome": "incomplete", "unavailable": "HTTP 404", "cause": "D12"}, ["D12", "D10", "OB17", "OB16", "F2"],
+      disagreement=exception(26, NO_CAUSE)),
+    G("d13-issue-number-not-found", "A reference whose issue number was not found: the run is incomplete, with cause D13",
+      blocked_on(R2, "HTTP 404", "number"),
+      {"outcome": "incomplete", "unavailable": "HTTP 404", "cause": "D13"}, ["D13", "D10", "OB17", "OB16", "F2"],
+      disagreement=exception(26, NO_CAUSE)),
+    G("d10-not-found-with-no-cause", "A reference not found, with no cause recorded: the run is incomplete and reports no cause",
+      blocked_on(R2, "HTTP 404", None), {"outcome": "incomplete", "cause": None}, ["D10", "OB17", "OB16"]),
+    G("d13-cause-is-not-read-from-the-reason", "The cause is `not_found`, never read out of the reason: a reason that says "
+      "the owner was not found, with `not_found: number`, is cause D13",
+      blocked_on(R2, "owner not found (HTTP 404)", "number"),
+      {"outcome": "incomplete", "unavailable": "owner not found (HTTP 404)", "cause": "D13"}, ["OB17", "D13", "D11"],
+      disagreement=exception(26, NO_CAUSE)),
+    G("d12-not-found-named-by-two-documents", "A reference not found that two documents name: the run is incomplete, "
+      "with the cause once and no finding for either document",
+      bundle({R1: i(d(R1, (R2, GONE_REPO))), R2: i(d(R2, (GONE_REPO,)))}, roots=(R1,),
+             mutate=not_found({GONE_REPO: ("HTTP 404", "repository")})),
+      {"outcome": "incomplete", "unavailable": "HTTP 404", "cause": "D12"}, ["D12", "D10", "F2", "F5", "OB16"],
+      disagreement=exception(26, NO_CAUSE)),
+    # OB16: of slots with the least reason, no cause first, then the causes by their values' bytes.
+    *both_orders("ob16-least-cause-of-one-reason", "Of two slots with one reason, the least cause is reported: "
+                 "`owner` before `repository`", R2, R3,
+                 not_found({GONE_REPO: ("HTTP 404", "repository"), GONE_OWNER: ("HTTP 404", "owner")}),
+                 {"outcome": "incomplete", "unavailable": "HTTP 404", "cause": "D11"}, ["OB16", "OB17", "D11", "D12"],
+                 exception(26, NO_CAUSE), issues={R2: i(d(R2, (GONE_REPO,))), R3: i(d(R3, (GONE_OWNER,)))}, owners=("gone",)),
+    *both_orders("ob16-no-cause-before-a-cause", "Of two slots with one reason, one that records no cause is reported "
+                 "before one that records a cause", R2, R3,
+                 not_found({GONE_REPO: ("HTTP 404", None), GONE_OWNER: ("HTTP 404", "owner")}),
+                 {"outcome": "incomplete", "unavailable": "HTTP 404", "cause": None}, ["OB16", "OB17", "D10"],
+                 exception(26, NO_REASON), issues={R2: i(d(R2, (GONE_REPO,))), R3: i(d(R3, (GONE_OWNER,)))}, owners=("gone",)),
+    *both_orders("ob16-cause-goes-with-the-least-reason", "The cause reported is that of the least reason, not the least cause",
+                 R2, R3, not_found({GONE_REPO: ("HTTP 404", "repository"), GONE_OWNER: ("timeout", "owner")}),
+                 {"outcome": "incomplete", "unavailable": "HTTP 404", "cause": "D12"}, ["OB16", "OB17", "D12"],
+                 exception(26, NO_CAUSE), issues={R2: i(d(R2, (GONE_REPO,))), R3: i(d(R3, (GONE_OWNER,)))}, owners=("gone",)),
+    # F5: findings with one identity are one finding.
+    G("x3-unknown-prerequisite-named-twice", "A task that names the same unknown prerequisite twice receives one X3 finding",
+      bundle({R1: i(d(R1, ("x/y#1", "x/y#1")))}, roots=(R1,)),
+      invalid_run(f(R1, "D3", "x/y#1"), f(R1, "X3", "x/y#1")), ["F5", "X3", "D3"],
+      disagreement=exception(27, "the compiler reports one X3 finding per occurrence in `.blocked_by`")),
+]
+
+
 # --------------------------------------------------------------------------- #
 # Scenarios from the compiler's tests
 # --------------------------------------------------------------------------- #

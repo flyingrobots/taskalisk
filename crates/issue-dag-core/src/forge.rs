@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use crate::local::{AheadBehind, Branch, Worktree};
 use crate::observation::{
-    Body, CodeownersFile, Issue, Lookup, Missing, Observed, Parameters, PullRequest, Repo,
+    Body, CodeownersFile, Issue, Lookup, Missing, NotFound, Observed, Parameters, PullRequest, Repo,
 };
 use crate::reference::IssueRef;
 
@@ -39,6 +39,20 @@ pub trait Forge {
     ///
     /// [`Missing`] when the issue was not recorded.
     fn issue(&self, reference: &IssueRef) -> Lookup<Issue>;
+
+    /// Which part of `reference` the lookup did not find, when
+    /// [`Forge::issue`] answered unavailable and recorded a cause (bundle
+    /// rule OB17, profile rules D11 to D13); `None` otherwise. A forge that
+    /// records no cause, such as one whose lookups cannot tell the parts
+    /// apart, answers `None`: the run is incomplete just the same (D10).
+    ///
+    /// A forge that wraps another must forward this method as well as
+    /// [`Forge::issue`]: the default answers `None`, so a wrapper that
+    /// forwards only `issue` silently drops the cause.
+    fn not_found(&self, reference: &IssueRef) -> Option<NotFound> {
+        let _ = reference;
+        None
+    }
 
     /// The body of the issue a reference resolves to, and the actor of
     /// every edit of it (bundle rule OB8). A separate read from
@@ -131,6 +145,9 @@ pub struct Observations {
     pub home_open_pull_requests: Option<Observed<Vec<PullRequest>>>,
     /// `issues`, keyed by the reference read (OB8).
     pub issues: BTreeMap<IssueRef, Observed<Issue>>,
+    /// The cause recorded beside an unavailable `issues` slot (OB17), keyed
+    /// as `issues`. A reference whose slot records no cause has no key.
+    pub not_found: BTreeMap<IssueRef, NotFound>,
     /// The `body` slot of each issue whose body was read, keyed as
     /// `issues` (OB8). A body the run never read, such as that of an issue
     /// whose author is not trusted, has no key (OB14).
@@ -165,40 +182,62 @@ impl<'a> RecordedForge<'a> {
     }
 }
 
-fn recorded<T: Clone>(slot: Option<&Observed<T>>, what: impl FnOnce() -> String) -> Lookup<T> {
-    slot.cloned().ok_or_else(|| Missing { what: what() })
+fn recorded<T: Clone>(slot: Option<&Observed<T>>, missing: impl FnOnce() -> Missing) -> Lookup<T> {
+    slot.cloned().ok_or_else(missing)
+}
+
+/// The body slot of `reference`, at its path in the bundle (OB8, OB16).
+fn missing_body(reference: &IssueRef) -> Missing {
+    let key = reference.to_string();
+    Missing::at(
+        &["issues", &key, "value", "body"],
+        format!("the body of {reference}"),
+    )
 }
 
 impl Forge for RecordedForge<'_> {
     fn home_open_issues(&self) -> Lookup<Vec<IssueRef>> {
         recorded(self.observations.home_open_issues.as_ref(), || {
-            "the listing of the open home issues".to_owned()
+            Missing::at(
+                &["home_open_issues"],
+                "the listing of the open home issues".to_owned(),
+            )
         })
     }
 
     fn home_open_pull_requests(&self) -> Lookup<Vec<PullRequest>> {
         recorded(self.observations.home_open_pull_requests.as_ref(), || {
-            "the open home pull requests".to_owned()
+            Missing::at(
+                &["home_open_pull_requests"],
+                "the open home pull requests".to_owned(),
+            )
         })
     }
 
     fn issue(&self, reference: &IssueRef) -> Lookup<Issue> {
         recorded(self.observations.issues.get(reference), || {
-            format!("the issue {reference}")
+            Missing::at(
+                &["issues", &reference.to_string()],
+                format!("the issue {reference}"),
+            )
         })
     }
 
+    fn not_found(&self, reference: &IssueRef) -> Option<NotFound> {
+        match self.observations.issues.get(reference) {
+            Some(Observed::Unavailable(_)) => self.observations.not_found.get(reference).copied(),
+            _ => None,
+        }
+    }
+
     fn body(&self, reference: &IssueRef) -> Lookup<Body> {
-        let missing = || Missing {
-            what: format!("the body of {reference}"),
-        };
         match self.observations.issues.get(reference) {
             Some(Observed::Value(_)) => recorded(self.observations.bodies.get(reference), || {
-                format!("the body of {reference}")
+                missing_body(reference)
             }),
             // An issue that could not be read has no body to read.
             Some(Observed::Unavailable(why)) => Ok(Observed::Unavailable(why.clone())),
-            None => Err(missing()),
+            None => Err(missing_body(reference)),
         }
     }
 
@@ -208,7 +247,12 @@ impl Forge for RecordedForge<'_> {
                 .permissions
                 .get(repo)
                 .and_then(|table| table.get(login)),
-            || format!("the permission of {login} on {repo}"),
+            || {
+                Missing::at(
+                    &["permissions", &repo.to_string(), login],
+                    format!("the permission of {login} on {repo}"),
+                )
+            },
         )
     }
 
@@ -218,7 +262,12 @@ impl Forge for RecordedForge<'_> {
                 .codeowners
                 .as_ref()
                 .and_then(|files| files.get(repo)),
-            || format!("the CODEOWNERS of {repo}"),
+            || {
+                Missing::at(
+                    &["codeowners", &repo.to_string()],
+                    format!("the CODEOWNERS of {repo}"),
+                )
+            },
         )
     }
 }

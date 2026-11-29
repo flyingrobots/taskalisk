@@ -7,17 +7,246 @@
 //! a message. One type serves both, because profile rule F5 gives a run's
 //! findings the document's labels and identifies every finding the same way.
 //!
-//! The codes are tabled on [`code`] and [`Rule::code`].
+//! The codes are tabled on [`code`] and [`Rule::code`], and listed, with
+//! every other family of findings, in the catalogue [`CODES`].
 
 use core::fmt;
 
+use crate::body::BODY_CODES;
 use crate::label::{self, Label};
+use crate::observation::NotFound;
+use crate::plan_warning::PLAN_CODES;
 use crate::reference::IssueRef;
+use crate::shape::SHAPE_CODES;
+use crate::trust::TRUST_CODES;
 use crate::{Judgement, admit};
 
 /// Every label a document judgement can carry, once each, in the order of
 /// its text. Declared with [`Label`] itself, so no label can be missing.
 pub const LABELS: [Label; label::VARIANTS] = label::ALL;
+
+/// The catalogue of every finding code the crate can report.
+///
+/// Each code comes with its severity: the document codes in [`LABELS`] order, then the planning
+/// profile's in [`PROFILE_RULES`] order, then the causes of a reference not found
+/// ([`NotFound::code`], in [`NotFound::ALL`] order), then Taskalisk's body warnings in
+/// [`crate::BODY_WARNINGS`] order, then its shape warnings in [`crate::SHAPE_WARNINGS`] order,
+/// then its plan warnings in [`crate::PLAN_WARNINGS`] order, then its trust warnings in
+/// [`crate::TRUST_WARNINGS`] order.
+/// Each code appears once.
+///
+/// This is the one public source of the codes; the table on [`code`] and
+/// any reference page are checked against it. Every family of findings must
+/// register its codes here: a family supplies an array of its codes with
+/// their severities, and registers it with one line in `FAMILIES` (in this module).
+pub const CODES: &[(&str, Severity)] = &CATALOGUE;
+
+/// Each family's codes with their severities, in catalogue order. A new
+/// family of findings is one more line here.
+const FAMILIES: &[&[(&str, Severity)]] = &[
+    &LABEL_CODES,
+    &PROFILE_CODES,
+    &NOT_FOUND_CODES,
+    &BODY_CODES,
+    &SHAPE_CODES,
+    &PLAN_CODES,
+    &TRUST_CODES,
+];
+
+/// The document codes in [`LABELS`] order, with [`Rule::severity`].
+const LABEL_CODES: [(&str, Severity); LABELS.len()] = {
+    let mut out = [("", Severity::Error); LABELS.len()];
+    let mut i = 0;
+    while i < LABELS.len() {
+        let rule = Rule::Document(LABELS[i]);
+        out[i] = (rule.code(), rule.severity());
+        i += 1;
+    }
+    out
+};
+
+/// The planning profile's codes in [`PROFILE_RULES`] order, with
+/// [`Rule::severity`].
+const PROFILE_CODES: [(&str, Severity); PROFILE_RULES.len()] = {
+    let mut out = [("", Severity::Error); PROFILE_RULES.len()];
+    let mut i = 0;
+    while i < PROFILE_RULES.len() {
+        out[i] = (PROFILE_RULES[i].code(), PROFILE_RULES[i].severity());
+        i += 1;
+    }
+    out
+};
+
+/// The causes of a reference not found (profile rules D11 to D13), in
+/// [`NotFound::ALL`] order. A cause is no finding: an incomplete run reports
+/// it beside its reason ([`crate::Outcome::Incomplete`]), and it has a code
+/// so that the report is stable.
+const NOT_FOUND_CODES: [(&str, Severity); NotFound::ALL.len()] = {
+    let mut out = [("", Severity::Error); NotFound::ALL.len()];
+    let mut i = 0;
+    while i < NotFound::ALL.len() {
+        out[i] = (not_found_code(NotFound::ALL[i]), Severity::Error);
+        i += 1;
+    }
+    out
+};
+
+/// The code text of a cause: `profile.` and the label of its rule.
+const fn not_found_code(cause: NotFound) -> &'static str {
+    match cause {
+        NotFound::Owner => "profile.D11",
+        NotFound::Repository => "profile.D12",
+        NotFound::Number => "profile.D13",
+    }
+}
+
+impl NotFound {
+    /// The catalogued code of the cause: `profile.D11`, `profile.D12` or
+    /// `profile.D13`.
+    #[must_use]
+    pub const fn code(self) -> Code {
+        Code::of(not_found_code(self))
+    }
+}
+
+/// The number of codes over all [`FAMILIES`].
+const CODE_COUNT: usize = {
+    let mut total = 0;
+    let mut f = 0;
+    while f < FAMILIES.len() {
+        total += FAMILIES[f].len();
+        f += 1;
+    }
+    total
+};
+
+/// [`CODES`] as an array: the [`FAMILIES`] concatenated in order.
+const CATALOGUE: [(&str, Severity); CODE_COUNT] = {
+    let mut out = [("", Severity::Error); CODE_COUNT];
+    let mut k = 0;
+    let mut f = 0;
+    while f < FAMILIES.len() {
+        let family = FAMILIES[f];
+        let mut i = 0;
+        while i < family.len() {
+            out[k] = family[i];
+            k += 1;
+            i += 1;
+        }
+        f += 1;
+    }
+    out
+};
+
+/// A finding code: an entry of the catalogue [`CODES`].
+///
+/// It has no public constructor. The crate builds a `Code` only by finding
+/// its text in the catalogue, so every finding carries a catalogued code, and
+/// a family of findings that does not register its codes in [`CODES`] cannot
+/// emit them. Its text ([`Code::as_str`], also its [`fmt::Display`] and
+/// [`fmt::Debug`] form) is the code as reports print it; codes compare and
+/// order as their text. Its severity is the catalogue's ([`Code::severity`]),
+/// the one place each code's severity is defined.
+///
+/// ```compile_fail
+/// let invented = issue_dag_core::Code(0);
+/// ```
+///
+/// Nor is there a public way to build one from text:
+///
+/// ```compile_fail
+/// let found = issue_dag_core::Code::of("format.V1");
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Code(usize);
+
+impl Code {
+    /// The catalogued code whose text is `text`.
+    ///
+    /// # Panics
+    ///
+    /// If `text` is in no catalogue entry. Every emitter takes its text from
+    /// a family that [`CODES`] is built from, so this does not happen.
+    pub(crate) const fn of(text: &str) -> Self {
+        let mut i = 0;
+        while i < CATALOGUE.len() {
+            if same_text(CATALOGUE[i].0, text) {
+                return Self(i);
+            }
+            i += 1;
+        }
+        panic!("a finding code that is not in the catalogue CODES");
+    }
+
+    /// The code's text, such as `"format.V1"`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        CATALOGUE[self.0].0
+    }
+
+    /// The code's severity, as the catalogue gives it.
+    #[must_use]
+    pub const fn severity(self) -> Severity {
+        CATALOGUE[self.0].1
+    }
+
+    /// Every catalogued code, once each, in [`CODES`] order.
+    pub fn all() -> impl Iterator<Item = Self> {
+        (0..CATALOGUE.len()).map(Self)
+    }
+}
+
+/// Whether two strings are equal, in a constant.
+const fn same_text(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+impl PartialOrd for Code {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Code {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        self.as_str().cmp(other.as_str())
+    }
+}
+
+impl PartialEq<&str> for Code {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
+impl PartialEq<str> for Code {
+    fn eq(&self, other: &str) -> bool {
+        self.as_str() == other
+    }
+}
+
+impl fmt::Display for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl fmt::Debug for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self.as_str(), f)
+    }
+}
 
 /// How much a finding matters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -55,23 +284,59 @@ impl Severity {
 /// Equality, order and hash follow that identity alone: findings sort by
 /// subject, then code, then the reference concerned, so two runs give the
 /// same report, and a finding with other wording is the same finding.
+///
+/// Its code is a [`Code`], which only the catalogue builds, so no emitter can
+/// give a finding a code that is in no catalogue:
+///
+/// ```compile_fail
+/// use issue_dag_core::{Finding, IssueRef, Severity};
+///
+/// let invented = Finding {
+///     subject: IssueRef::parse("o/r#1").expect("a reference"),
+///     code: "made.up",
+///     concerns: None,
+///     severity: Severity::Error,
+///     message: "a code in no catalogue",
+/// };
+/// ```
+///
+/// Its code and severity are read with [`Finding::code`] and
+/// [`Finding::severity`], and cannot be assigned, so the pair cannot be split:
+/// a caller can neither give a finding a severity other than its code's, nor
+/// change its code and keep the old severity.
+///
+/// ```compile_fail
+/// use issue_dag_core::{Finding, IssueRef, Rule, Severity};
+///
+/// let mut found = Finding::new(IssueRef::parse("o/r#1").expect("a reference"), Rule::D4, None);
+/// found.severity = Severity::Warning;
+/// ```
+///
+/// ```compile_fail
+/// use issue_dag_core::{Finding, IssueRef, Rule};
+///
+/// let mut found = Finding::new(IssueRef::parse("o/r#1").expect("a reference"), Rule::D4, None);
+/// let other = Finding::new(IssueRef::parse("o/r#1").expect("a reference"), Rule::G4, None);
+/// found.code = other.code;
+/// ```
 #[derive(Clone, Debug)]
 pub struct Finding {
     /// The issue that receives it.
     pub subject: IssueRef,
-    /// The stable code (see the table on [`code`] and [`Rule::code`]).
-    pub code: &'static str,
+    /// The stable code, an entry of [`CODES`]; read with [`Finding::code`].
+    code: Code,
     /// The reference it concerns, for D3, D5, X2 and X3; otherwise `None`.
     pub concerns: Option<IssueRef>,
-    /// Error for a violation, warning for the advisory.
-    pub severity: Severity,
+    /// The severity of its code, [`Code::severity`]; read with
+    /// [`Finding::severity`].
+    severity: Severity,
     /// Fixed text for the code. It may name a key, never a value or a line.
     pub message: &'static str,
 }
 
 impl Finding {
     /// Its identity under profile rule F5.
-    const fn identity(&self) -> (&IssueRef, &'static str, Option<&IssueRef>) {
+    const fn identity(&self) -> (&IssueRef, Code, Option<&IssueRef>) {
         (&self.subject, self.code, self.concerns.as_ref())
     }
 }
@@ -106,22 +371,45 @@ impl Finding {
     /// The finding of `rule` for `subject`, about `concerns`.
     #[must_use]
     pub const fn new(subject: IssueRef, rule: Rule, concerns: Option<IssueRef>) -> Self {
+        Self::coded(subject, Code::of(rule.code()), concerns, rule.message())
+    }
+
+    /// The finding of the catalogued `code` for `subject`, about `concerns`,
+    /// with the code's severity.
+    pub(crate) const fn coded(
+        subject: IssueRef,
+        code: Code,
+        concerns: Option<IssueRef>,
+        message: &'static str,
+    ) -> Self {
         Self {
             subject,
-            code: rule.code(),
+            code,
             concerns,
-            severity: rule.severity(),
-            message: rule.message(),
+            severity: code.severity(),
+            message,
         }
+    }
+
+    /// The stable code, an entry of [`CODES`] (see the table on [`code`]).
+    #[must_use]
+    pub const fn code(&self) -> Code {
+        self.code
+    }
+
+    /// The severity of its code, [`Code::severity`]: error for a violation,
+    /// warning for the advisory and the body warnings.
+    #[must_use]
+    pub const fn severity(&self) -> Severity {
+        self.severity
     }
 
     /// The label of its rule, as the corpus writes it: the code without its
     /// document prefix, such as `"X3"` for `profile.X3`.
     #[must_use]
     pub fn label(&self) -> &'static str {
-        self.code
-            .split_once('.')
-            .map_or(self.code, |(_, label)| label)
+        let code = self.code.as_str();
+        code.split_once('.').map_or(code, |(_, label)| label)
     }
 }
 
@@ -219,14 +507,38 @@ impl fmt::Display for Rule {
 /// the planning profile `issue-dag-planning/2` (rule X1, and the rules of a
 /// run that [`Rule::code`] codes: D3, D4, D5, X2, X3 and G4). A code never
 /// changes meaning; a rule that is added gets a new code. The table lists
-/// the labels' codes in [`LABELS`] order, then the profile's in
-/// [`PROFILE_RULES`] order.
+/// the codes in [`CODES`] order: the labels' codes in [`LABELS`] order, then
+/// the profile's in [`PROFILE_RULES`] order, then the causes of a reference
+/// not found ([`NotFound::code`]: D11, D12 and D13, which are no findings but
+/// the cause an incomplete run reports), then the body warnings, then the
+/// shape warnings, then the plan warnings, then the trust warnings.
 ///
 /// Rules C1 to C3 decide whether a body has a document at all (a body without
 /// one has no findings), and C5, C9, C10, V9, V11 and V12 never fail a
 /// document, so they have no code. A `.dag` string other than `issue-dag/2`
 /// is `version.P3` when it names a format (`issue-dag/N`) and `format.V1`
 /// otherwise (V12).
+///
+/// The table ends with Taskalisk's own body warnings
+/// ([`crate::body_warnings`], flyingrobots/taskalisk#48): its writing
+/// convention for a task body, `skills/taskalisk/WRITING-TASKS.md`, not a
+/// rule of any specification. Their code is `taskalisk.<name>`, given by
+/// [`crate::BodyWarning::code`], listed in [`crate::BODY_WARNINGS`]; they are
+/// stable on the same terms.
+/// After them come its shape warnings ([`crate::shape_warnings`],
+/// flyingrobots/taskalisk#42): advisories on a plan's graph from the skill's
+/// doctrine on graph health, `skills/taskalisk/SKILL.md`, coded
+/// `taskalisk.<name>` by [`crate::ShapeWarning::code`] and listed in
+/// [`crate::SHAPE_WARNINGS`].
+/// After those come its plan warnings ([`crate::plan_warnings`],
+/// flyingrobots/taskalisk#61): advisories on a plan as a whole from the
+/// skill's doctrine on graph health, `skills/taskalisk/SKILL.md`. They are
+/// [`crate::PlanWarning`]s, not findings, as they concern no single issue;
+/// their codes are listed in [`crate::PLAN_WARNINGS`].
+/// Last come its trust warnings ([`crate::trust_findings`],
+/// flyingrobots/taskalisk#46): each issue and pull request the trust gate
+/// kept out of a run's graph, with the login and the admission rule that
+/// failed, listed in [`crate::TRUST_WARNINGS`].
 ///
 /// | Code | Rule | Severity |
 /// | --- | --- | --- |
@@ -255,6 +567,23 @@ impl fmt::Display for Rule {
 /// | `profile.X2` | a prerequisite that is a container | error |
 /// | `profile.X3` | an unknown prerequisite | error |
 /// | `profile.G4` | a node of a cycle, or downstream of one | error |
+/// | `profile.D13` | the cause of an incomplete run: issue number not found | error |
+/// | `profile.D11` | the cause of an incomplete run: owner not found | error |
+/// | `profile.D12` | the cause of an incomplete run: repository not found | error |
+/// | `taskalisk.acceptance-missing` | a task body without `## Acceptance` | warning |
+/// | `taskalisk.outcome-items` | an Outcome of more than one list item | warning |
+/// | `taskalisk.outcome-missing` | a task body without `## Outcome` | warning |
+/// | `taskalisk.outcome-sentences` | an Outcome of more than one sentence | warning |
+/// | `taskalisk.scope-missing` | a task body without `## Scope` | warning |
+/// | `taskalisk.title-joins` | a title joining two things with "and" or `;` | warning |
+/// | `taskalisk.estimate-missing` | an open task without `.size_hours` | warning |
+/// | `taskalisk.isolated-task` | an open task with no edge in or out | warning |
+/// | `taskalisk.redundant-edge` | an edge the reduction removes (G5) | warning |
+/// | `taskalisk.small-container` | a container with fewer than two children | warning |
+/// | `taskalisk.edge-density` | a plan whose edge density is outside its band | warning |
+/// | `taskalisk.untrusted-author` | an issue whose author is not trusted (AD8) | warning |
+/// | `taskalisk.untrusted-editor` | an issue an untrusted editor edited (AD8) | warning |
+/// | `taskalisk.untrusted-pull-request` | a pull request closing an issue, not admitted (AD9) | warning |
 #[must_use]
 pub const fn code(label: Label) -> &'static str {
     match label {
@@ -322,15 +651,15 @@ const fn message(label: Label) -> &'static str {
 ///
 /// The body is judged with its address ([`crate::admit`]), so profile rule X1
 /// always applies, and every finding's subject is the address. A body
-/// without a document and a valid document without warnings have none.
+/// without a document and a valid document without warnings have none. Each
+/// finding's severity is its code's: the warnings are V10, which is the one
+/// warning label, and every violation's label is an error.
 #[must_use]
 pub fn findings(body: &str, address: &IssueRef) -> Vec<Finding> {
     match admit(body, Some(address)) {
         Judgement::NoDocument => Vec::new(),
-        Judgement::Valid { warnings, .. } => from_labels(address, &warnings, Severity::Warning),
-        Judgement::Invalid(validation) => {
-            from_labels(address, &validation.violations, Severity::Error)
-        }
+        Judgement::Valid { warnings, .. } => from_labels(address, &warnings),
+        Judgement::Invalid(validation) => from_labels(address, &validation.violations),
     }
 }
 
@@ -338,14 +667,10 @@ pub fn findings(body: &str, address: &IssueRef) -> Vec<Finding> {
 fn from_labels<'a>(
     subject: &IssueRef,
     labels: impl IntoIterator<Item = &'a Label>,
-    severity: Severity,
 ) -> Vec<Finding> {
     let mut found: Vec<Finding> = labels
         .into_iter()
-        .map(|&label| Finding {
-            severity,
-            ..Finding::new(subject.clone(), Rule::Document(label), None)
-        })
+        .map(|&label| Finding::new(subject.clone(), Rule::Document(label), None))
         .collect();
     found.sort();
     found
@@ -393,8 +718,8 @@ mod tests {
     #[test]
     fn findings_come_out_in_code_text_order() {
         let subject = IssueRef::parse("o/r#1").expect("a reference");
-        let found = from_labels(&subject, &[Label::P3, Label::V1], Severity::Error);
-        let codes: Vec<&str> = found.iter().map(|f| f.code).collect();
+        let found = from_labels(&subject, &[Label::P3, Label::V1]);
+        let codes: Vec<&str> = found.iter().map(|f| f.code.as_str()).collect();
         assert_eq!(codes, ["format.V1", "version.P3"]);
     }
 
@@ -414,7 +739,11 @@ mod tests {
         for rule in rules {
             let finding = Finding::new(subject.clone(), rule, None);
             assert_eq!(finding.label(), rule.as_str(), "{}", finding.code);
-            let (prefix, _) = finding.code.split_once('.').expect("a prefixed code");
+            let (prefix, _) = finding
+                .code
+                .as_str()
+                .split_once('.')
+                .expect("a prefixed code");
             assert!(
                 ["format", "version", "profile"].contains(&prefix),
                 "{}",

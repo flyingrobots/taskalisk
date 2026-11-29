@@ -1,0 +1,189 @@
+[
+  {
+    "id": "A-01",
+    "decisions": "0004–0007; 0008–0013",
+    "owner": "Taskalisk implementation agent",
+    "description": "Revise ADR 0003 and docs/views.md, then integrate the decision records",
+    "acceptance": "The reference uses designated comments throughout; old body-write/trust promises, flat five-region limit, impossible Unassigned behavior, local topology skips and incorrect not-planned arithmetic are removed. It implements the final failure matrix and cites the preserved owner rulings.",
+    "gate": "Specification integration",
+    "status": "OPEN",
+    "evidence": "No completion evidence observed in this exercise",
+    "blocks_document_completion": false
+  },
+  {
+    "id": "A-02",
+    "decisions": "0008",
+    "owner": "Taskalisk workflow maintainer",
+    "description": "Implement and measure the pinned source-build path",
+    "acceptance": "Record approved workflow/source/action revisions, lockfile, toolchain, target/features, actual executable digest and trusted cache provenance. Wrong-source artifacts are refused; triggering PR code is never executed in the publishing path. Capture one cold and one warm build measurement.",
+    "gate": "Before publisher enablement",
+    "status": "OPEN",
+    "evidence": "No completion evidence observed in this exercise",
+    "blocks_document_completion": false
+  },
+  {
+    "id": "A-03",
+    "decisions": "0007",
+    "owner": "Taskalisk workflow maintainer",
+    "description": "Measure enrollment and set the target backstop",
+    "acceptance": "A dated inventory identifies enrolled immutable comment targets and the configured bound. Count comments, not regions; refuse the full run before mutation when the guard fails. No claimed seven-target measurement is fabricated.",
+    "gate": "Before publisher enablement",
+    "status": "OPEN",
+    "evidence": "No completion evidence observed in this exercise",
+    "blocks_document_completion": false
+  },
+  {
+    "id": "A-04",
+    "decisions": "0004–0006",
+    "owner": "Taskalisk writer maintainer",
+    "description": "Implement the enrolled-comment boundary and activate the exemption only after proof",
+    "acceptance": "Negative witnesses reject wrong repository, parent, ID or author, ambiguous enrollment and missing/deleted targets without rebinding. Bodies and human-authored comments remain unchanged. Only after passing evidence is recorded does AGENTS.md gain the narrow regeneration exemption.",
+    "gate": "Before automatic writes",
+    "status": "OPEN",
+    "evidence": "No completion evidence observed in this exercise",
+    "blocks_document_completion": false
+  },
+  {
+    "id": "A-05",
+    "decisions": "0007; 0013",
+    "owner": "Taskalisk writer maintainer",
+    "description": "Implement the exact failure and remote-outcome matrix",
+    "acceptance": "One malformed/oversized known comment can be refused while valid peers publish with an unsuccessful overall run; bad topology, missing required observations, identity failure or a guard refusal produce zero writes. Test first-target success followed by failed/unknown transport and observe unknown outcomes before retry.",
+    "gate": "Before publisher enablement",
+    "status": "OPEN",
+    "evidence": "No completion evidence observed in this exercise",
+    "blocks_document_completion": false
+  },
+  {
+    "id": "A-06",
+    "decisions": "0010; 0013",
+    "owner": "Taskalisk renderer maintainer",
+    "description": "Implement and witness the board partition and comment budgets",
+    "acceptance": "Tests cover terminal guards, mixed PR observations through S2, blocked frontier, unmatched/unknown state, empty milestone and unique membership. Counts partition all members; open-to-not-planned does not increase done. Order follows .children, encoders are medium-specific, comments respect verified counting/budget rules, and representative graphs render on the target.",
+    "gate": "Before publisher enablement",
+    "status": "OPEN",
+    "evidence": "No completion evidence observed in this exercise",
+    "blocks_document_completion": false
+  },
+  {
+    "id": "A-07",
+    "decisions": "0009; 0012",
+    "owner": "Taskalisk compiler/view maintainer",
+    "description": "Preserve planning and observation boundaries",
+    "acceptance": "Changing native milestone metadata or generated view comments changes no membership/planning semantics and produces no native mismatch diagnostic. Generated view comments are excluded from completion evidence without banning trusted completion comments allowed by the active profile. An unreadable required external prerequisite remains an edge, produces an incomplete-basis diagnostic and stops publication.",
+    "gate": "Before publisher enablement",
+    "status": "OPEN",
+    "evidence": "No completion evidence observed in this exercise",
+    "blocks_document_completion": false
+  },
+  {
+    "id": "A-08",
+    "decisions": "0012",
+    "owner": "Taskalisk specification maintainer",
+    "description": "Record each of the three v1 refusals separately",
+    "acceptance": "No new closed-set gate type is added, containers never gain .blocked_by, and closing/pinning/membership edits remain human-authorized. ADR 0003 clause 26 is narrowed to view membership/publication, preserving prerequisite observation. No new profile behavior is introduced by the renderer.",
+    "gate": "Specification integration",
+    "status": "OPEN",
+    "evidence": "No completion evidence observed in this exercise",
+    "blocks_document_completion": false
+  },
+  {
+    "id": "A-09",
+    "decisions": "0013",
+    "owner": "School maintenance agent; James accepts the edit plan",
+    "description": "Prepare the exact School migration plan and preview",
+    "acceptance": "Inventory #75 and the reported existing milestones #424–#429. Reuse suitable containers, account for each selected task exactly once, show before/after membership, preserve prerequisites/human text and preview the complete valid hierarchy without mutation.",
+    "gate": "Before migration execution",
+    "status": "OPEN",
+    "evidence": "No completion evidence observed in this exercise",
+    "blocks_document_completion": false
+  },
+  {
+    "id": "A-10",
+    "decisions": "0011",
+    "owner": "Agent authorized to merge Taskalisk PRs",
+    "description": "Recover or replace PR 147 review evidence and evaluate the actual merge candidate",
+    "acceptance": "Recover the original Baker Street triage artifact for 9c075d356a2e4d3231469468a464f46001c08509 or run an applicable fresh triage. At execution, record READY, zero unresolved threads/open requests, required checks or the no-CI fallback, current commit and applicable merge authorization. Record merge completion only from an observed result.",
+    "gate": "Before any PR 147 merge",
+    "status": "OPEN",
+    "evidence": "No completion evidence observed in this exercise",
+    "blocks_document_completion": false
+  },
+  {
+    "id": "A-11",
+    "decisions": "0011",
+    "owner": "Taskalisk PR 148 author and focused reviewer",
+    "description": "Review PR 148 after integrating the settled design",
+    "acceptance": "Complete A-01; run the required focused review on the resulting candidate; resolve findings and record current repository gates before any authorized merge. Retain the PR and its review history.",
+    "gate": "Before any PR 148 merge",
+    "status": "OPEN",
+    "evidence": "No completion evidence observed in this exercise",
+    "blocks_document_completion": false
+  },
+  {
+    "id": "A-12",
+    "decisions": "0013",
+    "owner": "School maintenance agent with concrete edit authorization",
+    "description": "Apply and read back the reviewed migration, then enroll",
+    "acceptance": "Apply only the concrete approved membership/body/enrollment edits. Read back and compile the complete hierarchy; keep publishing disabled during invalid intermediate states. Enable only after writer gates pass. No automatic container creation or rebinding is covered by regeneration.",
+    "gate": "Before School publication",
+    "status": "OPEN",
+    "evidence": "No completion evidence observed in this exercise",
+    "blocks_document_completion": false
+  },
+  {
+    "id": "A-13",
+    "decisions": "agents 0001 (provisional)",
+    "owner": "Agent-hub maintainer",
+    "description": "Integrate the hybrid policy and define the lock digest contract",
+    "acceptance": "Verify repository ADR numbering, write the decision and source policy, and define repository/full commit/subpath/transform identity plus a deterministic tree digest covering path, bytes, modes, symlinks and exclusions. Align tracking rules only after installed content has been inventoried. agents#2 stays open until its actual criteria are observed.",
+    "gate": "Before changing hub tracking rules",
+    "status": "OPEN",
+    "evidence": "No completion evidence observed in this exercise",
+    "blocks_document_completion": false
+  },
+  {
+    "id": "A-14",
+    "decisions": "agents 0001 (provisional)",
+    "owner": "Agent-hub installer maintainer",
+    "description": "Implement preservation and staged activation",
+    "acceptance": "Dirty installs refuse replacement/untracking until recoverable bytes are durably preserved and verified. Failed fetch/validation/activation leaves the prior usable installation and lock coherent; successful activation updates the lock consistently. Demonstrate recovery of a local-only modification.",
+    "gate": "Before replacement or untracking",
+    "status": "OPEN",
+    "evidence": "No completion evidence observed in this exercise",
+    "blocks_document_completion": false
+  },
+  {
+    "id": "A-15",
+    "decisions": "skill-revise-from-feedback 0001 (provisional)",
+    "owner": "Skill repository maintainer",
+    "description": "Integrate the standing private-visibility policy",
+    "acceptance": "Check the repository ADR namespace before placement; record deliberate owner publication and documented actual assumptions as separate conditions. Do not change visibility or claim to have checked it. Future publication preparation starts only on an actual sharing request.",
+    "gate": "External record integration",
+    "status": "OPEN",
+    "evidence": "No completion evidence observed in this exercise",
+    "blocks_document_completion": false
+  },
+  {
+    "id": "A-16",
+    "decisions": "0006–0008; 0013",
+    "owner": "Taskalisk renderer/writer maintainer",
+    "description": "Implement complete view identities and drift/upgrade guards",
+    "acceptance": "The ROADMAP input identity covers displayed descendant membership/count/estimate changes; irrelevant issues do not churn unrelated views. Check stored renderer/profile before interpreting the composite digest. All four version/input-change cases are witnessed. Unsupported targets never downgrade. Required prior-content/provenance evidence is defined and missing guard evidence fails closed. Same full basis with changed bytes refuses without guessing the cause.",
+    "gate": "Before publisher enablement",
+    "status": "OPEN",
+    "evidence": "No completion evidence observed in this exercise",
+    "blocks_document_completion": false
+  },
+  {
+    "id": "A-17",
+    "decisions": "All",
+    "owner": "Lead document author",
+    "description": "Preserve sources, counsel and the completed decision packet",
+    "acceptance": "All nine source hashes match the supplied packet; six raw reviews and the frozen round-3 proposal are preserved; all eight decisions and every substantive review disposition are recorded; direct document validation passes. No historical helper event log or runtime evidence is invented.",
+    "gate": "Document completion",
+    "status": "DONE",
+    "evidence": "validation-report.md and preserved source/review manifests",
+    "blocks_document_completion": true
+  }
+]

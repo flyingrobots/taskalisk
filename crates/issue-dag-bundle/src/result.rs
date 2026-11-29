@@ -130,7 +130,9 @@ pub fn outcome_json(outcome: &Outcome, capacities: &BTreeMap<String, u64>) -> Ma
     let (name, findings, graph) = match outcome {
         Outcome::Rejected(_) => ("rejected", None, None),
         Outcome::Incomplete { .. } => ("incomplete", None, None),
-        Outcome::Invalid { findings, graph } => ("invalid", Some(findings), graph.as_ref()),
+        Outcome::Invalid {
+            findings, graph, ..
+        } => ("invalid", Some(findings), graph.as_ref()),
         Outcome::Planned { findings, graph } => ("planned", Some(findings), Some(graph)),
     };
     out.insert("outcome".into(), json!(name));
@@ -155,7 +157,8 @@ pub fn outcome_json(outcome: &Outcome, capacities: &BTreeMap<String, u64>) -> Ma
 }
 
 /// A list of `findings`, or of any CC6 member that is a set, in the order
-/// [`outcome_json`] writes it, so that two results compare as sets.
+/// [`outcome_json`] writes it, so that two results compare as sorted lists,
+/// repeats kept (CC8).
 #[must_use]
 pub fn in_result_order(items: Vec<Value>) -> Value {
     sorted(items)

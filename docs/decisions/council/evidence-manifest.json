@@ -1,0 +1,83 @@
+{
+  "original_packet": "P514d27359e40",
+  "original_manifest_sha256": "514d27359e40f8135ca89fcdbed9153ee18f00fbc00c040eec61fa3bde7822c8",
+  "review_date": "2026-11-28",
+  "timezone": "America/Los_Angeles",
+  "files": [
+    {
+      "path": "source/0001-rust-issue-dag-contract.md",
+      "bytes": 9005,
+      "sha256": "a858ab05fb7fb03c9c51530d0a3eaa7483450211fdfabbe3e8722d9036a90953"
+    },
+    {
+      "path": "source/0002-parley-output-contract.md",
+      "bytes": 3123,
+      "sha256": "3ed1b90f2fdfff17ef875953e93162537ccf71d986e8acd0201f39a295493311"
+    },
+    {
+      "path": "source/0003-milestone-and-roadmap-upkeep.md",
+      "bytes": 18789,
+      "sha256": "0c4c33befd5d8f7df5fc214a7f12fa9fd4b051f5ced549d17ab4a7f3784820a0"
+    },
+    {
+      "path": "source/0004-views-live-in-a-generated-comment.md",
+      "bytes": 2556,
+      "sha256": "9db98c99582761b0ab102a056414bd95c6e6a9ad36795d672fafb78faa5a3c5a"
+    },
+    {
+      "path": "source/0005-publish-with-the-workflow-token.md",
+      "bytes": 1900,
+      "sha256": "e4e9fae4d8c69c428cef61256ff0f1e0146c9cee4bbb4065a337cdf865c48e5c"
+    },
+    {
+      "path": "source/0006-generated-writes-are-exempt-from-propose-then-apply.md",
+      "bytes": 1763,
+      "sha256": "260c443a2c515bcba2e30a67229069c9eac8e54818024212585fbb25664d56be"
+    },
+    {
+      "path": "source/0007-the-bulk-write-guard-classifies-changes.md",
+      "bytes": 2275,
+      "sha256": "0cbe600c7a65f6d5e5f2de32b6699d6a0bfba2aeb9462506d8e48a716ec5e0d0"
+    },
+    {
+      "path": "source/decisions-ledger.md",
+      "bytes": 11108,
+      "sha256": "c1ae38ea2c7ab8b6c50e5f436aae5131a13fd91ae8321ea2aba8438327cb15de"
+    },
+    {
+      "path": "source/decisions-request.md",
+      "bytes": 22811,
+      "sha256": "8e093b947075d33e0386c5a4b58a4226ec3f288ba1f3d40174b9feee6a5abe64"
+    },
+    {
+      "path": "evidence/agents-2-snapshot.json",
+      "bytes": 4701,
+      "sha256": "3a89a16d9e539dc2618da6e0770e9b3ed05a1d9d67c46f3fe621b4376e3f4670"
+    },
+    {
+      "path": "evidence/agents-at-cc89d9b.md",
+      "bytes": 5079,
+      "sha256": "fa89dd0ede7cc1869a87e33ca7c1ed47d0447ac7ff505b4230f9df415cf0751c"
+    },
+    {
+      "path": "evidence/pr-147-snapshot.json",
+      "bytes": 701,
+      "sha256": "12a2fb7b29c8f99f42d1f34fe72a3ca5be8001912a91040fa372a5ceb41d83fa"
+    },
+    {
+      "path": "evidence/pr-148-snapshot.json",
+      "bytes": 24411,
+      "sha256": "5c83363eae47051b59d4de394ac8e4dd10d7aca42a1718f71b6a3f17186f54ea"
+    },
+    {
+      "path": "evidence/school-75-snapshot.json",
+      "bytes": 2605,
+      "sha256": "2ba2f05983ed8ed6899347947443b80035736b3e8af85118d0926bacaebbd30e"
+    },
+    {
+      "path": "evidence/views-at-9522dbd.md",
+      "bytes": 19513,
+      "sha256": "a47d4acb4117ba3a4ca455624d48cd89fda10e3b03c666272f8b6797ba0da307"
+    }
+  ]
+}
