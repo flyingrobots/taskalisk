@@ -11,6 +11,9 @@
 //!   result document holds an intended difference ([`hash_differs`]);
 //! - [`INTENDED_DIFFERENCE`]: a Mermaid label also drops control and
 //!   bidirectional characters and turns `{` and `}` into `(` and `)`.
+//! - [`ESCAPED_BACKTICK`]: a title's backtick in the ROADMAP block is
+//!   escaped, so it cannot pair with the fence of a resource key's code
+//!   span.
 //!
 //! A view exists exactly when the Python renders one: only for a plan that
 //! is `ok`.
@@ -27,6 +30,7 @@ use std::fs;
 
 use common::{bundle_text, cases, display_of, fixtures, hash_differs, planned, python};
 use issue_dag_bundle::load;
+use issue_dag_core::{IssueRef, RecordedForge, plan};
 use taskalisk::render::{Display, lines};
 use taskalisk::views::{LEGEND, View, view};
 
@@ -68,9 +72,38 @@ fn intended(line: &str) -> String {
         .collect()
 }
 
-/// The Python's view as Rust writes it: the intended difference on every
-/// line of a flowchart (the whole Mermaid view, or the ROADMAP block's
-/// `mermaid` fence), and the Rust hash where the two differ.
+/// The second intended difference, applied to a line of the Python's
+/// ROADMAP block outside its flowchart: a backtick of a title has a
+/// backslash before it. A title is the fourth cell of a frontier row, the
+/// text of a checklist line, and the text before the resources of a batch
+/// line. The backticks the renderer writes itself (the resource keys' code
+/// spans, the provenance line, a heading) stay.
+const ESCAPED_BACKTICK: &str = "a title's backtick is escaped in the ROADMAP block";
+
+fn escaped_backtick(line: &str) -> String {
+    let escape = |text: &str| text.replace('`', "\\`");
+    if line.starts_with("- [ ] ") {
+        return escape(line);
+    }
+    if line.starts_with("- ")
+        && let Some((title, resources)) = line.rsplit_once(" \u{2014} ")
+    {
+        return format!("{} \u{2014} {resources}", escape(title));
+    }
+    // A frontier row: nine cells, the title the fourth. A pipe inside a
+    // cell is `\|`, so ` | ` only separates cells.
+    let mut cells: Vec<String> = line.split(" | ").map(str::to_owned).collect();
+    if line.starts_with("| ") && cells.len() == 9 {
+        cells[3] = escape(&cells[3]);
+        return cells.join(" | ");
+    }
+    line.to_owned()
+}
+
+/// The Python's view as Rust writes it: the first intended difference on
+/// every line of a flowchart (the whole Mermaid view, or the ROADMAP
+/// block's `mermaid` fence), the second on every other line of the block,
+/// and the Rust hash where the two differ.
 fn expected(python: &str, mermaid: bool, hash: Option<(&str, &str)>) -> String {
     let mut fenced = mermaid;
     let mut out: Vec<String> = Vec::new();
@@ -81,7 +114,7 @@ fn expected(python: &str, mermaid: bool, hash: Option<(&str, &str)>) -> String {
         out.push(if fenced {
             intended(line)
         } else {
-            line.to_owned()
+            escaped_backtick(line)
         });
         if !mermaid && line == "```mermaid" {
             fenced = true;
@@ -165,7 +198,10 @@ fn every_view_renders_as_the_python_does() {
     .iter()
     .flat_map(|c| [format!("{c}.roadmap.md"), format!("{c}.mermaid.mmd")])
     .collect();
-    assert_eq!(differed, titled, "{INTENDED_DIFFERENCE}");
+    assert_eq!(
+        differed, titled,
+        "{INTENDED_DIFFERENCE}; {ESCAPED_BACKTICK}"
+    );
 }
 
 #[test]
@@ -409,4 +445,116 @@ fn no_untrusted_title_reaches_a_view() {
         // Nothing of a body either: the fixture's holds hostile text.
         assert!(!text.contains("rm -rf"), "{which:?}:\n{text}");
     }
+}
+
+/// The code spans of one line of Markdown, as the `CommonMark`
+/// specification 0.31.2 reads them: a backslash before ASCII punctuation
+/// makes it literal (section 2.4), a string of backticks opens a span that
+/// the next string of the same length closes (section 6.1), and one
+/// without such a string is literal. One space is stripped from each end
+/// of a span that has both.
+fn code_spans(line: &str) -> Vec<String> {
+    let chars: Vec<char> = line.chars().collect();
+    let run = |from: usize| chars[from..].iter().take_while(|&&c| c == '`').count();
+    let mut spans = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '\\' && chars.get(i + 1).is_some_and(char::is_ascii_punctuation) {
+            i += 2;
+        } else if chars[i] == '`' {
+            let n = run(i);
+            let mut j = i + n;
+            while j < chars.len() && !(chars[j] == '`' && run(j) == n) {
+                j += run(j).max(1);
+            }
+            if j < chars.len() {
+                let inner: String = chars[i + n..j].iter().collect();
+                let padded = inner.starts_with(' ') && inner.ends_with(' ') && inner.trim() != "";
+                let inner = if padded {
+                    &inner[1..inner.len() - 1]
+                } else {
+                    &inner
+                };
+                spans.push(inner.to_owned());
+                i = j;
+            }
+            i += n;
+        } else {
+            i += 1;
+        }
+    }
+    spans
+}
+
+/// The ROADMAP block of the fixture with a node in each state, with
+/// flyingrobots/geordi#3 (in the batch, with the meter `gpu`) given this
+/// title and holding this resource key.
+fn block_with(title: &str, key: &str) -> String {
+    const CASE: &str = "golden-plan-rich--every-status";
+    let holds = format!(
+        ".holds: [\"{}\"]",
+        key.replace('\\', "\\\\").replace('"', "\\\"")
+    );
+    let holds = serde_json::to_string(&holds).expect("a JSON string");
+    let text = bundle_text(CASE);
+    assert!(text.contains(".holds: [docs/plans/]"), "the fixture's key");
+    let text = text.replace(".holds: [docs/plans/]", &holds[1..holds.len() - 1]);
+    let bundle = load(&text).expect("bundle");
+    let outcome = plan(
+        &bundle.parameters,
+        &RecordedForge::new(&bundle.observations),
+    )
+    .expect("a plan");
+    let mut display = display_of(&python(CASE));
+    let node = IssueRef::parse("flyingrobots/geordi#3").expect("a reference");
+    display.titles.insert(node, title.to_owned());
+    view(&bundle.parameters, &outcome, Some(&display), View::Roadmap)
+        .expect("rendered")
+        .expect("a block")
+}
+
+/// A resource key is a code span, shown as written, whatever the title
+/// beside it holds (threat model C5): no title opens, closes or unbalances
+/// a code span, and a key that holds backticks is still one span. The
+/// oracle is [`code_spans`], the specification's rule.
+#[test]
+fn no_title_takes_a_resource_key_out_of_its_code_span() {
+    let titles = [
+        "lone ` tick",
+        "two `` ticks",
+        "a `pair` of ticks",
+        "ends in a tick `",
+        "``` three and one `",
+        "ends in a backslash \\",
+        "a tick after a backslash \\`",
+    ];
+    let keys = [
+        "<img src=x onerror=alert(1)>",
+        "a`b``c",
+        "`starts and ends with a tick`",
+    ];
+    let mut checked = 0;
+    for title in titles {
+        for key in keys {
+            let block = block_with(title, key);
+            let lines: Vec<&str> = block
+                .lines()
+                .filter(|l| l.contains("[flyingrobots/geordi#3]("))
+                .collect();
+            // The frontier row, the batch line and the two checklists. The
+            // row is read as one line, which is stricter than GFM (it
+            // splits the cells first).
+            assert_eq!(lines.len(), 4, "{title:?} {key:?}:\n{block}");
+            for line in lines {
+                let want: &[&str] = if line.starts_with("- [ ] ") {
+                    &[]
+                } else {
+                    &[key, "gpu*1"]
+                };
+                assert_eq!(code_spans(line), want, "{title:?} {key:?}: {line}");
+                checked += 1;
+            }
+        }
+    }
+    assert_eq!(checked, 84);
 }

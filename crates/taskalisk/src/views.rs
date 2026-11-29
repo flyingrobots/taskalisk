@@ -9,7 +9,7 @@
 //! writes anything.
 //!
 //! The ROADMAP block and the plain flowchart are the Python's, byte for
-//! byte, with one intended difference (threat model C5): a Mermaid label
+//! byte, with two intended differences (threat model C5). A Mermaid label
 //! also drops control and bidirectional characters, and turns `{` and `}`
 //! into `(` and `)`, so no title can open a Mermaid directive
 //! (`%%{init: ...}%%`), which Mermaid reads anywhere in the text, a quoted
@@ -24,8 +24,10 @@
 //! `<`, `>`, `[`, `]`, `{`, `}` become parentheses, and control and
 //! bidirectional characters are dropped. The label starts with the id, so
 //! it is never a Markdown string. A Markdown cell of the ROADMAP block is
-//! escaped as C5 states (see [`md_cell`]); a resource key is a code span
-//! (see [`md_code`]). An untrusted issue's title is never rendered (C3).
+//! escaped as C5 states (see [`md_cell`]), and a backtick in it is escaped
+//! too, which the Python does not do: the second intended difference. A
+//! resource key is a code span (see [`md_code`]). An untrusted issue's
+//! title is never rendered (C3).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -477,7 +479,9 @@ fn folded_text(text: &str) -> Vec<char> {
 /// reference becomes `&amp;`; `|`, `[`, `]` are escaped and `<`, `>`
 /// become entities; and a zero-width space follows the colon of every
 /// `scheme://`, the `www` of every `www.` and an `@` before any non-space
-/// character. As the Python's `_md_cell`.
+/// character. As the Python's `_md_cell`, with one intended difference: a
+/// backtick is escaped too, so it is literal and no title can open, close
+/// or unbalance a code span, such as the resource key's on the same line.
 fn md_cell(text: &str) -> String {
     let chars = folded_text(&text.replace('\\', "\\\\"));
     let mut escaped: Vec<char> = Vec::with_capacity(chars.len());
@@ -489,6 +493,7 @@ fn md_cell(text: &str) -> String {
             '>' => escaped.extend("&gt;".chars()),
             '[' => escaped.extend("\\[".chars()),
             ']' => escaped.extend("\\]".chars()),
+            '`' => escaped.extend("\\`".chars()),
             c => escaped.push(c),
         }
     }
@@ -817,6 +822,22 @@ mod tests {
         ];
         for (text, python) in cases {
             assert_eq!(md_cell(text), python, "{text:?}");
+        }
+    }
+
+    /// A backtick is escaped, after the backslash, so it is literal: it
+    /// cannot open or close a code span (the `CommonMark` specification
+    /// 0.31.2, section 2.4). The Python's `_md_cell` leaves it as written.
+    #[test]
+    fn a_cell_escapes_a_backtick() {
+        let cases = [
+            ("lone ` tick", "lone \\` tick"),
+            ("two `` ticks", "two \\`\\` ticks"),
+            ("ends in a backslash \\", "ends in a backslash \\\\"),
+            ("\\`", "\\\\\\`"),
+        ];
+        for (text, want) in cases {
+            assert_eq!(md_cell(text), want, "{text:?}");
         }
     }
 
