@@ -321,8 +321,11 @@ fn validate<F: Forge + ?Sized>(
     }
     let without = Proposed::new(forge, child, None).seeding();
     let with = Proposed::new(forge, child, Some(checked.rewrite.body.clone())).seeding();
+    // E6: only the plan with the edit must be complete. A plan without the
+    // edit that is incomplete has no findings to compare with, so every
+    // error of the plan with the edit counts as new (E6a).
     let after = settled(plan(&seeded, &with)?)?;
-    let before = settled(plan(&seeded, &without)?)?;
+    let before = baseline(plan(&seeded, &without)?)?;
     let known: BTreeSet<(IssueRef, Code, Option<IssueRef>)> =
         findings(&before).map(identity).collect();
     let new: Vec<Finding> = findings(&after)
@@ -358,6 +361,15 @@ fn settled(outcome: Outcome) -> Result<Outcome, EditRefusal> {
         Outcome::Incomplete { unavailable, cause } => {
             Err(EditRefusal::Incomplete { unavailable, cause })
         }
+        outcome => Ok(outcome),
+    }
+}
+
+/// The outcome of the plan without the edit, which may be incomplete (E6):
+/// a problem already there does not refuse the edit that removes it.
+fn baseline(outcome: Outcome) -> Result<Outcome, EditRefusal> {
+    match outcome {
+        Outcome::Rejected(rejection) => Err(EditRefusal::Rejected(rejection)),
         outcome => Ok(outcome),
     }
 }
