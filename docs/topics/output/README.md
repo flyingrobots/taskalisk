@@ -415,9 +415,9 @@ It differs from the Python in these ways, each tested in `crates/taskalisk/tests
   `detail.not_found` the cause (`owner`, `repository` or `number`) and `detail.reference` the
   reference whose lookup recorded the cause, as the core reports it, never parsed out of the
   reason; exit 2. For `repository` the problem says that a private repository the token cannot
-  see looks the same as a missing one. The core's catalogued codes (`profile.D11`
-  and the rest) are not used as error codes, because a `parley.error` code is lower case. Without
-  a recorded cause it is `gh.response_invalid`.
+  see looks the same as a missing one. `plan`, a replay and `edit` print the same problem. The
+  core's catalogued codes (`profile.D11` and the rest) are not used as error codes, because a
+  `parley.error` code is lower case. Without a recorded cause it is `gh.response_invalid`.
 - **Symlinks are followed**, as the Python writer follows them: `.parley`, `receipts/` and `--repo`
   may be links. Every file the binary writes is created new (`O_EXCL`), so it never overwrites a
   file a link points at.
@@ -501,7 +501,8 @@ transferred reference, which the run did not admit. No line carries a title or a
 An incomplete run prints its cause finding and no other family. The finding's subject is the
 reference whose lookup recorded the cause, as the run reports it (flyingrobots/taskalisk#51). It
 is always a reference the run read. When several slots the run read record the same reason and
-cause, it is the least of those references (bundle rule OB16).
+cause, it is the least of those references. For `profile.D12` the message says that a private
+repository the token cannot see looks the same as a missing one.
 
 `doctor` changes no issue and no file of the repository. Like `plan`, it writes its receipt under
 `.parley/receipts/` in the working directory and keeps the newest 50 receipts there. It deletes
