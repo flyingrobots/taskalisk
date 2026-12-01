@@ -9,7 +9,7 @@ checkout.
 A second skill, `skills/taskalisk-execute/`, is the procedure for executing a compiled
 frontier: coordinator-assigned dispatch, draft pull request first, a fresh-context
 Baker Street review, and a strict merge gate. It is a written specification, not an
-executor, and it is not part of the release ZIP yet.
+executor. The release ZIP holds both skills.
 
 Repositories are public, so anyone can file an issue or a fork PR. The threat
 model and the binding security policy are in `docs/threat-model.md`; the
@@ -63,8 +63,9 @@ newest 50, so copy a bundle you want to keep out of that directory. Its lines an
 ## Install a release
 
 Each release has `taskalisk-v<version>.zip` and `SHA256SUMS`. The ZIP holds one
-`taskalisk/` folder: the skill, its compiler, the bundled frontmatter and
-threat models in `references/`, `LICENSE` and `NOTICE`, and a per-file
+folder per skill. `taskalisk/` has the skill, its compiler, and the bundled
+frontmatter and threat models in `references/`. `taskalisk-execute/` has the
+execution procedure. Each folder has `LICENSE`, `NOTICE` and a per-file
 `SHA256SUMS`.
 
 ```sh
@@ -72,10 +73,13 @@ gh release download v1.0.0 --repo flyingrobots/taskalisk --pattern 'taskalisk-v1
 shasum -a 256 -c SHA256SUMS
 unzip taskalisk-v1.0.0.zip -d ~/.agents/skills
 (cd ~/.agents/skills/taskalisk && shasum -a 256 -c SHA256SUMS)
+(cd ~/.agents/skills/taskalisk-execute && shasum -a 256 -c SHA256SUMS)
 ```
 
-Use your agent host's skills folder in place of `~/.agents/skills`. Move an
-existing `taskalisk/` folder aside before installing a newer release.
+Use your agent host's skills folder in place of `~/.agents/skills`. Move the
+existing `taskalisk/` and `taskalisk-execute/` folders aside before installing
+a newer release. Releases up to v2.1.2 hold only `taskalisk/`; leave out the
+`taskalisk-execute` check for those.
 
 ## Build a release
 
@@ -83,18 +87,19 @@ existing `taskalisk/` folder aside before installing a newer release.
 python3 scripts/build_skill_release.py --version 1.0.0 --ref v1.0.0 --out .runs/release-v1.0.0
 ```
 
-The builder packages the files tracked under `skills/taskalisk/` at the
-committed revision `--ref` (default `HEAD`), read from Git rather than the
-working folder. Untracked, ignored and uncommitted files never enter a
+The builder packages the files tracked under `skills/taskalisk/` and
+`skills/taskalisk-execute/` at the committed revision `--ref` (default
+`HEAD`), read from Git rather than the working folder. A revision that lacks
+either skill's `SKILL.md` is refused. Untracked, ignored and uncommitted files never enter a
 release, and a checkout without symlink support builds the same archive.
-Each link in `skills/taskalisk/references/` is replaced by the tracked
-document it names in `docs/`. A link that leaves the repository, names an
+Each link in a skill's folder is replaced by the tracked file it names, such
+as a document in `docs/`. A link that leaves the repository, names an
 untracked file or names another link is refused. An existing output
 directory is never overwritten, and a failed build leaves none behind. The
 same revision always gives identical archive bytes.
 
-`skills/taskalisk/references/` holds symlinks, and `skills/taskalisk/LICENSE`
-and `NOTICE` are symlinks to the files at the root. A checkout made without
+`skills/taskalisk/references/` holds symlinks, and `LICENSE` and `NOTICE` in
+each skill's folder are symlinks to the files at the root. A checkout made without
 symlink support, such as Git for Windows by default, shows them as one-line
 files naming their targets; read `docs/` directly there. Release archives
 always contain the documents themselves.

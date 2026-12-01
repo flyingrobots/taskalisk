@@ -56,7 +56,8 @@ def make_repo(base, files, links=(), ignore=""):
     return repo
 
 
-BASIC = {"skills/taskalisk/SKILL.md": "See [model](references/model.md).\n", "docs/model.md": "the model\n"}
+BASIC = {"skills/taskalisk/SKILL.md": "See [model](references/model.md).\n", "docs/model.md": "the model\n",
+         "skills/taskalisk-execute/SKILL.md": "Compile with [taskalisk](../taskalisk/SKILL.md).\n"}
 MODEL_LINK = ("skills/taskalisk/references/model.md", "../../../docs/model.md")
 
 
@@ -89,9 +90,10 @@ class BuildSkillReleaseTest(unittest.TestCase):
     def test_the_archive_carries_the_license_and_notice(self):
         """flyingrobots/taskalisk#72: the bundle holds the repository's Apache-2.0 text, not a link to it."""
         members = self.members(builder.build(ROOT, self.out / "a", "1.0.0", ref=REV))
-        for name in ("LICENSE", "NOTICE"):
-            self.assertIn(f"taskalisk/{name}", sorted(members))
-            self.assertEqual(members[f"taskalisk/{name}"][0], committed_file(name))
+        for skill in ("taskalisk", "taskalisk-execute"):
+            for name in ("LICENSE", "NOTICE"):
+                self.assertIn(f"{skill}/{name}", sorted(members))
+                self.assertEqual(members[f"{skill}/{name}"][0], committed_file(name))
         self.assertIn(b"Apache License", members["taskalisk/LICENSE"][0])
         self.assertIn(b"Version 2.0, January 2004", members["taskalisk/LICENSE"][0])
 
@@ -126,23 +128,53 @@ class BuildSkillReleaseTest(unittest.TestCase):
         text = '[a](x.md) [b](y.md "title") [c](<z.md>) [d](https://e.example/f) [g](#h)\n[ref]: r.md "t"\n'
         self.assertEqual(relative_links(text), ["x.md", "y.md", "z.md", "r.md"])
 
-    def test_every_relative_link_in_the_packaged_skill_resolves_inside_the_package(self):
+    def test_every_relative_link_in_a_packaged_skill_resolves_inside_the_package(self):
         members = self.members(builder.build(ROOT, self.out / "a", "1.0.0", ref=REV))
-        skill = members["taskalisk/SKILL.md"][0].decode("utf-8")
-        links = relative_links(skill)
-        self.assertTrue(links, "SKILL.md should link its bundled references")
-        for target in links:
-            resolved = posixpath.normpath(posixpath.join("taskalisk", target))
-            self.assertIn(resolved, members, f"SKILL.md links {target}, which the package lacks")
+        for skill in ("taskalisk", "taskalisk-execute"):
+            with self.subTest(skill):
+                links = relative_links(members[f"{skill}/SKILL.md"][0].decode("utf-8"))
+                self.assertTrue(links, "SKILL.md should link the files it relies on")
+                for target in links:
+                    resolved = posixpath.normpath(posixpath.join(skill, target))
+                    self.assertIn(resolved, members, f"{skill}/SKILL.md links {target}, which the package lacks")
+
+    def test_the_archive_holds_one_folder_per_skill(self):
+        members = self.members(builder.build(ROOT, self.out / "a", "1.0.0", ref=REV))
+        self.assertEqual({name.split("/", 1)[0] for name in members}, {"taskalisk", "taskalisk-execute"})
+        self.assertEqual(members["taskalisk-execute/SKILL.md"][0], committed_file("skills/taskalisk-execute/SKILL.md"))
+        self.assertEqual(members["taskalisk-execute/SKILL.md"][1] & 0o170000, 0o100000)
+
+    def test_a_revision_missing_one_skill_is_refused(self):
+        for skill in ("taskalisk", "taskalisk-execute"):
+            with self.subTest(skill):
+                base = self.out / skill
+                base.mkdir()
+                files = {path: text for path, text in BASIC.items() if path != f"skills/{skill}/SKILL.md"}
+                repo = make_repo(base, files, [MODEL_LINK])
+                with self.assertRaisesRegex(ValueError, f"skills/{skill}/SKILL.md is not tracked"):
+                    builder.build(repo, base / "a", "1.0.0")
+                self.assertFalse((base / "a").exists())
+
+    def test_a_link_in_the_second_skill_is_resolved_and_bounded_like_the_first(self):
+        repo = make_repo(self.out, BASIC, [MODEL_LINK, ("skills/taskalisk-execute/model.md", "../../docs/model.md")])
+        members = self.members(builder.build(repo, self.out / "a", "1.0.0"))
+        self.assertEqual(members["taskalisk-execute/model.md"][0], b"the model\n")
+        bad = self.out / "bad"
+        bad.mkdir()
+        repo = make_repo(bad, BASIC, [MODEL_LINK, ("skills/taskalisk-execute/leak.md", "../../../outside.txt")])
+        with self.assertRaisesRegex(ValueError, "skills/taskalisk-execute/leak.md resolves outside the repository"):
+            builder.build(repo, bad / "a", "1.0.0")
 
     def test_per_file_and_archive_checksums_verify(self):
         archive = builder.build(ROOT, self.out / "a", "1.0.0", ref=REV)
         members = self.members(archive)
-        manifest = members.pop("taskalisk/SHA256SUMS")[0].decode("utf-8").splitlines()
-        listed = dict(reversed(line.split("  ", 1)) for line in manifest)
-        self.assertEqual(set(listed), {name[len("taskalisk/"):] for name in members})
-        for name, digest in listed.items():
-            self.assertEqual(hashlib.sha256(members[f"taskalisk/{name}"][0]).hexdigest(), digest)
+        for skill in ("taskalisk", "taskalisk-execute"):
+            with self.subTest(skill):
+                manifest = members.pop(f"{skill}/SHA256SUMS")[0].decode("utf-8").splitlines()
+                listed = dict(reversed(line.split("  ", 1)) for line in manifest)
+                self.assertEqual(set(listed), {n[len(skill) + 1:] for n in members if n.startswith(f"{skill}/")})
+                for name, digest in listed.items():
+                    self.assertEqual(hashlib.sha256(members[f"{skill}/{name}"][0]).hexdigest(), digest)
         expected, name = (self.out / "a" / "SHA256SUMS").read_text().strip().split("  ", 1)
         self.assertEqual(name, "taskalisk-v1.0.0.zip")
         self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), expected)
