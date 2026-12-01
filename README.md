@@ -84,13 +84,14 @@ a newer release. Releases up to v2.1.2 hold only `taskalisk/`; leave out the
 ## Build a release
 
 ```sh
-python3 scripts/build_skill_release.py --version 1.0.0 --ref v1.0.0 --out .runs/release-v1.0.0
+python3 scripts/build_skill_release.py --version <version> --ref v<version> --out .runs/release-v<version>
 ```
 
 The builder packages the files tracked under `skills/taskalisk/` and
 `skills/taskalisk-execute/` at the committed revision `--ref` (default
 `HEAD`), read from Git rather than the working folder. A revision that lacks
-either skill's `SKILL.md` is refused. Untracked, ignored and uncommitted files never enter a
+either skill's `SKILL.md` is refused, which includes every tag up to v2.1.2:
+rebuild one of those with the builder at that tag. Untracked, ignored and uncommitted files never enter a
 release, and a checkout without symlink support builds the same archive.
 Each link in a skill's folder is replaced by the tracked file it names, such
 as a document in `docs/`. A link that leaves the repository, names an
