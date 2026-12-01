@@ -10,7 +10,7 @@ uncommitted files are not included, and a checkout without symlink support
 builds the same archive. Identical revisions give identical archive bytes. The
 output directory must not exist; nothing is overwritten.
 
-Usage: python3 scripts/build_skill_release.py --version <version> --out .runs/release-v<version> [--ref v<version>]
+Usage: python3 scripts/build_skill_release.py --version 2.1.2 --out .runs/release-v2.1.2 [--ref v2.1.2]
 """
 import argparse
 import hashlib

@@ -84,7 +84,7 @@ a newer release. Releases up to v2.1.2 hold only `taskalisk/`; leave out the
 ## Build a release
 
 ```sh
-python3 scripts/build_skill_release.py --version <version> --ref v<version> --out .runs/release-v<version>
+python3 scripts/build_skill_release.py --version 2.1.2 --ref v2.1.2 --out .runs/release-v2.1.2
 ```
 
 The builder packages the files tracked under `skills/taskalisk/` and
