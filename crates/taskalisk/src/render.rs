@@ -288,7 +288,7 @@ pub(crate) fn message_at(name: &str, version: &str, mut fields: Map<String, Valu
     Value::Object(fields)
 }
 
-fn object(value: Value) -> Map<String, Value> {
+pub(crate) fn object(value: Value) -> Map<String, Value> {
     match value {
         Value::Object(map) => map,
         _ => Map::new(),
