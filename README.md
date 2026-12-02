@@ -47,7 +47,7 @@ and `taskalisk-execute/`. Each folder includes its own `LICENSE`, `NOTICE`
 and per-file `SHA256SUMS`. For Rust releases, build and install the binary
 from the same source revision as the ZIP so `taskalisk` is on PATH.
 
-Run the checks in an empty staging directory:
+For a two-skill ZIP, run the checks in an empty staging directory:
 
 ```sh
 (
@@ -66,7 +66,7 @@ pass each verified skill directory separately to `sync-agents --skill`.
 For an existing canonical copy, save local edits and use `--force-skill`.
 
 Published ZIPs through v2.1.2 contain only `taskalisk/`. For those ZIPs,
-verify and install that folder.
+omit the executor checksum command and install just `taskalisk/`.
 
 ## Build a release
 
