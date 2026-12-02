@@ -13,6 +13,8 @@ tests are indexed in the [test plan](test-plan.md).
 | --- | --- | --- |
 | `plan` | GitHub issues, edit history, pull requests, permissions, CODEOWNERS and local branches, or a saved bundle or evaluation record | a bundle and record when capture is requested |
 | `edit` | the live inputs to `plan` | one child issue's `.blocked_by` |
+| `create --repo OWNER/REPO --title TITLE --body-file FILE` | a local task draft | nothing |
+| `create ... --approve DIGEST` | the same draft and the GitHub writer's access | a new issue and its self ID |
 | `doctor` | GitHub observations for the home repository or `--repo OWNER/NAME` | nothing |
 | `doctor --bundle FILE` | a saved observation bundle | nothing |
 | `compare-plans --from-bundle FILE --before PROFILE --after PROFILE` | one saved observation bundle | nothing |
@@ -45,6 +47,22 @@ with `plan --from-record` or `plan --from-bundle`. A published
 `issue-dag-planning/2`. Use either envelope with `doctor --bundle` or
 `compare-plans`. `taskalisk plan --help` lists both plan schema versions.
 
+## Create a task issue
+
+Run `taskalisk create --repo OWNER/REPO --title TITLE --body-file FILE --human`
+to preview a task on GitHub.com. Its issue-dag/2 frontmatter must omit `.id`.
+Human output shows each body line as a quoted JSON string, preserving line
+breaks and literal escapes. Review the exact draft, then rerun with the displayed `--approve DIGEST`.
+The approval digest covers the destination, title and body. A changed draft
+requires a fresh preview. The preview appears on stdout. Its body does not
+enter the local receipt.
+
+The approved invocation verifies the writer, creates one issue, then fills
+`.id` from the returned issue reference. Taskalisk rereads the draft before
+the second write to detect an intervening change. That check is optimistic.
+If creation is unconfirmed or the second write fails, inspect GitHub before
+trying another create. The error names the issue when its reference is known.
+
 ## Messages
 
 Each message type is versioned on its own, independently of the compiler's version.
@@ -60,6 +78,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.wave` | 1.0.0 | `wave` | wave, with its ids in rank order |
 | `taskalisk.edge` | 1.0.0 | `edge` | edge of the reduced graph, with its evidence |
 | `taskalisk.finding` | 1.0.0 | `finding` | thing a reader must see (codes below) |
+| `taskalisk.create` | 1.0.0 | `create` | exact draft and approval digest, or the completed issue reference |
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 1.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |

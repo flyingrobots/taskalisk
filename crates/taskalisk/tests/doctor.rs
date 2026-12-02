@@ -812,7 +812,7 @@ fn help_with_no_command_lists_the_supported_commands() {
         .collect();
     assert_eq!(
         commands,
-        ["plan", "doctor", "compare-plans", "budget-plan"],
+        ["plan", "doctor", "compare-plans", "budget-plan", "create"],
         "{}",
         run.explain()
     );
@@ -827,10 +827,7 @@ fn help_with_no_command_lists_the_supported_commands() {
         .filter_map(|line| line["version"].as_str())
         .collect();
     assert_eq!(plan_versions, ["1.0.0", "1.1.0"]);
-    for id in [
-        "taskalisk.doctor",
-        "taskalisk.plan_comparison",
-    ] {
+    for id in ["taskalisk.doctor", "taskalisk.plan_comparison"] {
         assert_eq!(
             described.iter().filter(|d| **d == id).count(),
             1,

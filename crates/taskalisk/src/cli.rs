@@ -230,7 +230,7 @@ impl Arguments {
     }
 }
 
-fn usage(problem: impl Into<String>) -> StartupFailure {
+pub(crate) fn usage(problem: impl Into<String>) -> StartupFailure {
     StartupFailure {
         code: "startup.arguments_invalid",
         problem: problem.into(),
@@ -549,6 +549,9 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
         let failure = usage("an argument is not UTF-8");
         return parley::startup_failed(TOOL, VERSION, &failure, human_asked, &secrets, stderr);
     }
+    if raw.first().is_some_and(|c| c == "create") {
+        return crate::create::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
+    }
     if raw.first().is_some_and(|c| c == "doctor") {
         return crate::doctor::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
     }
@@ -620,15 +623,19 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
     if arguments.writer.help {
         help(&mut run, arguments.command);
         if arguments.unnamed {
-            crate::doctor::list(&mut run);
-            crate::compare::describe(&mut run, false);
-            crate::budget_plan::describe(&mut run, false);
+            list_subcommands(&mut run);
         }
-    } else {
-        let status = execute(&mut run, &arguments, recorded, &repo_dir);
-        return run.end_with(status);
+        return run.end();
     }
-    run.end()
+    let status = execute(&mut run, &arguments, recorded, &repo_dir);
+    run.end_with(status)
+}
+
+fn list_subcommands(run: &mut Run<'_>) {
+    crate::doctor::list(run);
+    crate::compare::describe(run, false);
+    crate::budget_plan::describe(run, false);
+    crate::create::describe(run, false);
 }
 
 /// The command of a started run that is not `--help`: a replay of the

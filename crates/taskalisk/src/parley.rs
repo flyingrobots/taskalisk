@@ -529,6 +529,21 @@ impl<'w> Run<'w> {
         );
     }
 
+    /// Show a user-requested preview without copying its draft body into a receipt.
+    pub(crate) fn preview(&mut self, line: Value) {
+        let schema = schema_of(&line);
+        self.emit(
+            To {
+                stdout: true,
+                stderr: false,
+                receipt: false,
+            },
+            line,
+            (&schema.0, &schema.1),
+            false,
+        );
+    }
+
     /// A description (`parley.command`, `parley.schema`): to stdout and the
     /// receipt.
     pub fn describe(&mut self, line: Value, schema: (&str, &str)) {
