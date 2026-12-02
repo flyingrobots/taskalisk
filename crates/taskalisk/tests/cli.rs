@@ -2108,3 +2108,34 @@ fn create_help_describes_the_actual_result_and_error_schemas() {
     }
     assert_valid(&output);
 }
+
+#[test]
+fn create_receipts_do_not_retain_draft_text_echoed_by_a_failed_request() {
+    const MARKER: &str = "confidential draft fragment for this test";
+    for (path, expected) in [
+        ("repos/flyingrobots/geordi/issues", "create.unconfirmed"),
+        ("repos/flyingrobots/geordi/issues/111", "create.incomplete"),
+    ] {
+        let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+            state["fail_paths"] =
+                json!({(path): format!("gh: rejected the draft containing {MARKER}")});
+        }));
+        let body = CREATE_BODY.replace("A new task.", MARKER);
+        fs::write(fixture.dir.join("task.md"), body).expect("draft");
+        let preview = create_task(&fixture, None);
+        let output = preview.stdout();
+        let digest = of(&output, "taskalisk.create")[0]["approval"]
+            .as_str()
+            .expect("digest");
+        let applied = create_task(&fixture, Some(digest));
+        assert_eq!(applied.status(), 2, "{}", applied.explain());
+        assert_eq!(applied.stderr()[0]["code"], expected);
+        assert!(!applied.explain().contains(MARKER));
+        assert!(
+            !applied
+                .receipt()
+                .iter()
+                .any(|line| line.to_string().contains(MARKER))
+        );
+    }
+}
