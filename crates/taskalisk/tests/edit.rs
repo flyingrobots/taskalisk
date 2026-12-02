@@ -847,6 +847,7 @@ fn repeated_edge_flags_are_named_and_do_not_read_or_write_github() {
             errors[0]["problem"],
             format!("{flag} was given more than once. Edit accepts exactly one edge.")
         );
+        assert_eq!(errors[0]["remedy"], "see taskalisk edit --help");
     }
 }
 
