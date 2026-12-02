@@ -31,7 +31,7 @@ problems as `frontmatter.violation` and `frontmatter.warning` lines; their
 codes are in the [output reference](../output/README.md#finding-codes).
 The Rust binary's `taskalisk doctor` prints these finding families grouped by
 issue. It reads from GitHub by default and uses recorded observations with
-`--bundle FILE`. A test checks that the schema lists every code in `CODES`.
+`--bundle FILE`. Live lookup failures are reported as operational errors. A test checks that the schema lists every code in `CODES`.
 [Doctor output reference](../output/README.md#doctor)
 
 ## How to read a code

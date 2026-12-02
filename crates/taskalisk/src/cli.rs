@@ -66,10 +66,15 @@ pub(crate) const SECRETS: [&str; 4] = [
     "GITHUB_ENTERPRISE_TOKEN",
 ];
 const INTENT: &str = "Compile issue-dag/2 frontmatter from GitHub into a reduced DAG, rank the open frontier and propose a conflict-free batch (read-only; --from-github)";
-const READS: [&str; 5] = [
+pub(crate) const GITHUB_FINDING_READS: [&str; 3] = [
     "github:issues and their body edit history",
     "github:pull-requests",
     "github:collaborator-permissions",
+];
+const READS: [&str; 5] = [
+    GITHUB_FINDING_READS[0],
+    GITHUB_FINDING_READS[1],
+    GITHUB_FINDING_READS[2],
     "github:CODEOWNERS (--trust-codeowners)",
     "<repo> git branches",
 ];

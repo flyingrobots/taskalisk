@@ -190,7 +190,11 @@ pub fn main(
             .collect(),
         resolved,
         inputs,
-        effects: effects(shown.as_deref(), !arguments.help && file.is_none()),
+        effects: effects(
+            shown.as_deref(),
+            !arguments.help && file.is_none(),
+            arguments.repo.is_none(),
+        ),
         secrets: secrets.to_vec(),
         secret_names,
         human: arguments.human.then_some(prose as parley::Human),
@@ -219,12 +223,15 @@ pub fn main(
 }
 
 /// Doctor reports observations and writes only its local receipt.
-fn effects(bundle: Option<&str>, live: bool) -> Value {
-    let reads = if live {
-        vec![GITHUB_INPUT]
-    } else {
-        bundle.into_iter().collect()
-    };
+fn effects(bundle: Option<&str>, live: bool, implicit_repository: bool) -> Value {
+    let mut reads = Vec::new();
+    if live {
+        if implicit_repository {
+            reads.push("github:repository (when --repo is omitted)");
+        }
+        reads.extend(cli::GITHUB_FINDING_READS);
+    }
+    reads.extend(bundle);
     json!({"reads": reads, "writes": [], "network": live, "idempotent": true})
 }
 
@@ -246,8 +253,7 @@ fn describe(run: &mut Run<'_>, described: &[(&str, &str)]) {
         .iter()
         .map(|(id, text)| json!({"id": id, "version": cli::schema_version(text)}))
         .collect();
-    let mut effects = effects(None, true);
-    effects["reads"] = json!([GITHUB_INPUT, "<bundle> (with --bundle)"]);
+    let mut effects = effects(Some("<bundle> (with --bundle)"), true, true);
     effects["bookkeeping"] = run.bookkeeping();
     run.describe(
         json!({"event": "command", "name": "doctor", "intent": INTENT, "effects": effects,
