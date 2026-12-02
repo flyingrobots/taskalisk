@@ -620,7 +620,7 @@ fn a_version_four_hold_with_backticks_cannot_reach_the_roadmap() {
                 .unwrap_or_default()
                 .contains("backtick")
     }));
-    assert!(of(&lines, "taskalisk.rendering").is_empty());
+    assert_eq!(of(&lines, "taskalisk.rendering"), [] as [&Value; 0]);
     assert_valid(&lines);
 }
 
