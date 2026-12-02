@@ -310,14 +310,12 @@ fn apply(run: &mut Run<'_>, draft: &TaskDraft<'_>, repo: &Repo, cwd: &Path) {
             "issue creation was not confirmed, and the issue may already exist",
             Some("check the target repository before attempting another create"),
             Some(false),
-            Some(json!({"source": error.source, "error": error.detail})),
+            Some(json!({"source": error.source})),
         ),
-        Err(CreateFailure::InvalidAssigned(issue)) => incomplete(
-            run,
-            &issue,
-            "the assigned identity would make the frontmatter invalid",
-        ),
-        Err(CreateFailure::Incomplete { issue, error }) => incomplete(run, &issue, &error.detail),
+        Err(CreateFailure::InvalidAssigned(issue)) => incomplete(run, &issue, None),
+        Err(CreateFailure::Incomplete { issue, error }) => {
+            incomplete(run, &issue, Some(&error.source));
+        }
     }
 }
 
@@ -331,13 +329,18 @@ fn refuse(run: &mut Run<'_>, code: &str, problem: &str) {
     );
 }
 
-fn incomplete(run: &mut Run<'_>, issue: &IssueRef, problem: &str) {
+fn incomplete(run: &mut Run<'_>, issue: &IssueRef, source: Option<&str>) {
+    // A forge diagnostic can echo issue body text. Retain only our own details.
+    let detail = source.map_or_else(
+        || json!({"issue": issue.to_string(), "reason": "invalid_assigned_identity"}),
+        |source| json!({"issue": issue.to_string(), "source": source}),
+    );
     run.error(
         "create.incomplete",
         &format!("{issue} was created, but completion of its .id could not be confirmed"),
         Some("inspect that issue and complete its frontmatter if needed before attempting another create"),
         Some(false),
-        Some(json!({"issue": issue.to_string(), "error": problem})),
+        Some(detail),
     );
 }
 
