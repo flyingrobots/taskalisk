@@ -208,14 +208,15 @@ fn every_view_renders_as_the_python_does() {
 }
 
 #[test]
-fn a_view_without_a_display_input_has_no_titles_and_no_links() {
+fn a_view_without_display_metadata_has_no_titles_and_only_canonical_diagram_links() {
     let case = "golden-plan-rich--every-status";
     let block = rendered(case, None, View::Roadmap).expect("a block");
     assert!(!block.contains("](http"), "{block}");
     assert!(!block.contains("(title not recorded)"), "{block}");
     let diagram = rendered(case, None, View::StatusMermaid).expect("a diagram");
     assert!(
-        diagram.contains(r#"["flyingrobots/geordi#1:"]:::review"#),
+        diagram.contains(r#"["flyingrobots/geordi#1:"]:::review"#)
+            && diagram.contains(r#" "https://github.com/flyingrobots/geordi/issues/1""#),
         "{diagram}"
     );
 }
@@ -285,8 +286,8 @@ fn each_state_gets_its_class() {
     let want: BTreeMap<String, String> = [
         // A ready pull request: in review, though it waits on echo#5.
         ("flyingrobots/geordi#1", "review"),
-        // A draft pull request: active.
-        ("flyingrobots/geordi#3", "active"),
+        // A draft pull request has its own class.
+        ("flyingrobots/geordi#3", "wip"),
         // Wave 0, open, nothing claims it.
         ("flyingrobots/echo#5", "open"),
         // `.status: blocked` in Wave 0, and the open nodes that wait.
@@ -294,8 +295,8 @@ fn each_state_gets_its_class() {
         ("flyingrobots/echo#6", "blocked"),
         ("flyingrobots/geordi#110", "blocked"),
         ("flyingrobots/geordi#2", "blocked"),
-        // Parked and waiting: blocked.
-        ("flyingrobots/geordi#4", "blocked"),
+        // Parked remains visible even with a prerequisite.
+        ("flyingrobots/geordi#4", "parked"),
         // The completed prerequisites.
         ("flyingrobots/bunny#7", "done"),
         ("flyingrobots/echo#99", "done"),
@@ -305,15 +306,51 @@ fn each_state_gets_its_class() {
     .collect();
     assert_eq!(classes(&diagram), want, "{diagram}");
 
-    // `.status: active` is active too; a parked node in Wave 0 is open.
+    // Declared active work and parking each retain their class in Wave 0.
     let case = "s2-status-values";
     let display = display_of(&python(case));
     let diagram = rendered(case, Some(&display), View::StatusMermaid).expect("a diagram");
     let got = classes(&diagram);
     assert_eq!(got["o/r#1"], "active", "{diagram}");
-    assert_eq!(got["o/r#2"], "open", "{diagram}");
+    assert_eq!(got["o/r#2"], "parked", "{diagram}");
     assert_eq!(got["o/r#3"], "blocked", "{diagram}");
     assert_eq!(got["o/r#4"], "open", "{diagram}");
+}
+
+#[test]
+fn status_diagram_keeps_the_full_safe_title_and_uses_canonical_links() {
+    let case = "golden-plan-rich--every-status";
+    let selected = IssueRef::parse("flyingrobots/geordi#1").expect("issue reference");
+    let long = "The bridge keeps every completed turn in the decision ledger before publishing a review of the original request";
+    let mut display = display_of(&python(case));
+    display
+        .titles
+        .insert(selected.clone(), format!("{long} [details] \"quoted\""));
+    display
+        .urls
+        .insert(selected, "https://invalid.example/not-an-issue".to_owned());
+    let diagram = rendered(case, Some(&display), View::StatusMermaid).expect("a diagram");
+    assert!(
+        diagram.contains(&format!("{long} (details) 'quoted'")),
+        "{diagram}"
+    );
+    let nodes = classes(&diagram);
+    for id in nodes.keys() {
+        let (repository, number) = id.rsplit_once('#').expect("issue ID");
+        let url = format!("\"https://github.com/{repository}/issues/{number}\"");
+        let node = diagram
+            .lines()
+            .find(|line| line.contains(&format!("[\"{id}:")))
+            .expect("diagram node");
+        let (key, _) = node.trim().split_once("[\"").expect("node key");
+        assert!(
+            diagram
+                .lines()
+                .any(|line| line.trim() == format!("click {key} {url}")),
+            "missing link for {id}: {diagram}"
+        );
+    }
+    assert!(!diagram.contains("invalid.example"), "{diagram}");
 }
 
 #[test]
@@ -348,7 +385,12 @@ fn done_prerequisites_are_dashed_nodes_with_dotted_edges() {
         .filter_map(|l| l.trim_start().strip_prefix("classDef "))
         .filter_map(|l| l.split(' ').next())
         .collect();
-    assert_eq!(defs, ["done", "blocked", "open", "active", "review"]);
+    assert_eq!(
+        defs,
+        [
+            "done", "blocked", "open", "wip", "active", "review", "parked"
+        ]
+    );
 }
 
 #[test]
@@ -358,7 +400,9 @@ fn the_legend_names_each_state_and_its_colour() {
         "light dashed = done",
         "grey = blocked",
         "green = open and unclaimed",
-        "blue = active (draft pull request)",
+        "blue = draft pull request",
+        "teal = active",
+        "yellow = parked",
         "purple = in review",
     ] {
         assert!(LEGEND.contains(words), "{words}: {LEGEND}");
@@ -402,9 +446,10 @@ fn hostile_titles_stay_inside_their_labels() {
                 !label.chars().any(unsafe_in_label),
                 "{which:?}: an unsafe character in {label:?}"
             );
-            // The id, `: `, and at most 48 characters of title.
-            let title = label.split_once(": ").map_or("", |(_, t)| t);
-            assert!(title.chars().count() <= 48, "{label}");
+            if which == View::Mermaid {
+                let title = label.split_once(": ").map_or("", |(_, t)| t);
+                assert!(title.chars().count() <= 48, "{label}");
+            }
         }
         // The fixture's entity code reaches its label whole, not cut before
         // its `;` by the title limit. A label keeps it as written.
