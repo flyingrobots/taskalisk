@@ -1,0 +1,13 @@
+{
+  "home": "client",
+  "actor": "o",
+  "review_links": [],
+  "issues": [
+    {"uid":"lc-1","project":"client","display":"1","title":"Prepare inputs","state":"queued","needs":["ln-2"]},
+    {"uid":"lc-2","project":"client","display":"2","title":"Run import","state":"queued","needs":["lc-1"]},
+    {"uid":"lc-3","project":"client","display":"3","title":"Check counts","state":"queued","needs":[]},
+    {"uid":"lc-4","project":"client","display":"4","title":"Publish results","state":"queued","needs":["lc-2","ln-1"]},
+    {"uid":"ln-1","project":"inventory","display":"1","title":"Authorize input","state":"queued","needs":[]},
+    {"uid":"ln-2","project":"inventory","display":"2","title":"Record scope","state":"accepted","needs":[]}
+  ]
+}
