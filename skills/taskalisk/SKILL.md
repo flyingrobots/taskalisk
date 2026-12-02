@@ -421,10 +421,7 @@ saves the selected profile for `--from-bundle` and `--from-record`.
 **Propose, then apply.** Every write to an issue is a write to GitHub and
 follows this rule: an `--add-edge` or `--remove-edge`; frontmatter added or
 changed in a body, including `.holds` and `.meters`; any other body or scope
-edit; a new issue (a split or a slice); a comment; and closing an issue. First
-print the plan, showing the exact text each write puts on GitHub: each
-edge command and an explanation of why it is needed. For a body or scope edit
-show the target issue and the changed text (the full new frontmatter block, and any other changed section);
+edit; a new issue (a split or a slice); a comment; and closing an issue. Show the exact edge command and explain why the change is needed. For the other writes, show the exact text that will go to GitHub: for a body or scope edit, show the target issue and the changed text (the full new frontmatter block, and any other changed section);
 for a new issue its title and body; for a comment its full text; for a close
 the issue, the reason (`completed` or `not_planned`) and why. Run the edits
 only after the user, the person who asked for the work rather than an agent

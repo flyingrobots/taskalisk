@@ -114,7 +114,7 @@ discovery is `parley.command` and `parley.schema`; a usage error is `parley.star
 
 ### Line order, and why
 
-Edge-edit results use version 2.0.0 and omit the former `reason` field. The [1.0.0 schema](../../../skills/taskalisk/schemas/taskalisk.edge_edit.schema.json) remains available for saved receipts. The result still records the operation, task references and whether the dependency changed.
+Edge-edit results use version 2.0.0 and omit the former `reason` field. The [1.0.0 schema](../../../skills/taskalisk/schemas/taskalisk.edge_edit.schema.json) remains available for saved receipts. The result still records the operation, task references and whether the dependency changed. The receipt head's `resolved.options.edge` records the operation and edge.
 
 A plan's stdout is: the bootstrap line; `edge_edit` (an edit only); `plan`; every
 `frontier_node` in rank order; `batch`; then `node`, `wave`, `edge`,

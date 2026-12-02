@@ -887,10 +887,14 @@ fn edit_help_describes_the_edge_edit_result() {
             .as_array()
             .is_some_and(|w| !w.is_empty())
     );
-    assert!(stdout.iter().any(|l| l["event"] == "schema"
-        && l["id"] == "taskalisk.edge_edit"
-        && l["version"] == "2.0.0"
-        && l["schema"]["properties"].get("reason").is_none()));
+    assert!(stdout.iter().any(|l| {
+        l["event"] == "schema"
+            && l["id"] == "taskalisk.edge_edit"
+            && l["version"] == "2.0.0"
+            && ["reason", "dry_run", "rolled_back", "rollback_errors"]
+                .into_iter()
+                .all(|field| l["schema"]["properties"].get(field).is_none())
+    }));
     // `edit` refuses both view flags, so it never writes a rendering.
     let named: Vec<&Value> = stdout
         .iter()

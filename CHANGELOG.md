@@ -57,9 +57,11 @@ schema version under `Unreleased` is a draft and may change in place.
   diagram on a pinned container issue. Tests check that no view shows the title of an untrusted
   issue (C3). The Mermaid CLI check in CI is tracked separately by flyingrobots/taskalisk#152.
 
+- **Edge edit reason removed** (flyingrobots/taskalisk#5). `edit --reason` is no longer accepted. The edge edit result uses schema 2.0.0, and the published 1.0.0 schema remains available for old receipts.
+
 - **The Rust binary's `edit`: an edge edit checked before its write** (flyingrobots/taskalisk#1;
-  supersedes the Python draft #19). `taskalisk edit --add-edge|--remove-edge "<parent>-><child>"
-  [--reason ...]` follows the vendored edge-edit contract (E1 to E10). `issue-dag-core` gains the
+  supersedes the Python draft #19). `taskalisk edit --add-edge|--remove-edge "<parent>-><child>"`
+  follows the vendored edge-edit contract (E1 to E10). `issue-dag-core` gains the
   forge write port `ForgeWrite` (`writer`, `replace_body`), the overlay `Proposed`, `check_edit`
   (the scope, the child's admission and task document, the rewrite, and the plan with the edit
   compiled in memory against the plan without it, the child seeded when `--root` does not reach

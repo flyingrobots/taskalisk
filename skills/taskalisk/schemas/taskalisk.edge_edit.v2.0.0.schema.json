@@ -51,37 +51,11 @@
     },
     "changed": {
       "type": "boolean",
-      "description": "Whether the child's body changed (or, in a dry run, would change)."
+      "description": "Whether the child's dependency line changed."
     },
     "recorded_in": {
       "type": "string",
       "minLength": 1
-    },
-    "dry_run": {
-      "type": "boolean",
-      "description": "Present and true in a --dry-run: nothing was written and nothing was recompiled."
-    },
-    "rolled_back": {
-      "type": "boolean",
-      "description": "Present when an added edge was undone because the run failed after the write: true when the old body was restored."
-    },
-    "rollback_errors": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "source",
-          "error"
-        ],
-        "properties": {
-          "source": {
-            "type": "string"
-          },
-          "error": {
-            "type": "string"
-          }
-        }
-      }
     },
     "_schema": {
       "type": "object",
@@ -102,8 +76,27 @@
     }
   },
   "not": {
-    "required": [
-      "reason"
+    "anyOf": [
+      {
+        "required": [
+          "reason"
+        ]
+      },
+      {
+        "required": [
+          "dry_run"
+        ]
+      },
+      {
+        "required": [
+          "rolled_back"
+        ]
+      },
+      {
+        "required": [
+          "rollback_errors"
+        ]
+      }
     ]
   }
 }
