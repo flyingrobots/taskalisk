@@ -809,7 +809,10 @@ impl Failure {
     pub(crate) fn gh(error: &GhError) -> Self {
         let (source, text) = match error {
             GhError::CommandFailed { source, detail }
-            | GhError::ResponseInvalid { source, detail } => (source.clone(), detail.clone()),
+            | GhError::ResponseInvalid { source, detail }
+            | GhError::RelationshipPagesChanged { source, detail } => {
+                (source.clone(), detail.clone())
+            }
             GhError::ListLimitReached { source, limit } => (
                 source.clone(),
                 format!("the result filled --limit {limit}; possible truncation"),
@@ -819,7 +822,10 @@ impl Failure {
             code: error.code(),
             source,
             error: text,
-            retryable: matches!(error, GhError::CommandFailed { .. }),
+            retryable: matches!(
+                error,
+                GhError::CommandFailed { .. } | GhError::RelationshipPagesChanged { .. }
+            ),
         }
     }
 
@@ -853,7 +859,10 @@ impl Failure {
                 "check `gh auth status` and the network, then rerun; nothing was compiled from a partial read"
             }
             "gh.list_limit_reached" => {
-                "narrow the seeds with --root; a list that fills its limit may be truncated (threat model C15)"
+                "narrow repository discovery with --root, or report the receipt if a single issue relationship list filled its limit"
+            }
+            "gh.response_invalid" if self.retryable => {
+                "rerun when relationship updates settle; the pages may have shifted during the read"
             }
             "gh.response_invalid" => {
                 "report the gh version with the receipt; a malformed answer is not fixed by running again"

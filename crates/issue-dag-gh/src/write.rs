@@ -99,9 +99,9 @@ fn response(result: Result<Vec<u8>, Refusal>, source: &str) -> Result<Vec<u8>, W
         detail: match refusal {
             Refusal::NotFound => "Not Found (HTTP 404)".to_owned(),
             Refusal::Failed(error) => match error {
-                GhError::CommandFailed { detail, .. } | GhError::ResponseInvalid { detail, .. } => {
-                    detail.trim().to_owned()
-                }
+                GhError::CommandFailed { detail, .. }
+                | GhError::ResponseInvalid { detail, .. }
+                | GhError::RelationshipPagesChanged { detail, .. } => detail.trim().to_owned(),
                 GhError::ListLimitReached { .. } => error.to_string(),
             },
         },

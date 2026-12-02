@@ -306,6 +306,21 @@ def main(argv):
         if text is None:
             fail("gh: Not Found (HTTP 404)")
         print(text); return
+    relation = re.fullmatch(
+        r"repos/([^/]+/[^/]+)/issues/(\d+)/(dependencies/blocked_by|sub_issues)\?per_page=100", path
+    )
+    if relation and method == "GET":
+        key = f"{relation.group(1)}#{relation.group(2)}"
+        if key not in state["issues"]:
+            fail("gh: Not Found (HTTP 404)")
+        name = "blocked_by" if relation.group(3) == "dependencies/blocked_by" else "sub_issues"
+        pages = state.get("relationship_pages", {}).get(name, {}).get(key)
+        if pages is None:
+            pages = [state.get(name, {}).get(key, [])]
+        for page in pages:
+            print(json.dumps([issue_obj(state, target) if isinstance(target, str) else target
+                              for target in page]))
+        return
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/issues/(\d+)(/dependencies/blocked_by(?:/(\d+))?)?", path)
     if not m:
         fail(f"fake gh: unsupported path {path}")

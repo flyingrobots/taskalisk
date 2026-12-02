@@ -149,7 +149,32 @@ pub struct GhForge {
     repositories: RefCell<BTreeMap<Repo, Option<bool>>>,
 }
 
+/// GitHub's native outgoing relationship lists for one issue.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IssueRelationships {
+    /// Prerequisites that GitHub lists for the issue.
+    pub blocked_by: std::collections::BTreeSet<IssueRef>,
+    /// GitHub sub-issues of the issue.
+    pub sub_issues: std::collections::BTreeSet<IssueRef>,
+}
+
 impl GhForge {
+    /// Reads both native relationship lists without changing either side.
+    ///
+    /// # Errors
+    /// Returns the adapter error if either list is unavailable or incomplete.
+    pub fn relationships(&self, issue: &IssueRef) -> Result<IssueRelationships, GhError> {
+        Ok(IssueRelationships {
+            blocked_by: read::issue_relationships(
+                &self.runner,
+                issue,
+                "dependencies/blocked_by",
+                self.limits,
+            )?,
+            sub_issues: read::issue_relationships(&self.runner, issue, "sub_issues", self.limits)?,
+        })
+    }
+
     /// A forge for the home repository `home`, running `gh` from `PATH`
     /// with the default [`Limits`].
     #[must_use]

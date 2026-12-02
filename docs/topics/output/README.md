@@ -22,9 +22,10 @@ tests are indexed in the [test plan](test-plan.md).
 
 Name the command before its flags. The legacy `--from-github`, `--add-edge`
 and `--remove-edge` forms still select a command. Use a command's `--help`
-to see its result and error schemas. Inventory, hand-written DAG verification,
-relationship drift and receipt comparisons belonged to the previous compiler.
-Their released schema files remain available for readers of old receipts.
+to see its result and error schemas. Use `doctor --relationships` for live
+relationship drift. Inventory, hand-written DAG verification, and receipt
+comparisons belonged to the previous compiler. Its released schema files
+remain available for readers of old receipts.
 
 ## Create a task issue
 
@@ -60,7 +61,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 1.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
-| `taskalisk.doctor.issue` | 1.0.0 | `doctor.issue` | Rust `doctor` subject, with its findings |
+| `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships) | `doctor.issue` | Rust `doctor` subject, with its findings |
 | `taskalisk.plan_comparison` | 1.0.0 | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
@@ -194,7 +195,7 @@ cannot be combined with offline replay or either view flag.
 | --- | --- | --- |
 | `gh.command_failed` | a `gh` call failed, a trust lookup included | true |
 | `gh.list_limit_reached` | a list filled its limit and may be truncated | false |
-| `gh.response_invalid` | a `gh` answer had the wrong shape (no `isDraft`, no edit-history connection, unparseable JSON), or an edit history repeated a cursor or ran past 1,000 pages | false |
+| `gh.response_invalid` | a `gh` answer had the wrong shape (no `isDraft`, no edit-history connection, unparseable JSON), an edit history repeated a cursor or ran past 1,000 pages, or a native relationship appeared twice across pages | true only for repeated native relationships |
 | `gh.mutation_failed` | the `PATCH` of a child's body failed. The Rust binary reports it with `retryable` false: the write may have been applied (`detail.write_outcome` is `unknown`), and it is never retried or undone (E9) | false |
 | `git.command_failed` | a `git` call failed | true |
 | `root.invalid_reference` | never from the command line: there a `--root` that is not `owner/repo#N` is a startup failure (`startup.arguments_invalid`, exit 3, no `retryable`, no receipt). The code remains for discovery called without that check | false |
@@ -483,7 +484,8 @@ uses the file as its `observations` input. Supply either `--bundle FILE` or live
 Both modes accept `--strict`, `--json`, `--human`, and `--help`. JSON lines are the default and
 `--json` conflicts with `--human`.
 
-Its two result schemas are version 1.0.0 and live under
+The summary uses schema 1.0.0. The subject lines use schema 1.0.0 by default
+and 1.1.0 with `--relationships`. Both schemas live under
 `skills/taskalisk/schemas/`.
 
 | `_schema.id` | `event` | One line per |
@@ -493,10 +495,10 @@ Its two result schemas are version 1.0.0 and live under
 
 A finding carries its `code`, an entry of `issue-dag-core`'s catalogue `CODES`
 (`docs/topics/findings/README.md`, which the schema's enum equals), the catalogue's `severity`, its
-`family`, the fixed `message`, `concerns` when its rule has one, and a `detail` of what its check
+`family`, the diagnostic `message`, `concerns` when its rule has one, and a `detail` of what its check
 measured. The families are `document` and `profile` (the run's own findings), `cause` (the part of
 a reference that resolves to nothing, D11 to D13, for an incomplete run; its detail holds the
-reason the bundle records), `body` (body warnings of each open issue the run admitted), `shape`, `plan` and `trust`. Title checks are outside the coverage of both doctor modes. An untrusted issue's body
+reason the bundle records), `body` (body warnings of each open issue the run admitted), `shape`, `plan` and `trust`. The native audit also uses the `relationship` family. Title checks are outside the coverage of both doctor modes. An untrusted issue's body
 is never judged. Nor is a closed issue's, a pull request's, or the body recorded under a
 transferred reference, which the run did not admit. No line carries a title or a line of a body.
 
@@ -523,6 +525,28 @@ then each subject and its findings indented under it, every GitHub-sourced strin
 A reference that resolves to nothing produces a `profile.D11`, `D12`, or
 `D13` finding with `doctor --bundle`, exit 1. Live `doctor` and `plan` report
 `issue.not_found`, exit 2.
+
+### Native GitHub relationships
+
+`taskalisk doctor --relationships` compares validated `.blocked_by` and
+`.children` declarations with GitHub’s visible blocked-by and sub-issue
+lists. It compares each admitted open issue whose frontmatter is valid
+and in discovery scope. Related references keep their repository IDs
+and are compared as links without following them into other repositories.
+
+Each difference is one `taskalisk.relationship-drift` warning. Its subject
+owns the link, `concerns` names the related issue, and `detail` identifies
+`kind` (`blocked_by` or `sub_issues`) and `side` (`frontmatter` or `github`).
+Duplicates in a declaration represent a single comparison link. Warnings
+contribute to the normal summary and `--strict` exit status.
+
+The flag performs live reads only and cannot be combined with `--bundle`.
+Both native lists must be read successfully. A failed read, malformed page
+or duplicate result across pages exits 2 before emitting a diagnosis.
+When a result appears twice while paginating, the error is retryable.
+The receipt identifies the comparison input separately from the ordinary
+issue observations. `doctor.issue` uses schema 1.1.0 for this mode. Ordinary
+diagnostics use 1.0.0 and make no relationship requests.
 
 ## Conformance
 

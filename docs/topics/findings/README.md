@@ -934,3 +934,19 @@ closes `flyingrobots/geordi#2`: `flyingrobots/geordi#7` receives
 
 To fix: nothing, if the pull request is not ours to count. Otherwise have a
 trusted person open it from a branch of the home repository.
+
+### `taskalisk.relationship-drift`
+
+**Severity:** warning. **Rule:** [Native GitHub relationships](../output/README.md#native-github-relationships).
+
+An opt-in `doctor --relationships` finding for a link that appears only in
+validated frontmatter or only in the visible GitHub list. The subject owns the
+link and `concerns` names the other issue. `detail.kind` is `blocked_by` or
+`sub_issues`, and `detail.side` names the side where the link exists.
+
+For example, if `o/r#10` declares `.blocked_by: [o/r#11]` and GitHub lists only
+`o/r#12`, doctor reports two warnings for `o/r#10`. One names `o/r#11` on the
+`frontmatter` side and one names `o/r#12` on the `github` side.
+
+To fix: check the intended dependency or membership. Propose and approve
+any tracker edit before applying it. Planning continues to use frontmatter.

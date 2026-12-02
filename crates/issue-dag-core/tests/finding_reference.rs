@@ -170,6 +170,11 @@ fn every_entry_states_its_code_s_severity_and_cites_its_rule() {
                 entry.code,
                 entry.rule
             );
+        } else if entry.code == issue_dag_core::RELATIONSHIP_DRIFT {
+            assert_eq!(
+                entry.rule,
+                "[Native GitHub relationships](../output/README.md#native-github-relationships)."
+            );
         } else if prefix == "taskalisk" {
             // Taskalisk's convention, not a rule of a specification.
             assert!(
