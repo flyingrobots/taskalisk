@@ -1583,3 +1583,27 @@ fn explain_names_the_explicit_status_that_holds_a_ready_task_from_dispatch() {
     assert_eq!(explained["dispatch_hold"], "status_blocked");
     assert_valid(&lines);
 }
+
+#[test]
+fn explain_records_a_transferred_lookup_without_assigning_its_state_to_the_old_id() {
+    let state = changed_state(RICH_STATE, |state| {
+        state["moved"] = json!({"flyingrobots/geordi#10000": "flyingrobots/bunny#7"});
+    });
+    let fixture = Fixture::new(&state);
+    let subject = "flyingrobots/geordi#10000";
+    let run = fixture.plan(&["--explain", subject]);
+    assert_eq!(run.status(), 1, "{}", run.explain());
+    assert_eq!(
+        of(&run.stdout(), "taskalisk.explanation")[0]["status"],
+        "unknown"
+    );
+    let receipt = run.receipt();
+    let observed = receipt
+        .iter()
+        .filter_map(|entry| entry["detail"]["issues"].as_array())
+        .flatten()
+        .find(|issue| issue["id"] == subject)
+        .expect("recorded lookup");
+    assert_eq!(observed, &json!({"id": subject, "lookup": "transferred"}));
+    assert_valid(&receipt);
+}
