@@ -161,6 +161,13 @@ fn plan(line: &Value) -> String {
             ", {} open node(s), {} on the frontier, a batch of {batch}, critical path {}",
             m["open_node_count"], line["open_frontier_count"], m["critical_path_length"]
         );
+        if m["weighted_critical_path_hours"].is_number() {
+            let _ = write!(
+                first,
+                ", estimated critical path {} hour(s) ({} hour for a missing estimate)",
+                m["weighted_critical_path_hours"], m["default_size_hours"]
+            );
+        }
     }
     let mut out = vec![first];
     if line["ok"] != Value::Bool(true) {

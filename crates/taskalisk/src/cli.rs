@@ -33,10 +33,11 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
-use issue_dag_bundle::{Evaluator, unretained};
+use issue_dag_bundle::{Evaluator, unretained_for_ranking};
 use issue_dag_core::{
-    Cause, Identity, IssueRef, IssueState, Observations, Observed, Outcome, Parameters, ReadScope,
-    Rejection, Repo, TRUST_POLICY, TrustParameters, codeowners_persons, is_name, plan,
+    Cause, Identity, IssueRef, IssueState, Observations, Observed, Outcome, Parameters,
+    PlanningProfile, ReadScope, Rejection, Repo, TRUST_POLICY, TrustParameters, codeowners_persons,
+    is_name, plan_with_profile,
 };
 use issue_dag_gh::{GhError, GhForge, Shown, repository_of};
 use issue_dag_git::{GitError, GitRepository};
@@ -80,7 +81,8 @@ const READS: [&str; 5] = [
 ];
 const COMMANDS: [&str; 4] = ["plan", "edit", "verify", "inventory"];
 /// The Python's flags that take a value.
-const VALUE_FLAGS: [&str; 12] = [
+const VALUE_FLAGS: [&str; 13] = [
+    "--profile",
     "--repo",
     "--milestone",
     "--root",
@@ -98,7 +100,8 @@ const VALUE_FLAGS: [&str; 12] = [
 /// replay (flyingrobots/taskalisk#59). The Python has none.
 const OWN_VALUE_FLAGS: [&str; 2] = ["--from-bundle", "--from-record"];
 /// The flags whose values a bundle already records, refused in a replay.
-const ANSWERED_BY_THE_BUNDLE: [&str; 9] = [
+const ANSWERED_BY_THE_BUNDLE: [&str; 10] = [
+    "--profile",
     "--repo",
     "--root",
     "--sem-capacity",
@@ -200,6 +203,7 @@ pub(crate) struct Arguments {
     pub(crate) reason: Option<String>,
     /// `--from-bundle` or `--from-record`, and its file.
     replay: Option<(Source, String)>,
+    profile: PlanningProfile,
     /// `--emit-roadmap` or `--emit-mermaid`: the view written after the
     /// plan's other result lines (flyingrobots/taskalisk#68).
     emit: Option<View>,
@@ -316,7 +320,9 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
         if REFUSED.contains(&flag) {
             return Err(unsupported(flag));
         }
-        parsed.given.insert(flag.to_owned());
+        if !parsed.given.insert(flag.to_owned()) && flag == "--profile" {
+            return Err(usage("give --profile once"));
+        }
         if switch(&mut parsed, flag, inline)? {
             continue;
         }
@@ -338,6 +344,11 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
             value.clone()
         };
         match flag {
+            "--profile" => {
+                parsed.profile = PlanningProfile::named(&value)
+                    .filter(|profile| *profile != PlanningProfile::UnconditionalHoldPreview)
+                    .ok_or_else(|| usage(format!("unsupported plan profile {value}")))?;
+            }
             "--repo" => parsed.repo = Some(value),
             "--root" => parsed.roots.push(value),
             "--sem-capacity" => parsed.capacities.push(value),
@@ -444,6 +455,9 @@ fn contradictions(parsed: &Arguments, rest: &[String]) -> Result<(), StartupFail
             "{flag} cannot be given with {}: the recorded bundle holds the run's repository, roots, trust and capacities, and a replay reads nothing live",
             source.flag()
         )));
+    }
+    if parsed.command == "edit" && parsed.given.contains("--profile") {
+        return Err(usage("--profile belongs to plan"));
     }
     if parsed.command == "edit" && parsed.emit.is_some() {
         return Err(usage(
@@ -569,7 +583,7 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
         }
     };
     if arguments.writer.help {
-        help(&mut run, arguments.command);
+        help(&mut run, arguments.command, arguments.profile);
         if arguments.unnamed {
             crate::doctor::list(&mut run);
             crate::compare::describe(&mut run, false);
@@ -662,6 +676,9 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
     let mut capacities = arguments.capacities.clone();
     capacities.sort();
     let mut options = json!({"emit": arguments.emit.map(View::format), "compare_relationships": false, "since_last": false, "sem_capacity": capacities});
+    if arguments.profile == PlanningProfile::WeightedCriticalPath {
+        options["planning_profile"] = json!(arguments.profile.id());
+    }
     if let Some(request) = &arguments.edge {
         options["edge"] = request.resolved(arguments.reason.as_deref());
     }
@@ -704,8 +721,8 @@ pub(crate) fn relative(path: &Path, base: &Path) -> String {
 
 /// `plan --help` or `edit --help`: the command and the schemas of its
 /// results and errors.
-fn help(run: &mut Run<'_>, command: &str) {
-    let described: Vec<(&str, &str)> = if command == "edit" {
+fn help(run: &mut Run<'_>, command: &str, profile: PlanningProfile) {
+    let mut described: Vec<(&str, &str)> = if command == "edit" {
         // `edit` refuses both view flags, so it writes no rendering.
         edit::DESCRIBED
             .iter()
@@ -716,6 +733,10 @@ fn help(run: &mut Run<'_>, command: &str) {
     } else {
         DESCRIBED.to_vec()
     };
+    if command == "plan" && profile == PlanningProfile::WeightedCriticalPath {
+        described[0].1 =
+            include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.1.0.schema.json");
+    }
     let emits: Vec<Value> = described
         .iter()
         .map(|(id, text)| {
@@ -1075,7 +1096,7 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
     );
     let parameters = parameters(arguments, home.clone());
     let forge = GhForge::new(home).current_dir(repo_dir);
-    let outcome = plan(&parameters, &forge);
+    let outcome = plan_with_profile(&parameters, &forge, arguments.profile);
     let failures = forge.failures();
     let observations = forge.observations();
     if let Some(Observed::Value(pulls)) = &observations.home_open_pull_requests {
@@ -1085,7 +1106,8 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
             None,
         );
     }
-    let display = display(forge.shown(), &observations, &parameters, &branches);
+    let mut display = display(forge.shown(), &observations, &parameters, &branches);
+    display.profile = arguments.profile;
     if failures.is_empty() {
         observed(run, &observations, &display);
     }
@@ -1104,9 +1126,9 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
         }
     };
     if arguments.capture_bundle() {
-        replay::capture(run, &parameters, &observations);
+        replay::capture(run, &parameters, &observations, arguments.profile);
     } else {
-        record(run, &parameters, &outcome);
+        record_with_profile(run, &parameters, &outcome, arguments.profile);
     }
     conclude(
         run,
@@ -1232,13 +1254,23 @@ pub(crate) fn conclude(
 /// written beside the receipt instead ([`replay::capture`]), because it
 /// holds issue bodies, which a receipt never does.
 pub(crate) fn record(run: &mut Run<'_>, parameters: &Parameters, outcome: &Outcome) {
-    let record = unretained(
+    record_with_profile(run, parameters, outcome, PlanningProfile::V2);
+}
+
+fn record_with_profile(
+    run: &mut Run<'_>,
+    parameters: &Parameters,
+    outcome: &Outcome,
+    profile: PlanningProfile,
+) {
+    let record = unretained_for_ranking(
         parameters,
         outcome,
         &Evaluator {
             name: TOOL.to_owned(),
             version: VERSION.to_owned(),
         },
+        profile == PlanningProfile::WeightedCriticalPath,
         "the observation bundle was not captured; plan --capture-bundle captures it (flyingrobots/taskalisk#59)",
     );
     let value: Value = serde_json::from_str(&record.to_json()).unwrap_or(Value::Null);

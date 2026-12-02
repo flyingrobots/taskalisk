@@ -23,6 +23,25 @@ to see its result and error schemas. Inventory, hand-written DAG verification,
 relationship drift and receipt comparisons belonged to the previous compiler.
 Their released schema files remain available for readers of old receipts.
 
+### Estimated critical path
+
+Run `taskalisk plan --profile taskalisk/weighted-critical-path/1` to rank
+open tasks using estimated hours in the `critical_path_depth` score term.
+The profile and its units apply to the whole run. The other score terms
+and dispatch batch selection use the existing rules.
+
+The `plan` event identifies the opt-in `planning_profile`. Its `metrics`
+include `weighted_critical_path`, `weighted_critical_path_hours`, and
+`default_size_hours`. The default is one hour for each missing estimate.
+`critical_path` and `critical_path_length` retain their hop-based meaning.
+`--capture-bundle` records the same profile in the evaluation and in a
+`taskalisk-weighted-observations/1` envelope. Replay either captured file
+with `plan --from-record` or `plan --from-bundle`. A published
+`issue-dag-observations/1` bundle continues to replay under
+`issue-dag-planning/2`. Compare either ranking against a published bundle
+with `compare-plans`. To inspect the weighted plan schema, run
+`taskalisk plan --profile taskalisk/weighted-critical-path/1 --help`.
+
 ## Messages
 
 Each message type is versioned on its own, independently of the compiler's version.
@@ -31,7 +50,7 @@ The table gives each one's version. A version is a draft until a release names i
 
 | `_schema.id` | Version | `event` | One line per |
 | --- | --- | --- | --- |
-| `taskalisk.plan` | 1.0.0 | `plan` | plan (always first among a plan's results) |
+| `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted) | `plan` | plan (always first among a plan's results) |
 | `taskalisk.frontier_node` | 1.0.0 | `frontier_node` | Wave 0 node, rank 1 first |
 | `taskalisk.batch` | 1.0.0 | `batch` | plan that compiled |
 | `taskalisk.node` | 1.0.0 | `node` | node in Wave 1 or later |
@@ -63,7 +82,7 @@ drawn from. Everything after it is detail for audit and rendering, which most ca
 
 Use `taskalisk compare-plans --from-bundle FILE --before issue-dag-planning/2 --after taskalisk/unconditional-hold-preview/1` to evaluate the same captured observations with both named profiles. This command identifies the input by SHA-256 and records the evaluator version, the profile names and whether each plan compiled. It reads neither GitHub nor git.
 
-The preview gives `.status: blocked` precedence over linked PR status. The normal `plan` and replay commands continue to use the published profile. The preview isolates this change for comparison and does not select the future planning profile.
+The preview gives `.status: blocked` precedence over linked PR status. The hold preview is available through `compare-plans`. The published profile remains the default for a new plan.
 
 `newly_ready` and `newly_blocked` show changes in eligibility for dispatch. A task with all its prerequisites complete can still be held from dispatch. `rank_changes` shows positions and scores before and after. `resource_conflict_changes` compares skips caused by holds or full semaphores. These four fields are null if either plan is invalid. `finding_consequence_changes` compares which findings cause rejection or remain advisory. A successful comparison is finite evidence about the supplied bundle. A comparison of two evaluable outcomes exits 0, including outcomes with invalid graphs. An unreadable bundle or a required missing observation reports a Parley error and exits 2.
 

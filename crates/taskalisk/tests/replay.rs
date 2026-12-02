@@ -390,7 +390,7 @@ fn weighted_live_plan_preserves_both_paths_through_bundle_and_record_replay() {
         ".size_hours: 8\narea: notes are free",
     ));
     let fixture = Fixture::new(&state.to_string());
-    let old = fixture.live("old-plan", &[]);
+    let old = fixture.live("old-plan", &["--capture-bundle"]);
     assert_eq!(old.status(), 0, "{}", old.explain());
     let old_lines = old.stdout();
     let old_plan = old_lines
@@ -409,6 +409,9 @@ fn weighted_live_plan_preserves_both_paths_through_bundle_and_record_replay() {
         plan["metrics"]["critical_path"],
         old_plan["metrics"]["critical_path"]
     );
+    assert_eq!(old_plan["_schema"]["version"], "1.0.0");
+    assert_eq!(plan["_schema"]["version"], "1.1.0");
+    assert_eq!(plan["planning_profile"], profile);
     assert_eq!(plan["metrics"]["critical_path_length"], 3);
     assert_eq!(
         plan["metrics"]["weighted_critical_path"],
@@ -428,6 +431,11 @@ fn weighted_live_plan_preserves_both_paths_through_bundle_and_record_replay() {
     )
     .expect("record JSON");
     assert_eq!(record["profile"], profile);
+    assert_eq!(
+        record["observations"]["value"]["bundle"],
+        "taskalisk-weighted-observations/1"
+    );
+    assert_eq!(record["observations"]["value"]["profile"], profile);
     assert_eq!(record["result"]["weighted_critical_path_hours"], 10);
     for (name, flag) in [("bundle", "--from-bundle"), ("evaluation", "--from-record")] {
         let path = live.captured(name);
@@ -438,6 +446,49 @@ fn weighted_live_plan_preserves_both_paths_through_bundle_and_record_replay() {
         assert_same_plan(&offline, &lines);
         validate(&offline);
     }
+}
+
+#[test]
+fn weighted_replay_refuses_profile_overrides_and_disagreeing_retained_identities() {
+    let profile = "taskalisk/weighted-critical-path/1";
+    let fixture = Fixture::new(PLAN_STATE);
+    let captured = fixture.live("weighted", &["--capture-bundle", "--profile", profile]);
+    assert_eq!(captured.status(), 0, "{}", captured.explain());
+    let path = captured.captured("bundle");
+    let override_attempt = fixture.replay(
+        "override",
+        &[
+            "--from-bundle",
+            path.to_str().expect("path"),
+            "--profile",
+            "issue-dag-planning/2",
+        ],
+    );
+    assert_eq!(
+        override_attempt.status(),
+        3,
+        "{}",
+        override_attempt.explain()
+    );
+    assert!(
+        override_attempt
+            .explain()
+            .contains("--profile cannot be given")
+    );
+    assert_eq!(fixture.reads(), "");
+
+    let mut record: Value = serde_json::from_str(
+        &fs::read_to_string(captured.captured("evaluation")).expect("saved evaluation"),
+    )
+    .expect("record JSON");
+    record["observations"]["value"]["profile"] = json!("issue-dag-planning/2");
+    let path = fixture.dir.join("mismatched-evaluation.json");
+    fs::write(&path, record.to_string()).expect("save mismatched record");
+    let mismatched = fixture.replay("mismatch", &["--from-record", path.to_str().expect("path")]);
+    assert_eq!(mismatched.status(), 2, "{}", mismatched.explain());
+    assert_eq!(mismatched.errors()[0]["code"], "evaluation.invalid");
+    assert_eq!(mismatched.errors()[0]["detail"]["at"], "profile");
+    assert_eq!(fixture.reads(), "");
 }
 
 #[test]

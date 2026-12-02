@@ -191,13 +191,7 @@ pub fn rank_with_profile(graph: &Graph, profile: PlanningProfile) -> Option<Rank
     // K8: from the open node with the greatest (level, identifier), back
     // through the reduced predecessor with the greatest pair.
     let key = |u: &usize| (level[*u], &text[*u]);
-    let mut critical_path = Vec::new();
-    let mut current = (0..n).max_by_key(key);
-    while let Some(u) = current {
-        critical_path.push(ids[u].clone());
-        current = parents[u].iter().copied().max_by_key(key);
-    }
-    critical_path.reverse();
+    let critical_path = trace_path(ids, &parents, (0..n).max_by_key(key), key);
 
     let weighted_critical_path = hours.map(|mut totals| {
         for &u in &topological {
@@ -206,17 +200,10 @@ pub fn rank_with_profile(graph: &Graph, profile: PlanningProfile) -> Option<Rank
             }
         }
         let key = |u: &usize| (totals[*u], level[*u], &text[*u]);
-        let mut current = (0..n).max_by_key(key);
-        let total_hours = current.map_or(0, |u| totals[u]);
-        let mut nodes = Vec::new();
-        while let Some(u) = current {
-            nodes.push(ids[u].clone());
-            current = parents[u].iter().copied().max_by_key(key);
-        }
-        nodes.reverse();
+        let end = (0..n).max_by_key(key);
         WeightedCriticalPath {
-            nodes,
-            total_hours,
+            nodes: trace_path(ids, &parents, end, key),
+            total_hours: end.map_or(0, |u| totals[u]),
             default_hours: DEFAULT_ESTIMATE_HOURS,
         }
     });
@@ -234,6 +221,21 @@ pub fn rank_with_profile(graph: &Graph, profile: PlanningProfile) -> Option<Rank
         critical_path,
         weighted_critical_path,
     })
+}
+
+fn trace_path<K: Ord>(
+    ids: &[IssueRef],
+    parents: &[Vec<usize>],
+    mut current: Option<usize>,
+    key: impl Fn(&usize) -> K,
+) -> Vec<IssueRef> {
+    let mut nodes = Vec::new();
+    while let Some(u) = current {
+        nodes.push(ids[u].clone());
+        current = parents[u].iter().copied().max_by_key(&key);
+    }
+    nodes.reverse();
+    nodes
 }
 
 /// K4: whether a status is in flight.
