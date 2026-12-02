@@ -1,0 +1,135 @@
+{
+  "preview_only": true,
+  "repository": "trial/design",
+  "operations": [
+    {
+      "operation": "create_label_if_absent",
+      "name": "milestone",
+      "color": "5319e7",
+      "description": "Umbrella issue for a milestone"
+    },
+    {
+      "operation": "create_issue",
+      "bind": "trial/design#1",
+      "title": "Rust release pilot",
+      "labels": [
+        "milestone"
+      ],
+      "body": "Taskalisk issue number reserved. The approved body follows after issue numbers are assigned."
+    },
+    {
+      "operation": "create_issue",
+      "bind": "trial/design#2",
+      "title": "Render the preliminary milestone graph",
+      "labels": [],
+      "body": "Taskalisk issue number reserved. The approved body follows after issue numbers are assigned."
+    },
+    {
+      "operation": "create_issue",
+      "bind": "trial/design#3",
+      "title": "Draft release notes",
+      "labels": [],
+      "body": "Taskalisk issue number reserved. The approved body follows after issue numbers are assigned."
+    },
+    {
+      "operation": "create_issue",
+      "bind": "trial/design#4",
+      "title": "Close the milestone after human acceptance",
+      "labels": [],
+      "body": "Taskalisk issue number reserved. The approved body follows after issue numbers are assigned."
+    },
+    {
+      "operation": "create_issue",
+      "bind": "trial/design#5",
+      "title": "Cut the Rust release",
+      "labels": [],
+      "body": "Taskalisk issue number reserved. The approved body follows after issue numbers are assigned."
+    },
+    {
+      "operation": "create_issue",
+      "bind": "trial/design#6",
+      "title": "Add a verifier for stale milestone acceptance",
+      "labels": [],
+      "body": "Taskalisk issue number reserved. The approved body follows after issue numbers are assigned."
+    },
+    {
+      "operation": "create_issue",
+      "bind": "trial/design#7",
+      "title": "Verify acceptance invalidation and offline replay",
+      "labels": [],
+      "body": "Taskalisk issue number reserved. The approved body follows after issue numbers are assigned."
+    },
+    {
+      "operation": "replace_issue_body",
+      "issue": "trial/design#1",
+      "body_from": "after-review.json#/observations/issues/trial~1design%231/value/body/value/text"
+    },
+    {
+      "operation": "replace_issue_body",
+      "issue": "trial/design#2",
+      "body_from": "after-review.json#/observations/issues/trial~1design%232/value/body/value/text"
+    },
+    {
+      "operation": "replace_issue_body",
+      "issue": "trial/design#3",
+      "body_from": "after-review.json#/observations/issues/trial~1design%233/value/body/value/text"
+    },
+    {
+      "operation": "replace_issue_body",
+      "issue": "trial/design#4",
+      "body_from": "after-review.json#/observations/issues/trial~1design%234/value/body/value/text"
+    },
+    {
+      "operation": "replace_issue_body",
+      "issue": "trial/design#5",
+      "body_from": "after-review.json#/observations/issues/trial~1design%235/value/body/value/text"
+    },
+    {
+      "operation": "replace_issue_body",
+      "issue": "trial/design#6",
+      "body_from": "after-review.json#/observations/issues/trial~1design%236/value/body/value/text"
+    },
+    {
+      "operation": "replace_issue_body",
+      "issue": "trial/design#7",
+      "body_from": "after-review.json#/observations/issues/trial~1design%237/value/body/value/text"
+    }
+  ],
+  "native_milestone_follow_up": {
+    "requires_separate_approval": true,
+    "operations": [
+      {
+        "operation": "create_milestone",
+        "bind": "rust-release-pilot",
+        "title": "Rust release pilot",
+        "description": "Accept the reviewed Rust release pilot.",
+        "state": "open"
+      },
+      {
+        "operation": "assign_milestone",
+        "issue": "trial/design#2",
+        "milestone": "rust-release-pilot"
+      },
+      {
+        "operation": "assign_milestone",
+        "issue": "trial/design#3",
+        "milestone": "rust-release-pilot"
+      },
+      {
+        "operation": "assign_milestone",
+        "issue": "trial/design#4",
+        "milestone": "rust-release-pilot"
+      },
+      {
+        "operation": "assign_milestone",
+        "issue": "trial/design#6",
+        "milestone": "rust-release-pilot"
+      },
+      {
+        "operation": "assign_milestone",
+        "issue": "trial/design#7",
+        "milestone": "rust-release-pilot"
+      }
+    ]
+  }
+}
