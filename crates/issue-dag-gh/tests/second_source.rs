@@ -3,7 +3,7 @@
 
 mod fake;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fake::Fake;
 use issue_dag_bundle::{Evaluator, Replay, dump, evaluate, replay};
@@ -22,7 +22,7 @@ fn parameters() -> Parameters {
         roots: Vec::new(),
         read_scope: ReadScope {
             owners: ["o".to_owned()].into(),
-            repositories: Default::default(),
+            repositories: BTreeSet::new(),
         },
         trust: TrustParameters {
             policy: TRUST_POLICY.to_owned(),
