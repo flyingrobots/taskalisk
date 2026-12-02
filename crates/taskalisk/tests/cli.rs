@@ -711,6 +711,63 @@ fn live_pr_inventory_profile_changes_the_receipt_invocation() {
 }
 
 #[test]
+fn executor_dry_run_reports_the_plan_agent_and_approval_without_writes() {
+    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+        state["main_ci"] = json!("success");
+    }));
+    let config = fixture.dir.join("operator");
+    fs::create_dir(&config).expect("operator settings directory");
+    fs::write(
+        config.join("settings.toml"),
+        "[[agent]]\nname = \"fixture-agent\"\nargv = [\"never-start-this-agent\"]\n",
+    )
+    .expect("operator settings");
+    let git_locks = fixture.dir.join("bin/git-locks");
+    fs::write(&git_locks, "#!/bin/sh\n[ \"$1\" = list ] || exit 2\n")
+        .expect("read-only fake lease inventory");
+    fs::set_permissions(git_locks, fs::Permissions::from_mode(0o755)).expect("stable fake command");
+    let repo = fixture.repo();
+    let run = fixture.run_in(
+        "repo",
+        &[
+            "execute",
+            "--dry-run",
+            "--repo",
+            repo.to_str().expect("repository path"),
+            "--config-dir",
+            config.to_str().expect("operator settings path"),
+            "--approve",
+            "flyingrobots/echo#5",
+        ],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let result = of(&lines, "taskalisk.preflight")[0];
+    assert!(
+        result["artifact_hash"]
+            .as_str()
+            .is_some_and(|hash| hash.len() == 64)
+    );
+    assert_eq!(
+        result["selected"].as_array().expect("selected tasks").len(),
+        1
+    );
+    assert_eq!(result["selected"][0]["issue"], "flyingrobots/echo#5");
+    assert_eq!(result["selected"][0]["agent"], "fixture-agent");
+    assert!(
+        result["selected"][0]["body_sha256"]
+            .as_str()
+            .is_some_and(|hash| hash.len() == 64)
+    );
+    assert_valid(&lines);
+    let reads = fs::read_to_string(fixture.dir.join("log")).expect("the read log");
+    assert!(
+        !reads.contains("PATCH") && !reads.contains("POST") && !reads.contains("DELETE"),
+        "{reads}"
+    );
+}
+
+#[test]
 fn every_plan_records_its_evaluation_in_the_receipt() {
     let fixture = Fixture::new(RICH_STATE);
     let run = fixture.plan(&[]);
