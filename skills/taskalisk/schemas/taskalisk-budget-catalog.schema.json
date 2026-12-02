@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk-budget-catalog/1.0.0",
+  "title": "Taskalisk budget catalog",
+  "type": "object",
+  "required": [
+    "schema",
+    "budgets"
+  ],
+  "properties": {
+    "schema": {
+      "const": "taskalisk-budget-catalog/1"
+    },
+    "budgets": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "capacity",
+          "used",
+          "basis",
+          "measured_at"
+        ],
+        "properties": {
+          "capacity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18446744073709551615
+          },
+          "used": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18446744073709551615
+          },
+          "basis": {
+            "type": "string",
+            "minLength": 1
+          },
+          "measured_at": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "minProperties": 1
+    }
+  },
+  "additionalProperties": false
+}

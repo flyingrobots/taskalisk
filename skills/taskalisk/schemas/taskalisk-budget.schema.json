@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk-budget/1.0.0",
+  "title": "Taskalisk issue budget estimates",
+  "type": "object",
+  "required": [
+    "schema",
+    "deltas"
+  ],
+  "properties": {
+    "schema": {
+      "const": "taskalisk-budget/1"
+    },
+    "deltas": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+$"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": -9223372036854775808,
+        "maximum": 9223372036854775807
+      }
+    }
+  },
+  "additionalProperties": false
+}
