@@ -112,16 +112,8 @@ def graphql(state, args):
             i += 2
         else:
             i += 1
-    key = f"{variables['owner']}/{variables['name']}#{variables['number']}"
-    folded = {k.lower(): k for k in state["issues"]}
-    key = folded.get(key.lower(), key)
-    if key in state.get("fail_graphql_for", []):
-        fail(f"gh: GraphQL unavailable for {key} (fake)")
-    it = state["issues"].get(key)
-    if it is None:
-        print(json.dumps({"data": {"repository": {"issue": None}}, "errors": [{"message": "Could not resolve to an Issue"}]}))
-        sys.exit(1)
-    connection = re.search(r"\buserContentEdits\s*\(([^()]*)\)", variables.get("query", ""))
+    query = variables.get("query", "")
+    connection = re.search(r"\buserContentEdits\s*\(([^()]*)\)", query)
     first = re.search(r"\bfirst\s*:\s*(-?[0-9]+)(?=[\s,]|$)", connection[1]) if connection else None
     if first is None:
         fail("fake gh: expected an integer first argument on userContentEdits")
@@ -136,9 +128,8 @@ def graphql(state, args):
                 f"Requesting {requested} records on the `userContentEdits` connection "
                 "exceeds the `first` limit of 100 records."
             )
-        body = it.get("graphql_body", it.get("body", ""))
         print(json.dumps({
-            "data": {"repository": {"issue": {"body": body, "userContentEdits": None}}},
+            "data": {"repository": {"issue": {"userContentEdits": None}}},
             "errors": [{
                 "type": kind,
                 "path": ["repository", "issue", "userContentEdits"],
@@ -146,6 +137,29 @@ def graphql(state, args):
             }],
         }))
         fail(f"gh: {message}")
+    if query.startswith("query TaskaliskEditHistories("):
+        rows = {}
+        for index in re.findall(r"\br([0-9]+):repository\(", query):
+            owner, name, number = (variables[f"{key}{index}"] for key in ("owner", "name", "number"))
+            issue = graphql_history_page(
+                state, f"{owner}/{name}#{number}", requested, variables.get(f"after{index}"),
+            )
+            rows[f"r{index}"] = {"issue": issue}
+        print(json.dumps({"data": rows}))
+        return
+    key = f"{variables['owner']}/{variables['name']}#{variables['number']}"
+    issue = graphql_history_page(state, key, requested, variables.get("after"))
+    print(json.dumps({"data": {"repository": {"issue": issue}}}))
+
+
+def graphql_history_page(state, key, requested, after):
+    folded = {k.lower(): k for k in state["issues"]}
+    key = folded.get(key.lower(), key)
+    if key in state.get("fail_graphql_for", []):
+        fail(f"gh: GraphQL unavailable for {key} (fake)")
+    it = state["issues"].get(key)
+    if it is None:
+        fail("gh: Could not resolve to an Issue (fake)")
     change = state.get("edit_on_read") or {}
     if change.get("issue") == key:
         reads = state.setdefault("edit_history_reads", {})
@@ -161,7 +175,7 @@ def graphql(state, args):
     # The creation edit is by the author actor, with the author's own type.
     editors = it.get("editors", [{"login": author, "type": it.get("author_type", "User")}])
     page = min(requested, int(state.get("edits_page_size", 100)))
-    start = int(variables.get("after") or 0)
+    start = int(after or 0)
     chunk = editors[start:start + page]
     end = start + len(chunk)
     repeat = state.get("graphql_repeat_cursor")
@@ -176,8 +190,11 @@ def graphql(state, args):
         "nodes": [node(e) for e in chunk]}
     if edits is not None and "graphql_page_info" in state:
         edits["pageInfo"] = state["graphql_page_info"]
-    out = {"data": {"repository": {"issue": {"body": it.get("graphql_body", it.get("body", "")), "userContentEdits": edits}}}}
-    print(json.dumps(out))
+    repo, number = key.rsplit("#", 1)
+    return {
+        "number": int(number), "repository": {"nameWithOwner": repo},
+        "body": it.get("graphql_body", it.get("body", "")), "userContentEdits": edits,
+    }
 
 def main(argv):
     with open(os.environ["FAKE_GH_LOG"], "a") as f:

@@ -371,6 +371,37 @@ impl Forge for GhForge {
         Ok(slot)
     }
 
+    fn prepare_bodies(&self, references: &[IssueRef]) {
+        let pending: Vec<_> = {
+            let observations = self.read.borrow();
+            references
+                .iter()
+                .filter(|reference| !observations.bodies.contains_key(*reference))
+                .cloned()
+                .collect()
+        };
+        for chunk in pending.chunks(read::DISCOVERY_BATCH_SIZE) {
+            match read::edit_histories(&self.runner, chunk, self.limits) {
+                Ok(results) => {
+                    for (reference, result) in chunk.iter().zip(results) {
+                        let slot = self.settle(result);
+                        self.read
+                            .borrow_mut()
+                            .bodies
+                            .insert(reference.clone(), slot);
+                    }
+                }
+                Err(error) => {
+                    let slot = self.settle(Err(error));
+                    let mut observations = self.read.borrow_mut();
+                    observations
+                        .bodies
+                        .extend(chunk.iter().map(|r| (r.clone(), slot.clone())));
+                }
+            }
+        }
+    }
+
     /// The REST issue alone; its body is [`Forge::body`]'s read.
     fn issue(&self, reference: &IssueRef) -> Lookup<Issue> {
         let cached = self.read.borrow().issues.get(reference).cloned();

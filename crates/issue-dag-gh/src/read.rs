@@ -2,6 +2,7 @@
 //! shape is an error, never a default.
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
 use issue_dag_core::{
     Actor, Body, CodeownersFile, Issue, IssueRef, IssueState, Observed, PullRequest, Repo,
@@ -547,10 +548,7 @@ pub fn edit_history(
     limits: Limits,
 ) -> Result<Body, GhError> {
     let source = format!("gh api graphql (edit history of {reference})");
-    let mut text = None;
-    let mut editors = Vec::new();
-    let mut after: Option<String> = None;
-    let mut seen = BTreeSet::new();
+    let mut history = EditHistory::default();
     for _ in 0..limits.edit_history_pages {
         let mut argv = args(&[
             "api",
@@ -564,7 +562,7 @@ pub fn edit_history(
             "-F",
             &format!("number={}", reference.number()),
         ]);
-        if let Some(cursor) = &after {
+        if let Some(cursor) = &history.after {
             argv.extend(args(&["-f", &format!("after={cursor}")]));
         }
         let value = json(&source, &runner.run_strict(&source, &argv)?)?;
@@ -572,57 +570,214 @@ pub fn edit_history(
             .pointer("/data/repository/issue")
             .and_then(Value::as_object)
             .ok_or_else(|| GhError::invalid(&source, "GraphQL response has no issue"))?;
-        if text.is_none() {
-            text = Some(optional_text(&source, issue, "body")?.unwrap_or_default());
+        if history.push(&source, issue)? {
+            return Ok(history.body());
+        }
+    }
+    Err(edit_history_limit(&source, limits))
+}
+
+#[derive(Default)]
+struct EditHistory {
+    body: Option<String>,
+    editors: Vec<Option<Actor>>,
+    after: Option<String>,
+    cursors: BTreeSet<String>,
+}
+
+impl EditHistory {
+    fn push(&mut self, source: &str, issue: &Map<String, Value>) -> Result<bool, GhError> {
+        if self.body.is_none() {
+            self.body = Some(optional_text(source, issue, "body")?.unwrap_or_default());
         }
         let edits = issue.get("userContentEdits").and_then(Value::as_object);
         let Some(nodes) = edits.and_then(|e| e.get("nodes")).and_then(Value::as_array) else {
             return Err(GhError::invalid(
-                &source,
+                source,
                 "GraphQL response has no readable userContentEdits connection",
             ));
         };
         for node in nodes {
-            editors.push(editor(&source, node)?);
+            self.editors.push(editor(source, node)?);
         }
         let page = edits.and_then(|e| e.get("pageInfo"));
         let Some(&Value::Bool(next)) = page.and_then(|p| p.get("hasNextPage")) else {
             return Err(GhError::invalid(
-                &source,
+                source,
                 "edit history has no boolean hasNextPage; refusing a partial editor list",
             ));
         };
         if !next {
-            return Ok(Body {
-                text: text.unwrap_or_default(),
-                editors,
-            });
+            return Ok(true);
         }
-        let cursor = page
-            .and_then(|p| p.get("endCursor"))
-            .and_then(Value::as_str)
-            .filter(|cursor| !cursor.is_empty())
-            .ok_or_else(|| {
-                GhError::invalid(
-                    &source,
-                    "edit history reports another page but no cursor; refusing a partial editor list",
-                )
-            })?;
-        if !seen.insert(cursor.to_owned()) {
+        let cursor = page.and_then(|p| p.get("endCursor")).and_then(Value::as_str)
+            .filter(|cursor| !cursor.is_empty()).ok_or_else(|| GhError::invalid(
+                source, "edit history reports another page but no cursor; refusing a partial editor list",
+            ))?;
+        if !self.cursors.insert(cursor.to_owned()) {
             return Err(GhError::invalid(
-                &source,
+                source,
                 "edit history repeated a cursor; refusing a partial editor list",
             ));
         }
-        after = Some(cursor.to_owned());
+        self.after = Some(cursor.to_owned());
+        Ok(false)
     }
-    Err(GhError::invalid(
-        &source,
+
+    fn body(self) -> Body {
+        Body {
+            text: self.body.unwrap_or_default(),
+            editors: self.editors,
+        }
+    }
+}
+
+fn edit_history_limit(source: &str, limits: Limits) -> GhError {
+    GhError::invalid(
+        source,
         format!(
             "edit history ran past {} pages; refusing a partial editor list",
-            limits.edit_history_pages
+            limits.edit_history_pages,
         ),
-    ))
+    )
+}
+
+/// Keep the maximum request at 2,000 edit nodes, with another batch for the rest of a wave.
+pub const DISCOVERY_BATCH_SIZE: usize = 20;
+
+const HISTORY_FIELDS: &str = "body userContentEdits(first:100,after:";
+const HISTORY_END: &str = "){pageInfo{hasNextPage endCursor} nodes{editor{login __typename}}}";
+
+/// Read the first page of every admitted body's history together, then only
+/// the issues still needing pages. A result is present at every input index.
+pub fn edit_histories(
+    runner: &Runner,
+    references: &[IssueRef],
+    limits: Limits,
+) -> Result<Vec<Result<Body, GhError>>, GhError> {
+    const SOURCE: &str = "gh api graphql (issue edit histories)";
+    let mut pending: Vec<_> = references
+        .iter()
+        .enumerate()
+        .map(|(index, reference)| (index, reference, EditHistory::default()))
+        .collect();
+    let mut results = vec![None; references.len()];
+    for _ in 0..limits.edit_history_pages {
+        if pending.is_empty() {
+            break;
+        }
+        let rows = history_rows(
+            runner,
+            SOURCE,
+            &pending
+                .iter()
+                .map(|(_, reference, history)| (*reference, history.after.as_deref()))
+                .collect::<Vec<_>>(),
+        )?;
+        let mut next = Vec::new();
+        for ((index, reference, mut history), row) in pending.into_iter().zip(rows) {
+            let row_source = format!("gh api graphql (edit history of {reference})");
+            let complete = checked_issue(&row_source, &row, reference)
+                .and_then(|issue| history.push(&row_source, issue));
+            match complete {
+                Ok(false) => next.push((index, reference, history)),
+                Ok(true) => results[index] = Some(Ok(history.body())),
+                Err(error) => results[index] = Some(Err(error)),
+            }
+        }
+        pending = next;
+    }
+    Ok(results
+        .into_iter()
+        .zip(references)
+        .map(|(result, reference)| {
+            result.unwrap_or_else(|| {
+                Err(edit_history_limit(
+                    &format!("gh api graphql (edit history of {reference})"),
+                    limits,
+                ))
+            })
+        })
+        .collect())
+}
+
+fn history_rows(
+    runner: &Runner,
+    source: &str,
+    requests: &[(&IssueRef, Option<&str>)],
+) -> Result<Vec<Value>, GhError> {
+    let mut args = args(&["api", "graphql"]);
+    let mut parameters = Vec::new();
+    let mut fields = String::new();
+    for (i, (reference, cursor)) in requests.iter().enumerate() {
+        parameters.push(format!(
+            "$owner{i}:String!,$name{i}:String!,$number{i}:Int!"
+        ));
+        for (flag, value) in [
+            ("-f", format!("owner{i}={}", reference.owner())),
+            ("-f", format!("name{i}={}", reference.repo())),
+            ("-F", format!("number{i}={}", reference.number())),
+        ] {
+            args.extend([flag.to_owned(), value]);
+        }
+        {
+            parameters.push(format!("$after{i}:String"));
+            if let Some(cursor) = cursor {
+                args.extend(["-f".to_owned(), format!("after{i}={cursor}")]);
+            }
+            let _ = write!(
+                fields,
+                "r{i}:repository(owner:$owner{i},name:$name{i}){{issue(number:$number{i}){{number repository{{nameWithOwner}} {HISTORY_FIELDS}$after{i}{HISTORY_END}}}}}",
+            );
+        }
+    }
+    let query = format!(
+        "query TaskaliskEditHistories({}){{{fields}}}",
+        parameters.join(",")
+    );
+    args.extend(["-f".to_owned(), format!("query={query}")]);
+    let value = json(source, &runner.run_strict(source, &args)?)?;
+    if value
+        .get("errors")
+        .is_some_and(|errors| errors.as_array().is_none_or(|list| !list.is_empty()))
+    {
+        return Err(GhError::invalid(source, "GraphQL batch returned errors"));
+    }
+    let data = value
+        .get("data")
+        .and_then(Value::as_object)
+        .filter(|data| data.len() == requests.len())
+        .ok_or_else(|| GhError::invalid(source, "GraphQL batch response has incomplete aliases"))?;
+    (0..requests.len())
+        .map(|i| {
+            data.get(&format!("r{i}")).cloned().ok_or_else(|| {
+                GhError::invalid(source, "GraphQL batch response has an unexpected alias")
+            })
+        })
+        .collect()
+}
+
+fn checked_issue<'a>(
+    source: &str,
+    row: &'a Value,
+    expected: &IssueRef,
+) -> Result<&'a Map<String, Value>, GhError> {
+    let issue = row
+        .get("issue")
+        .and_then(Value::as_object)
+        .ok_or_else(|| GhError::invalid(source, "GraphQL response has no issue"))?;
+    let repo = row
+        .pointer("/issue/repository/nameWithOwner")
+        .and_then(Value::as_str)
+        .and_then(Repo::parse)
+        .ok_or_else(|| GhError::invalid(source, "GraphQL issue has no repository identity"))?;
+    if reference(source, &repo, issue)? != *expected {
+        return Err(GhError::invalid(
+            source,
+            "GraphQL response returned a different issue",
+        ));
+    }
+    Ok(issue)
 }
 
 /// The editor of one edit, `None` for a deleted account.

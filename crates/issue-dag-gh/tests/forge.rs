@@ -664,8 +664,18 @@ fn parameters(roots: &[&str]) -> Parameters {
 fn edit_history_calls(fake: &Fake) -> Vec<String> {
     fake.calls()
         .iter()
-        .filter(|c| c[..2] == ["api", "graphql"])
-        .filter_map(|c| c.iter().find(|a| a.starts_with("number=")).cloned())
+        .filter(|c| {
+            c[..2] == ["api", "graphql"] && c.iter().any(|a| a.contains("userContentEdits"))
+        })
+        .flat_map(|c| {
+            c.iter().filter_map(|a| {
+                let (variable, number) = a.split_once('=')?;
+                variable
+                    .strip_prefix("number")
+                    .filter(|suffix| suffix.bytes().all(|byte| byte.is_ascii_digit()))
+                    .map(|_| format!("number={number}"))
+            })
+        })
         .collect()
 }
 
