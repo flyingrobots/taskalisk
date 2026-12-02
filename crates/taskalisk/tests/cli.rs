@@ -1986,3 +1986,125 @@ fn creation_does_not_overwrite_an_intervening_edit_on_the_new_issue() {
     let requests = fs::read_to_string(fixture.dir.join("log")).expect("GitHub log");
     assert!(!requests.contains("PATCH"), "{requests}");
 }
+
+#[test]
+fn different_create_titles_produce_distinct_receipt_invocations() {
+    let fixture = Fixture::new(RICH_STATE);
+    let draft = fixture.dir.join("task.md");
+    fs::write(&draft, CREATE_BODY).expect("draft");
+    let invocation = |title| {
+        let run = fixture.run_in(
+            "title-approval",
+            &[
+                "create",
+                "--repo",
+                "flyingrobots/geordi",
+                "--title",
+                title,
+                "--body-file",
+                draft.to_str().expect("draft path"),
+            ],
+        );
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let receipt = run.receipt();
+        let inv = of(&receipt, "parley.receipt.inputs")[0]["inv"]
+            .as_str()
+            .expect("invocation identity");
+        inv.to_owned()
+    };
+    assert_ne!(
+        invocation("First task title"),
+        invocation("Second task title")
+    );
+}
+
+#[test]
+fn create_human_preview_distinguishes_control_characters_from_literal_escapes() {
+    let fixture = Fixture::new(RICH_STATE);
+    let draft = fixture.dir.join("task.md");
+    let review = |description| {
+        fs::write(&draft, CREATE_BODY.replace("A new task.", description)).expect("draft");
+        let run = fixture.run_in(
+            "human-preview",
+            &[
+                "create",
+                "--repo",
+                "flyingrobots/geordi",
+                "--title",
+                "A new task",
+                "--body-file",
+                draft.to_str().expect("draft path"),
+                "--human",
+            ],
+        );
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        run.text()
+            .lines()
+            .find(|line| line.contains("Review fixture"))
+            .expect("preview body")
+            .to_owned()
+    };
+    assert_ne!(
+        review("Review fixture.\tDone"),
+        review(r"Review fixture.\u0009Done")
+    );
+}
+
+#[test]
+fn create_refuses_a_secret_in_the_canonical_draft_path_before_writing_a_receipt() {
+    let fixture = Fixture::new(RICH_STATE);
+    let secret = "synthetic-gh-secret-only-in-the-symlink-target";
+    let target = fixture.dir.join(secret);
+    let draft = fixture.dir.join("task.md");
+    fs::write(&target, CREATE_BODY).expect("draft");
+    std::os::unix::fs::symlink(&target, &draft).expect("draft symlink");
+    let cwd = fixture.dir.join("secret-path");
+    fs::create_dir(&cwd).expect("workspace");
+    let output = fixture
+        .command(Path::new(env!("CARGO_BIN_EXE_taskalisk")), &cwd)
+        .env("GH_TOKEN", secret)
+        .args([
+            "create",
+            "--repo",
+            "flyingrobots/geordi",
+            "--title",
+            "A new task",
+            "--body-file",
+            draft.to_str().expect("draft path"),
+        ])
+        .output()
+        .expect("taskalisk");
+    let run = Run { output, cwd };
+    assert_eq!(run.status(), 3, "{}", run.explain());
+    assert_eq!(run.stderr()[0]["code"], "startup.secret_in_path");
+    assert_eq!(run.receipts().len(), 0);
+    assert!(!run.explain().contains(secret));
+}
+
+#[test]
+fn create_help_describes_the_actual_result_and_error_schemas() {
+    let fixture = Fixture::new(RICH_STATE);
+    let run = fixture.run_in("creation-help", &["create", "--help"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let output = run.stdout();
+    let help = output
+        .iter()
+        .find(|line| line["event"] == "command")
+        .expect("command help");
+    for (id, version) in [
+        ("taskalisk.create", "1.0.0"),
+        ("parley.error", "2.0.0"),
+        ("parley.startup.failed", "1.0.0"),
+    ] {
+        assert!(
+            help["emits"]
+                .as_array()
+                .expect("emits")
+                .contains(&json!({"id": id, "version": version}))
+        );
+        assert!(output.iter().any(|line| line["event"] == "schema"
+            && line["id"] == id
+            && line["version"] == version));
+    }
+    assert_valid(&output);
+}
