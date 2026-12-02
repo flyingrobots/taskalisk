@@ -13,6 +13,8 @@ State shape:
    "blocked_by": {"owner/repo#N": ["owner/repo#M", ...]},
    "prs": [{"number": int, "isDraft": bool, "url": str, "author": {"login": str}, "isCrossRepository": bool,
             "closingIssuesReferences": [{"number": int, "repository": {"name": str, "owner": {"login": str}}}]}],
+   "prs_by_repo": {"owner/repo": [...]},                # overrides the home-only "prs" fallback
+   "pr_list_failures": {"owner/repo": "message"},
    "collaborators": {"owner/repo": ["login", ...] | {"login": "write"|"triage"|...}},
    "collaborators_forbidden": bool,                   # 403 instead of 404
    "codeowners": {"owner/repo": {".github/CODEOWNERS": "text"}},
@@ -194,8 +196,12 @@ def main(argv):
         print(json.dumps(out)); return
     if argv[:2] == ["pr", "list"]:
         # Like the real gh, return only the requested --json fields.
-        prs = state.get("prs", [])
-        if "--json" in argv:
+        repo = (argv[argv.index("--repo") + 1] if "--repo" in argv else state["home"]).lower()
+        failure = state.get("pr_list_failures", {}).get(repo)
+        if failure is not None:
+            fail(failure)
+        prs = state.get("prs_by_repo", {}).get(repo, state.get("prs", []) if repo == state["home"].lower() else [])
+        if "--json" in argv and isinstance(prs, list):
             fields = argv[argv.index("--json") + 1].split(",")
             prs = [{k: v for k, v in pr.items() if k in fields} for pr in prs]
         print(json.dumps(prs)); return
