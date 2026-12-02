@@ -74,6 +74,8 @@ pub struct Display {
     /// For each repository, the teams its CODEOWNERS file named, which are
     /// not expanded.
     pub codeowners_teams_not_expanded: BTreeMap<String, Vec<String>>,
+    /// Task-writing warnings from observed bodies and, when available, titles.
+    pub body_findings: Vec<Finding>,
 }
 
 /// Why a run has no result lines.
@@ -184,6 +186,20 @@ fn built(
         out.extend(c.edge_lines());
     }
     out.extend(finding_lines(&report, &discovery, compiled.as_ref()));
+    if let Some(display) = display {
+        out.extend(display.body_findings.iter().map(|warning| {
+            message_at(
+                "finding",
+                "1.1.0",
+                object(json!({
+                    "code": warning.code().as_str(),
+                    "subject": warning.subject.to_string(),
+                    "severity": "warning",
+                    "message": warning.message,
+                })),
+            )
+        }));
+    }
 
     let mut document = document(&plan, &report, &discovery, compiled.as_ref());
     let hash = sha256::hex(canonical(&document).as_bytes());

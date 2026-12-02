@@ -395,7 +395,8 @@ fn conclude(
                 titles,
                 ..Shown::default()
             };
-            let display = cli::display(shown, observations, parameters, &[]);
+            let mut display = cli::display(shown, observations, parameters, &[]);
+            display.body_findings = crate::task_body::for_plan(observations, outcome, None);
             cli::results(run, parameters, outcome, &display, emit);
         }
     }

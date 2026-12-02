@@ -123,7 +123,7 @@ const REFUSED: [&str; 7] = [
 
 /// The message schemas `plan --help` describes: the result lines it writes
 /// and the errors it can report.
-const DESCRIBED: [(&str, &str); 10] = [
+const DESCRIBED: [(&str, &str); 11] = [
     (
         "taskalisk.plan",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.schema.json"),
@@ -151,6 +151,10 @@ const DESCRIBED: [(&str, &str); 10] = [
     (
         "taskalisk.finding",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.finding.schema.json"),
+    ),
+    (
+        "taskalisk.finding",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.finding.v1.1.0.schema.json"),
     ),
     (
         "taskalisk.rendering",
@@ -1089,7 +1093,7 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
             None,
         );
     }
-    let display = display(forge.shown(), &observations, &parameters, &branches);
+    let mut display = display(forge.shown(), &observations, &parameters, &branches);
     if failures.is_empty() {
         observed(run, &observations, &display);
     }
@@ -1112,6 +1116,8 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
     } else {
         record(run, &parameters, &outcome);
     }
+    display.body_findings =
+        crate::task_body::for_plan(&observations, &outcome, Some(&display.titles));
     conclude(
         run,
         &parameters,

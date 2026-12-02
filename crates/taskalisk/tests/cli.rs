@@ -474,8 +474,9 @@ fn the_plan_matches_the_recorded_python_results() {
             .collect()
     };
     assert_eq!(results(&output), results(&python));
-    // Findings: the same codes and subjects. The frontmatter messages (the
-    // core's fixed text) are the renderer's documented difference; an
+    // Findings shared with Python retain their codes and subjects. Rust's
+    // task-writing warnings use a separate schema version. The frontmatter
+    // messages (the core's fixed text) are a documented difference; an
     // untrusted issue or pull request is the Python's line, its reasons
     // included (flyingrobots/taskalisk#46).
     let untrusted = |lines: &[Value]| -> Vec<Map<String, Value>> {
@@ -498,7 +499,7 @@ fn the_plan_matches_the_recorded_python_results() {
     let findings = |lines: &[Value]| -> Vec<(Value, Value)> {
         lines
             .iter()
-            .filter(|l| schema(l) == "taskalisk.finding")
+            .filter(|l| schema(l) == "taskalisk.finding" && l["_schema"]["version"] == "1.0.0")
             .map(|l| (l["code"].clone(), l["subject"].clone()))
             .collect()
     };
