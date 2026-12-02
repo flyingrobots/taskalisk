@@ -1560,3 +1560,26 @@ fn explain_sees_a_closed_issue_outside_the_graph_without_disclosing_its_body() {
     );
     assert_valid(&lines);
 }
+
+#[test]
+fn explain_names_the_explicit_status_that_holds_a_ready_task_from_dispatch() {
+    let state = changed_state(RICH_STATE, |state| {
+        let issue = &mut state["issues"]["flyingrobots/echo#5"]["body"];
+        *issue = json!(
+            issue
+                .as_str()
+                .expect("body")
+                .replace(".holds: [docs/]", ".holds: [docs/]\n.status: blocked")
+        );
+    });
+    let fixture = Fixture::new(&state);
+    let run = fixture.plan(&["--explain", "flyingrobots/echo#5"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let explained = of(&lines, "taskalisk.explanation")[0];
+    assert_eq!(explained["status"], "not_dispatchable");
+    assert_eq!(explained["on_frontier"], true);
+    assert_eq!(explained["in_batch"], false);
+    assert_eq!(explained["dispatch_hold"], "status_blocked");
+    assert_valid(&lines);
+}
