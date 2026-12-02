@@ -973,3 +973,42 @@ fn compare_plans_reports_a_resource_skip_removed_by_the_hold() {
     assert_eq!(fixture.reads(), "");
     validate(&lines);
 }
+
+#[test]
+fn compare_plans_reports_the_missing_observation_path() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let mut bundle = captured_bundle(&fixture);
+    bundle["observations"]
+        .as_object_mut()
+        .expect("observations")
+        .remove("home_open_pull_requests")
+        .expect("PRs were observed");
+    let path = fixture.dir.join("missing-pr-list.json");
+    fs::write(&path, bundle.to_string()).expect("write a comparison bundle");
+    let run = fixture.run(
+        "noread",
+        "compare",
+        &[
+            "compare-plans",
+            "--from-bundle",
+            path.to_str().expect("UTF-8"),
+            "--before",
+            "issue-dag-planning/2",
+            "--after",
+            "taskalisk/unconditional-hold-preview/1",
+        ],
+        &[],
+    );
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    let errors = run.errors();
+    assert_eq!(errors[0]["code"], "bundle.incomplete");
+    assert_eq!(
+        errors[0]["detail"]["missing"],
+        json!(["home_open_pull_requests"])
+    );
+    assert!(
+        run.stdout()
+            .iter()
+            .all(|line| schema(line) != "taskalisk.plan_comparison")
+    );
+}
