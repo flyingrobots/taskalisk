@@ -734,6 +734,7 @@ fn doctor_declares_its_live_github_read_effects() {
             "github:pull-requests",
             "github:collaborator-permissions",
             "github:issue owner and repository lookups (when a reference cannot be found)",
+            "github:blocked-by relationships and sub-issues (with --relationships)",
             "<bundle> (with --bundle)",
         ])
     );
@@ -1500,6 +1501,14 @@ fn doctor_relationships_names_the_side_of_each_dependency_and_membership_differe
             ]),
         ]
     );
+    let receipt = run.receipt();
+    let inputs = of(&receipt, "parley.receipt.inputs")[0]["inputs"]
+        .as_array()
+        .expect("inputs");
+    assert_eq!(inputs.len(), 2);
+    assert_eq!(inputs[0]["path"], "github:issues");
+    assert_eq!(inputs[1]["path"], "github:relationships");
+    assert_ne!(inputs[0]["sha256"], inputs[1]["sha256"]);
     assert_valid(&lines);
 }
 
@@ -1514,4 +1523,71 @@ fn doctor_leaves_relationship_requests_off_by_default() {
         "{requests}"
     );
     assert_valid(&run.stdout());
+}
+
+#[test]
+fn doctor_relationships_rejects_partial_native_lists_without_drift_claims() {
+    let state = changed_state(&relationship_state(), |state| {
+        state["relationship_pages"] = json!({"blocked_by": {"flyingrobots/geordi#1": [
+            ["flyingrobots/geordi#3"], ["flyingrobots/geordi#3"]
+        ]}});
+    });
+    let fixture = Fixture::new(&state);
+    let run = fixture.run_in(
+        "duplicate",
+        &["doctor", "--repo", "flyingrobots/geordi", "--relationships"],
+    );
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    let lines = run.stdout();
+    assert_eq!(of(&lines, "taskalisk.doctor"), [] as [&Value; 0]);
+    assert_eq!(of(&lines, "taskalisk.doctor.issue"), [] as [&Value; 0]);
+    assert!(run.stderr().iter().any(|line| {
+        line["code"] == "gh.response_invalid"
+            && line["problem"]
+                .as_str()
+                .is_some_and(|message| message.contains("listed twice"))
+    }));
+    let receipt = run.receipt();
+    let inputs = of(&receipt, "parley.receipt.inputs")[0];
+    assert!(inputs["inputs"][0]["sha256"].is_string());
+    assert_eq!(inputs["inputs"][1]["error"], "input.unreadable");
+    assert!(inputs.get("inv").is_none());
+    assert_valid(&run.stderr());
+}
+
+#[test]
+fn doctor_relationships_preserves_cross_repository_targets_and_strict_warning_status() {
+    let state = changed_state(&relationship_state(), |state| {
+        let other = state["issues"]["flyingrobots/geordi#3"].clone();
+        state["issues"]["another/other#3"] = other;
+        state["blocked_by"]["flyingrobots/geordi#1"] = json!(["another/other#3"]);
+    });
+    let fixture = Fixture::new(&state);
+    let run = fixture.run_in(
+        "other",
+        &[
+            "doctor",
+            "--repo",
+            "flyingrobots/geordi",
+            "--relationships",
+            "--strict",
+        ],
+    );
+    assert_eq!(run.status(), 1, "{}", run.explain());
+    let lines = run.stdout();
+    assert!(of(&lines, "taskalisk.doctor.issue").iter().any(|row| {
+        row["subject"] == "flyingrobots/geordi#1"
+            && row["findings"]
+                .as_array()
+                .expect("findings")
+                .iter()
+                .any(|finding| {
+                    finding["code"] == "taskalisk.relationship-drift"
+                        && finding["concerns"] == "another/other#3"
+                        && finding["detail"]["side"] == "github"
+                })
+    }));
+    let requests = fs::read_to_string(fixture.dir.join("log")).expect("GitHub log");
+    assert!(!requests.contains("repos/another/other"), "{requests}");
+    assert_valid(&lines);
 }

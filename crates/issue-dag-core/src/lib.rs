@@ -45,7 +45,9 @@ pub use carrier::{Block, Entry, Integer, Parse, Slot, Value, parse, trim};
 pub use edit::{
     Checked, Conflict, EditRefusal, ForgeWrite, Proposed, check_edit, recheck, writer_admitted,
 };
-pub use finding::{CODES, Code, Finding, LABELS, PROFILE_RULES, Rule, Severity, code, findings};
+pub use finding::{
+    CODES, Code, Finding, LABELS, PROFILE_RULES, RELATIONSHIP_DRIFT, Rule, Severity, code, findings,
+};
 pub use forge::{Bundle, Forge, LocalRepository, NoLocalRepository, Observations, RecordedForge};
 pub use label::Label;
 pub use local::{AheadBehind, Branch, BranchScope, Checkout, Worktree};
@@ -66,7 +68,7 @@ pub use reference::{IssueRef, MAX_NUMBER, is_name};
 pub use rewrite::{EdgeEdit, Refusal, Rewrite, rewrite_blocked_by};
 pub use shape::{Detail, SHAPE_WARNINGS, ShapeFinding, ShapeWarning, shape_warnings};
 pub use trust::{TRUST_WARNINGS, TrustFinding, TrustSubject, trust_findings};
-pub use validate::{Validation, validate};
+pub use validate::{Validation, decode, validate};
 
 /// The judgement of one body.
 #[derive(Clone, Debug, PartialEq, Eq)]

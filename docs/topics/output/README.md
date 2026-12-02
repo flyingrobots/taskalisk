@@ -42,7 +42,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 1.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
-| `taskalisk.doctor.issue` | 1.0.0 | `doctor.issue` | Rust `doctor` subject, with its findings |
+| `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships) | `doctor.issue` | Rust `doctor` subject, with its findings |
 | `taskalisk.plan_comparison` | 1.0.0 | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 
@@ -479,6 +479,27 @@ then each subject and its findings indented under it, every GitHub-sourced strin
 A reference that resolves to nothing produces a `profile.D11`, `D12`, or
 `D13` finding with `doctor --bundle`, exit 1. Live `doctor` and `plan` report
 `issue.not_found`, exit 2.
+
+### Native GitHub relationships
+
+`taskalisk doctor --relationships` compares validated `.blocked_by` and
+`.children` declarations with GitHub’s visible blocked-by and sub-issue
+lists. It compares each admitted open issue whose frontmatter is valid
+and in discovery scope. Related references keep their repository IDs
+and are compared as links without following them into other repositories.
+
+Each difference is one `taskalisk.relationship-drift` warning. Its subject
+owns the link, `concerns` names the related issue, and `detail` identifies
+`kind` (`blocked_by` or `sub_issues`) and `side` (`frontmatter` or `github`).
+Duplicates in a declaration represent a single comparison link. Warnings
+contribute to the normal summary and `--strict` exit status.
+
+The flag performs live reads only and cannot be combined with `--bundle`.
+Both native lists must be read successfully. A failed read, malformed page
+or duplicate result across pages exits 2 before emitting a diagnosis.
+The receipt identifies the comparison input separately from the ordinary
+issue observations. `doctor.issue` uses schema 1.1.0 for this mode. Ordinary
+diagnostics use 1.0.0 and make no relationship requests.
 
 ## Conformance
 
