@@ -405,8 +405,7 @@ of its two results. `taskalisk doctor --help` describes it alone.
 
 `taskalisk doctor` reads from GitHub and prints findings for the open issues of the current
 repository. Use `--repo OWNER/NAME` to select another repository and repeat `--root OWNER/REPO#N`
-to seed discovery from specific issues. A failed GitHub read ends the run with status 2 and no
-diagnostic summary.
+to seed discovery from specific issues. Live roots must belong to the selected repository owner. For roots from another owner, run `doctor` separately with `--repo OWNER/NAME`. A failed GitHub read ends the run with status 2 and no diagnostic summary.
 
 `taskalisk doctor --bundle FILE` evaluates a recorded `issue-dag-observations/1` bundle through a
 recorded forge. This mode runs without `gh` or `git`, declares `effects.network` as false, and
@@ -427,8 +426,7 @@ A finding carries its `code`, an entry of `issue-dag-core`'s catalogue `CODES`
 `family`, the fixed `message`, `concerns` when its rule has one, and a `detail` of what its check
 measured. The families are `document` and `profile` (the run's own findings), `cause` (the part of
 a reference that resolves to nothing, D11 to D13, for an incomplete run; its detail holds the
-reason the bundle records), `body` (body warnings of each open issue the run admitted, without the
-title check, since a bundle holds no title), `shape`, `plan` and `trust`. An untrusted issue's body
+reason the bundle records), `body` (body warnings of each open issue the run admitted), `shape`, `plan` and `trust`. Title checks are outside the coverage of both doctor modes. An untrusted issue's body
 is never judged. Nor is a closed issue's, a pull request's, or the body recorded under a
 transferred reference, which the run did not admit. No line carries a title or a line of a body.
 

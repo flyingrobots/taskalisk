@@ -31,8 +31,7 @@ put the binary on PATH for the skill.
   and can render a roadmap or a Mermaid diagram.
 - `plan --capture-bundle` saves the observations and evaluation record.
   `plan --offline --from-bundle FILE` or `--from-record FILE` replays the plan.
-- `doctor --bundle FILE` groups findings by issue offline. With `--strict`,
-  warnings fail the check.
+- `doctor` groups live GitHub findings by issue. Use `doctor --bundle FILE` to check saved observations offline. With `--strict`, warnings fail the check.
 - `edit` validates and applies one prerequisite edit, then replans.
 
 Output defaults to versioned [Parley](https://github.com/flyingrobots/parley)
