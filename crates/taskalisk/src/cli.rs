@@ -1184,7 +1184,7 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
         return status;
     }
     display.body_findings =
-        crate::task_body::for_plan(&observations, &outcome, Some(&display.titles));
+        crate::task_body::for_plan(&observations, outcome, Some(&display.titles));
     conclude(
         run,
         &parameters,
