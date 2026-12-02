@@ -1,8 +1,10 @@
 //! Settings admission for the bounded runner (flyingrobots/taskalisk#13).
 
 use std::fs;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use taskalisk::runner::{AgentSettings, OperatorSettings, SettingsError, load_operator_settings};
 
@@ -59,7 +61,9 @@ fn repository_settings_cannot_replace_an_operator_agent_command() {
             agents: vec![AgentSettings {
                 name: "from-operator".into(),
                 argv: vec!["operator-agent".into(), "{prompt_file}".into()],
+                timeout: Duration::from_mins(90),
             }],
+            max_concurrent_agents: NonZeroUsize::MIN,
             ignored_repository_settings: true,
         }),
     );
@@ -72,6 +76,26 @@ fn an_unknown_placeholder_refuses_operator_settings() {
         &fixture.operator(),
         "[[agent]]\nname = \"agent\"\nargv = [\"agent\", \"{repository_command}\"]\n",
     );
+    assert_eq!(
+        load_operator_settings(&fixture.operator(), &fixture.worktree()),
+        Err(SettingsError::Invalid),
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_operator_file_linked_to_a_worktree_file_is_refused() {
+    let fixture = SettingsFixture::new();
+    let untrusted = fixture.worktree().join(".taskalisk");
+    SettingsFixture::write(
+        &untrusted,
+        "[[agent]]\nname = \"from-repository\"\nargv = [\"repository-agent\"]\n",
+    );
+    std::os::unix::fs::symlink(
+        untrusted.join("settings.toml"),
+        fixture.operator().join("settings.toml"),
+    )
+    .expect("an operator path into the worktree");
     assert_eq!(
         load_operator_settings(&fixture.operator(), &fixture.worktree()),
         Err(SettingsError::Invalid),
