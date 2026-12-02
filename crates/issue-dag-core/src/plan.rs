@@ -1054,8 +1054,8 @@ impl<'c> Assembly<'c> {
     /// S1 and S2: the status of each open node, from the draft flags of the
     /// admitted pull requests that close it. Those flags are read here, and
     /// only here: an unavailable one makes the run incomplete (I5).
-    /// Every draft flag S2 reaches is read: of those unavailable, the least
-    /// reason is reported, whatever the order of the nodes (OB16).
+    /// Every linked draft flag is read, including when v3 defers the task (I8).
+    /// Of those unavailable, the least reason is reported (OB16).
     fn statuses(
         &mut self,
         linked: &Linked,
@@ -1829,6 +1829,30 @@ mod tests {
         let outcome = plan(&parameters(&["o/r#1"]), &RecordedForge::new(&observations));
         assert!(
             matches!(outcome, Ok(Outcome::Incomplete { .. })),
+            "got {outcome:?}"
+        );
+    }
+
+    #[test]
+    fn version_three_requires_the_draft_flag_of_a_pull_request_linked_to_a_deferred_task() {
+        let deferred =
+            task(1, &[]).replace(".dag: issue-dag/2", ".dag: issue-dag/3\n.deferred: Waiting");
+        let mut observations = tasks(vec![(1, deferred)]);
+        observations.home_open_pull_requests = Some(Observed::Value(vec![pull(
+            "o/r#1",
+            Observed::Unavailable("draft status is unavailable".to_owned()),
+        )]));
+        observations.permissions.insert(
+            Repo::parse("o/r").expect("repo"),
+            BTreeMap::from([("o".to_owned(), Observed::Value(Some("admin".to_owned())))]),
+        );
+        let outcome = super::plan_with_profile(
+            &parameters(&["o/r#1"]),
+            &RecordedForge::new(&observations),
+            super::PlanningProfile::V3,
+        );
+        assert!(
+            matches!(&outcome, Ok(Outcome::Incomplete { unavailable, .. }) if unavailable == "draft status is unavailable"),
             "got {outcome:?}"
         );
     }

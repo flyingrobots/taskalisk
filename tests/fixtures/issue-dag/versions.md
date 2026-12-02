@@ -35,7 +35,7 @@ maintainers have reviewed.
 | Corpus | Evidence for | Digest |
 | --- | --- | --- |
 | [`corpus/`](corpus/README.md) | `issue-dag/2`, `issue-dag-planning/2` | `sha256:4f008167c292e543961fbdd3604bfc96267323e86ce52fa37c5ccccb22674ab3` |
-| [`corpus-3/`](corpus-3/README.md) | `issue-dag/3` document rules | `sha256:500e37b8ecf8de96664076e4efe424e2ffc473c768ab3126c8e568f440be02f5` |
+| [`corpus-3/`](corpus-3/README.md) | `issue-dag/3` document rules | `sha256:b53ae1ac40a05f9773671def9143dac4dd26ee3a06d9cd8fb1b4588c282e5a0a` |
 
 Each digest is computed as [corpus rule CD1](corpus/README.md#digest) states
 and is also held in its corpus root. It is recorded beside the format or

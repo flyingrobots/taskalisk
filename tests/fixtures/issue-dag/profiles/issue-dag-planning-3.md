@@ -6,6 +6,8 @@ This profile applies the graph rules of [issue-dag-planning/2](issue-dag-plannin
 
 **I7.** The profile supports both [issue-dag/2](../formats/issue-dag-2.md) and [issue-dag/3](../formats/issue-dag-3.md) in one graph. Each body is judged under its own declared format. Use this profile for every node in the graph, regardless of that node's format.
 
+**I8.** Replace the draft-flag clauses of I4 and I5 with this rule. The draft flag is required and MUST be boolean for every S1 linked pull request of an open node, including a deferred task. The flag is part of the linked pull request observation retained in the plan even when S3 determines status. A flag outside these linked observations is never required. A required unavailable flag makes the plan incomplete under F2.
+
 ## Dispatch and ordering
 
 **S3.** An open task is deferred when its decoded record has a `deferred` member or when its declared `.status` is `blocked`. Report a deferred task as `blocked` before applying S2, while retaining its admitted linked pull requests under S1. Other statuses follow S2.

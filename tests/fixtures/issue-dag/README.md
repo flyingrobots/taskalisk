@@ -35,7 +35,7 @@ issues must be complete before it is correct.
 | [Census of frontmatter shapes, 2026-11-12](evidence/2026-11-12-frontmatter-shapes.md) | See every shape of block in use and the format's verdict on each |
 | [Differences from the Python compiler](notes/python-differences.md) | See where the reference implementation and this specification disagree, and how each difference is classified |
 | [Conformance corpus](corpus/README.md) | Test an implementation against cases for the format and the profile |
-| [Observation bundle](corpus/bundle.md) | Record the complete input of a planning run, so that the plan can be computed again offline |
+| [Version-two observation bundle](corpus/bundle.md) | Record the complete input of an `issue-dag-planning/2` run for offline replay |
 
 ## Status
 

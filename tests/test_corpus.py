@@ -16,7 +16,7 @@ SPEC_COPY = pathlib.Path(__file__).resolve().parent / "fixtures" / "issue-dag"
 # The digest of the corpus this suite checks: the issue-dag repository's corpus/DIGEST and the
 # version table name the same value. A change to the corpus changes this constant in the same commit.
 CORPUS_DIGEST = "sha256:4f008167c292e543961fbdd3604bfc96267323e86ce52fa37c5ccccb22674ab3"
-CORPUS_3_DIGEST = "sha256:500e37b8ecf8de96664076e4efe424e2ffc473c768ab3126c8e568f440be02f5"
+CORPUS_3_DIGEST = "sha256:b53ae1ac40a05f9773671def9143dac4dd26ee3a06d9cd8fb1b4588c282e5a0a"
 
 
 class CorpusPin(unittest.TestCase):
