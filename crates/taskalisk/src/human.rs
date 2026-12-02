@@ -225,7 +225,7 @@ fn comparison(line: &Value) -> String {
         line["finding_consequence_changes"],
     );
     if let Some(changes) = line.get("hold_conflict_changes") {
-        format!("{summary}\nHold conflict changes: {changes}")
+        format!("{summary}\nHold conflict changes: {}", hs(changes))
     } else {
         summary
     }
