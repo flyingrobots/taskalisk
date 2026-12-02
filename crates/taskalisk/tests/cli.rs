@@ -521,15 +521,69 @@ fn a_live_plan_rejects_remote_forks_and_uses_the_pull_requests_repository_for_tr
 }
 
 #[test]
+fn a_live_plan_keeps_a_home_opaque_issue_out_of_remote_review() {
+    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+        let issue = state["issues"]["flyingrobots/geordi#1"]["body"]
+            .as_str()
+            .expect("body");
+        state["issues"]["flyingrobots/geordi#1"]["body"] = json!(issue.replace(
+            ".blocked_by: [flyingrobots/echo#5]",
+            ".blocked_by: [flyingrobots/echo#5, flyingrobots/geordi#42]"
+        ));
+        state["issues"]["flyingrobots/geordi#42"] = json!({
+            "id": 142, "title": "Opaque prerequisite", "state": "open",
+            "labels": [], "body": "No Taskalisk document."
+        });
+        state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+        let mut pull = review_pr("echo", 8, false, 5);
+        pull["closingIssuesReferences"]
+            .as_array_mut()
+            .expect("refs")
+            .push(json!({
+                "number": 42,
+                "repository": {"name": "geordi", "owner": {"login": "flyingrobots"}},
+            }));
+        state["prs_by_repo"]["flyingrobots/echo"] = json!([pull]);
+    }));
+    let run = fixture.plan(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let opaque = lines
+        .iter()
+        .find(|line| {
+            matches!(line["event"].as_str(), Some("frontier_node" | "node"))
+                && line["id"] == "flyingrobots/geordi#42"
+        })
+        .expect("the opaque prerequisite");
+    assert_eq!(opaque["opaque"], true);
+    assert_eq!(
+        opaque["status"], "blocked",
+        "remote PR set the opaque issue's status"
+    );
+    assert_eq!(opaque["linked_open_prs"], json!([]));
+    let remote = lines
+        .iter()
+        .find(|line| line["event"] == "frontier_node" && line["id"] == "flyingrobots/echo#5")
+        .expect("the remote task");
+    assert_eq!(remote["status"], "in-review");
+}
+
+#[test]
 fn a_live_plan_refuses_an_incomplete_remote_pr_inventory() {
     for (mode, code) in [
         ("failed", "gh.command_failed"),
         ("malformed", "gh.response_invalid"),
+        ("invalid-number", "gh.response_invalid"),
         ("limit", "gh.list_limit_reached"),
     ] {
         let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| match mode {
             "failed" => state["pr_list_failures"]["flyingrobots/echo"] = json!("read failed"),
             "malformed" => state["prs_by_repo"]["flyingrobots/echo"] = json!({}),
+            "invalid-number" => {
+                state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+                state["prs_by_repo"]["flyingrobots/echo"] = json!([review_pr("echo", 0, true, 5)]);
+            }
+
             "limit" => {
                 state["prs_by_repo"]["flyingrobots/echo"] = json!(
                     (1..=500)
