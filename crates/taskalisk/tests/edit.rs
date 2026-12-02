@@ -845,7 +845,7 @@ fn repeated_edge_flags_are_named_and_do_not_read_or_write_github() {
         assert_eq!(errors[0]["code"], "startup.arguments_invalid");
         assert_eq!(
             errors[0]["problem"],
-            format!("{flag} was given more than once; edit accepts exactly one edge")
+            format!("{flag} was given more than once. Edit accepts exactly one edge.")
         );
     }
 }
@@ -861,6 +861,11 @@ fn edit_help_describes_the_edge_edit_result() {
         .find(|l| l["event"] == "command")
         .expect("a command line");
     assert_eq!(command["name"], "edit");
+    assert!(
+        command["intent"].as_str().is_some_and(
+            |intent| intent.contains("Choose --add-edge or --remove-edge exactly once.")
+        )
+    );
     assert!(
         command["effects"]["writes"]
             .as_array()
