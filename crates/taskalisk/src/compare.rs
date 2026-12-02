@@ -15,9 +15,10 @@ mod report;
 const COMMAND: &str = "compare-plans";
 const RESULT: (&str, &str) = ("taskalisk.plan_comparison", "1.0.0");
 const RESULT_WITH_EDGES: (&str, &str) = ("taskalisk.plan_comparison", "1.1.0");
+const RESULT_WITH_HOLDS: (&str, &str) = ("taskalisk.plan_comparison", "1.2.0");
 const INTENT: &str =
     "Compare two named planning profiles against the same recorded bundle (no GitHub or git reads)";
-const DESCRIBED: [(&str, &str); 4] = [
+const DESCRIBED: [(&str, &str); 5] = [
     (
         RESULT.0,
         include_str!("../../../skills/taskalisk/schemas/taskalisk.plan_comparison.schema.json"),
@@ -26,6 +27,12 @@ const DESCRIBED: [(&str, &str); 4] = [
         RESULT_WITH_EDGES.0,
         include_str!(
             "../../../skills/taskalisk/schemas/taskalisk.plan_comparison.v1.1.0.schema.json"
+        ),
+    ),
+    (
+        RESULT_WITH_HOLDS.0,
+        include_str!(
+            "../../../skills/taskalisk/schemas/taskalisk.plan_comparison.v1.2.0.schema.json"
         ),
     ),
     (
@@ -104,7 +111,7 @@ pub fn describe(run: &mut Run<'_>, errors: bool) {
     let described = if errors {
         &DESCRIBED[..]
     } else {
-        &DESCRIBED[..2]
+        &DESCRIBED[..3]
     };
     let emits: Vec<_> = described
         .iter()

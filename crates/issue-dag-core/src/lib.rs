@@ -40,7 +40,9 @@ pub use admission::{
     Admission, Distrust, Distrusted, Identity, NotAdmitted, PullNotAdmitted, Undecided,
     codeowners_persons,
 };
-pub use batch::{Batch, Skip, keys_conflict, select};
+pub use batch::{
+    Batch, HoldConflict, Skip, keys_conflict, select, select_with_profile, separated_hold_conflicts,
+};
 pub use body::{BODY_WARNINGS, BodyWarning, body_warnings};
 pub use carrier::{Block, Entry, Integer, Parse, Slot, Value, parse, trim};
 pub use create::{CreateFailure, ForgeCreate, TaskDraft};

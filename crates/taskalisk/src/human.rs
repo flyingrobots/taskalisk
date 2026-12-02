@@ -211,7 +211,7 @@ fn budget_plan(line: &Value) -> String {
 }
 
 fn comparison(line: &Value) -> String {
-    let summary = format!(
+    let mut summary = format!(
         "Compare {} ({}) to {} ({})\nBundle SHA-256 {}\nNewly ready: {}\nNewly blocked: {}\nRank changes: {}\nResource conflict changes: {}\nFinding consequence changes: {}",
         hs(&line["before"]),
         hs(&line["before_outcome"]),
@@ -224,11 +224,15 @@ fn comparison(line: &Value) -> String {
         line["resource_conflict_changes"],
         line["finding_consequence_changes"],
     );
-    if let Some(changes) = line.get("closed_prerequisite_changes") {
-        format!("{summary}\nClosed prerequisite changes: {changes}")
-    } else {
-        summary
+    for (field, label) in [
+        ("closed_prerequisite_changes", "Closed prerequisite changes"),
+        ("hold_conflict_changes", "Hold conflict changes"),
+    ] {
+        if let Some(changes) = line.get(field) {
+            let _ = write!(summary, "\n{label}: {}", hs(changes));
+        }
     }
+    summary
 }
 
 fn explanation(line: &Value) -> String {
@@ -333,6 +337,23 @@ mod tests {
         assert_eq!(
             render(&line).as_deref(),
             Some("   1     10  o/r#1                            open         a\\u000ab\\u202ec")
+        );
+    }
+
+    #[test]
+    fn hold_comparison_escapes_directional_controls_in_keys() {
+        let line = json!({
+            "event": "plan_comparison",
+            "hold_conflict_changes": {
+                "removed": [{"first_key": "docs/\u{2068}rtl\u{2069}/"}],
+            },
+        });
+        let prose = render(&line).unwrap_or_default();
+        assert!(
+            prose.contains(
+                r#"Hold conflict changes: {"removed":[{"first_key":"docs/\u2068rtl\u2069/"}]}"#
+            ),
+            "prose printed unescaped hold keys: {prose:?}",
         );
     }
 

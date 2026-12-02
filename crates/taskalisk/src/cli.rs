@@ -1223,7 +1223,7 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
     let observations = forge.observations();
     if let Some(Observed::Value(pulls)) = &observations.home_open_pull_requests {
         run.step(
-            &format!("listed {} open pull request(s)", pulls.len()),
+            &format!("listed {} open pull request(s) in the home repository", pulls.len()),
             "a pull request marks a task in flight only from a same-repository branch by a trusted author (C4)",
             None,
         );

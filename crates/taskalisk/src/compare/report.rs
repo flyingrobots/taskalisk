@@ -4,11 +4,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use issue_dag_core::{
     Finding, Graph, IssueRef, Outcome, PlanningProfile, Severity, Skip, rank, rank_with_profile,
-    select,
+    select_with_profile, separated_hold_conflicts,
 };
 use serde_json::{Value, json};
 
-use super::{RESULT, RESULT_WITH_EDGES, Request, TOOL, VERSION};
+use super::{RESULT, RESULT_WITH_EDGES, RESULT_WITH_HOLDS, Request, TOOL, VERSION};
 use crate::parley;
 
 pub(super) fn comparison(
@@ -32,9 +32,13 @@ pub(super) fn comparison(
     let blocked = plans
         .as_ref()
         .map(|(before, after)| difference(&before.ready, &after.ready));
+    let scope = |profile| profile == PlanningProfile::RepositoryHoldsPreview;
+    let compare_holds = scope(request.before) || scope(request.after);
     let compare_edges =
         [request.before, request.after].contains(&PlanningProfile::CompletedPrerequisitesPreview);
-    let schema = if compare_edges {
+    let schema = if compare_holds {
+        RESULT_WITH_HOLDS
+    } else if compare_edges {
         RESULT_WITH_EDGES
     } else {
         RESULT
@@ -54,6 +58,22 @@ pub(super) fn comparison(
         "resource_conflict_changes": plans.as_ref().map(|(before, after)| changes(&before.conflicts, &after.conflicts)),
         "finding_consequence_changes": finding_changes(before_findings, after_findings),
     });
+    if compare_holds {
+        result["hold_conflict_changes"] =
+            json!(before_graph.zip(after_graph).map(|(before, after)| {
+                let removed = if !scope(request.before) && scope(request.after) {
+                    hold_conflicts(before)
+                } else {
+                    Vec::new()
+                };
+                let added = if scope(request.before) && !scope(request.after) {
+                    hold_conflicts(after)
+                } else {
+                    Vec::new()
+                };
+                json!({"removed": removed, "added": added})
+            }));
+    }
     if compare_edges {
         result["closed_prerequisite_changes"] = json!(before_graph.zip(after_graph).map(|(before, after)| {
             let edge = |edge: &issue_dag_core::Edge| json!({
@@ -67,6 +87,20 @@ pub(super) fn comparison(
         }));
     }
     result
+}
+
+fn hold_conflicts(graph: &Graph) -> Vec<Value> {
+    separated_hold_conflicts(graph)
+        .iter()
+        .map(|conflict| {
+            json!({
+                "first": conflict.first.to_string(),
+                "first_key": conflict.first_key,
+                "second": conflict.second.to_string(),
+                "second_key": conflict.second_key,
+            })
+        })
+        .collect()
 }
 
 const fn evaluated(outcome: &Outcome) -> (Option<&Graph>, Option<&BTreeSet<Finding>>) {
@@ -108,7 +142,7 @@ impl Snapshot {
         } else {
             &ranking
         };
-        let conflicts = select(graph, batch_ranking, capacities)
+        let conflicts = select_with_profile(graph, batch_ranking, capacities, profile)
             .skipped
             .into_iter()
             .map(|(issue, skip)| {
