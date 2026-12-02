@@ -800,7 +800,7 @@ fn human_output_of_a_repository_not_found_says_a_private_one_looks_the_same() {
 /// `taskalisk --help` names no command, so it lists every command the
 /// binary has; `plan --help` lists `plan` alone (tests/cli.rs).
 #[test]
-fn help_with_no_command_lists_doctor_beside_plan() {
+fn help_with_no_command_lists_the_supported_commands() {
     let fixture = Fixture::new();
     let run = fixture.run("work", &["--help"]);
     assert_eq!(run.status(), 0, "{}", run.explain());
@@ -810,7 +810,12 @@ fn help_with_no_command_lists_doctor_beside_plan() {
         .filter(|l| l["event"] == "command")
         .filter_map(|l| l["name"].as_str())
         .collect();
-    assert_eq!(commands, ["plan", "doctor"], "{}", run.explain());
+    assert_eq!(
+        commands,
+        ["plan", "doctor", "compare-plans"],
+        "{}",
+        run.explain()
+    );
     let described: Vec<&str> = lines
         .iter()
         .filter(|l| l["event"] == "schema")
@@ -820,6 +825,7 @@ fn help_with_no_command_lists_doctor_beside_plan() {
         "taskalisk.plan",
         "taskalisk.doctor",
         "taskalisk.doctor.issue",
+        "taskalisk.plan_comparison",
     ] {
         assert_eq!(
             described.iter().filter(|d| **d == id).count(),

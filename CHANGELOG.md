@@ -12,6 +12,8 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- `taskalisk compare-plans` (flyingrobots/taskalisk#34) compares the dispatch frontier, ranking, resource conflicts and finding consequences for two profiles on one saved observation bundle.
+
 - **The skill ZIP packages both `taskalisk` and `taskalisk-execute`**
   (flyingrobots/taskalisk#153). Each folder carries its own license, notice,
   and checksums. Install the Rust CLI from the same source revision.

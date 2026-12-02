@@ -855,3 +855,254 @@ fn a_captured_cause_replays_as_the_live_run_reported_it() {
     }
     assert_eq!(replayed[0]["problem"], live[0]["problem"]);
 }
+
+#[test]
+fn compare_plans_names_the_task_newly_blocked_by_an_unconditional_hold() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let bundle = root().join(
+        "tests/fixtures/issue-dag/corpus/cases/graph/s2-pull-request-overrides-blocked/bundle.json",
+    );
+    let run = fixture.run(
+        "noread",
+        "compare",
+        &[
+            "compare-plans",
+            "--from-bundle",
+            bundle.to_str().expect("UTF-8"),
+            "--before",
+            "issue-dag-planning/2",
+            "--after",
+            "taskalisk/unconditional-hold-preview/1",
+        ],
+        &[],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let comparison = lines
+        .iter()
+        .find(|line| schema(line) == "taskalisk.plan_comparison")
+        .expect("one comparison");
+    assert_eq!(comparison["before"], "issue-dag-planning/2");
+    assert_eq!(
+        comparison["after"],
+        "taskalisk/unconditional-hold-preview/1"
+    );
+    assert_eq!(comparison["newly_blocked"], json!(["o/r#1"]));
+    assert_eq!(comparison["newly_ready"], json!([]));
+    assert_eq!(
+        comparison["rank_changes"],
+        json!([{
+            "issue": "o/r#1",
+            "before": {"rank": 1, "score": 1010},
+            "after": {"rank": 1, "score": 10}
+        }])
+    );
+    assert_eq!(comparison["resource_conflict_changes"], json!([]));
+    assert_eq!(comparison["finding_consequence_changes"], json!([]));
+    assert!(comparison["bundle_sha256"].is_string());
+    assert_eq!(comparison["evaluator"]["name"], "taskalisk");
+    assert_eq!(fixture.reads(), "", "a comparison read gh or git");
+    validate(&lines);
+}
+
+#[test]
+fn compare_plans_reports_a_resource_skip_removed_by_the_hold() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let original = root().join(
+        "tests/fixtures/issue-dag/corpus/cases/graph/s2-pull-request-overrides-blocked/bundle.json",
+    );
+    let mut bundle: Value =
+        serde_json::from_str(&fs::read_to_string(original).expect("original bundle"))
+            .expect("JSON");
+    let issues = &mut bundle["observations"]["issues"];
+    let body = &mut issues["o/r#1"]["value"]["body"]["value"]["text"];
+    *body = json!(
+        body.as_str()
+            .expect("body")
+            .replace(".status: blocked", ".status: blocked\n.holds: [shared]")
+    );
+    let mut competitor = issues["o/r#1"].clone();
+    competitor["value"]["address"] = json!("o/r#2");
+    let body = &mut competitor["value"]["body"]["value"]["text"];
+    *body = json!(
+        body.as_str()
+            .expect("body")
+            .replace("o/r#1", "o/r#2")
+            .replace(".status: blocked\n", "")
+    );
+    issues["o/r#2"] = competitor;
+    bundle["observations"]["home_open_issues"]["value"] = json!(["o/r#1", "o/r#2"]);
+    let path = fixture.dir.join("shared-resource.json");
+    fs::write(&path, bundle.to_string()).expect("write a comparison bundle");
+    let run = fixture.run(
+        "noread",
+        "compare",
+        &[
+            "compare-plans",
+            "--from-bundle",
+            path.to_str().expect("UTF-8"),
+            "--before",
+            "issue-dag-planning/2",
+            "--after",
+            "taskalisk/unconditional-hold-preview/1",
+        ],
+        &[],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let comparison = lines
+        .iter()
+        .find(|line| schema(line) == "taskalisk.plan_comparison")
+        .expect("one comparison");
+    assert_eq!(
+        comparison["rank_changes"],
+        json!([{
+            "issue": "o/r#1",
+            "before": {"rank": 1, "score": 1010},
+            "after": {"rank": 1, "score": 10}
+        }])
+    );
+    assert_eq!(
+        comparison["resource_conflict_changes"],
+        json!([{
+            "issue": "o/r#2",
+            "before": {"reason": "holds conflict", "semaphores": null},
+            "after": null
+        }])
+    );
+    assert_eq!(fixture.reads(), "");
+    validate(&lines);
+}
+
+#[test]
+fn compare_plans_reports_the_missing_observation_path() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let mut bundle = captured_bundle(&fixture);
+    bundle["observations"]
+        .as_object_mut()
+        .expect("observations")
+        .remove("home_open_pull_requests")
+        .expect("PRs were observed");
+    let path = fixture.dir.join("missing-pr-list.json");
+    fs::write(&path, bundle.to_string()).expect("write a comparison bundle");
+    let run = fixture.run(
+        "noread",
+        "compare",
+        &[
+            "compare-plans",
+            "--from-bundle",
+            path.to_str().expect("UTF-8"),
+            "--before",
+            "issue-dag-planning/2",
+            "--after",
+            "taskalisk/unconditional-hold-preview/1",
+        ],
+        &[],
+    );
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    let errors = run.errors();
+    assert_eq!(errors[0]["code"], "bundle.incomplete");
+    assert_eq!(
+        errors[0]["detail"]["missing"],
+        json!(["home_open_pull_requests"])
+    );
+    assert!(
+        run.stdout()
+            .iter()
+            .all(|line| schema(line) != "taskalisk.plan_comparison")
+    );
+}
+
+#[test]
+fn compare_plans_preserves_its_input_when_pruning_receipts() {
+    compare_with_receipt_pruning(InputPath::DirectSymlink);
+}
+
+#[test]
+fn compare_plans_preserves_an_intermediate_input_symlink() {
+    compare_with_receipt_pruning(InputPath::IntermediateSymlink);
+}
+
+#[test]
+fn compare_plans_preserves_case_aliases_on_case_insensitive_storage() {
+    compare_with_receipt_pruning(InputPath::CaseAlias);
+}
+
+#[derive(Clone, Copy)]
+enum InputPath {
+    DirectSymlink,
+    IntermediateSymlink,
+    CaseAlias,
+}
+
+fn compare_with_receipt_pruning(input: InputPath) {
+    let fixture = Fixture::new(PLAN_STATE);
+    let captured = fixture.live("compare", &["--capture-bundle"]);
+    assert_eq!(captured.status(), 0, "{}", captured.explain());
+    let bundle = captured.captured("bundle");
+    let bytes = fs::read(&bundle).expect("the captured bundle");
+    let receipts = captured.receipts();
+    for i in 0..49 {
+        let receipt = receipts.join(format!("ZZ{i:02}.jsonl"));
+        fs::write(
+            receipt,
+            "{\"event\":\"receipt.head\",\"tool\":\"taskalisk\"}\n{\"event\":\"end\"}\n",
+        )
+        .expect("a newer completed receipt");
+    }
+    let alias = match input {
+        InputPath::DirectSymlink | InputPath::IntermediateSymlink => {
+            let alias = fixture.dir.join("oldest-bundle.json");
+            let named_target = if matches!(input, InputPath::IntermediateSymlink) {
+                let external = fixture.dir.join("external.json");
+                fs::write(&external, &bytes).expect("a bundle outside the receipt directory");
+                let inner = bundle.with_file_name("inner-symlink.json");
+                std::os::unix::fs::symlink(external, &inner).expect("an intermediate sidecar link");
+                inner
+            } else {
+                bundle.clone()
+            };
+            std::os::unix::fs::symlink(named_target, &alias).expect("a symlink to the input");
+            alias
+        }
+        InputPath::CaseAlias => {
+            let suffix = bundle
+                .strip_prefix(&receipts)
+                .expect("bundle under receipts");
+            let alias = fixture
+                .dir
+                .join("compare/.PARLEY/RECEIPTS")
+                .join(suffix.to_str().expect("UTF-8").to_ascii_lowercase());
+            if !alias.try_exists().expect("the alias can be checked") {
+                // A case-sensitive volume has no alias to test.
+                return;
+            }
+            assert_eq!(
+                fs::read(&alias).expect("the input alias is readable"),
+                bytes
+            );
+            alias
+        }
+    };
+    let run = fixture.run(
+        "noread",
+        "compare",
+        &[
+            "compare-plans",
+            "--from-bundle",
+            alias.to_str().expect("UTF-8"),
+            "--before",
+            "issue-dag-planning/2",
+            "--after",
+            "taskalisk/unconditional-hold-preview/1",
+        ],
+        &[],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert_eq!(fs::read(alias).expect("the named path survives"), bytes);
+    assert_eq!(fs::read(bundle).expect("the input receipt survives"), bytes);
+    assert!(
+        !receipts.join("ZZ00.jsonl").exists(),
+        "retention still prunes an older receipt"
+    );
+}

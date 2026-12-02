@@ -197,7 +197,12 @@ pub fn main(
         human: arguments.human.then_some(prose as parley::Human),
         retention: RETENTION,
     };
-    let mut run = match Run::start(start, stdout, stderr) {
+    let mut run = match Run::start_with_input(
+        start,
+        stdout,
+        stderr,
+        file.as_deref().filter(|_| !arguments.help),
+    ) {
         Ok(run) => run,
         Err(failure) => {
             return parley::startup_failed(TOOL, VERSION, &failure, human_asked, secrets, stderr);

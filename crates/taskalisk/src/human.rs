@@ -37,6 +37,7 @@ fn texts(values: &Value) -> Vec<String> {
 pub fn render(line: &Value) -> Option<String> {
     match line["event"].as_str()? {
         "plan" => Some(plan(line)),
+        "plan_comparison" => Some(comparison(line)),
         "frontier_node" => Some(format!(
             "{:>4} {:>6}  {:<32} {:<12} {}",
             line["rank"].to_string(),
@@ -128,6 +129,22 @@ pub fn render(line: &Value) -> Option<String> {
         )),
         _ => None,
     }
+}
+
+fn comparison(line: &Value) -> String {
+    format!(
+        "Compare {} ({}) to {} ({})\nBundle SHA-256 {}\nNewly ready: {}\nNewly blocked: {}\nRank changes: {}\nResource conflict changes: {}\nFinding consequence changes: {}",
+        hs(&line["before"]),
+        hs(&line["before_outcome"]),
+        hs(&line["after"]),
+        hs(&line["after_outcome"]),
+        hs(&line["bundle_sha256"]),
+        line["newly_ready"],
+        line["newly_blocked"],
+        line["rank_changes"],
+        line["resource_conflict_changes"],
+        line["finding_consequence_changes"],
+    )
 }
 
 fn plan(line: &Value) -> String {

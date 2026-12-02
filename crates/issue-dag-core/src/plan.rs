@@ -282,6 +282,35 @@ pub enum Outcome {
     },
 }
 
+/// Planning rules available to the evaluator. Live planning uses [`Self::V2`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlanningProfile {
+    /// The published issue-dag planning profile.
+    #[default]
+    V2,
+    /// The published rules with explicit blocked status taking precedence over PR status.
+    UnconditionalHoldPreview,
+}
+
+impl PlanningProfile {
+    /// The exact identity written by a comparison.
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::V2 => "issue-dag-planning/2",
+            Self::UnconditionalHoldPreview => "taskalisk/unconditional-hold-preview/1",
+        }
+    }
+
+    /// Resolves a supported exact identity.
+    #[must_use]
+    pub fn named(id: &str) -> Option<Self> {
+        [Self::V2, Self::UnconditionalHoldPreview]
+            .into_iter()
+            .find(|profile| profile.id() == id)
+    }
+}
+
 /// Plans over the observations a forge answers with.
 ///
 /// # Errors
@@ -289,6 +318,18 @@ pub enum Outcome {
 /// [`Missing`] when the run reads an observation that was not recorded
 /// (bundle rule OB5): the evidence is unusable and no outcome is given.
 pub fn plan<F: Forge + ?Sized>(parameters: &Parameters, forge: &F) -> Result<Outcome, Missing> {
+    plan_with_profile(parameters, forge, PlanningProfile::V2)
+}
+
+/// Plans over the same observations under a selected profile.
+///
+/// # Errors
+/// Returns [`Missing`] when a required observation was not recorded.
+pub fn plan_with_profile<F: Forge + ?Sized>(
+    parameters: &Parameters,
+    forge: &F,
+    profile: PlanningProfile,
+) -> Result<Outcome, Missing> {
     if parameters.trust.policy != TRUST_POLICY {
         return Ok(Outcome::Rejected(Rejection::UnknownPolicy(
             parameters.trust.policy.clone(),
@@ -306,7 +347,7 @@ pub fn plan<F: Forge + ?Sized>(parameters: &Parameters, forge: &F) -> Result<Out
         }
         roots.push(root);
     }
-    match Run::new(parameters, forge).execute(roots) {
+    match Run::new(parameters, forge).execute(roots, profile) {
         Ok(outcome) => Ok(outcome),
         Err(Undecided::Unavailable(unavailable)) => Ok(Outcome::Incomplete {
             unavailable,
@@ -504,7 +545,11 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
     /// stop the others (D1, D2, I4), so neither the order of the roots nor
     /// that of discovery changes the result, and a missing slot is never
     /// hidden by an unavailable one (OB5).
-    fn execute(mut self, roots: Vec<IssueRef>) -> Result<Outcome, Undecided> {
+    fn execute(
+        mut self,
+        roots: Vec<IssueRef>,
+        profile: PlanningProfile,
+    ) -> Result<Outcome, Undecided> {
         let has_roots = !roots.is_empty();
         let mut gaps = Gaps::default();
         // D1: the seeds.
@@ -519,7 +564,7 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
         gaps.check()?;
         let mut assembly = Assembly::new(&closure, untrusted_pull_requests);
         assembly.prerequisites();
-        assembly.statuses(&linked, &self.parameters.home)?;
+        assembly.statuses(&linked, &self.parameters.home, profile)?;
         Ok(assembly.outcome())
     }
 
@@ -864,7 +909,12 @@ impl<'c> Assembly<'c> {
     /// only here: an unavailable one makes the run incomplete (I5).
     /// Every draft flag S2 reaches is read: of those unavailable, the least
     /// reason is reported, whatever the order of the nodes (OB16).
-    fn statuses(&mut self, linked: &Linked, home: &Repo) -> Result<(), Undecided> {
+    fn statuses(
+        &mut self,
+        linked: &Linked,
+        home: &Repo,
+        profile: PlanningProfile,
+    ) -> Result<(), Undecided> {
         let mut gaps = Gaps::default();
         for (id, node) in &mut self.graph.nodes {
             if node.complete {
@@ -883,20 +933,27 @@ impl<'c> Assembly<'c> {
             }
             let drafts: Vec<bool> = pulls.iter().map(|p| p.draft).collect();
             node.pull_requests = pulls;
-            node.status = Some(if drafts.iter().any(|draft| !draft) {
-                NodeStatus::InReview
-            } else if !drafts.is_empty() {
-                NodeStatus::Wip
-            } else if node.opaque {
-                NodeStatus::Blocked
-            } else {
-                match self.readings.get(id).and_then(|r| r.status) {
-                    Some(Status::Active) => NodeStatus::InProgress,
-                    Some(Status::Parked) => NodeStatus::Parked,
-                    Some(Status::Blocked) => NodeStatus::Blocked,
-                    None => NodeStatus::Open,
-                }
-            });
+            let declared = self.readings.get(id).and_then(|r| r.status);
+            node.status = Some(
+                if profile == PlanningProfile::UnconditionalHoldPreview
+                    && declared == Some(Status::Blocked)
+                {
+                    NodeStatus::Blocked
+                } else if drafts.iter().any(|draft| !draft) {
+                    NodeStatus::InReview
+                } else if !drafts.is_empty() {
+                    NodeStatus::Wip
+                } else if node.opaque {
+                    NodeStatus::Blocked
+                } else {
+                    match declared {
+                        Some(Status::Active) => NodeStatus::InProgress,
+                        Some(Status::Parked) => NodeStatus::Parked,
+                        Some(Status::Blocked) => NodeStatus::Blocked,
+                        None => NodeStatus::Open,
+                    }
+                },
+            );
         }
         gaps.check()
     }

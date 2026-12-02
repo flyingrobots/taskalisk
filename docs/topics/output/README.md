@@ -14,6 +14,7 @@ tests are indexed in the [test plan](test-plan.md).
 | `plan` | GitHub issues, edit history, pull requests, permissions, CODEOWNERS and local branches, or a saved bundle or evaluation record | a bundle and record when capture is requested |
 | `edit` | the live inputs to `plan` | one child issue's `.blocked_by` |
 | `doctor --bundle FILE` | a saved observation bundle | nothing |
+| `compare-plans --from-bundle FILE --before PROFILE --after PROFILE` | one saved observation bundle | nothing |
 
 Name the command before its flags. The legacy `--from-github`, `--add-edge`
 and `--remove-edge` forms still select a command. Use a command's `--help`
@@ -40,6 +41,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.edge_edit` | 1.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
 | `taskalisk.doctor.issue` | 1.0.0 | `doctor.issue` | Rust `doctor` subject, with its findings |
+| `taskalisk.plan_comparison` | 1.0.0 | `plan_comparison` | comparison of two profiles on one bundle |
 
 Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning` lines on stderr;
 discovery is `parley.command` and `parley.schema`; a usage error is `parley.startup.failed`.
@@ -55,6 +57,14 @@ and `batch` list the ids in rank order, and its `ok` says whether they can be tr
 that wants only that reads two lines and stops. The frontier nodes come next because the next
 question is "why this order", which their `score` answers. The batch follows the frontier it is
 drawn from. Everything after it is detail for audit and rendering, which most callers skip.
+
+### A planning profile comparison
+
+Use `taskalisk compare-plans --from-bundle FILE --before issue-dag-planning/2 --after taskalisk/unconditional-hold-preview/1` to evaluate the same captured observations with both named profiles. This command identifies the input by SHA-256 and records the evaluator version, the profile names and whether each plan compiled. It reads neither GitHub nor git.
+
+The preview gives `.status: blocked` precedence over linked PR status. The normal `plan` and replay commands continue to use the published profile. The preview isolates this change for comparison and does not select the future planning profile.
+
+`newly_ready` and `newly_blocked` show changes in eligibility for dispatch. A task with all its prerequisites complete can still be held from dispatch. `rank_changes` shows positions and scores before and after. `resource_conflict_changes` compares skips caused by holds or full semaphores. These four fields are null if either plan is invalid. `finding_consequence_changes` compares which findings cause rejection or remain advisory. A successful comparison is finite evidence about the supplied bundle. A comparison of two evaluable outcomes exits 0, including outcomes with invalid graphs. An unreadable bundle or a required missing observation reports a Parley error and exits 2.
 
 ### The plan line
 
@@ -218,7 +228,7 @@ replaces the script at the cutover (#32); `v` is the crate's version, so a recei
 ran. The envelope is a port of the vendored writer's, not a call to it, and keeps its rules:
 the bootstrap line, one sequence across the streams and the receipt, the receipt under
 `.parley/receipts/` of the working directory, `inv` over the declared input `github:issues`, the
-`gh` token variables redacted, sidecars past 65,536 bytes, retention of 50 receipts, `--human`.
+`gh` token variables redacted, sidecars past 65,536 bytes, retention of 50 receipts, `--human`. A command’s own retention pass preserves receipts needed to resolve its explicitly selected input, including symlink targets. It prunes other eligible receipts. If it cannot resolve the input path, it defers pruning.
 Every line is written with its keys in sorted order, the envelope's included.
 
 The CLI integration tests cover these behaviors:

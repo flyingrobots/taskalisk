@@ -27,6 +27,8 @@ use serde_json::{Map, Value, json};
 
 use crate::sha256;
 
+mod input_path;
+
 /// The text a declared secret's value is replaced with.
 pub const REDACTED: &str = "[redacted]";
 /// A receipt line longer than this many bytes is stored beside the receipt.
@@ -302,6 +304,16 @@ impl<'w> Run<'w> {
         stdout: &'w mut dyn Write,
         stderr: &'w mut dyn Write,
     ) -> Result<Self, StartupFailure> {
+        Self::start_with_input(start, stdout, stderr, None)
+    }
+
+    /// Starts a run without pruning the receipt that contains its input.
+    pub(crate) fn start_with_input(
+        start: Start<'_>,
+        stdout: &'w mut dyn Write,
+        stderr: &'w mut dyn Write,
+        input: Option<&Path>,
+    ) -> Result<Self, StartupFailure> {
         let parley = start.cwd.join(".parley");
         let receipt_dir = parley.join("receipts");
         let unwritable = |error: &std::io::Error| StartupFailure {
@@ -385,7 +397,7 @@ impl<'w> Run<'w> {
             &start.secret_names,
             &resolved_found,
         );
-        run.retain(start.tool, start.retention);
+        run.retain(start.tool, start.retention, input);
         Ok(run)
     }
 
@@ -821,7 +833,7 @@ impl<'w> Run<'w> {
 
     /// Past `count` receipts of this tool, deletes the oldest completed ones
     /// with their sidecars; other tools' receipts are never touched.
-    fn retain(&mut self, tool: &str, count: usize) {
+    fn retain(&mut self, tool: &str, count: usize, input: Option<&Path>) {
         let Ok(entries) = fs::read_dir(&self.receipt_dir) else {
             return;
         };
@@ -843,7 +855,25 @@ impl<'w> Run<'w> {
         if total <= count {
             return;
         }
-        mine.retain(|(_, name)| *name != own);
+        let protected = match input {
+            None => input_path::Receipts::default(),
+            Some(path) => {
+                let Some(receipts) = input_path::receipts(path, &self.receipt_dir) else {
+                    self.step(
+                        "retention deferred",
+                        "this run could not determine which receipts its selected input path needs",
+                        None,
+                    );
+                    return;
+                };
+                receipts
+            }
+        };
+        mine.retain(|(_, name)| {
+            *name != own
+                && !protected.contains(&self.receipt_dir.join(name))
+                && !protected.contains(&self.receipt_dir.join(name.trim_end_matches(".jsonl")))
+        });
         mine.sort();
         let now = SystemTime::now();
         let mut deleted = Vec::new();
@@ -863,7 +893,7 @@ impl<'w> Run<'w> {
         }
         let decision = format!("retention: deleted {} receipt bundle(s)", deleted.len());
         let because = format!(
-            "{total} receipts of {tool} exceeded its retention count of {count}; the oldest completed bundles of this tool are deleted with their sidecars, and no other tool's receipts are counted or touched (spec section 5.1)"
+            "{total} receipts of {tool} exceeded its retention count of {count}; the oldest eligible bundles of this tool are deleted with their sidecars; the current input and other tools' receipts are kept (spec section 5.1)"
         );
         self.step(&decision, &because, Some(json!({"receipts": deleted})));
     }
