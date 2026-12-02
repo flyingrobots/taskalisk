@@ -11,7 +11,7 @@ mod evaluation;
 mod result;
 mod strict;
 
-pub use dump::{dump, dump_for_profile, dump_for_ranking};
+pub use dump::{dump, dump_for_ranking, envelope_for_profile};
 
 pub use evaluation::{
     EvaluationError, EvaluationRecord, Evaluator, Evaluators, RECORD_VERSION, Replay, evaluate,

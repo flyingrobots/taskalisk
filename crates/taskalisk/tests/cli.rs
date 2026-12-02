@@ -464,6 +464,24 @@ fn a_live_plan_links_remote_draft_and_ready_prs_with_repository_identity() {
             .map(|args| args[3].clone())
             .collect();
         assert_eq!(inventories, [HOME, "flyingrobots/echo"]);
+
+        if drafts.len() == 2 {
+            for (profile, expected) in [
+                ("issue-dag-planning/2", "open"),
+                ("taskalisk/cross-repository-pull-requests/1", "in-review"),
+            ] {
+                let explicit = fixture.plan(&["--profile", profile]);
+                assert_eq!(explicit.status(), 0, "{}", explicit.explain());
+                let lines = explicit.stdout();
+                let task = lines
+                    .iter()
+                    .find(|line| {
+                        line["event"] == "frontier_node" && line["id"] == "flyingrobots/echo#5"
+                    })
+                    .expect("the remote frontier task");
+                assert_eq!(task["status"], expected, "{}", explicit.explain());
+            }
+        }
     }
 }
 

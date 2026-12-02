@@ -385,7 +385,14 @@ fn value_flag(
     match flag {
         "--profile" => {
             parsed.profile = PlanningProfile::named(&value)
-                .filter(|profile| *profile != PlanningProfile::UnconditionalHoldPreview)
+                .filter(|profile| {
+                    matches!(
+                        profile,
+                        PlanningProfile::V2
+                            | PlanningProfile::WeightedCriticalPath
+                            | PlanningProfile::CrossRepositoryPullRequests
+                    )
+                })
                 .ok_or_else(|| usage(format!("unsupported plan profile {value}")))?;
         }
         "--repo" => parsed.repo = Some(value),

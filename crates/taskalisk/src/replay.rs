@@ -29,7 +29,7 @@ use std::io::Read as _;
 use std::path::Path;
 
 use issue_dag_bundle::{
-    Evaluator, Evaluators, Replay, dump_for_profile, evaluate, load_for_ranking,
+    Evaluator, Evaluators, Replay, envelope_for_profile, evaluate, load_for_ranking,
     replay as replay_record,
 };
 use issue_dag_core::{
@@ -111,7 +111,7 @@ pub fn capture(
         parameters: parameters.clone(),
         observations: observations.clone(),
     };
-    let mut value: Value = match serde_json::from_str(&dump_for_profile(&bundle, profile)) {
+    let mut value: Value = match envelope_for_profile(&bundle, profile) {
         Ok(value) => value,
         Err(e) => return failed(run, &e.to_string()),
     };
