@@ -827,6 +827,30 @@ fn edit_arguments_are_checked_before_the_run_starts() {
 }
 
 #[test]
+fn repeated_edge_flags_are_named_and_do_not_read_or_write_github() {
+    let fixture = Fixture::new(&chain());
+    for (flag, first, second) in [
+        ("--add-edge", "o/r#1->o/r#5", "o/r#2->o/r#5"),
+        ("--remove-edge", "o/r#1->o/r#2", "o/r#2->o/r#3"),
+    ] {
+        let inline = format!("{flag}={second}");
+        let run = fixture.run(&[flag, first, &inline]);
+        assert_eq!(run.status(), 3, "{}", run.describe());
+        assert_eq!(run.stdout(), Vec::<Value>::new());
+        assert_eq!(fixture.calls(), Vec::<Vec<String>>::new());
+        assert_eq!(fixture.state(), chain());
+        let errors = lines(&run.output.stderr);
+        assert_eq!(errors.len(), 1, "{}", run.describe());
+        assert_eq!(errors[0]["event"], "startup.failed");
+        assert_eq!(errors[0]["code"], "startup.arguments_invalid");
+        assert_eq!(
+            errors[0]["problem"],
+            format!("{flag} was given more than once; edit accepts exactly one edge")
+        );
+    }
+}
+
+#[test]
 fn edit_help_describes_the_edge_edit_result() {
     let fixture = Fixture::new(&chain());
     let run = fixture.run(&["--help"]);
