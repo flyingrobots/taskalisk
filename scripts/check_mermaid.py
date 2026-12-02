@@ -16,15 +16,18 @@ DEFAULT_FIXTURES = Path(__file__).resolve().parents[1] / "tests/fixtures/render/
 def renderer_error(renderer: str, fixture: Path, output: Path) -> str | None:
     if not fixture.read_bytes().strip():
         return "empty diagram"
-    result = subprocess.run(
-        [renderer, "-q", "-i", str(fixture), "-o", str(output)],
-        capture_output=True,
-        text=True,
-        errors="replace",
-        check=False,
-    )
-    if result.returncode:
-        return result.stderr.strip() or f"mmdc exited {result.returncode}"
+    with tempfile.TemporaryFile() as diagnostics:
+        result = subprocess.run(
+            [renderer, "-q", "-i", str(fixture.resolve()), "-o", str(output)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=diagnostics,
+            check=False,
+        )
+        if result.returncode:
+            diagnostics.seek(0)
+            detail = diagnostics.read(4096).decode("utf-8", errors="replace").strip()
+            return detail or f"mmdc exited {result.returncode}"
     if not output.is_file():
         return "mmdc produced no SVG"
     return None
@@ -59,7 +62,7 @@ def main() -> int:
             else:
                 print(f"Failed fixture {str(diagram.relative_to(fixtures))!r}", file=sys.stderr)
                 for line in problem.splitlines():
-                    print(f"  {line}", file=sys.stderr)
+                    print(f"  mmdc: {line}", file=sys.stderr)
 
     print(f"Parsed {passed} of {len(diagrams)} Mermaid fixtures.")
     return int(passed != len(diagrams))

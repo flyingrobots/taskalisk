@@ -112,12 +112,12 @@ jobs:
       - name: Install Mermaid CLI and parse the golden diagrams
         env:
           PUPPETEER_CACHE_DIR: ${{ runner.temp }}/mermaid-browser
-          PUPPETEER_CHROME_VERSION: '158.0.8127.88'
+          PUPPETEER_CHROME_HEADLESS_SHELL_VERSION: '158.0.8127.88'
         run: |
           toolchain="$RUNNER_TEMP/mermaid-toolchain"
           npm install --prefix "$toolchain" --ignore-scripts --no-audit --no-fund \
             @mermaid-js/mermaid-cli@12.2.0 mermaid@12.2.0 puppeteer@25.19.0
-          "$toolchain/node_modules/.bin/puppeteer" browsers install "chrome@$PUPPETEER_CHROME_VERSION"
+          "$toolchain/node_modules/.bin/puppeteer" browsers install "chrome-headless-shell@$PUPPETEER_CHROME_HEADLESS_SHELL_VERSION"
           # Ubuntu's Chrome AppArmor profile permits browser sandbox namespaces.
           aa-exec --profile=chrome python scripts/check_mermaid.py \
             --mmdc "$toolchain/node_modules/.bin/mmdc"

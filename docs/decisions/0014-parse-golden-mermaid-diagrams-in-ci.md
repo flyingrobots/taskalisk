@@ -8,8 +8,8 @@ A parser error can then name its original file. The SVG is temporary and
 serves only to verify that the CLI produced output.
 
 The [test workflow](../../.github/workflows/test.yml) pins the Mermaid CLI,
-the Mermaid grammar package and the Chrome for Testing build used by
-Puppeteer. GitHub's Ubuntu runner starts Chrome under its AppArmor profile,
+the Mermaid grammar package and the Chrome for Testing headless shell
+build used by Puppeteer. GitHub's Ubuntu runner starts Chrome under its AppArmor profile,
 following [Mermaid CLI's own CI](https://github.com/mermaid-js/mermaid-cli/blob/12.2.0/.github/workflows/test.yml).
 Check both the historical and Rust status fixtures so a toolchain update
 exercises the two diagram forms. Visual appearance and GitHub rendering
