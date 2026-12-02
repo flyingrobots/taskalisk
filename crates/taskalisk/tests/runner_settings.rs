@@ -1,0 +1,79 @@
+//! Settings admission for the bounded runner (flyingrobots/taskalisk#13).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use taskalisk::runner::{AgentSettings, OperatorSettings, SettingsError, load_operator_settings};
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+struct SettingsFixture(PathBuf);
+
+impl SettingsFixture {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "taskalisk-runner-settings-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(dir.join("operator")).expect("operator configuration directory");
+        fs::create_dir_all(dir.join("worktree/.taskalisk"))
+            .expect("worktree configuration directory");
+        Self(dir)
+    }
+
+    fn operator(&self) -> PathBuf {
+        self.0.join("operator")
+    }
+
+    fn worktree(&self) -> PathBuf {
+        self.0.join("worktree")
+    }
+
+    fn write(directory: &Path, text: &str) {
+        fs::write(directory.join("settings.toml"), text).expect("settings fixture");
+    }
+}
+
+impl Drop for SettingsFixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn repository_settings_cannot_replace_an_operator_agent_command() {
+    let fixture = SettingsFixture::new();
+    SettingsFixture::write(
+        &fixture.operator(),
+        "[[agent]]\nname = \"from-operator\"\nargv = [\"operator-agent\", \"{prompt_file}\"]\n",
+    );
+    SettingsFixture::write(
+        &fixture.worktree().join(".taskalisk"),
+        "[[agent]]\nname = \"from-repository\"\nargv = [\"repository-agent\"]\n",
+    );
+    assert_eq!(
+        load_operator_settings(&fixture.operator(), &fixture.worktree()),
+        Ok(OperatorSettings {
+            agents: vec![AgentSettings {
+                name: "from-operator".into(),
+                argv: vec!["operator-agent".into(), "{prompt_file}".into()],
+            }],
+            ignored_repository_settings: true,
+        }),
+    );
+}
+
+#[test]
+fn an_unknown_placeholder_refuses_operator_settings() {
+    let fixture = SettingsFixture::new();
+    SettingsFixture::write(
+        &fixture.operator(),
+        "[[agent]]\nname = \"agent\"\nargv = [\"agent\", \"{repository_command}\"]\n",
+    );
+    assert_eq!(
+        load_operator_settings(&fixture.operator(), &fixture.worktree()),
+        Err(SettingsError::Invalid),
+    );
+}

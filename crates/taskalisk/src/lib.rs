@@ -20,5 +20,6 @@ mod not_found;
 pub mod parley;
 pub mod render;
 mod replay;
+pub mod runner;
 mod sha256;
 pub mod views;
