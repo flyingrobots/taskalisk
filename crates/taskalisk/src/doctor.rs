@@ -741,9 +741,17 @@ mod tests {
         assert!(parsed.strict && !parsed.human);
         assert!(parse(&strings(&["--bundle=b.json", "--json"])).is_ok());
         assert!(parse(&strings(&["--help"])).is_ok_and(|p| p.help));
+        let live = parse(&[]).expect("the default is live");
+        assert!(live.bundle.is_none() && live.repo.is_none() && live.roots.is_empty());
+        let scoped = parse(&strings(&["--repo=O/R", "--root", "O/R#1", "--root=o/r#2"]))
+            .expect("live options");
+        assert_eq!(
+            scoped.repo.map(|repo| repo.to_string()).as_deref(),
+            Some("o/r")
+        );
+        assert_eq!(scoped.roots, ["o/r#1", "o/r#2"]);
         for bad in [
-            &[][..],
-            &["--bundle"],
+            &["--bundle"][..],
             &["--bundle", "--strict"],
             &["--bundle", "a", "--bundle", "b"],
             &["--bundle", "a", "--json", "--human"],
