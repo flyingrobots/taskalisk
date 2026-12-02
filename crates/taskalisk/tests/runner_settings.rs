@@ -105,6 +105,10 @@ fn an_operator_file_linked_to_a_worktree_file_is_refused() {
 }
 
 #[test]
+#[allow(
+    clippy::literal_string_with_formatting_args,
+    reason = "the test checks literal runner placeholders and deliberately uses no format macro"
+)]
 fn placeholders_preserve_literal_arguments_and_expand_only_the_template() {
     let agent = AgentSettings {
         name: "fixture".into(),

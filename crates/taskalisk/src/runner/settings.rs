@@ -1,7 +1,7 @@
 //! Configuration read from the operator's directory.
 
 use std::collections::BTreeSet;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::Read;
 use std::num::{NonZeroU64, NonZeroUsize};
@@ -13,7 +13,6 @@ use serde::Deserialize;
 
 const FILE: &str = "settings.toml";
 const SETTINGS_SIZE_LIMIT: u64 = 1024 * 1024;
-const PLACEHOLDERS: [&str; 4] = ["prompt", "prompt_file", "workdir", "issue"];
 
 /// One coding-agent command in preference order.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -33,12 +32,28 @@ impl AgentSettings {
     /// Returns an error if an argument template or value is invalid.
     pub fn render_argv(
         &self,
-        _prompt: &str,
-        _prompt_file: &Path,
-        _worktree: &Path,
-        _issue: &IssueRef,
+        prompt: &str,
+        prompt_file: &Path,
+        worktree: &Path,
+        issue: &IssueRef,
     ) -> Result<Vec<OsString>, SettingsError> {
-        Err(SettingsError::Invalid)
+        let (executable, arguments) = self.argv.split_first().ok_or(SettingsError::Invalid)?;
+        if !valid_executable(executable) {
+            return Err(SettingsError::Invalid);
+        }
+        let issue = issue.to_string();
+        let value = |placeholder| match placeholder {
+            Placeholder::Prompt => OsStr::new(prompt),
+            Placeholder::PromptFile => prompt_file.as_os_str(),
+            Placeholder::Worktree => worktree.as_os_str(),
+            Placeholder::Issue => OsStr::new(&issue),
+        };
+        let mut argv = Vec::with_capacity(self.argv.len());
+        argv.push(OsString::from(executable));
+        for argument in arguments {
+            argv.push(expand_argument(argument, value)?);
+        }
+        Ok(argv)
     }
 }
 
@@ -79,15 +94,12 @@ struct AgentEntry {
 
 impl AgentEntry {
     fn validate(self) -> Result<AgentSettings, SettingsError> {
-        let invalid_executable = self
-            .argv
-            .first()
-            .is_none_or(|name| name.trim().is_empty() || name.contains(['{', '}', '\0']));
-        if self.name.trim().is_empty()
-            || invalid_executable
-            || !self.argv.iter().skip(1).all(|arg| placeholders_valid(arg))
-        {
+        let (executable, arguments) = self.argv.split_first().ok_or(SettingsError::Invalid)?;
+        if self.name.trim().is_empty() || !valid_executable(executable) {
             return Err(SettingsError::Invalid);
+        }
+        for argument in arguments {
+            expand_argument(argument, |_| OsStr::new(""))?;
         }
         let seconds = self
             .timeout_minutes
@@ -102,23 +114,44 @@ impl AgentEntry {
     }
 }
 
-fn placeholders_valid(mut arg: &str) -> bool {
-    if arg.contains('\0') {
-        return false;
-    }
-    while let Some(index) = arg.find(['{', '}']) {
-        let Some(tail) = arg.get(index..).and_then(|text| text.strip_prefix('{')) else {
-            return false;
+fn valid_executable(name: &str) -> bool {
+    !name.trim().is_empty() && !name.contains(['{', '}', '\0'])
+}
+
+enum Placeholder {
+    Prompt,
+    PromptFile,
+    Worktree,
+    Issue,
+}
+
+fn expand_argument<'a>(
+    mut template: &str,
+    value: impl Fn(Placeholder) -> &'a OsStr,
+) -> Result<OsString, SettingsError> {
+    let mut argument = OsString::new();
+    while let Some(index) = template.find(['{', '}']) {
+        let (literal, tail) = template.split_at(index);
+        let (name, rest) = tail
+            .strip_prefix('{')
+            .and_then(|tail| tail.split_once('}'))
+            .ok_or(SettingsError::Invalid)?;
+        let placeholder = match name {
+            "prompt" => Placeholder::Prompt,
+            "prompt_file" => Placeholder::PromptFile,
+            "workdir" => Placeholder::Worktree,
+            "issue" => Placeholder::Issue,
+            _ => return Err(SettingsError::Invalid),
         };
-        let Some((name, rest)) = tail.split_once('}') else {
-            return false;
-        };
-        if !PLACEHOLDERS.contains(&name) {
-            return false;
-        }
-        arg = rest;
+        argument.push(literal);
+        argument.push(value(placeholder));
+        template = rest;
     }
-    true
+    argument.push(template);
+    if argument.as_encoded_bytes().contains(&0) {
+        return Err(SettingsError::Invalid);
+    }
+    Ok(argument)
 }
 
 /// Reject different filesystem spellings of the same worktree. In particular,
