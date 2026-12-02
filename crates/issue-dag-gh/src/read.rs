@@ -222,7 +222,8 @@ fn pull_request(
     let number = item
         .get("number")
         .and_then(Value::as_u64)
-        .ok_or_else(|| GhError::invalid(source, "a pull request has no integer number"))?;
+        .filter(|number| *number > 0)
+        .ok_or_else(|| GhError::invalid(source, "a pull request has no positive integer number"))?;
     let draft = match item.get("isDraft") {
         Some(Value::Bool(draft)) => Observed::Value(*draft),
         // A draft flag that is not a boolean is unavailable (profile rule I5).

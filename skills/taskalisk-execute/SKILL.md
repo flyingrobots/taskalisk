@@ -102,9 +102,8 @@ Stop and report to the coordinator, changing nothing further, when:
 
 ## Coordinator rules
 
-- Pull request status is derived only for the home repository, so a
-  cross-repository frontier shows claimed tasks as unclaimed. The ledger is what
-  prevents duplicate dispatch.
+- Treat detected PRs as evidence of in-flight work. Keep using the ledger to
+  prevent duplicate dispatch, including across repositories.
 - Recompile the DAG after every merge to refresh the frontier, and never choose
   the next task from a stale compile. Propose closing the merged issue under
   *Propose, then apply*.

@@ -994,14 +994,17 @@ impl<'c> Assembly<'c> {
                 continue;
             }
             let mut pulls = Vec::new();
+            let is_task = self
+                .readings
+                .get(id)
+                .is_some_and(|r| r.kind == Some(Kind::Task));
             let in_pr_scope = Repo::of(id) == *home
-                || (profile == PlanningProfile::CrossRepositoryPullRequests
-                    && self
-                        .readings
-                        .get(id)
-                        .is_some_and(|r| r.kind == Some(Kind::Task)));
+                || (profile == PlanningProfile::CrossRepositoryPullRequests && is_task);
             if in_pr_scope && !node.untrusted {
                 for (repository, number, slot) in linked.get(id).into_iter().flatten() {
+                    if repository != home && !is_task {
+                        continue;
+                    }
                     if let Some(draft) = gaps.note(value(slot.clone())) {
                         pulls.push(LinkedPullRequest {
                             repository: repository.clone(),
