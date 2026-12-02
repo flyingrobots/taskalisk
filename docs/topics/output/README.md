@@ -28,7 +28,9 @@ Their released schema files remain available for readers of old receipts.
 Run `taskalisk plan --profile taskalisk/weighted-critical-path/1` to rank
 open tasks using estimated hours in the `critical_path_depth` score term.
 The profile and its units apply to the whole run. The other score terms
-and dispatch batch selection use the existing rules.
+use the existing weights. The batch uses the published hop-based
+dispatch ranking, and `taskalisk.batch.members[].priority_score` reports
+that dispatch score. The `frontier_node` lines report weighted scores.
 
 The `plan` event identifies the opt-in `planning_profile`. Its `metrics`
 include `weighted_critical_path`, `weighted_critical_path_hours`, and
@@ -39,8 +41,7 @@ include `weighted_critical_path`, `weighted_critical_path_hours`, and
 with `plan --from-record` or `plan --from-bundle`. A published
 `issue-dag-observations/1` bundle continues to replay under
 `issue-dag-planning/2`. Use either envelope with `doctor --bundle` or
-`compare-plans`. To inspect the weighted plan schema, run
-`taskalisk plan --profile taskalisk/weighted-critical-path/1 --help`.
+`compare-plans`. `taskalisk plan --help` lists both plan schema versions.
 
 ## Messages
 
@@ -73,7 +74,7 @@ A plan's stdout is: the bootstrap line; `edge_edit` (an edit only); `plan`; ever
 `finding` and `rendering`; `end` last. Errors follow the results on stderr.
 
 The plan line is first because it is the smallest thing that answers "what next": its `frontier`
-and `batch` list the ids in rank order, and its `ok` says whether they can be trusted. A caller
+lists the frontier ids in planning rank order and `batch` lists them in dispatch rank order. Its `ok` says whether the results can be trusted. A caller
 that wants only that reads two lines and stops. The frontier nodes come next because the next
 question is "why this order", which their `score` answers. The batch follows the frontier it is
 drawn from. Everything after it is detail for audit and rendering, which most callers skip.
@@ -282,8 +283,10 @@ The CLI integration tests cover these behaviors:
   its evaluation record` names both files.
 - **Capture and replay** (flyingrobots/taskalisk#59). The Python has no equivalent.
   - `--capture-bundle` (off by default) writes, into the run's own directory beside its receipt,
-    `.parley/receipts/<run>/bundle.json`, the `issue-dag-observations/1` bundle of every slot the
-    `gh` adapter read, and `.parley/receipts/<run>/evaluation.json`, the run's
+    `.parley/receipts/<run>/bundle.json`, an observation bundle holding every slot the
+    `gh` adapter read. The default profile writes `issue-dag-observations/1`, and the
+    weighted profile writes `taskalisk-weighted-observations/1`. Capture also writes
+    `.parley/receipts/<run>/evaluation.json`, the run's
     `taskalisk-evaluation/1` record made by `issue-dag-bundle::evaluate`, which retains that
     bundle. They are where sidecars go: under `.parley/.gitignore` (`*`), created new
     (`O_EXCL`), and deleted with their receipt by retention. They hold every read issue's body
@@ -299,7 +302,7 @@ The CLI integration tests cover these behaviors:
     `evaluation.unavailable` or `evaluation.differs`, exit 2, with no plan. Either reads no `gh`
     and no `git`: the bundle answers through a recorded forge, `effects.network` is false, and
     the file is the declared input (role `observations`), so `inv` covers it. The flags a
-    bundle answers (`--repo`, `--root`, `--sem-capacity`, the trust flags, `--from-github`,
+    bundle answers (`--profile`, `--repo`, `--root`, `--sem-capacity`, the trust flags, `--from-github`,
     `--capture-bundle`) are refused with them, exit 3. A slot the bundle does not hold is
     `bundle.incomplete` (OB5), and one it records as unavailable `observation.unavailable` (or
     `issue.not_found` when it records a cause), exit 2: never read as empty. A file larger than

@@ -583,7 +583,7 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
         }
     };
     if arguments.writer.help {
-        help(&mut run, arguments.command, arguments.profile);
+        help(&mut run, arguments.command);
         if arguments.unnamed {
             crate::doctor::list(&mut run);
             crate::compare::describe(&mut run, false);
@@ -721,7 +721,7 @@ pub(crate) fn relative(path: &Path, base: &Path) -> String {
 
 /// `plan --help` or `edit --help`: the command and the schemas of its
 /// results and errors.
-fn help(run: &mut Run<'_>, command: &str, profile: PlanningProfile) {
+fn help(run: &mut Run<'_>, command: &str) {
     let mut described: Vec<(&str, &str)> = if command == "edit" {
         // `edit` refuses both view flags, so it writes no rendering.
         edit::DESCRIBED
@@ -733,9 +733,14 @@ fn help(run: &mut Run<'_>, command: &str, profile: PlanningProfile) {
     } else {
         DESCRIBED.to_vec()
     };
-    if command == "plan" && profile == PlanningProfile::WeightedCriticalPath {
-        described[0].1 =
-            include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.1.0.schema.json");
+    if command == "plan" {
+        described.insert(
+            1,
+            (
+                "taskalisk.plan",
+                include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.1.0.schema.json"),
+            ),
+        );
     }
     let emits: Vec<Value> = described
         .iter()

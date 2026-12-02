@@ -178,7 +178,13 @@ fn built(
                 dispatch_ranking.as_ref().unwrap_or(&ranking),
                 &parameters.capacities,
             );
-            Some(Compiled::of(graph, ranking, batch, &shown))
+            Some(Compiled::of(
+                graph,
+                ranking,
+                batch,
+                dispatch_ranking.map(|ranking| ranking.scores),
+                &shown,
+            ))
         }
         None => None,
     };
@@ -447,6 +453,8 @@ struct Compiled<'a> {
     graph: &'a Graph,
     ranking: Ranking,
     batch: Batch,
+    /// Published priority scores when the frontier uses the weighted score.
+    dispatch_scores: Option<BTreeMap<IssueRef, u64>>,
     /// The open nodes, sorted as text.
     open: Vec<&'a IssueRef>,
     /// The children in the reduced graph (G5), sorted as text.
@@ -464,7 +472,13 @@ struct Compiled<'a> {
 }
 
 impl<'a> Compiled<'a> {
-    fn of(graph: &'a Graph, ranking: Ranking, batch: Batch, shown: &Shown) -> Self {
+    fn of(
+        graph: &'a Graph,
+        ranking: Ranking,
+        batch: Batch,
+        dispatch_scores: Option<BTreeMap<IssueRef, u64>>,
+        shown: &Shown,
+    ) -> Self {
         let mut open: Vec<&IssueRef> = graph
             .nodes
             .iter()
@@ -506,6 +520,7 @@ impl<'a> Compiled<'a> {
             graph,
             ranking,
             batch,
+            dispatch_scores,
             open,
             children,
             parents,
@@ -672,7 +687,7 @@ impl<'a> Compiled<'a> {
             .iter()
             .map(|id| {
                 let doc = self.docs.get(id).cloned().unwrap_or_default();
-                let member: Map<String, Value> = doc
+                let mut member: Map<String, Value> = doc
                     .into_iter()
                     .filter(|(k, _)| {
                         matches!(
@@ -686,6 +701,13 @@ impl<'a> Compiled<'a> {
                         )
                     })
                     .collect();
+                if let Some(score) = self
+                    .dispatch_scores
+                    .as_ref()
+                    .and_then(|scores| scores.get(id))
+                {
+                    member.insert("priority_score".into(), json!(score));
+                }
                 Value::Object(member)
             })
             .collect()

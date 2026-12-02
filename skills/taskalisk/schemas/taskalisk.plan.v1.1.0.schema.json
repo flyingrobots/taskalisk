@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.plan/1.1.0",
   "title": "Taskalisk plan summary",
-  "description": "The first result of a plan: the smallest line that answers 'what next'. It names the frontier and the batch in rank order, the outcome, the metrics, the trust in force and the artifact hash. Detail follows on later lines.",
+  "description": "The first result of a plan: the smallest line that answers 'what next'. It names the frontier by weighted rank, the batch by dispatch rank, the outcome, the metrics, the trust in force and the artifact hash. Detail follows on later lines.",
   "type": "object",
   "required": [
     "event",
@@ -239,7 +239,7 @@
         "type": "string",
         "minLength": 1
       },
-      "description": "The conflict-free batch in rank order; taskalisk.batch carries its detail."
+      "description": "The conflict-free batch in published hop-based dispatch rank order. The taskalisk.batch line gives each member’s dispatch score."
     },
     "violating_issues": {
       "type": "integer",

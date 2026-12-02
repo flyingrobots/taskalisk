@@ -250,7 +250,7 @@ A plan's stdout is, in this order (the smallest answer first):
 
 | Line (`_schema.id`) | Carries |
 | --- | --- |
-| `taskalisk.plan`, once | `ok` (false: do not dispatch; `error_codes` say why), `outcome`, `frontier` and `batch` as ids in rank order, `metrics`, `source` (repository, roots, the `trust` in force), `artifact_hash` |
+| `taskalisk.plan`, once | `ok` (false: do not dispatch; `error_codes` say why), `outcome`, `frontier` in planning rank order and `batch` in dispatch rank order, `metrics`, `source` (repository, roots, the `trust` in force), `artifact_hash` |
 | `taskalisk.frontier_node`, one per Wave 0 node, rank 1 first | every node field (`id`, `title`, `status`, `open_parents`, `directly_unlocks`, `holds`, `meters`, `linked_open_prs`, `recoverable_branches`, ...), `priority_score`, and `score.terms`: `in_flight`, `parked`, `descendants`, `critical_path_depth`, `out_degree`, each `{value, weight, points}` |
 | `taskalisk.batch`, once | `members` (the conflict-free batch), `skipped` with each reason, `semaphores_with_unknown_capacity_treated_as_1` |
 | `taskalisk.node`, `taskalisk.wave`, `taskalisk.edge` | the blocked nodes (Wave 1 and later), the waves, and the reduced edges with their evidence |
@@ -400,7 +400,8 @@ longest remaining sum of `.size_hours` in that score term. An open node
 without an estimate costs one hour. The other score terms keep their
 weights, so an issue can outrank a longer task by unblocking more work.
 The plan reports both the hop path and the estimated-hours path. The
-resource batch retains its ordinary selection order. `--capture-bundle`
+resource batch retains its hop-based selection order and dispatch scores.
+`--capture-bundle`
 saves the selected profile for `--from-bundle` and `--from-record`.
 
 ---
