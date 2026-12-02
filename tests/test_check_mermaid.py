@@ -69,6 +69,19 @@ class MermaidFixtureCheckTest(unittest.TestCase):
         self.assertIn("empty", result.stderr)
         self.assertIn("Parsed 1 of 3 Mermaid fixtures", result.stdout)
 
+    def test_refuses_source_mermaid_would_replace_without_parsing(self):
+        (self.fixtures / "oversized.mmd").write_text(
+            "flowchart LR\n  A[" + "\U0001f4a1" * 25_000 + "\n",
+            encoding="utf-8",
+        )
+
+        result = self.run_check()
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("oversized.mmd", result.stderr)
+        self.assertIn("50,000 UTF-16 code units", result.stderr)
+        self.assertIn("Parsed 0 of 1 Mermaid fixtures", result.stdout)
+
     def test_empty_directory_fails(self):
         result = self.run_check()
 
