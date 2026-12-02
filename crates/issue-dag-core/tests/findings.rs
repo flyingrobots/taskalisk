@@ -139,6 +139,17 @@ fn fixtures() -> Vec<Fixture> {
             task(&[(".size_hours", Some(".size_hours: 8"))]),
         ),
         fx(
+            Label::V13,
+            task(&[
+                (".dag", Some(".dag: issue-dag/3")),
+                (".deferred", Some(".deferred: [waiting]")),
+            ]),
+            task(&[
+                (".dag", Some(".dag: issue-dag/3")),
+                (".deferred", Some(".deferred: Waiting")),
+            ]),
+        ),
+        fx(
             Label::V2,
             task(&[(".extra", Some(".extra: ZQXMARK"))]),
             task(&[("extra", Some("extra: ZQXMARK"))]),
@@ -227,6 +238,7 @@ fn codes_are_stable_strings_one_per_label() {
         "version.P3",
         "format.V1",
         "format.V10",
+        "format.V13",
         "format.V2",
         "format.V3",
         "format.V4",

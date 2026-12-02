@@ -68,7 +68,7 @@ pub use plan_warning::{
     DENSITY_BAND, PLAN_WARNINGS, PlanDetail, PlanWarning, edge_density, plan_warnings,
 };
 pub use rank::{Ranking, Terms, WeightedCriticalPath, rank, rank_with_profile};
-pub use record::{Kind, MeterClaim, Record, Status, TaskType, VERSION};
+pub use record::{FormatVersion, Kind, MeterClaim, Record, Status, TaskType, VERSION};
 pub use reference::{IssueRef, MAX_NUMBER, is_name};
 pub use rewrite::{EdgeEdit, Refusal, Rewrite, rewrite_blocked_by};
 pub use shape::{Detail, SHAPE_WARNINGS, ShapeFinding, ShapeWarning, shape_warnings};
@@ -96,19 +96,29 @@ pub enum Judgement {
 /// `.id` is also judged under profile rule X1.
 #[must_use]
 pub fn admit(body: &str, address: Option<&IssueRef>) -> Judgement {
-    judge(&parse(body), address)
+    admit_through(body, address, FormatVersion::V3)
+}
+
+/// Judge a document using accepted formats through `latest`.
+#[must_use]
+pub fn admit_through(body: &str, address: Option<&IssueRef>, latest: FormatVersion) -> Judgement {
+    judge_through(&parse(body), address, latest)
 }
 
 /// [`admit`] for a body already parsed, so a caller that also reads the
 /// parse does not parse the same text twice.
 pub(crate) fn judge(parsed: &Parse, address: Option<&IssueRef>) -> Judgement {
+    judge_through(parsed, address, FormatVersion::V2)
+}
+
+fn judge_through(parsed: &Parse, address: Option<&IssueRef>, latest: FormatVersion) -> Judgement {
     match parsed {
         Parse::NoDocument => Judgement::NoDocument,
         Parse::Unreadable => Judgement::Invalid(Validation {
             violations: BTreeSet::from([Label::C4]),
             warnings: BTreeSet::new(),
         }),
-        Parse::Block(block) => match validate::decode(block, address) {
+        Parse::Block(block) => match validate::decode_through(block, address, latest) {
             (validation, Some(record)) if validation.violations.is_empty() => Judgement::Valid {
                 record,
                 warnings: validation.warnings,

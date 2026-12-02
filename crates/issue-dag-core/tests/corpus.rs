@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use issue_dag_core::{IssueRef, Judgement, Record, Status, TaskType, admit};
+use issue_dag_core::{FormatVersion, IssueRef, Judgement, Record, Status, TaskType, admit_through};
 use serde_json::{Map, Value, json};
 
 fn corpus_dir() -> PathBuf {
@@ -35,7 +35,7 @@ fn record_json(record: &Record) -> Value {
             Value::Array(l.iter().map(|r| json!(r.to_string())).collect())
         })
     };
-    json!({
+    let mut value = json!({
         "version": record.version(),
         "id": record.id.to_string(),
         "kind": record.kind.as_str(),
@@ -46,7 +46,11 @@ fn record_json(record: &Record) -> Value {
         "holds": record.holds.iter().collect::<Vec<_>>(),
         "meters": record.meters.iter().map(|m| json!([m.name, m.slots])).collect::<Vec<_>>(),
         "status": record.status.map(Status::as_str),
-    })
+    });
+    if let Some(reason) = &record.deferred {
+        value["deferred"] = json!(reason);
+    }
+    value
 }
 
 fn labels(set: &BTreeSet<issue_dag_core::Label>) -> Value {
@@ -55,12 +59,12 @@ fn labels(set: &BTreeSet<issue_dag_core::Label>) -> Value {
 }
 
 /// The crate's result in the form of corpus rule CC5.
-fn result_json(input: &Value) -> Value {
+fn result_json(input: &Value, latest: FormatVersion) -> Value {
     let body = input["body"].as_str().expect("input.body is a string");
     let address = input["address"].as_str().map(|a| {
         IssueRef::parse(a).unwrap_or_else(|| panic!("input.address {a:?} is a reference"))
     });
-    match admit(body, address.as_ref()) {
+    match admit_through(body, address.as_ref(), latest) {
         Judgement::NoDocument => json!({"result": "no-document"}),
         Judgement::Valid { record, warnings } => json!({
             "result": "valid",
@@ -108,7 +112,7 @@ fn every_document_case_of_the_corpus() {
         let dir = corpus_dir().join(name);
         let case = read_json(&dir.join("case.json"));
         let input = read_json(&dir.join("input.json"));
-        let actual = result_json(&input);
+        let actual = result_json(&input, FormatVersion::V2);
         let mismatch = match (case["kind"].as_str(), case["normative_case"].as_str()) {
             (Some("normative"), _) => {
                 normative += 1;
@@ -152,4 +156,45 @@ fn every_document_case_of_the_corpus() {
         names.len(),
         failures.join("\n")
     );
+}
+
+#[test]
+fn relabelling_valid_version_two_cases_preserves_their_decoded_records() {
+    let mut compared = 0;
+    for entry in fs::read_dir(corpus_dir()).expect("the vendored corpus is present") {
+        let case = entry.expect("directory entry").path();
+        let mut input = read_json(&case.join("input.json"));
+        let original = result_json(&input, FormatVersion::V2);
+        if original["result"] != "valid" {
+            continue;
+        }
+        let mut relabelled = false;
+        let body = input["body"].as_str().expect("body is a string");
+        let changed: String = body
+            .split_inclusive('\n')
+            .map(|line| {
+                if line.split_once(':').is_some_and(|(key, value)| {
+                    key.trim() == ".dag" && value.contains("issue-dag/2")
+                }) && !relabelled
+                {
+                    relabelled = true;
+                    line.replacen("issue-dag/2", "issue-dag/3", 1)
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect();
+        assert!(relabelled, "{}", case.display());
+        input["body"] = json!(changed);
+        let mut expected = original;
+        expected["record"]["version"] = json!("issue-dag/3");
+        assert_eq!(
+            result_json(&input, FormatVersion::V3),
+            expected,
+            "{}",
+            case.display()
+        );
+        compared += 1;
+    }
+    assert!(compared > 10, "only {compared} valid cases were checked");
 }

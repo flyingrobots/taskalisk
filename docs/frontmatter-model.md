@@ -8,6 +8,10 @@ is independent of the tool's name, so a tool rename never rewrites an issue.
 The frontmatter of each issue is the only input to the DAG. The skill does not
 read labels, milestones, body sections, or GitHub issue relationships.
 
+## Version-three deferrals
+
+An issue-dag/3 body can add `.deferred: Waiting for review`. The value is a non-blank string. The reader retains the decoded reason without changing it. The issue-dag/2 format continues to reject this key. Migrate an issue only after every reader in normal planning use for its repository supports the new format.
+
 ## Carrier
 
 The frontmatter is the first fenced code block of the issue body, with the info

@@ -557,6 +557,7 @@ impl fmt::Display for Rule {
 /// | `version.P3` | a `.dag` naming another format version | error |
 /// | `format.V1` | an absent or malformed `.dag` | error |
 /// | `format.V10` | a `.size_hours` above 8 | warning |
+/// | `format.V13` | a blank or non-text deferral reason | error |
 /// | `format.V2` | an unknown format key | error |
 /// | `format.V3` | an absent `.id`, or one that is not a string | error |
 /// | `format.V4` | an absent or wrong `.kind` | error |
@@ -603,6 +604,7 @@ pub const fn code(label: Label) -> &'static str {
         Label::P3 => "version.P3",
         Label::V1 => "format.V1",
         Label::V10 => "format.V10",
+        Label::V13 => "format.V13",
         Label::V2 => "format.V2",
         Label::V3 => "format.V3",
         Label::V4 => "format.V4",
@@ -635,6 +637,7 @@ const fn message(label: Label) -> &'static str {
         }
         Label::V1 => ".dag is absent or is not the string issue-dag/2",
         Label::V10 => ".size_hours is above 8: the task is probably not atomic",
+        Label::V13 => ".deferred must be a non-blank string",
         Label::V2 => "a format key is not a key of issue-dag/2",
         Label::V3 => ".id is absent or is not a string",
         Label::V4 => ".kind is absent or is neither task nor container",

@@ -369,6 +369,12 @@ valid. The warning is reported only when the document has no violations.
 To fix: split the task into tasks of 8 hours or less, or leave it if the
 estimate is right and the work cannot be split.
 
+### `format.V13`
+
+**Severity:** error. **Rule:** [V13](../../frontmatter-model.md#version-three-deferrals), version-three deferral reasons.
+
+A version-three document declares `.deferred` with a blank value or a value other than a string. Provide a short text reason or remove the key.
+
 ### `format.V2`
 
 **Severity:** error. **Rule:** [V2](../../../tests/fixtures/issue-dag/formats/issue-dag-2.md#5-validity), unknown keys.
