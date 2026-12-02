@@ -1431,14 +1431,22 @@ fn completed_prerequisite_preview_blocks_every_other_close_reason() {
             .iter()
             .find(|line| schema(line) == "taskalisk.plan_comparison")
             .expect("comparison report");
+        assert_eq!(report["_schema"]["version"], "1.1.0");
         assert_eq!(report["newly_ready"], json!([]));
+        let changes = &report["closed_prerequisite_changes"];
+        assert_eq!(changes["newly_satisfied"], json!([]));
         if case == "completed" {
             assert_eq!(report["newly_blocked"], json!([]));
+            assert_eq!(changes["newly_unsatisfied"], json!([]));
         } else {
             assert_eq!(
                 report["newly_blocked"],
                 json!(["o/r#1"]),
                 "{case}: {report}"
+            );
+            assert_eq!(
+                changes["newly_unsatisfied"],
+                json!([{"blocker": "o/r#2", "task": "o/r#1"}])
             );
         }
         validate(&lines);

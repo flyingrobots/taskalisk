@@ -64,7 +64,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.edge_edit` | 1.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
 | `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships) | `doctor.issue` | Rust `doctor` subject, with its findings |
-| `taskalisk.plan_comparison` | 1.0.0 | `plan_comparison` | comparison of two profiles on one bundle |
+| `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
 
@@ -90,6 +90,17 @@ Use `taskalisk compare-plans --from-bundle FILE --before issue-dag-planning/2 --
 The preview gives `.status: blocked` precedence over linked PR status. The hold preview is available through `compare-plans`. The published profile remains the default for a new plan.
 
 `newly_ready` and `newly_blocked` show changes in eligibility for dispatch. A task with all its prerequisites complete can still be held from dispatch. `rank_changes` shows positions and scores before and after. `resource_conflict_changes` compares skips caused by holds or full semaphores. These four fields are null if either plan is invalid. `finding_consequence_changes` compares which findings cause rejection or remain advisory. A successful comparison is finite evidence about the supplied bundle. A comparison of two evaluable outcomes exits 0, including outcomes with invalid graphs. An unreadable bundle or a required missing observation reports a Parley error and exits 2.
+
+Use `--after taskalisk/completed-prerequisites-preview/1` to evaluate
+the completed-closure rule against a retained bundle. A closed prerequisite
+satisfies its edges only when its recorded close reason is `completed`.
+Canceled work and missing or unrecognized reasons leave the edge unsatisfied.
+
+A comparison that names this preview on either side emits schema 1.1.0.
+Its `closed_prerequisite_changes` lists edges that become newly unsatisfied
+or newly satisfied, including edges into a task that was already blocked by
+another prerequisite. The field is null if either plan is invalid. Ordinary
+planning continues to use the published profile.
 
 ### Cumulative merge budgets
 

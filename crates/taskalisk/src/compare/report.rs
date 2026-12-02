@@ -8,7 +8,7 @@ use issue_dag_core::{
 };
 use serde_json::{Value, json};
 
-use super::{RESULT, Request, TOOL, VERSION};
+use super::{RESULT, RESULT_WITH_EDGES, Request, TOOL, VERSION};
 use crate::parley;
 
 pub(super) fn comparison(
@@ -32,8 +32,15 @@ pub(super) fn comparison(
     let blocked = plans
         .as_ref()
         .map(|(before, after)| difference(&before.ready, &after.ready));
-    json!({
-        "_schema": parley::schema_ref(RESULT),
+    let compare_edges =
+        [request.before, request.after].contains(&PlanningProfile::CompletedPrerequisitesPreview);
+    let schema = if compare_edges {
+        RESULT_WITH_EDGES
+    } else {
+        RESULT
+    };
+    let mut result = json!({
+        "_schema": parley::schema_ref(schema),
         "event": "plan_comparison",
         "bundle_sha256": digest,
         "evaluator": {"name": TOOL, "version": VERSION},
@@ -46,7 +53,20 @@ pub(super) fn comparison(
         "rank_changes": plans.as_ref().map(|(before, after)| changes(&before.ranks, &after.ranks)),
         "resource_conflict_changes": plans.as_ref().map(|(before, after)| changes(&before.conflicts, &after.conflicts)),
         "finding_consequence_changes": finding_changes(before_findings, after_findings),
-    })
+    });
+    if compare_edges {
+        result["closed_prerequisite_changes"] = json!(before_graph.zip(after_graph).map(|(before, after)| {
+            let edge = |edge: &issue_dag_core::Edge| json!({
+                "blocker": edge.from.to_string(),
+                "task": edge.to.to_string(),
+            });
+            json!({
+                "newly_unsatisfied": after.closed_unsatisfied.difference(&before.closed_unsatisfied).map(edge).collect::<Vec<_>>(),
+                "newly_satisfied": before.closed_unsatisfied.difference(&after.closed_unsatisfied).map(edge).collect::<Vec<_>>(),
+            })
+        }));
+    }
+    result
 }
 
 const fn evaluated(outcome: &Outcome) -> (Option<&Graph>, Option<&BTreeSet<Finding>>) {
