@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use issue_dag_bundle::{Evaluator, evaluate, load};
+use issue_dag_bundle::{Evaluator, evaluate, load_for_ranking};
 use serde_json::{Value, json};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -353,7 +353,7 @@ fn a_capture_writes_the_bundle_the_plan_was_made_from() {
     );
     // The bundle loader reads it, and it holds every slot the run reads
     // (OB14): an offline plan from it is not missing anything.
-    let bundle = load(&text).expect("a bundle");
+    let (bundle, _) = load_for_ranking(&text).expect("a bundle");
     assert_eq!(bundle.parameters.home.to_string(), "flyingrobots/geordi");
     let record = evaluate(&text, &evaluator()).expect("every slot the run reads");
     assert_eq!(record.result()["outcome"], "planned");
@@ -660,6 +660,65 @@ fn a_replay_with_reads_disabled_gives_the_captured_plan_after_live_state_changed
 }
 
 #[test]
+fn recorded_remote_pr_inventory_replays_and_missing_inventory_fails_closed() {
+    let fixture = Fixture::new(PLAN_STATE);
+    fixture.change(|state| {
+        state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+        state["prs_by_repo"]["flyingrobots/echo"] = json!([{
+            "number": 8,
+            "isDraft": false,
+            "author": {"login": "reviewer"},
+            "isCrossRepository": false,
+            "closingIssuesReferences": [{
+                "number": 5,
+                "repository": {"name": "echo", "owner": {"login": "flyingrobots"}},
+            }],
+        }]);
+    });
+    let captured = fixture.live("cross-repo", &["--capture-bundle"]);
+    assert_eq!(captured.status(), 0, "{}", captured.explain());
+    let bundle = captured.captured("bundle");
+    let record = captured.captured("evaluation");
+    let mut obs: Value = serde_json::from_slice(&fs::read(&bundle).expect("bundle")).expect("JSON");
+    assert_eq!(obs["bundle"], "taskalisk-repository-pulls-observations/1");
+    assert_eq!(obs["profile"], "taskalisk/cross-repository-pull-requests/1");
+    assert_eq!(
+        obs["observations"]["repository_open_pull_requests"]["flyingrobots/echo"]["value"][0]["repository"],
+        "flyingrobots/echo",
+    );
+    for (i, flag, path) in [(0, "--from-bundle", &bundle), (1, "--from-record", &record)] {
+        let replay = fixture.replay(
+            &format!("remote-replay-{i}"),
+            &[flag, path.to_str().expect("UTF-8")],
+        );
+        assert_eq!(replay.status(), 0, "{}", replay.explain());
+        assert_eq!(fixture.reads(), "");
+        assert_same_plan(&replay.stdout(), &captured.stdout());
+    }
+    obs["observations"]["repository_open_pull_requests"]
+        .as_object_mut()
+        .expect("inventories")
+        .remove("flyingrobots/echo");
+    let missing = fixture.dir.join("missing-remote.json");
+    fs::write(&missing, obs.to_string()).expect("tampered bundle");
+    let replay = fixture.replay(
+        "missing-remote",
+        &["--from-bundle", missing.to_str().expect("UTF-8")],
+    );
+    assert_eq!(replay.status(), 2, "{}", replay.explain());
+    assert_eq!(fixture.reads(), "");
+    assert!(
+        replay.errors().iter().any(|line| {
+            line["code"] == "bundle.incomplete"
+                && line["detail"]["missing"]
+                    == json!(["repository_open_pull_requests", "flyingrobots/echo"])
+        }),
+        "{}",
+        replay.explain()
+    );
+}
+
+#[test]
 fn a_replayed_plan_writes_lines_that_validate() {
     let fixture = Fixture::new(PLAN_STATE);
     let captured = fixture.live(
@@ -943,7 +1002,7 @@ fn a_planted_token_never_reaches_a_bundle() {
     );
     // The redacted bundle is still a bundle.
     let text = fs::read_to_string(run.captured("bundle")).expect("the bundle");
-    load(&text).expect("a bundle");
+    load_for_ranking(&text).expect("a bundle");
 }
 
 /// The `taskalisk.rendering` lines of a run.

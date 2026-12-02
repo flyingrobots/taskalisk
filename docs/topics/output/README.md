@@ -27,6 +27,26 @@ relationship drift. Inventory, hand-written DAG verification, and receipt
 comparisons belonged to the previous compiler. Its released schema files
 remain available for readers of old receipts.
 
+### Pull requests across repositories
+
+A live plan uses the `taskalisk/cross-repository-pull-requests/1` profile.
+It lists open pull requests in the home repository and in each discovered
+repository that contains a trusted open task. A PR can mark a discovered
+task in flight when its head is in its own repository and its author is
+trusted there. Closing references never expand discovery. An unavailable
+or incomplete required PR list prevents Taskalisk from emitting a compiled
+graph.
+
+The plan’s `source.repository` identifies the home repository. Only
+issues in that repository can have `recoverable_branches` entries.
+Taskalisk reads branches from the local checkout. An empty list on a
+remote node carries no information about branches in that repository.
+
+The profile captures remote inventories in `repository_open_pull_requests`
+under the `taskalisk-repository-pulls-observations/1` envelope. The
+published and weighted profiles use the home inventory for PR status.
+Select the published rules with `--profile issue-dag-planning/2`.
+
 ### Estimated critical path
 
 Run `taskalisk plan --profile taskalisk/weighted-critical-path/1` to rank
@@ -365,8 +385,9 @@ The CLI integration tests cover these behaviors:
 - **Capture and replay** (flyingrobots/taskalisk#59). The Python has no equivalent.
   - `--capture-bundle` (off by default) writes, into the run's own directory beside its receipt,
     `.parley/receipts/<run>/bundle.json`, an observation bundle holding every slot the
-    `gh` adapter read. The default profile writes `issue-dag-observations/1`, and the
-    weighted profile writes `taskalisk-weighted-observations/1`. Capture also writes
+    `gh` adapter read. The default profile writes `taskalisk-repository-pulls-observations/1`.
+    The published profile writes `issue-dag-observations/1`. The weighted profile writes
+    `taskalisk-weighted-observations/1`. Capture also writes
     `.parley/receipts/<run>/evaluation.json`, the run's
     `taskalisk-evaluation/1` record made by `issue-dag-bundle::evaluate`, which retains that
     bundle. They are where sidecars go: under `.parley/.gitignore` (`*`), created new

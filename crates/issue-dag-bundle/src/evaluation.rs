@@ -136,6 +136,9 @@ impl EvaluationRecord {
                 "default_size_hours",
             ]);
         }
+        if r["profile"] == PlanningProfile::CrossRepositoryPullRequests.id() {
+            members.extend(["repository_untrusted_pull_requests"]);
+        }
         let result = exact(&r["result"], "result", &["outcome"], &members)?;
         text(&result["outcome"], "result.outcome")?;
         Ok(Self { value })
@@ -313,6 +316,18 @@ pub fn unretained_for_ranking(
     } else {
         PlanningProfile::V2
     };
+    unretained_for_profile(parameters, outcome, evaluator, profile, why)
+}
+
+/// Records a run without saved observations using its selected planning profile.
+#[must_use]
+pub fn unretained_for_profile(
+    parameters: &Parameters,
+    outcome: &Outcome,
+    evaluator: &Evaluator,
+    profile: PlanningProfile,
+    why: &str,
+) -> EvaluationRecord {
     write(
         parameters,
         outcome,
@@ -391,6 +406,22 @@ fn not_observed(o: &Observations) -> Value {
         }
         None => {}
     }
+    for (repo, inventory) in &o.repository_open_pull_requests {
+        let path = format!(
+            "observations.repository_open_pull_requests[{:?}]",
+            repo.to_string()
+        );
+        match inventory {
+            Observed::Unavailable(why) => note(path, why),
+            Observed::Value(prs) => {
+                for (i, pr) in prs.iter().enumerate() {
+                    if let Observed::Unavailable(why) = &pr.draft {
+                        note(format!("{path}[{i}].draft"), why);
+                    }
+                }
+            }
+        }
+    }
     for (r, issue) in &o.issues {
         if let Observed::Unavailable(why) = issue {
             note(format!("observations.issues[{:?}]", r.to_string()), why);
@@ -468,9 +499,13 @@ pub fn replay(record_text: &str, evaluator: &Evaluator) -> Read<Replay> {
         return fail("profile", "is not the profile of the retained bundle");
     }
     if *record.member("formats") != json!([FORMAT])
-        || ![PROFILE, PlanningProfile::WeightedCriticalPath.id()]
-            .iter()
-            .any(|id| record.member("profile") == *id)
+        || ![
+            PROFILE,
+            PlanningProfile::WeightedCriticalPath.id(),
+            PlanningProfile::CrossRepositoryPullRequests.id(),
+        ]
+        .iter()
+        .any(|id| record.member("profile") == *id)
     {
         return Ok(Replay::Unavailable(format!(
             "this evaluator cannot plan the recorded format {} under profile {}",

@@ -172,12 +172,12 @@ pub fn home_open_issues(
 /// The open pull requests of `home` (bundle rule OB7), each with its URL
 /// when `gh` gave one as text: shown only, never observed, so it is not
 /// part of [`PullRequest`] or of a bundle.
-pub fn home_open_pull_requests(
+pub fn open_pull_requests(
     runner: &Runner,
     home: &Repo,
     limits: Limits,
 ) -> Result<Vec<(PullRequest, Option<String>)>, GhError> {
-    let source = "gh pr list";
+    let source = &format!("gh pr list --repo {home}");
     let limit = limits.pull_requests.to_string();
     let out = runner.run_strict(
         source,
@@ -200,7 +200,7 @@ pub fn home_open_pull_requests(
         .ok_or_else(|| GhError::invalid(source, "expected a JSON array"))?;
     if items.len() >= limits.pull_requests {
         return Err(GhError::ListLimitReached {
-            source: source.to_owned(),
+            source: source.clone(),
             limit: limits.pull_requests,
         });
     }

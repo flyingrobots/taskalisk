@@ -29,7 +29,7 @@ use std::io::Read as _;
 use std::path::Path;
 
 use issue_dag_bundle::{
-    Evaluator, Evaluators, Replay, dump_for_ranking, evaluate, load_for_ranking,
+    Evaluator, Evaluators, Replay, dump_for_profile, evaluate, load_for_ranking,
     replay as replay_record,
 };
 use issue_dag_core::{
@@ -111,10 +111,7 @@ pub fn capture(
         parameters: parameters.clone(),
         observations: observations.clone(),
     };
-    let mut value: Value = match serde_json::from_str(&dump_for_ranking(
-        &bundle,
-        profile == PlanningProfile::WeightedCriticalPath,
-    )) {
+    let mut value: Value = match serde_json::from_str(&dump_for_profile(&bundle, profile)) {
         Ok(value) => value,
         Err(e) => return failed(run, &e.to_string()),
     };
@@ -303,7 +300,7 @@ fn load_profiled_bundle(run: &mut Run<'_>, text: &str) -> Option<(Bundle, Planni
             run.error(
                 "bundle.invalid",
                 &cli::one_sentence(&format!("not a supported observation bundle: {e}")),
-                Some("give a valid issue-dag-observations/1 or taskalisk-weighted-observations/1 bundle"),
+                Some("give a valid observation bundle for a supported planning profile"),
                 Some(false),
                 Some(json!({"at": e.at, "problem": e.problem, "phase": "replay"})),
             );

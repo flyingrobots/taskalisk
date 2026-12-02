@@ -33,7 +33,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
-use issue_dag_bundle::{Evaluator, unretained_for_ranking};
+use issue_dag_bundle::{Evaluator, unretained_for_profile};
 use issue_dag_core::{
     Cause, Forge, Identity, IssueRef, IssueState, Observations, Observed, Outcome, Parameters,
     PlanningProfile, ReadScope, Rejection, Repo, Severity, TRUST_POLICY, TrustParameters,
@@ -295,6 +295,7 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
     let mut parsed = Arguments {
         inferred,
         unnamed: name.is_none(),
+        profile: PlanningProfile::CrossRepositoryPullRequests,
         ..Arguments::default()
     };
     parsed.command = match name.as_deref() {
@@ -987,6 +988,8 @@ pub(crate) fn display(
         titles: shown.titles,
         urls: shown.urls,
         pull_request_urls: shown.pull_request_urls,
+        remote_pull_request_urls: shown.remote_pull_request_urls,
+        home: Some(parameters.home.clone()),
         ..Display::default()
     };
     let home = &parameters.home;
@@ -1162,12 +1165,13 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
     };
     run.step(
         &format!("listed {} branch(es)", branches.len()),
-        "a branch whose name carries an issue number is recoverable work for that issue",
+        "recoverable branches are reported only for issues in the home repository",
         None,
     );
     let parameters = parameters(arguments, home.clone());
     let forge = GhForge::new(home).current_dir(repo_dir);
-    let outcome = plan_with_profile(&parameters, &forge, arguments.profile);
+    let profile = arguments.profile;
+    let outcome = plan_with_profile(&parameters, &forge, profile);
     let target = match (&outcome, &arguments.explain) {
         (Ok(Outcome::Planned { graph, findings }), Some(target))
             if !findings.iter().any(|finding| {
@@ -1194,7 +1198,7 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
         );
     }
     let mut display = display(forge.shown(), &observations, &parameters, &branches);
-    display.profile = arguments.profile;
+    display.profile = profile;
     if failures.is_empty() {
         observed(run, &observations, &display);
     }
@@ -1213,9 +1217,9 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
         }
     };
     if arguments.capture_bundle() {
-        replay::capture(run, &parameters, &observations, arguments.profile);
+        replay::capture(run, &parameters, &observations, profile);
     } else {
-        record_with_profile(run, &parameters, outcome, arguments.profile);
+        record_with_profile(run, &parameters, outcome, profile);
     }
     if let Some((graph, target)) = target
         && failures.is_empty()
@@ -1363,14 +1367,14 @@ fn record_with_profile(
     outcome: &Outcome,
     profile: PlanningProfile,
 ) {
-    let record = unretained_for_ranking(
+    let record = unretained_for_profile(
         parameters,
         outcome,
         &Evaluator {
             name: TOOL.to_owned(),
             version: VERSION.to_owned(),
         },
-        profile == PlanningProfile::WeightedCriticalPath,
+        profile,
         "the observation bundle was not captured; plan --capture-bundle captures it (flyingrobots/taskalisk#59)",
     );
     let value: Value = serde_json::from_str(&record.to_json()).unwrap_or(Value::Null);

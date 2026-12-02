@@ -11,11 +11,11 @@ mod evaluation;
 mod result;
 mod strict;
 
-pub use dump::{dump, dump_for_ranking};
+pub use dump::{dump, dump_for_profile, dump_for_ranking};
 
 pub use evaluation::{
     EvaluationError, EvaluationRecord, Evaluator, Evaluators, RECORD_VERSION, Replay, evaluate,
-    replay, unretained, unretained_for_ranking,
+    replay, unretained, unretained_for_profile, unretained_for_ranking,
 };
 pub use result::{in_result_order, outcome_json};
 pub use strict::parse as parse_strict_json;
@@ -37,6 +37,8 @@ pub const FORMAT: &str = "issue-dag/2";
 pub const PROFILE: &str = "issue-dag-planning/2";
 /// Taskalisk observation envelope for the weighted ranking profile.
 pub const WEIGHTED_BUNDLE_VERSION: &str = "taskalisk-weighted-observations/1";
+/// Taskalisk bundle with inventories of the discovered task repositories.
+pub const REPOSITORY_PULLS_BUNDLE_VERSION: &str = "taskalisk-repository-pulls-observations/1";
 /// Where a CODEOWNERS file may be found (OB11).
 pub const CODEOWNERS_PATHS: [&str; 3] = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"];
 
@@ -83,7 +85,7 @@ pub fn load_for_ranking(text: &str) -> Read<(Bundle, PlanningProfile)> {
     load_envelope(text, true)
 }
 
-fn load_envelope(text: &str, allow_weighted: bool) -> Read<(Bundle, PlanningProfile)> {
+fn load_envelope(text: &str, allow_taskalisk: bool) -> Read<(Bundle, PlanningProfile)> {
     let value = strict::parse(text, "bundle")?;
     let top = exact(
         &value,
@@ -91,8 +93,10 @@ fn load_envelope(text: &str, allow_weighted: bool) -> Read<(Bundle, PlanningProf
         &["bundle", "format", "profile", "parameters", "observations"],
         &[],
     )?;
-    let profile = if allow_weighted && top["bundle"] == WEIGHTED_BUNDLE_VERSION {
+    let profile = if allow_taskalisk && top["bundle"] == WEIGHTED_BUNDLE_VERSION {
         PlanningProfile::WeightedCriticalPath
+    } else if allow_taskalisk && top["bundle"] == REPOSITORY_PULLS_BUNDLE_VERSION {
+        PlanningProfile::CrossRepositoryPullRequests
     } else {
         expect_text(&top["bundle"], "bundle", BUNDLE_VERSION)?;
         PlanningProfile::V2
@@ -100,7 +104,7 @@ fn load_envelope(text: &str, allow_weighted: bool) -> Read<(Bundle, PlanningProf
     expect_text(&top["format"], "format", FORMAT)?;
     expect_text(&top["profile"], "profile", profile.id())?;
     let parameters = parameters(&top["parameters"])?;
-    let observations = observations(&top["observations"], &parameters)?;
+    let observations = observations(&top["observations"], &parameters, profile)?;
     Ok((
         Bundle {
             parameters,
@@ -296,22 +300,25 @@ fn slot<T>(
     }
 }
 
-fn observations(value: &Value, parameters: &Parameters) -> Read<Observations> {
+fn observations(
+    value: &Value,
+    parameters: &Parameters,
+    profile: PlanningProfile,
+) -> Read<Observations> {
     let at = "observations";
     // The members bundle section 2 defines. Anything else is refused rather
     // than ignored, so that a misspelt slot cannot pass unnoticed.
-    let o = exact(
-        value,
-        at,
-        &[],
-        &[
-            "home_open_issues",
-            "home_open_pull_requests",
-            "issues",
-            "permissions",
-            "codeowners",
-        ],
-    )?;
+    let mut fields = vec![
+        "home_open_issues",
+        "home_open_pull_requests",
+        "issues",
+        "permissions",
+        "codeowners",
+    ];
+    if profile == PlanningProfile::CrossRepositoryPullRequests {
+        fields.push("repository_open_pull_requests");
+    }
+    let o = exact(value, at, &[], &fields)?;
     let home_open_issues = match o.get("home_open_issues") {
         None => None,
         Some(_) if !parameters.roots.is_empty() => {
@@ -345,6 +352,9 @@ fn observations(value: &Value, parameters: &Parameters) -> Read<Observations> {
         })
         .transpose()?;
 
+    let repository_open_pull_requests =
+        additional_pull_requests(o.get("repository_open_pull_requests"), parameters)?;
+
     let (issues, bodies, not_found) = o.get("issues").map_or_else(
         || Ok((BTreeMap::new(), BTreeMap::new(), BTreeMap::new())),
         |v| issues(v, parameters),
@@ -365,12 +375,52 @@ fn observations(value: &Value, parameters: &Parameters) -> Read<Observations> {
     Ok(Observations {
         home_open_issues,
         home_open_pull_requests,
+        repository_open_pull_requests,
         issues,
         not_found,
         bodies,
         permissions,
         codeowners,
     })
+}
+
+type PullInventories = BTreeMap<Repo, Observed<Vec<PullRequest>>>;
+
+fn additional_pull_requests(
+    value: Option<&Value>,
+    parameters: &Parameters,
+) -> Read<PullInventories> {
+    let mut repository_open_pull_requests = BTreeMap::new();
+    if let Some(value) = value {
+        let object = value.as_object().ok_or_else(|| BundleError {
+            at: "observations.repository_open_pull_requests".to_owned(),
+            problem: "not an object".to_owned(),
+        })?;
+        for (name, value) in object {
+            let at = format!("observations.repository_open_pull_requests[{name:?}]");
+            let repository = repo(&Value::String(name.clone()), &at)?;
+            if repository == parameters.home || !parameters.read_scope.contains(&repository) {
+                return fail(
+                    &at,
+                    "expected an additional repository inside the read scope",
+                );
+            }
+            let pulls = slot(value, &at, |value, at| {
+                list(value, at)?
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| pull_request(p, &format!("{at}[{i}]"), &repository))
+                    .collect()
+            })?;
+            if repository_open_pull_requests
+                .insert(repository, pulls)
+                .is_some()
+            {
+                return fail(&at, "repository listed more than once");
+            }
+        }
+    }
+    Ok(repository_open_pull_requests)
 }
 
 type Issues = (

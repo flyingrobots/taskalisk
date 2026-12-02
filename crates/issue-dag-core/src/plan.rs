@@ -14,7 +14,8 @@ use crate::finding::{Finding, Rule, Severity};
 use crate::forge::Forge;
 use crate::label::Label;
 use crate::observation::{
-    Cause, Issue, IssueState, Missing, Observed, Parameters, Repo, TRUST_POLICY,
+    Cause, Issue, IssueState, Lookup, Missing, Observed, Parameters, PullRequest, Repo,
+    TRUST_POLICY,
 };
 use crate::record::{Kind, MeterClaim, Status, TaskType};
 use crate::reference::{IssueRef, MAX_NUMBER};
@@ -114,8 +115,10 @@ pub struct UntrustedPullRequest {
 }
 
 /// An admitted open pull request that closes a node (rules S1, S2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkedPullRequest {
+    /// Repository whose open inventory observed the pull request.
+    pub repository: Repo,
     /// Its number.
     pub number: u64,
     /// Whether it is a draft.
@@ -282,7 +285,7 @@ pub enum Outcome {
     },
 }
 
-/// Planning rules available to the evaluator. Live planning uses [`Self::V2`].
+/// Planning rules available to the evaluator. The published profile is the core default.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PlanningProfile {
     /// The published issue-dag planning profile.
@@ -292,6 +295,8 @@ pub enum PlanningProfile {
     UnconditionalHoldPreview,
     /// The published graph rules, with estimated hours as the ranking depth.
     WeightedCriticalPath,
+    /// Uses the published graph rules with PR inventory across the discovered task repositories.
+    CrossRepositoryPullRequests,
 }
 
 impl PlanningProfile {
@@ -302,6 +307,7 @@ impl PlanningProfile {
             Self::V2 => "issue-dag-planning/2",
             Self::UnconditionalHoldPreview => "taskalisk/unconditional-hold-preview/1",
             Self::WeightedCriticalPath => "taskalisk/weighted-critical-path/1",
+            Self::CrossRepositoryPullRequests => "taskalisk/cross-repository-pull-requests/1",
         }
     }
 
@@ -312,6 +318,7 @@ impl PlanningProfile {
             Self::V2,
             Self::UnconditionalHoldPreview,
             Self::WeightedCriticalPath,
+            Self::CrossRepositoryPullRequests,
         ]
         .into_iter()
         .find(|profile| profile.id() == id)
@@ -488,7 +495,7 @@ struct Document {
 
 /// For each issue, the number and draft slot of each admitted pull request
 /// that closes it (S1). A slot is read only where S2 needs it (I5).
-type Linked = BTreeMap<IssueRef, Vec<(u64, Observed<bool>)>>;
+type Linked = BTreeMap<IssueRef, Vec<(Repo, u64, Observed<bool>)>>;
 
 /// The closure of a run (D2): every reference visited, and the documents
 /// that name each one.
@@ -504,6 +511,21 @@ struct Closure {
 }
 
 impl Closure {
+    fn open_task_repositories(&self) -> BTreeSet<Repo> {
+        self.visits
+            .iter()
+            .filter_map(|(reference, visit)| match visit {
+                Visit::Document(document)
+                    if document.issue.state == IssueState::Open
+                        && document.reading.kind == Some(Kind::Task) =>
+                {
+                    Some(Repo::of(reference))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// A seed that no document read in the run names (D6, D7).
     fn unnamed_seed(&self, reference: &IssueRef) -> bool {
         self.seeds.contains(reference) && self.naming.get(reference).is_none_or(Vec::is_empty)
@@ -566,8 +588,34 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             gaps.note(lookup(self.forge.home_open_issues()))
                 .unwrap_or_default()
         };
-        let (linked, untrusted_pull_requests) = self.pull_requests(&mut gaps);
+        let home = self.parameters.home.clone();
+        let mut linked = Linked::new();
+        let mut untrusted_pull_requests = Vec::new();
+        let home_pulls = self.forge.home_open_pull_requests();
+        self.link_pull_requests(
+            home_pulls,
+            &home,
+            &mut linked,
+            &mut untrusted_pull_requests,
+            &mut gaps,
+        );
         let closure = self.closure(seeds, has_roots, &mut gaps);
+        if profile == PlanningProfile::CrossRepositoryPullRequests {
+            for repo in closure
+                .open_task_repositories()
+                .into_iter()
+                .filter(|repo| *repo != home)
+            {
+                let pulls = self.forge.repository_open_pull_requests(&repo);
+                self.link_pull_requests(
+                    pulls,
+                    &repo,
+                    &mut linked,
+                    &mut untrusted_pull_requests,
+                    &mut gaps,
+                );
+            }
+        }
         gaps.check()?;
         let mut assembly = Assembly::new(&closure, untrusted_pull_requests);
         assembly.prerequisites();
@@ -578,27 +626,34 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
     /// I4 and AD9: for each issue, the draft slots of the admitted pull
     /// requests that close it; and those not admitted, with why, each once,
     /// in the order observed.
-    fn pull_requests(&mut self, gaps: &mut Gaps) -> (Linked, Vec<UntrustedPullRequest>) {
-        let mut linked = Linked::new();
-        let mut untrusted: Vec<UntrustedPullRequest> = Vec::new();
-        let home = &self.parameters.home;
-        let pulls = gaps
-            .note(lookup(self.forge.home_open_pull_requests()))
-            .unwrap_or_default();
+    fn link_pull_requests(
+        &mut self,
+        pulls: Lookup<Vec<PullRequest>>,
+        repository: &Repo,
+        linked: &mut Linked,
+        untrusted: &mut Vec<UntrustedPullRequest>,
+        gaps: &mut Gaps,
+    ) {
+        let pulls = gaps.note(lookup(pulls)).unwrap_or_default();
         for pull in pulls {
             if pull.closes.is_empty() {
                 continue;
             }
-            match gaps.note(self.admission.pull_request_not_admitted(&pull, home)) {
+            match gaps.note(self.admission.pull_request_not_admitted(&pull, repository)) {
                 Some(None) => {
                     for closed in pull.closes {
-                        linked
-                            .entry(closed)
-                            .or_default()
-                            .push((pull.number, pull.draft.clone()));
+                        linked.entry(closed).or_default().push((
+                            repository.clone(),
+                            pull.number,
+                            pull.draft.clone(),
+                        ));
                     }
                 }
-                Some(Some(reason)) if !untrusted.iter().any(|u| u.number == pull.number) => {
+                Some(Some(reason))
+                    if !untrusted
+                        .iter()
+                        .any(|u| u.repository == *repository && u.number == pull.number) =>
+                {
                     untrusted.push(UntrustedPullRequest {
                         repository: pull.repository.clone(),
                         number: pull.number,
@@ -611,7 +666,6 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
                 Some(Some(_)) | None => {}
             }
         }
-        (linked, untrusted)
     }
 
     /// D2: visits the seeds and every reference D8 adds, each once. A
@@ -928,10 +982,17 @@ impl<'c> Assembly<'c> {
                 continue;
             }
             let mut pulls = Vec::new();
-            if Repo::of(id) == *home && !node.untrusted {
-                for (number, slot) in linked.get(id).into_iter().flatten() {
+            let in_pr_scope = Repo::of(id) == *home
+                || (profile == PlanningProfile::CrossRepositoryPullRequests
+                    && self
+                        .readings
+                        .get(id)
+                        .is_some_and(|r| r.kind == Some(Kind::Task)));
+            if in_pr_scope && !node.untrusted {
+                for (repository, number, slot) in linked.get(id).into_iter().flatten() {
                     if let Some(draft) = gaps.note(value(slot.clone())) {
                         pulls.push(LinkedPullRequest {
+                            repository: repository.clone(),
                             number: *number,
                             draft,
                         });
@@ -1772,10 +1833,12 @@ mod tests {
             one.pull_requests,
             vec![
                 LinkedPullRequest {
+                    repository: Repo::parse("o/r").expect("repo"),
                     number: 8,
                     draft: true
                 },
                 LinkedPullRequest {
+                    repository: Repo::parse("o/r").expect("repo"),
                     number: 9,
                     draft: false
                 },
