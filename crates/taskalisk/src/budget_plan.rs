@@ -243,6 +243,20 @@ fn evaluate(
             return;
         }
     };
+    if catalog.keys().any(|key| run.contains_declared_secret(key))
+        || claims
+            .keys()
+            .any(|issue| run.contains_declared_secret(&issue.to_string()))
+    {
+        run.error(
+            "budget.secret_in_key",
+            "a budget report object key would contain a declared secret",
+            Some("use budget names and issue references that do not contain credentials"),
+            Some(false),
+            None,
+        );
+        return;
+    }
     let mut report = order::report(
         &graph,
         &ranking,

@@ -30,13 +30,13 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 18446744073709551615,
-            "description": "Use a nonnegative 64-bit JSON integer token. Taskalisk rejects fraction and exponent syntax."
+            "description": "Use 0 for zero and a nonnegative 64-bit JSON integer token for other values. Taskalisk rejects fraction and exponent syntax."
           },
           "used": {
             "type": "integer",
             "minimum": 0,
             "maximum": 18446744073709551615,
-            "description": "Use a nonnegative 64-bit JSON integer token. Taskalisk rejects fraction and exponent syntax."
+            "description": "Use 0 for zero and a nonnegative 64-bit JSON integer token for other values. Taskalisk rejects fraction and exponent syntax."
           },
           "basis": {
             "type": "string",

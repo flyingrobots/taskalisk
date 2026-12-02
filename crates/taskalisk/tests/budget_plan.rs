@@ -32,7 +32,15 @@ impl Inputs {
     }
 
     fn run(&self, extra: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_taskalisk"))
+        self.command()
+            .args(extra)
+            .output()
+            .expect("run the actual budget command")
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_taskalisk"));
+        command
             .args([
                 "budget-plan",
                 "--from-bundle",
@@ -40,11 +48,9 @@ impl Inputs {
                 "--catalog",
                 "catalog.json",
             ])
-            .args(extra)
             .current_dir(&self.0)
-            .env("PATH", self.0.join("no-tools"))
-            .output()
-            .expect("run the actual budget command")
+            .env("PATH", self.0.join("no-tools"));
+        command
     }
 }
 
@@ -320,8 +326,8 @@ fn an_unreadable_input_does_not_erase_the_other_inputs_evidence() {
 }
 
 #[test]
-fn fractional_and_exponent_spellings_of_declared_amounts_are_rejected() {
-    for amount in ["8.0", "8e0"] {
+fn noncanonical_spellings_of_declared_amounts_are_rejected() {
+    for amount in ["8.0", "8e0", "-0"] {
         let bundle = BUNDLE.replace(
             "package-bytes\\\": 8",
             &format!("package-bytes\\\": {amount}"),
@@ -333,5 +339,31 @@ fn fractional_and_exponent_spellings_of_declared_amounts_are_rejected() {
             event(&out.stderr, "error")["code"],
             "budget.declaration_invalid"
         );
+    }
+}
+
+#[test]
+fn declared_secrets_cannot_be_written_as_report_object_keys() {
+    // Generated fixtures only. These values never name a live credential.
+    let cases = [
+        (
+            "fixture-token-value",
+            BUNDLE.replace("package-bytes", "fixture-token-value"),
+            CATALOG.replace("package-bytes", "fixture-token-value"),
+        ),
+        ("o/r#2", BUNDLE.to_owned(), CATALOG.to_owned()),
+    ];
+    for (secret, bundle, catalog) in cases {
+        let inputs = Inputs::with_catalog(&bundle, &catalog);
+        let out = inputs
+            .command()
+            .env("GH_TOKEN", secret)
+            .output()
+            .expect("budget command");
+        assert_eq!(out.status.code(), Some(2));
+        assert_eq!(event(&out.stderr, "error")["code"], "budget.secret_in_key");
+        for bytes in [&out.stdout, &out.stderr, &receipt(&out)] {
+            assert!(!String::from_utf8_lossy(bytes).contains(secret));
+        }
     }
 }

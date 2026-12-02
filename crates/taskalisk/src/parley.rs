@@ -610,6 +610,13 @@ impl<'w> Run<'w> {
         found
     }
 
+    /// Whether text contains a value the writer is configured to redact.
+    pub(crate) fn contains_declared_secret(&self, text: &str) -> bool {
+        self.secrets
+            .iter()
+            .any(|secret| text.contains(secret.as_str()))
+    }
+
     /// Stores `text` as `name` in the run's own directory beside its
     /// receipt, `.parley/receipts/<run>/`, where its sidecars go, so that
     /// retention deletes it with the receipt and `.parley/.gitignore` keeps
@@ -625,7 +632,7 @@ impl<'w> Run<'w> {
     /// with nothing written, when `text` still holds a declared secret's
     /// value (inside an object key, which [`Run::redact`] does not reach).
     pub fn store(&self, name: &str, text: &str) -> std::io::Result<String> {
-        if self.secrets.iter().any(|s| text.contains(s.as_str())) {
+        if self.contains_declared_secret(text) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 "a declared secret's value is in an object key, which is not redacted",

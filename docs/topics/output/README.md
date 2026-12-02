@@ -82,9 +82,10 @@ taskalisk budget-plan --from-bundle bundle.json --catalog budget-catalog.json \
 
 Place a single top-level `taskalisk-budget` fenced JSON block after the
 issue-dag block of an issue. Each integer is an estimated change in usage.
-Use JSON integer tokens for estimates, usage, and capacity. Taskalisk rejects
-fraction and exponent syntax even when a JSON Schema validator accepts
-the numeric value.
+Use `0` for zero and JSON integer tokens for other estimates, usage, and
+capacity. Taskalisk rejects fraction and exponent syntax even when a JSON
+Schema validator accepts the numeric value. If a budget name or an estimate key contains a declared
+secret, the command refuses the report with `budget.secret_in_key`.
 
 ```taskalisk-budget
 {"schema":"taskalisk-budget/1","deltas":{"package-bytes":-1024}}
