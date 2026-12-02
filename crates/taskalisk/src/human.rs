@@ -337,6 +337,23 @@ mod tests {
     }
 
     #[test]
+    fn hold_comparison_escapes_directional_controls_in_keys() {
+        let line = json!({
+            "event": "plan_comparison",
+            "hold_conflict_changes": {
+                "removed": [{"first_key": "docs/\u{2068}rtl\u{2069}/"}],
+            },
+        });
+        let prose = render(&line).unwrap_or_default();
+        assert!(
+            prose.contains(
+                r#"Hold conflict changes: {"removed":[{"first_key":"docs/\u2068rtl\u2069/"}]}"#
+            ),
+            "prose printed unescaped hold keys: {prose:?}",
+        );
+    }
+
+    #[test]
     fn a_finding_names_its_subject_once() {
         let named = json!({"event": "finding", "code": "x.y", "subject": "o/r#1", "message": "o/r#1 is odd"});
         assert_eq!(render(&named).as_deref(), Some("x.y: o/r#1 is odd"));
