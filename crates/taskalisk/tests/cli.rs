@@ -764,6 +764,40 @@ fn doctor_exits_2_if_an_observation_fails() {
 }
 
 #[test]
+fn doctor_keeps_the_missing_reference_when_another_live_read_also_fails() {
+    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+        state["fail_graphql_for"] = json!(["flyingrobots/geordi#1"]);
+    }));
+    let run = fixture.run_in(
+        "repo",
+        &[
+            "doctor",
+            "--root",
+            "flyingrobots/geordi#9999",
+            "--root",
+            "flyingrobots/geordi#1",
+        ],
+    );
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    assert_eq!(of(&run.stdout(), "taskalisk.doctor"), [] as [&Value; 0]);
+    let stderr = run.stderr();
+    let errors = of(&stderr, "parley.error");
+    assert!(
+        errors
+            .iter()
+            .any(|error| error["code"] == "gh.command_failed"),
+        "{}",
+        run.explain()
+    );
+    assert!(
+        errors.iter().any(|error| error["code"] == "issue.not_found"
+            && error["detail"]["reference"] == "flyingrobots/geordi#9999"),
+        "{}",
+        run.explain()
+    );
+}
+
+#[test]
 fn a_repository_git_cannot_read_exits_2() {
     let fixture = Fixture::new(PLAN_STATE);
     let elsewhere = fixture.dir.join("not-a-repository");
