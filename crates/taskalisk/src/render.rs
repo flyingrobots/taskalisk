@@ -41,8 +41,9 @@ use std::fmt::Write as _;
 
 use issue_dag_core::{
     Batch, DENSITY_BAND, Discovered, Distrust, Distrusted, Edge, Finding, Graph, Identity,
-    IssueRef, NodeStatus, NotAdmitted, Outcome, Parameters, PullNotAdmitted, Ranking, Repo,
-    Severity, Skip, Terms, UntrustedIssue, UntrustedPullRequest, edge_density, rank, select,
+    IssueRef, NodeStatus, NotAdmitted, Outcome, Parameters, PlanningProfile, PullNotAdmitted,
+    Ranking, Repo, Severity, Skip, Terms, UntrustedIssue, UntrustedPullRequest, edge_density, rank,
+    rank_with_profile, select,
 };
 use serde_json::{Map, Value, json};
 
@@ -60,6 +61,8 @@ const UNTRUSTED_TITLE: &str = "(untrusted issue)";
 /// only to show it: never an input to the plan.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Display {
+    /// Planning profile used for the ranks displayed in this run.
+    pub profile: PlanningProfile,
     /// The title of each issue, as GitHub returns it.
     pub titles: BTreeMap<IssueRef, String>,
     /// The URL of each issue.
@@ -164,9 +167,24 @@ fn built(
     let shown = Shown { display };
     let compiled = match graph {
         Some(graph) => {
-            let ranking = rank(graph).ok_or(NotRendered::Unranked)?;
-            let batch = select(graph, &ranking, &parameters.capacities);
-            Some(Compiled::of(graph, ranking, batch, &shown))
+            let profile = display.map_or(PlanningProfile::V2, |display| display.profile);
+            let ranking = rank_with_profile(graph, profile).ok_or(NotRendered::Unranked)?;
+            let dispatch_ranking = ranking
+                .weighted_critical_path
+                .as_ref()
+                .and_then(|_| rank(graph));
+            let batch = select(
+                graph,
+                dispatch_ranking.as_ref().unwrap_or(&ranking),
+                &parameters.capacities,
+            );
+            Some(Compiled::of(
+                graph,
+                ranking,
+                batch,
+                dispatch_ranking.map(|ranking| ranking.scores),
+                &shown,
+            ))
         }
         None => None,
     };
@@ -371,7 +389,15 @@ fn plan_line(
         fields.insert("frontier".into(), json!(texts(&c.ranking.ready)));
         fields.insert("batch".into(), json!(texts(&c.batch.selected)));
     }
-    message("plan", fields)
+    if display.is_some_and(|display| display.profile == PlanningProfile::WeightedCriticalPath) {
+        fields.insert(
+            "planning_profile".into(),
+            json!(PlanningProfile::WeightedCriticalPath.id()),
+        );
+        message_at("plan", "1.1.0", fields)
+    } else {
+        message("plan", fields)
+    }
 }
 
 /// The plan line's `source`: the home repository, the roots as given and
@@ -427,6 +453,8 @@ struct Compiled<'a> {
     graph: &'a Graph,
     ranking: Ranking,
     batch: Batch,
+    /// Published priority scores when the frontier uses the weighted score.
+    dispatch_scores: Option<BTreeMap<IssueRef, u64>>,
     /// The open nodes, sorted as text.
     open: Vec<&'a IssueRef>,
     /// The children in the reduced graph (G5), sorted as text.
@@ -444,7 +472,13 @@ struct Compiled<'a> {
 }
 
 impl<'a> Compiled<'a> {
-    fn of(graph: &'a Graph, ranking: Ranking, batch: Batch, shown: &Shown) -> Self {
+    fn of(
+        graph: &'a Graph,
+        ranking: Ranking,
+        batch: Batch,
+        dispatch_scores: Option<BTreeMap<IssueRef, u64>>,
+        shown: &Shown,
+    ) -> Self {
         let mut open: Vec<&IssueRef> = graph
             .nodes
             .iter()
@@ -486,6 +520,7 @@ impl<'a> Compiled<'a> {
             graph,
             ranking,
             batch,
+            dispatch_scores,
             open,
             children,
             parents,
@@ -537,7 +572,7 @@ impl<'a> Compiled<'a> {
             .filter(|id| self.children_of(id).is_empty() && self.parents_of(id).is_empty())
             .map(ToString::to_string)
             .collect();
-        json!({
+        let mut metrics = json!({
             "merged_count": self.graph.nodes.values().filter(|n| n.complete).count(),
             "open_node_count": n,
             "raw_open_edge_count": raw,
@@ -550,7 +585,13 @@ impl<'a> Compiled<'a> {
             "critical_path": texts(&self.ranking.critical_path),
             "isolated_open_node_count": isolated.len(),
             "isolated_open_nodes": isolated,
-        })
+        });
+        if let Some(weighted) = &self.ranking.weighted_critical_path {
+            metrics["weighted_critical_path"] = json!(texts(&weighted.nodes));
+            metrics["weighted_critical_path_hours"] = json!(weighted.total_hours);
+            metrics["default_size_hours"] = json!(weighted.default_hours);
+        }
+        metrics
     }
 
     /// A node as 1.x writes it in its result document; its lines add their
@@ -646,7 +687,7 @@ impl<'a> Compiled<'a> {
             .iter()
             .map(|id| {
                 let doc = self.docs.get(id).cloned().unwrap_or_default();
-                let member: Map<String, Value> = doc
+                let mut member: Map<String, Value> = doc
                     .into_iter()
                     .filter(|(k, _)| {
                         matches!(
@@ -660,6 +701,13 @@ impl<'a> Compiled<'a> {
                         )
                     })
                     .collect();
+                if let Some(score) = self
+                    .dispatch_scores
+                    .as_ref()
+                    .and_then(|scores| scores.get(id))
+                {
+                    member.insert("priority_score".into(), json!(score));
+                }
                 Value::Object(member)
             })
             .collect()

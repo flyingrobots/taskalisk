@@ -9,19 +9,33 @@
 
 use issue_dag_core::{
     Actor, Body, Bundle, CodeownersFile, Issue, IssueState, Observations, Observed, Parameters,
-    PullRequest,
+    PlanningProfile, PullRequest,
 };
 use serde_json::{Map, Value, json};
 
-use crate::{BUNDLE_VERSION, FORMAT, PROFILE};
+use crate::{BUNDLE_VERSION, FORMAT, WEIGHTED_BUNDLE_VERSION};
 
 /// The bundle as compact JSON, members in ascending order.
 #[must_use]
 pub fn dump(bundle: &Bundle) -> String {
+    dump_for_ranking(bundle, false)
+}
+
+/// Writes the published observation envelope or Taskalisk's weighted envelope.
+#[must_use]
+pub fn dump_for_ranking(bundle: &Bundle, weighted: bool) -> String {
+    let (version, profile) = if weighted {
+        (
+            WEIGHTED_BUNDLE_VERSION,
+            PlanningProfile::WeightedCriticalPath,
+        )
+    } else {
+        (BUNDLE_VERSION, PlanningProfile::V2)
+    };
     json!({
-        "bundle": BUNDLE_VERSION,
+        "bundle": version,
         "format": FORMAT,
-        "profile": PROFILE,
+        "profile": profile.id(),
         "parameters": parameters(&bundle.parameters),
         "observations": observations(&bundle.observations),
     })

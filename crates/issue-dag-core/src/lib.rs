@@ -62,7 +62,7 @@ pub use plan::{
 pub use plan_warning::{
     DENSITY_BAND, PLAN_WARNINGS, PlanDetail, PlanWarning, edge_density, plan_warnings,
 };
-pub use rank::{Ranking, Terms, rank};
+pub use rank::{Ranking, Terms, WeightedCriticalPath, rank, rank_with_profile};
 pub use record::{Kind, MeterClaim, Record, Status, TaskType, VERSION};
 pub use reference::{IssueRef, MAX_NUMBER, is_name};
 pub use rewrite::{EdgeEdit, Refusal, Rewrite, rewrite_blocked_by};

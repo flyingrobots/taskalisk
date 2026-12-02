@@ -2,7 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use issue_dag_core::{Finding, Graph, IssueRef, Outcome, Severity, Skip, rank, select};
+use issue_dag_core::{
+    Finding, Graph, IssueRef, Outcome, PlanningProfile, Severity, Skip, rank, rank_with_profile,
+    select,
+};
 use serde_json::{Value, json};
 
 use super::{RESULT, Request, TOOL, VERSION};
@@ -19,8 +22,8 @@ pub(super) fn comparison(
     let (after_graph, after_findings) = evaluated(after);
     let plans = before_graph.zip(after_graph).and_then(|(before, after)| {
         Some((
-            Snapshot::new(before, capacities)?,
-            Snapshot::new(after, capacities)?,
+            Snapshot::new(before, capacities, request.before)?,
+            Snapshot::new(after, capacities, request.after)?,
         ))
     });
     let ready = plans
@@ -61,8 +64,12 @@ struct Snapshot {
 }
 
 impl Snapshot {
-    fn new(graph: &Graph, capacities: &BTreeMap<String, u64>) -> Option<Self> {
-        let ranking = rank(graph)?;
+    fn new(
+        graph: &Graph,
+        capacities: &BTreeMap<String, u64>,
+        profile: PlanningProfile,
+    ) -> Option<Self> {
+        let ranking = rank_with_profile(graph, profile)?;
         let ranks = ranking
             .order
             .iter()
@@ -74,7 +81,14 @@ impl Snapshot {
                 )
             })
             .collect();
-        let conflicts = select(graph, &ranking, capacities)
+        let dispatch_ranking;
+        let batch_ranking = if profile == PlanningProfile::WeightedCriticalPath {
+            dispatch_ranking = rank(graph)?;
+            &dispatch_ranking
+        } else {
+            &ranking
+        };
+        let conflicts = select(graph, batch_ranking, capacities)
             .skipped
             .into_iter()
             .map(|(issue, skip)| {
