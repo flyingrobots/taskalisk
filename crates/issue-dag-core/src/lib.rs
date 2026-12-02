@@ -105,13 +105,12 @@ pub fn admit_through(body: &str, address: Option<&IssueRef>, latest: FormatVersi
     judge_through(&parse(body), address, latest)
 }
 
-/// [`admit`] for a body already parsed, so a caller that also reads the
-/// parse does not parse the same text twice.
-pub(crate) fn judge(parsed: &Parse, address: Option<&IssueRef>) -> Judgement {
-    judge_through(parsed, address, FormatVersion::V2)
-}
-
-fn judge_through(parsed: &Parse, address: Option<&IssueRef>, latest: FormatVersion) -> Judgement {
+/// Judge a body already parsed, without reading the same text twice.
+pub(crate) fn judge_through(
+    parsed: &Parse,
+    address: Option<&IssueRef>,
+    latest: FormatVersion,
+) -> Judgement {
     match parsed {
         Parse::NoDocument => Judgement::NoDocument,
         Parse::Unreadable => Judgement::Invalid(Validation {
