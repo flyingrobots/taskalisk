@@ -2,28 +2,24 @@
 
 use std::io;
 use std::os::unix::process::CommandExt;
-use std::process::{Command, ExitStatus};
+use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process_group};
 
+use super::AgentOutcome;
+
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
-#[derive(Debug, PartialEq, Eq)]
-enum Completion {
-    Exited(ExitStatus),
-    TimedOut,
-}
-
-fn supervise(command: &mut Command, timeout: Duration) -> io::Result<Completion> {
+pub(super) fn supervise(command: &mut Command, timeout: Duration) -> io::Result<AgentOutcome> {
     let start = Instant::now();
     let mut child = command.process_group(0).spawn()?;
     let group = Pid::from_child(&child);
     let timed_out = loop {
         match child.try_wait() {
-            Ok(Some(status)) => return Ok(Completion::Exited(status)),
+            Ok(Some(status)) => return Ok(AgentOutcome::Exited(status)),
             Ok(None) => (),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
             // There is no child left to pin this group ID.
@@ -50,7 +46,7 @@ fn supervise(command: &mut Command, timeout: Duration) -> io::Result<Completion>
         Err(error) => return Err(error.into()),
     }
     timed_out?;
-    Ok(Completion::TimedOut)
+    Ok(AgentOutcome::TimedOut)
 }
 
 #[cfg(test)]
@@ -60,7 +56,7 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use super::{Completion, supervise};
+    use super::{AgentOutcome, supervise};
 
     #[test]
     fn timeout_stops_the_group_including_a_spawned_child() {
@@ -75,7 +71,7 @@ mod tests {
         command.arg(&child_file);
         let completion =
             supervise(&mut command, Duration::from_secs(1)).expect("supervise fixture");
-        assert_eq!(completion, Completion::TimedOut);
+        assert_eq!(completion, AgentOutcome::TimedOut);
         let pid = fs::read_to_string(child_file).expect("the fixture started its child");
         let start = Instant::now();
         loop {
@@ -100,6 +96,6 @@ mod tests {
         command.args(["-c", "exit 23"]);
         let completion =
             supervise(&mut command, Duration::from_secs(2)).expect("supervise fixture");
-        assert!(matches!(completion, Completion::Exited(status) if status.code() == Some(23)));
+        assert!(matches!(completion, AgentOutcome::Exited(status) if status.code() == Some(23)));
     }
 }

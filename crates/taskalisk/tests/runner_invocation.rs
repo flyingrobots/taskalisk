@@ -2,6 +2,7 @@
 
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
+use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::num::NonZeroUsize;
@@ -23,10 +24,12 @@ struct FixtureSandbox {
 
 impl AgentSandbox for FixtureSandbox {
     fn prepare(&self, operation: SandboxOperation<'_>) -> io::Result<SandboxCommand> {
-        let mut operations = self.operations.lock().expect("fixture operations");
         let command = match operation {
             SandboxOperation::Probe { executable, .. } => {
-                operations.push(format!("probe {}", executable.to_string_lossy()));
+                self.operations
+                    .lock()
+                    .expect("fixture operations")
+                    .push(format!("probe {}", executable.to_string_lossy()));
                 if executable == "missing" {
                     "exit 127"
                 } else {
@@ -36,20 +39,23 @@ impl AgentSandbox for FixtureSandbox {
             SandboxOperation::Invoke {
                 argv, prompt_file, ..
             } => {
-                operations.push(format!("invoke {}", argv[0].to_string_lossy()));
+                self.operations
+                    .lock()
+                    .expect("fixture operations")
+                    .push(format!("invoke {}", argv[0].to_string_lossy()));
                 assert_eq!(fs::read_to_string(prompt_file)?, "fixture prompt");
                 assert_eq!(
-                    argv.get(1).map(|arg| arg.as_os_str()),
+                    argv.get(1).map(OsString::as_os_str),
                     Some(prompt_file.as_os_str())
                 );
                 *self.prompt_path.lock().expect("fixture prompt path") = Some(prompt_file.into());
-                "exit 23"
+                "test -z \"${HOME+x}\" || exit 22\ntest \"$TASKALISK_FIXTURE_VALUE\" = yes || exit 21\nexit 23"
             }
         };
         Ok(SandboxCommand {
             executable: "/bin/sh".into(),
             arguments: vec!["-c".into(), command.into()],
-            environment: Vec::new(),
+            environment: vec![("TASKALISK_FIXTURE_VALUE".into(), "yes".into())],
         })
     }
 }
@@ -74,7 +80,7 @@ fn the_first_usable_agent_runs_once_even_if_its_invocation_fails() {
     let runner = AgentRunner::new(settings(), Some(&sandbox));
     let worktree = tempfile::tempdir().expect("fixture worktree");
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
-    let outcome = runner.run(AgentRun {
+    let outcome = runner.run(&AgentRun {
         issue: &issue,
         worktree: worktree.path(),
         prompt: "fixture prompt",
@@ -105,7 +111,7 @@ fn a_request_without_a_trusted_sandbox_is_refused() {
     let worktree = tempfile::tempdir().expect("fixture worktree");
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
     assert!(matches!(
-        runner.run(AgentRun {
+        runner.run(&AgentRun {
             issue: &issue,
             worktree: worktree.path(),
             prompt: "fixture prompt"

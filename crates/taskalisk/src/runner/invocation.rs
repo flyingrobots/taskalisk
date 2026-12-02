@@ -3,11 +3,14 @@
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::ExitStatus;
+use std::process::{Command, ExitStatus, Stdio};
+use std::time::Duration;
 
 use issue_dag_core::IssueRef;
 
-use super::{OperatorSettings, SettingsError};
+use super::{AgentSlots, OperatorSettings, PromptFile, SettingsError, process::supervise};
+
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A lifecycle request for a sandboxed agent. The lifecycle supplies its prompt.
 pub struct AgentRun<'a> {
@@ -40,8 +43,10 @@ pub enum SandboxOperation<'a> {
     },
 }
 
-/// A sandbox supervisor command. The supervisor starts the requested agent
-/// inside its isolation boundary, and must clean up before it exits.
+/// A sandbox supervisor command.
+///
+/// The supervisor starts the requested agent inside its isolation boundary. The adapter must clean up that boundary
+/// before normal exit and arrange its teardown if the supervisor is killed.
 pub struct SandboxCommand {
     /// Absolute path to the trusted sandbox supervisor.
     pub executable: PathBuf,
@@ -89,20 +94,86 @@ pub enum RunError {
 }
 
 /// Selects an agent and coordinates limits for one executor instance.
-pub struct AgentRunner;
+pub struct AgentRunner<'a> {
+    settings: OperatorSettings,
+    sandbox: Option<&'a dyn AgentSandbox>,
+    slots: AgentSlots,
+}
 
-impl AgentRunner {
+impl<'a> AgentRunner<'a> {
     /// Builds a runner with its trusted sandbox adapter, if available.
     #[must_use]
-    pub fn new(_settings: OperatorSettings, _sandbox: Option<&dyn AgentSandbox>) -> Self {
-        Self
+    pub const fn new(settings: OperatorSettings, sandbox: Option<&'a dyn AgentSandbox>) -> Self {
+        let slots = AgentSlots::new(settings.max_concurrent_agents);
+        Self {
+            settings,
+            sandbox,
+            slots,
+        }
     }
 
     /// Selects the first agent that passes its probe and attempts one run.
     ///
     /// # Errors
     /// Returns an error when the runner cannot admit or supervise the run.
-    pub fn run(&self, _request: AgentRun<'_>) -> Result<AgentOutcome, RunError> {
-        Err(RunError::SandboxRequired)
+    pub fn run(&self, request: &AgentRun<'_>) -> Result<AgentOutcome, RunError> {
+        let sandbox = self.sandbox.ok_or(RunError::SandboxRequired)?;
+        let _slot = self.slots.try_acquire().ok_or(RunError::AtCapacity)?;
+        let worktree = request.worktree.canonicalize().map_err(RunError::Io)?;
+        for agent in &self.settings.agents {
+            let executable = agent
+                .argv
+                .first()
+                .ok_or(RunError::Settings(SettingsError::Invalid))?;
+            let probe = SandboxOperation::Probe {
+                executable: OsStr::new(executable),
+                worktree: &worktree,
+            };
+            let result = sandbox
+                .run(probe, agent.timeout.min(PROBE_TIMEOUT))
+                .map_err(RunError::Io)?;
+            if matches!(result, AgentOutcome::Exited(status) if status.success()) {
+                let prompt =
+                    PromptFile::new(&std::env::temp_dir(), request.prompt).map_err(RunError::Io)?;
+                let argv = agent
+                    .render_argv(request.prompt, prompt.path(), &worktree, request.issue)
+                    .map_err(RunError::Settings)?;
+                let result = sandbox.run(
+                    SandboxOperation::Invoke {
+                        argv: &argv,
+                        worktree: &worktree,
+                        prompt_file: prompt.path(),
+                    },
+                    agent.timeout,
+                );
+                let cleanup = prompt.close();
+                let outcome = result.map_err(RunError::Io)?;
+                cleanup.map_err(RunError::Io)?;
+                return Ok(outcome);
+            }
+        }
+        Err(RunError::NoAgent)
+    }
+}
+
+impl dyn AgentSandbox + '_ {
+    fn run(&self, operation: SandboxOperation<'_>, timeout: Duration) -> io::Result<AgentOutcome> {
+        let launch = self.prepare(operation)?;
+        if !launch.executable.is_absolute() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "sandbox supervisor must have an absolute path",
+            ));
+        }
+        let mut command = Command::new(launch.executable);
+        command
+            .current_dir("/")
+            .env_clear()
+            .envs(launch.environment)
+            .args(launch.arguments)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        supervise(&mut command, timeout)
     }
 }
