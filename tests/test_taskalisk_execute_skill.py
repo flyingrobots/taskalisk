@@ -107,10 +107,6 @@ class TaskaliskExecuteSkillTest(unittest.TestCase):
         for path in (SKILL, THIS_TEST):
             self.assertIsNone(HOME_PATH.search(path.read_text(encoding="utf-8")), str(path))
 
-    def test_skill_is_not_in_the_release_payload(self):
-        # Releasing a ZIP is out of scope (#67): the packager enumerates only skills/taskalisk/.
-        self.assertIn('SKILL = "skills/taskalisk/"', (ROOT / "scripts" / "build_skill_release.py").read_text())
-
 
 if __name__ == "__main__":
     unittest.main()

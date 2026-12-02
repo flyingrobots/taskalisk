@@ -9,7 +9,7 @@ checkout.
 A second skill, `skills/taskalisk-execute/`, is the procedure for executing a compiled
 frontier: coordinator-assigned dispatch, draft pull request first, a fresh-context
 Baker Street review, and a strict merge gate. It is a written specification, not an
-executor, and it is not part of the release ZIP yet.
+executor. New release ZIPs package both skills.
 
 Repositories are public, so anyone can file an issue or a fork PR. The threat
 model and the binding security policy are in `docs/threat-model.md`; the
@@ -42,39 +42,60 @@ schemas. Receipts live in `.parley/receipts/`. See the
 
 ## Install a release
 
-Set `version` to the tag of a release that uses the Rust CLI. The skill ZIP
-holds the instructions, schemas, issue templates, frontmatter and threat
-models, license, and checksums. Install the Rust binary from the source
-revision approved for your skill release.
+Set `version` to the release tag. New release ZIPs contain `taskalisk/`
+and `taskalisk-execute/`. Each folder includes its own `LICENSE`, `NOTICE`
+and per-file `SHA256SUMS`. For Rust releases, build and install the binary
+from the same source revision as the ZIP so `taskalisk` is on PATH.
+
+For a two-skill ZIP, run the checks in an empty staging directory:
 
 ```sh
-gh release download "$version" --repo flyingrobots/taskalisk --pattern "taskalisk-${version}.zip" --pattern SHA256SUMS
-shasum -a 256 -c SHA256SUMS
-unzip "taskalisk-${version}.zip" -d ~/.agents/skills
-(cd ~/.agents/skills/taskalisk && shasum -a 256 -c SHA256SUMS)
+(
+  set -eu
+  gh release download "$version" --repo flyingrobots/taskalisk --pattern "taskalisk-${version}.zip" --pattern SHA256SUMS
+  shasum -a 256 -c SHA256SUMS
+  unzip "taskalisk-${version}.zip" -d verified-skills
+  (cd verified-skills/taskalisk && shasum -a 256 -c SHA256SUMS)
+  (cd verified-skills/taskalisk-execute && shasum -a 256 -c SHA256SUMS)
+)
 ```
 
-Use your agent host's skills folder in place of `~/.agents/skills`. Move an
-existing `taskalisk/` folder aside before installing a newer release.
+After the checks pass, move the verified folders into your agent host's
+skills directory. Move any existing copies aside first. With agent-hub,
+pass each verified skill directory separately to `sync-agents --skill`.
+For an existing canonical copy, save local edits and use `--force-skill`.
+
+Published ZIPs through v2.1.2 contain only `taskalisk/`. For those ZIPs,
+omit the executor checksum command and install just `taskalisk/`.
 
 ## Build a release
 
+From the source checkout, build a local archive for verification:
+
 ```sh
-python3 scripts/build_skill_release.py --version "${version#v}" --ref "$version" --out ".runs/release-$version"
+python3 scripts/build_skill_release.py --version 0.0.0-local --out .runs/release-local
 ```
 
-The builder packages the files tracked under `skills/taskalisk/` at the
-committed revision `--ref` (default `HEAD`), read from Git rather than the
-working folder. Untracked, ignored and uncommitted files never enter a
-release, and a checkout without symlink support builds the same archive.
-Each link in `skills/taskalisk/references/` is replaced by the tracked
-document it names in `docs/`. A link that leaves the repository, names an
+For a new published release, pass its version without the leading `v` and
+use `--ref` to select its source commit or tag. To reproduce an existing
+release, use the builder from that release's tag.
+
+The builder packages the files tracked under `skills/taskalisk/` and
+`skills/taskalisk-execute/` at the committed revision `--ref` (default
+`HEAD`). Each skill must have a tracked `SKILL.md`, `LICENSE`, and `NOTICE`.
+The builder refuses revisions that lack any of these files, including
+published tags through v2.1.2. Untracked, ignored and uncommitted files
+never enter a release. A checkout without symlink support produces the
+same archive.
+
+Each link in a skill's folder is replaced by the tracked file it names, such
+as a document in `docs/`. A link that leaves the repository, names an
 untracked file or names another link is refused. An existing output
 directory is never overwritten, and a failed build leaves none behind. The
 same revision always gives identical archive bytes.
 
-`skills/taskalisk/references/` holds symlinks, and `skills/taskalisk/LICENSE`
-and `NOTICE` are symlinks to the files at the root. A checkout made without
+`skills/taskalisk/references/` holds symlinks, and `LICENSE` and `NOTICE` in
+each skill's folder are symlinks to the files at the root. A checkout made without
 symlink support, such as Git for Windows by default, shows them as one-line
 files naming their targets; read `docs/` directly there. Release archives
 always contain the documents themselves.

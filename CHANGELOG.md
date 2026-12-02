@@ -12,6 +12,11 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **The skill ZIP packages both `taskalisk` and `taskalisk-execute`**
+  (flyingrobots/taskalisk#153). Each folder carries its own license, notice,
+  and checksums. Install the Rust CLI from the same source revision.
+
+
 - **The ROADMAP block and a status-coloured Mermaid diagram in the Rust binary**
   (flyingrobots/taskalisk#68). `crates/taskalisk/src/views.rs` renders, without I/O, the
   Python's ROADMAP block (`--emit-roadmap`) and Mermaid flowchart, and a new flowchart that
