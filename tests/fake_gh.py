@@ -240,6 +240,14 @@ def main(argv):
         }]
         print(json.dumps([{"total_count": len(checks), "check_runs": checks}]))
         return
+    if "main_ci" in state and path == f"repos/{state['home']}/commits/{'a' * 40}/status":
+        reported = state.get("commit_status")
+        print(json.dumps({
+            "sha": "a" * 40, "state": reported or "pending",
+            "total_count": 1 if reported else 0,
+            "statuses": [{"state": reported, "context": "fixture"}] if reported else [],
+        }))
+        return
     m = re.fullmatch(r"users/([^/]+)", path)
     if m:
         # An account: any owner the state names, or one it lists in "accounts".

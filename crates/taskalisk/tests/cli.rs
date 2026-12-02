@@ -889,6 +889,46 @@ fn executor_dry_run_refuses_bad_plans_and_main_without_green_checks() {
 }
 
 #[test]
+fn executor_dry_run_refuses_main_with_a_failed_commit_status() {
+    let fixture = executor_fixture(|state| state["commit_status"] = json!("failure"), None);
+    let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+    assert_ne!(run.status(), 0, "{}", run.explain());
+    assert!(
+        run.stderr()
+            .iter()
+            .any(|line| line["code"] == "preflight.main"),
+        "{}",
+        run.explain()
+    );
+}
+
+#[test]
+fn executor_dry_run_uses_the_operator_trust_allowlist() {
+    let fixture = executor_fixture(
+        |state| {
+            let issue = &mut state["issues"][EXECUTOR_ISSUE];
+            issue["author"] = json!("trusted-outsider");
+            issue["association"] = json!("NONE");
+            issue["editors"] = json!(["trusted-outsider", "trusted-editor"]);
+        },
+        None,
+    );
+    let config = fixture.dir.join("operator/settings.toml");
+    let original = fs::read_to_string(&config).expect("settings");
+    fs::write(
+        &config,
+        format!("trust = ['trusted-outsider', 'trusted-editor']\n{original}"),
+    )
+    .expect("operator trust configuration");
+    let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert_eq!(
+        of(&run.stdout(), "taskalisk.preflight")[0]["selected"][0]["issue"],
+        EXECUTOR_ISSUE
+    );
+}
+
+#[test]
 fn executor_dry_run_excludes_an_untrusted_author_or_editor() {
     for change in ["author", "editor"] {
         let fixture = executor_fixture(
