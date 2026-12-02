@@ -294,6 +294,8 @@ pub enum PlanningProfile {
     UnconditionalHoldPreview,
     /// The published rules with only completed closure satisfying a closed prerequisite.
     CompletedPrerequisitesPreview,
+    /// The published graph rules with repository-scoped exclusive holds.
+    RepositoryHoldsPreview,
     /// The published graph rules, with estimated hours as the ranking depth.
     WeightedCriticalPath,
 }
@@ -306,6 +308,7 @@ impl PlanningProfile {
             Self::V2 => "issue-dag-planning/2",
             Self::UnconditionalHoldPreview => "taskalisk/unconditional-hold-preview/1",
             Self::CompletedPrerequisitesPreview => "taskalisk/completed-prerequisites-preview/1",
+            Self::RepositoryHoldsPreview => "taskalisk/repository-holds-preview/1",
             Self::WeightedCriticalPath => "taskalisk/weighted-critical-path/1",
         }
     }
@@ -317,6 +320,7 @@ impl PlanningProfile {
             Self::V2,
             Self::UnconditionalHoldPreview,
             Self::CompletedPrerequisitesPreview,
+            Self::RepositoryHoldsPreview,
             Self::WeightedCriticalPath,
         ]
         .into_iter()

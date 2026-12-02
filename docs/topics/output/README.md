@@ -83,7 +83,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.edge_edit` | 1.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
 | `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships) | `doctor.issue` | Rust `doctor` subject, with its findings |
-| `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes | `plan_comparison` | comparison of two profiles on one bundle |
+| `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes, 1.2.0 with hold conflict changes | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
 
@@ -117,11 +117,20 @@ Canceled work, a null close reason, and unrecognized reasons leave the edge
 unsatisfied. A task waiting for such an edge has no forecast wave, and its
 dependents stay out of the forecast until it can run.
 
-A comparison that names this preview on either side emits schema 1.1.0.
+A comparison that names this preview on either side emits schema 1.1.0, or 1.2.0 when it also names the repository-holds preview.
 Its `closed_prerequisite_changes` lists edges that become newly unsatisfied
 or newly satisfied, including edges into a task that was already blocked by
 another prerequisite. The field is null if either plan is invalid. Ordinary
 planning continues to use the published profile.
+
+Use `--after taskalisk/repository-holds-preview/1` to compare
+[repository-scoped holds](../../frontmatter-model.md#resources) with published
+/2 rules. A result naming this preview uses schema 1.2.0. Its
+`hold_conflict_changes` lists the declared key pairs added or removed,
+including pairs whose tasks are currently waiting on prerequisites.
+The field is null if either plan is invalid. The usual
+`resource_conflict_changes` still records batch skips. Ordinary plans
+continue to use the published resource rules.
 
 ### Cumulative merge budgets
 

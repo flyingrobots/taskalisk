@@ -70,7 +70,7 @@ transferred issue's own `.id` also stops matching, so its block fails too.
 | `.blocked_by` | task | List of references that must be closed before this task is correct. `[]` is allowed. The only edge field. |
 | `.children` | container | Ordered list of member references, across repositories. Discovery walks it. |
 | `.size_hours` | no | Integer estimate. Above 8 is a warning: the card is probably not atomic. |
-| `.holds` | no | `git-locks` keys held exclusively for the whole task. |
+| `.holds` | no | Resource keys held exclusively for the whole task. |
 | `.meters` | no | Semaphore slots held for the whole task: `name` (1 slot) or `name*N`. |
 | `.status` | no | `active`, `parked`, or `blocked`. Open or closed comes from GitHub, never from the frontmatter. |
 
@@ -119,6 +119,12 @@ run. Those run-time locks do not belong in `.holds`.
   (exclusive), and the output says so.
 
 There is no default resource.
+
+The repository-holds preview evaluates exclusive keys within the declaring
+issue's repository. A declared key beginning with the literal `host/`
+prefix shares one machine-wide namespace across repositories. The plain
+key `host` remains local. Equal keys and subtree prefixes conflict within
+each namespace. Semaphore names and capacity keep their published scope.
 
 ## Trust
 

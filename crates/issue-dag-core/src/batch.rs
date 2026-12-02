@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
 
-use crate::plan::Graph;
+use crate::plan::{Graph, PlanningProfile};
 use crate::rank::Ranking;
 use crate::record::MeterClaim;
 use crate::reference::IssueRef;
@@ -61,6 +61,17 @@ fn subtree(key: &str) -> String {
 /// with the capacities of the run's parameters.
 #[must_use]
 pub fn select(graph: &Graph, ranking: &Ranking, capacities: &BTreeMap<String, u64>) -> Batch {
+    select_with_profile(graph, ranking, capacities, PlanningProfile::V2)
+}
+
+/// Selects a batch using the named profile's resource rules.
+#[must_use]
+pub fn select_with_profile(
+    graph: &Graph,
+    ranking: &Ranking,
+    capacities: &BTreeMap<String, u64>,
+    profile: PlanningProfile,
+) -> Batch {
     let dispatchable = graph.dispatchable();
     let mut selection = Selection::new(capacities);
     let mut batch = Batch::default();
@@ -68,7 +79,20 @@ pub fn select(graph: &Graph, ranking: &Ranking, capacities: &BTreeMap<String, u6
         let Some(node) = graph.nodes.get(id) else {
             continue;
         };
-        let claim = Claim::of(&node.holds, &node.meters);
+        let mut claim = Claim::of(&node.holds, &node.meters);
+        if profile == PlanningProfile::RepositoryHoldsPreview {
+            claim.subtrees = node
+                .holds
+                .iter()
+                .map(|key| {
+                    let path = subtree(key);
+                    match scope_of(id, key) {
+                        None => path,
+                        Some((owner, repo)) => format!("repo/{owner}/{repo}/{path}"),
+                    }
+                })
+                .collect();
+        }
         // B3: every semaphore of a considered node that has no capacity.
         batch.unknown_capacity.extend(
             claim
@@ -87,6 +111,69 @@ pub fn select(graph: &Graph, ranking: &Ranking, capacities: &BTreeMap<String, u6
         }
     }
     batch
+}
+
+/// The namespace of a declared hold. `None` means shared across the host.
+fn scope_of<'a>(issue: &'a IssueRef, key: &str) -> Option<(&'a str, &'a str)> {
+    // A trailing slash in the declaration can distinguish `host/` from the
+    // ordinary repo-local key `host`. Read the declared key before normalizing.
+    (!key.starts_with("host/")).then(|| (issue.owner(), issue.repo()))
+}
+
+/// A pair of declared holds that conflicts across namespaces under /2.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HoldConflict<'a> {
+    /// The first issue by canonical reference order.
+    pub first: &'a IssueRef,
+    /// The first issue's key.
+    pub first_key: &'a str,
+    /// The second issue by canonical reference order.
+    pub second: &'a IssueRef,
+    /// The second issue's key.
+    pub second_key: &'a str,
+}
+
+/// Every conflicting key pair the repository scope separates among open nodes.
+///
+/// Conflicts include tasks already waiting on prerequisites, so a migration can
+/// account for resources that could overlap when those tasks become ready.
+#[must_use]
+pub fn separated_hold_conflicts(graph: &Graph) -> Vec<HoldConflict<'_>> {
+    let mut keys: Vec<_> = graph
+        .nodes
+        .iter()
+        .filter(|(_, node)| !node.complete)
+        .flat_map(|(id, node)| {
+            node.holds
+                .iter()
+                .map(move |key| (subtree(key), id, key.as_str()))
+        })
+        .collect();
+    keys.sort_unstable();
+    let mut conflicts = Vec::new();
+    for (index, (prefix, id, key)) in keys.iter().enumerate() {
+        let candidates = keys[index + 1..]
+            .iter()
+            .take_while(|(next, _, _)| next.starts_with(prefix));
+        for (_, other, other_key) in candidates {
+            if id == other || scope_of(id, key) == scope_of(other, other_key) {
+                continue;
+            }
+            let (first, first_key, second, second_key) = if id < other {
+                (*id, *key, *other, *other_key)
+            } else {
+                (*other, *other_key, *id, *key)
+            };
+            conflicts.push(HoldConflict {
+                first,
+                first_key,
+                second,
+                second_key,
+            });
+        }
+    }
+    conflicts.sort_unstable();
+    conflicts
 }
 
 /// What a node claims: its keys as subtrees (B1) and its need for each
@@ -176,8 +263,11 @@ impl<'a> Selection<'a> {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use super::{Batch, Claim, Selection, Skip, keys_conflict, select, subtree};
-    use crate::plan::{Graph, Node, NodeStatus};
+    use super::{
+        Batch, Claim, Selection, Skip, keys_conflict, select, select_with_profile,
+        separated_hold_conflicts, subtree,
+    };
+    use crate::plan::{Graph, Node, NodeStatus, PlanningProfile};
     use crate::rank::rank;
     use crate::record::MeterClaim;
     use crate::reference::IssueRef;
@@ -278,6 +368,45 @@ mod tests {
         let b = batch(&g, &[]);
         assert_eq!(b.selected, vec![r(1)]);
         assert_eq!(b.skipped, vec![(other, Skip::HoldsConflict)]);
+    }
+
+    #[test]
+    fn repository_holds_keep_local_prefixes_and_global_semaphore_capacity() {
+        let mut graph = ready(vec![node(&["docs"], &["gpu"]), node(&["docs/plans"], &[])]);
+        let third = IssueRef::parse("p/q#1").expect("other repository");
+        graph
+            .nodes
+            .insert(third.clone(), node(&["docs/plans"], &["gpu"]));
+        graph.ready.insert(third.clone());
+        let result = select_with_profile(
+            &graph,
+            &rank(&graph).expect("ranking"),
+            &BTreeMap::new(),
+            PlanningProfile::RepositoryHoldsPreview,
+        );
+        assert_eq!(result.selected, [r(1)]);
+        assert_eq!(
+            result.skipped,
+            [(r(2), Skip::HoldsConflict), (third, full(&["gpu"]))]
+        );
+        assert_eq!(separated_hold_conflicts(&graph).len(), 2);
+    }
+
+    #[test]
+    fn only_the_literal_host_prefix_selects_machine_wide_scope() {
+        let graph = ready(vec![
+            node(&["host"], &[]),
+            node(&["host/db"], &[]),
+            node(&["host/"], &[]),
+        ]);
+        let result = select_with_profile(
+            &graph,
+            &rank(&graph).expect("ranking"),
+            &BTreeMap::new(),
+            PlanningProfile::RepositoryHoldsPreview,
+        );
+        assert_eq!(result.selected, [r(1), r(2)]);
+        assert_eq!(result.skipped, [(r(3), Skip::HoldsConflict)]);
     }
 
     #[test]
