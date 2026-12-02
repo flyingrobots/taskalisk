@@ -1,0 +1,357 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.budget_plan/1.0.0",
+  "title": "Taskalisk cumulative merge budget plan",
+  "type": "object",
+  "required": [
+    "_schema",
+    "event",
+    "run",
+    "seq",
+    "t",
+    "bundle_sha256",
+    "catalog_sha256",
+    "catalog",
+    "estimates",
+    "recommended",
+    "requested_order",
+    "batch",
+    "ignored_untrusted"
+  ],
+  "properties": {
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "const": "taskalisk.budget_plan"
+        },
+        "version": {
+          "const": "1.0.0"
+        }
+      },
+      "additionalProperties": false
+    },
+    "event": {
+      "const": "budget_plan"
+    },
+    "run": {
+      "type": "string"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 18446744073709551615
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 18446744073709551615
+    },
+    "bundle_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "catalog_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "capacity",
+          "used",
+          "basis",
+          "measured_at"
+        ],
+        "properties": {
+          "capacity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18446744073709551615
+          },
+          "used": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18446744073709551615
+          },
+          "basis": {
+            "type": "string",
+            "minLength": 1
+          },
+          "measured_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "recommended": {
+      "type": "object",
+      "required": [
+        "complete",
+        "steps",
+        "remaining",
+        "soft_edges"
+      ],
+      "properties": {
+        "complete": {
+          "type": "boolean"
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "issue",
+              "headroom"
+            ],
+            "properties": {
+              "issue": {
+                "type": "string",
+                "pattern": "^[^/]+/[^#]+#[1-9][0-9]*$"
+              },
+              "headroom": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 18446744073709551615
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "remaining": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "issue",
+              "detail"
+            ],
+            "properties": {
+              "issue": {
+                "type": "string",
+                "pattern": "^[^/]+/[^#]+#[1-9][0-9]*$"
+              },
+              "detail": {
+                "type": "object",
+                "required": [
+                  "reason",
+                  "budget"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  },
+                  "budget": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z0-9-]+$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "soft_edges": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "from",
+              "to",
+              "budget"
+            ],
+            "properties": {
+              "from": {
+                "type": "string",
+                "pattern": "^[^/]+/[^#]+#[1-9][0-9]*$"
+              },
+              "to": {
+                "type": "string",
+                "pattern": "^[^/]+/[^#]+#[1-9][0-9]*$"
+              },
+              "budget": {
+                "type": "string",
+                "pattern": "^[a-z0-9-]+$"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "requested_order": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "fits",
+            "steps",
+            "first_failure"
+          ],
+          "properties": {
+            "fits": {
+              "type": "boolean"
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "issue",
+                  "headroom"
+                ],
+                "properties": {
+                  "issue": {
+                    "type": "string",
+                    "pattern": "^[^/]+/[^#]+#[1-9][0-9]*$"
+                  },
+                  "headroom": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 18446744073709551615
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "first_failure": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "issue",
+                    "reason",
+                    "budget"
+                  ],
+                  "properties": {
+                    "issue": {
+                      "type": "string",
+                      "pattern": "^[^/]+/[^#]+#[1-9][0-9]*$"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "budget": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^[a-z0-9-]+$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "batch": {
+      "type": "object",
+      "required": [
+        "fits",
+        "members",
+        "violations"
+      ],
+      "properties": {
+        "fits": {
+          "type": "boolean"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^/]+/[^#]+#[1-9][0-9]*$"
+          }
+        },
+        "violations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "budget",
+              "minimum_used",
+              "maximum_used",
+              "capacity"
+            ],
+            "properties": {
+              "budget": {
+                "type": "string",
+                "pattern": "^[a-z0-9-]+$"
+              },
+              "minimum_used": {
+                "type": "string",
+                "pattern": "^-?[0-9]+$"
+              },
+              "maximum_used": {
+                "type": "string",
+                "pattern": "^-?[0-9]+$"
+              },
+              "capacity": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 18446744073709551615
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ignored_untrusted": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[^/]+/[^#]+#[1-9][0-9]*$"
+      }
+    },
+    "estimates": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "integer",
+          "minimum": -9223372036854775808,
+          "maximum": 9223372036854775807
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+}

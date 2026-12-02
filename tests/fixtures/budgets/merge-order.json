@@ -1,0 +1,153 @@
+{
+  "bundle": "issue-dag-observations/1",
+  "format": "issue-dag/2",
+  "profile": "issue-dag-planning/2",
+  "parameters": {
+    "home": "o/r",
+    "roots": [],
+    "capacities": {},
+    "read_scope": {
+      "owners": [
+        "o"
+      ],
+      "repositories": []
+    },
+    "trust": {
+      "policy": "taskalisk/threat-model",
+      "logins": [],
+      "codeowners": false
+    }
+  },
+  "observations": {
+    "home_open_issues": {
+      "value": [
+        "o/r#1",
+        "o/r#2",
+        "o/r#3",
+        "o/r#4",
+        "o/r#5"
+      ]
+    },
+    "home_open_pull_requests": {
+      "value": []
+    },
+    "issues": {
+      "o/r#1": {
+        "value": {
+          "address": "o/r#1",
+          "pull_request": false,
+          "state": "open",
+          "state_reason": null,
+          "author": {
+            "login": "o",
+            "type": "User"
+          },
+          "author_association": "OWNER",
+          "body": {
+            "value": {
+              "text": "```yaml\n.dag: issue-dag/2\n.id: o/r#1\n.kind: task\n.type: task\n.blocked_by: []\n.size_hours: 1\n```\n\n```taskalisk-budget\n{\"schema\": \"taskalisk-budget/1\", \"deltas\": {\"package-bytes\": 8}}\n```\n",
+              "editors": [
+                {
+                  "login": "o",
+                  "type": "User"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "o/r#2": {
+        "value": {
+          "address": "o/r#2",
+          "pull_request": false,
+          "state": "open",
+          "state_reason": null,
+          "author": {
+            "login": "o",
+            "type": "User"
+          },
+          "author_association": "OWNER",
+          "body": {
+            "value": {
+              "text": "```yaml\n.dag: issue-dag/2\n.id: o/r#2\n.kind: task\n.type: task\n.blocked_by: []\n.size_hours: 1\n```\n\n```taskalisk-budget\n{\"schema\": \"taskalisk-budget/1\", \"deltas\": {\"package-bytes\": -10}}\n```\n",
+              "editors": [
+                {
+                  "login": "o",
+                  "type": "User"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "o/r#3": {
+        "value": {
+          "address": "o/r#3",
+          "pull_request": false,
+          "state": "open",
+          "state_reason": null,
+          "author": {
+            "login": "o",
+            "type": "User"
+          },
+          "author_association": "OWNER",
+          "body": {
+            "value": {
+              "text": "```yaml\n.dag: issue-dag/2\n.id: o/r#3\n.kind: task\n.type: task\n.blocked_by: []\n.size_hours: 1\n```\n\n```taskalisk-budget\n{\"schema\": \"taskalisk-budget/1\", \"deltas\": {\"package-bytes\": 8}}\n```\n",
+              "editors": [
+                {
+                  "login": "o",
+                  "type": "User"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "o/r#4": {
+        "value": {
+          "address": "o/r#4",
+          "pull_request": false,
+          "state": "open",
+          "state_reason": null,
+          "author": {
+            "login": "o",
+            "type": "User"
+          },
+          "author_association": "OWNER",
+          "body": {
+            "value": {
+              "text": "```yaml\n.dag: issue-dag/2\n.id: o/r#4\n.kind: task\n.type: task\n.blocked_by: [o/r#1]\n.size_hours: 1\n```\n\n```taskalisk-budget\n{\"schema\": \"taskalisk-budget/1\", \"deltas\": {\"package-bytes\": -2}}\n```\n",
+              "editors": [
+                {
+                  "login": "o",
+                  "type": "User"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "o/r#5": {
+        "value": {
+          "address": "o/r#5",
+          "pull_request": false,
+          "state": "open",
+          "state_reason": null,
+          "author": {
+            "login": "stranger",
+            "type": "User"
+          },
+          "author_association": "NONE"
+        }
+      }
+    },
+    "permissions": {
+      "o/r": {
+        "stranger": {
+          "value": null
+        }
+      }
+    }
+  }
+}

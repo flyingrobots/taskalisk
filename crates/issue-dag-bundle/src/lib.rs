@@ -18,6 +18,7 @@ pub use evaluation::{
     replay, unretained,
 };
 pub use result::{in_result_order, outcome_json};
+pub use strict::parse as parse_strict_json;
 
 use core::fmt;
 use std::collections::{BTreeMap, BTreeSet};

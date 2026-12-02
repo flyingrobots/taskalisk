@@ -16,6 +16,7 @@ issue-dag-bundle = { path = "../issue-dag-bundle" }
 issue-dag-core = { path = "../issue-dag-core" }
 issue-dag-gh = { path = "../issue-dag-gh" }
 issue-dag-git = { path = "../issue-dag-git" }
+pulldown-cmark = { version = "0.13", default-features = false }
 serde_json = "1"
 sha2 = { version = "0.11", default-features = false }
 

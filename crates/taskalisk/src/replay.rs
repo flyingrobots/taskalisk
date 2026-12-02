@@ -191,9 +191,23 @@ pub fn replay(run: &mut Run<'_>, source: Source, path: &Path, emit: Option<View>
 /// The text of the file `flag` names, supplied as the run's declared input;
 /// `None` after reporting `<kind>.unreadable`.
 pub fn read(run: &mut Run<'_>, flag: &str, kind: &str, path: &Path) -> Option<String> {
+    read_input(run, flag, kind, path, None)
+}
+
+pub fn read_input(
+    run: &mut Run<'_>,
+    flag: &str,
+    kind: &str,
+    path: &Path,
+    input_index: Option<usize>,
+) -> Option<String> {
     match read_limited(path) {
         Ok(text) => {
-            run.input(&text);
+            if let Some(index) = input_index {
+                run.input_at(index, &text);
+            } else {
+                run.input(&text);
+            }
             Some(text)
         }
         Err(e) => {
