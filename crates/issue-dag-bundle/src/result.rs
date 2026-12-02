@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use issue_dag_core::{
-    Edge, Graph, IssueRef, Outcome, PlanningProfile, Skip, rank, rank_with_profile, select,
+    Edge, Graph, IssueRef, Outcome, PlanningProfile, Skip, rank_with_profile, select,
 };
 use serde_json::{Map, Value, json};
 
@@ -50,8 +50,10 @@ fn graph_json(graph: &Graph, out: &mut Map<String, Value>, profile: PlanningProf
             if let Some(status) = n.status {
                 node["status"] = json!(status.as_str());
             }
-            if profile == PlanningProfile::CrossRepositoryPullRequests
-                && !n.pull_requests.is_empty()
+            if matches!(
+                profile,
+                PlanningProfile::V3 | PlanningProfile::CrossRepositoryPullRequests
+            ) && !n.pull_requests.is_empty()
             {
                 node["linked_pull_requests"] = json!(
                     n.pull_requests
@@ -117,10 +119,12 @@ fn ranking_json(
     let Some(ranking) = rank_with_profile(graph, profile) else {
         return;
     };
-    let dispatch_ranking = ranking
-        .weighted_critical_path
-        .as_ref()
-        .and_then(|_| rank(graph));
+    let dispatch_profile = profile.dispatch_ranking_profile();
+    let dispatch_ranking = if dispatch_profile == profile {
+        None
+    } else {
+        rank_with_profile(graph, dispatch_profile)
+    };
     let batch = select(
         graph,
         dispatch_ranking.as_ref().unwrap_or(&ranking),

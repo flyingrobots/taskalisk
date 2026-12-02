@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use issue_dag_core::{
-    Edge, Graph, Issue, IssueRef, IssueState, MeterClaim, NodeStatus, Parameters, Skip,
-    keys_conflict, rank, select,
+    Edge, Graph, Issue, IssueRef, IssueState, MeterClaim, NodeStatus, Parameters, PlanningProfile,
+    Skip, keys_conflict, rank_with_profile, select,
 };
 use serde_json::{Value, json};
 
@@ -15,8 +15,10 @@ pub fn line(
     parameters: &Parameters,
     subject: &IssueRef,
     observed: Option<&Issue>,
+    profile: PlanningProfile,
 ) -> Value {
-    let ranked = rank(graph).expect("a planned graph is acyclic");
+    let ranked = rank_with_profile(graph, profile.dispatch_ranking_profile())
+        .expect("a planned graph is acyclic");
     let batch = select(graph, &ranked, &parameters.capacities);
     let frontier = graph.ready.contains(subject);
     let selected = batch.selected.contains(subject);

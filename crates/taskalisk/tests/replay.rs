@@ -438,11 +438,10 @@ fn version_three_live_plan_replays_a_held_task_in_a_mixed_graph() {
 fn doctor_describes_a_version_three_format_error_from_a_bundle() {
     let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
     let body = &mut state["issues"]["flyingrobots/geordi#1"]["body"];
-    *body = json!(
-        body.as_str()
-            .expect("task body")
-            .replace(".dag: issue-dag/2", ".dag: issue-dag/3\n.deferred: []",)
-    );
+    *body = json!(body.as_str().expect("task body").replace(
+        ".dag: issue-dag/2",
+        ".dag: issue-dag/3\n.deferred: []\n.invalid: true",
+    ));
     let fixture = Fixture::new(&state.to_string());
     let live = fixture.live(
         "format-error",
@@ -471,7 +470,57 @@ fn doctor_describes_a_version_three_format_error_from_a_bundle() {
             .iter()
             .any(|finding| finding["code"] == "format.V13")
     );
+    let unknown_key = subject["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|finding| finding["code"] == "format.V2")
+        .expect("unknown format key");
+    assert_eq!(
+        unknown_key["message"],
+        "a key is not defined by the declared frontmatter format"
+    );
     validate(&lines);
+}
+
+#[test]
+fn explanation_uses_the_version_three_batch_order() {
+    let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
+    for (number, status) in [(1, ""), (2, ".status: active\n")] {
+        let issue = format!("flyingrobots/geordi#{number}");
+        state["issues"][issue.as_str()]["body"] = json!(format!(
+            "```yaml\n.dag: issue-dag/2\n.id: {issue}\n.kind: task\n.type: task\n.blocked_by: []\n.holds: [shared]\n{status}```\n"
+        ));
+    }
+    let fixture = Fixture::new(&state.to_string());
+    let flags = [
+        "--profile",
+        "issue-dag-planning/3",
+        "--root",
+        "flyingrobots/geordi#1",
+        "--root",
+        "flyingrobots/geordi#2",
+    ];
+    let live = fixture.live("v3-order", &flags);
+    assert_eq!(live.status(), 0, "{}", live.explain());
+    let lines = live.stdout();
+    let plan = lines
+        .iter()
+        .find(|row| schema(row) == "taskalisk.plan")
+        .expect("plan");
+    assert_eq!(plan["batch"], json!(["flyingrobots/geordi#1"]));
+
+    let explanation = fixture.live(
+        "v3-explain",
+        &[&flags[..], &["--explain", "flyingrobots/geordi#1"]].concat(),
+    );
+    assert_eq!(explanation.status(), 0, "{}", explanation.explain());
+    let lines = explanation.stdout();
+    let subject = lines
+        .iter()
+        .find(|row| schema(row) == "taskalisk.explanation")
+        .expect("explanation");
+    assert_eq!(subject["in_batch"], true);
 }
 
 #[test]

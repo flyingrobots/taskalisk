@@ -42,7 +42,7 @@ use std::fmt::Write as _;
 use issue_dag_core::{
     Batch, DENSITY_BAND, Discovered, Distrust, Distrusted, Edge, Finding, Graph, Identity,
     IssueRef, NodeStatus, NotAdmitted, Outcome, Parameters, PlanningProfile, PullNotAdmitted,
-    Ranking, Repo, Severity, Skip, Terms, UntrustedIssue, UntrustedPullRequest, edge_density, rank,
+    Ranking, Repo, Severity, Skip, Terms, UntrustedIssue, UntrustedPullRequest, edge_density,
     rank_with_profile, select,
 };
 use serde_json::{Map, Value, json};
@@ -174,10 +174,12 @@ fn built(
         Some(graph) => {
             let profile = display.map_or(PlanningProfile::V2, |display| display.profile);
             let ranking = rank_with_profile(graph, profile).ok_or(NotRendered::Unranked)?;
-            let dispatch_ranking = ranking
-                .weighted_critical_path
-                .as_ref()
-                .and_then(|_| rank(graph));
+            let dispatch_profile = profile.dispatch_ranking_profile();
+            let dispatch_ranking = if dispatch_profile == profile {
+                None
+            } else {
+                Some(rank_with_profile(graph, dispatch_profile).ok_or(NotRendered::Unranked)?)
+            };
             let batch = select(
                 graph,
                 dispatch_ranking.as_ref().unwrap_or(&ranking),

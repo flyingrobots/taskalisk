@@ -322,7 +322,7 @@ fn diagnose(run: &mut Run<'_>, file: &Path, strict: bool) -> u8 {
     let Some(text) = replay::read(run, "--bundle", "bundle", file) else {
         return 0;
     };
-    let Some((bundle, outcome)) = replay::planned(run, "--bundle", &text) else {
+    let Some((bundle, outcome, _)) = replay::planned(run, "--bundle", &text) else {
         return 0;
     };
     diagnose_outcome(run, &bundle, &outcome, strict, None)

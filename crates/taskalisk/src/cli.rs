@@ -1265,7 +1265,7 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
             Some(Observed::Value(issue)) => Some(issue),
             _ => None,
         };
-        let line = crate::explain::line(graph, &parameters, target, observed);
+        let line = crate::explain::line(graph, &parameters, target, observed, profile);
         let status = u8::from(line["status"] == "unknown");
         run.result(line);
         return status;

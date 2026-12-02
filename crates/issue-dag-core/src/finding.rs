@@ -19,7 +19,7 @@ use crate::plan_warning::PLAN_CODES;
 use crate::reference::IssueRef;
 use crate::shape::SHAPE_CODES;
 use crate::trust::TRUST_CODES;
-use crate::{Judgement, admit};
+use crate::{FormatVersion, Judgement, admit};
 
 /// Every label a document judgement can carry, once each, in the order of
 /// its text. Declared with [`Label`] itself, so no label can be missing.
@@ -334,7 +334,7 @@ pub struct Finding {
     /// The severity of its code, [`Code::severity`]; read with
     /// [`Finding::severity`].
     severity: Severity,
-    /// Fixed text for the code. It may name a key, never a value or a line.
+    /// Fixed text for the code and planning profile. It may name a key.
     pub message: &'static str,
 }
 
@@ -376,6 +376,22 @@ impl Finding {
     #[must_use]
     pub const fn new(subject: IssueRef, rule: Rule, concerns: Option<IssueRef>) -> Self {
         Self::coded(subject, Code::of(rule.code()), concerns, rule.message())
+    }
+
+    pub(crate) const fn document(subject: IssueRef, label: Label, latest: FormatVersion) -> Self {
+        let message = match (latest, label) {
+            (FormatVersion::V3, Label::P3) => {
+                ".dag names a version this planner does not admit. Use a compatible planning profile"
+            }
+            (FormatVersion::V3, Label::V1) => {
+                ".dag is absent or does not declare an issue-dag format"
+            }
+            (FormatVersion::V3, Label::V2) => {
+                "a key is not defined by the declared frontmatter format"
+            }
+            _ => message(label),
+        };
+        Self::coded(subject, Code::of(code(label)), None, message)
     }
 
     /// The finding of the catalogued `code` for `subject`, about `concerns`,

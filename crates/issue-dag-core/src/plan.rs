@@ -317,6 +317,15 @@ impl PlanningProfile {
         }
     }
 
+    /// The ranking profile used to select the dispatch batch.
+    #[must_use]
+    pub const fn dispatch_ranking_profile(self) -> Self {
+        match self {
+            Self::WeightedCriticalPath => Self::V2,
+            _ => self,
+        }
+    }
+
     /// The exact identity written by a comparison.
     #[must_use]
     pub const fn id(self) -> &'static str {
@@ -647,7 +656,8 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             }
         }
         gaps.check()?;
-        let mut assembly = Assembly::new(&closure, untrusted_pull_requests);
+        let mut assembly =
+            Assembly::new(&closure, untrusted_pull_requests, profile.latest_format());
         assembly.prerequisites(profile);
         assembly.statuses(&linked, &self.parameters.home, profile)?;
         Ok(assembly.outcome())
@@ -863,7 +873,11 @@ struct Assembly<'c> {
 impl<'c> Assembly<'c> {
     /// D3 to D9 and G1: the nodes, containers and lists, and the findings
     /// of discovery and of each document.
-    fn new(closure: &'c Closure, untrusted_pull_requests: Vec<UntrustedPullRequest>) -> Self {
+    fn new(
+        closure: &'c Closure,
+        untrusted_pull_requests: Vec<UntrustedPullRequest>,
+        latest: FormatVersion,
+    ) -> Self {
         let mut a = Self {
             graph: Graph {
                 untrusted_pull_requests: untrusted_pull_requests.iter().map(|p| p.number).collect(),
@@ -906,7 +920,7 @@ impl<'c> Assembly<'c> {
                         a.opaque(closure, reference, issue, false);
                     }
                 }
-                Visit::Document(document) => a.document(reference, document),
+                Visit::Document(document) => a.document(reference, document, latest),
             }
         }
         a
@@ -944,14 +958,15 @@ impl<'c> Assembly<'c> {
         self.issues.insert(reference.clone(), issue);
     }
 
-    fn document(&mut self, reference: &IssueRef, document: &'c Document) {
+    fn document(&mut self, reference: &IssueRef, document: &'c Document, latest: FormatVersion) {
         let labels: Vec<Label> = match &document.judgement {
             Judgement::NoDocument => Vec::new(),
             Judgement::Valid { warnings, .. } => warnings.iter().copied().collect(),
             Judgement::Invalid(v) => v.violations.iter().copied().collect(),
         };
         for label in labels {
-            self.finding(reference, Rule::Document(label), None);
+            self.findings
+                .insert(Finding::document(reference.clone(), label, latest));
         }
         let reading = &document.reading;
         if reading.kind == Some(Kind::Container) {
