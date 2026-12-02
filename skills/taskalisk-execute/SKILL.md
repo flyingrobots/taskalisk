@@ -102,8 +102,9 @@ Stop and report to the coordinator, changing nothing further, when:
 
 ## Coordinator rules
 
-- Treat detected PRs as evidence of in-flight work. Keep using the ledger to
-  prevent duplicate dispatch, including across repositories.
+- Treat trusted PRs in the home repository and discovered task repositories
+  as evidence of in-flight work. Use the ledger to prevent duplicate dispatch
+  across repositories.
 - Recompile the DAG after every merge to refresh the frontier, and never choose
   the next task from a stale compile. Propose closing the merged issue under
   *Propose, then apply*.
