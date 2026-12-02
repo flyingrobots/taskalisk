@@ -311,8 +311,6 @@ gets the warning `format.V10`.
 
 (case `p3-retired-version`; the version-two case `p3-unknown-version` has `issue-dag/3`).
 
-The fix depends on which case it is; the message is the same for both.
-
 To fix a retired version (`issue-dag/1`): migrate the document to
 `issue-dag/2`. Write every reference as `owner/repo#N` and set
 `.dag: issue-dag/2`. The other rules then apply, and may give further
