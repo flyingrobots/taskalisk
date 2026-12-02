@@ -596,8 +596,16 @@ struct EditHistory {
 
 impl EditHistory {
     fn push(&mut self, source: &str, issue: &Map<String, Value>) -> Result<bool, GhError> {
-        if self.body.is_none() {
-            self.body = Some(optional_text(source, issue, "body")?.unwrap_or_default());
+        let body = optional_text(source, issue, "body")?.unwrap_or_default();
+        match &self.body {
+            None => self.body = Some(body),
+            Some(previous) if *previous != body => {
+                return Err(GhError::invalid(
+                    source,
+                    "issue body changed during edit history pagination",
+                ));
+            }
+            Some(_) => {}
         }
         let edits = issue.get("userContentEdits").and_then(Value::as_object);
         let Some(nodes) = edits.and_then(|e| e.get("nodes")).and_then(Value::as_array) else {
@@ -694,8 +702,10 @@ pub fn edit_histories(
         let mut next = Vec::new();
         for ((index, reference, mut history), row) in pending.into_iter().zip(rows) {
             let row_source = format!("gh api graphql (edit history of {reference})");
-            let complete = checked_issue(&row_source, &row, reference)
-                .and_then(|issue| history.push(&row_source, issue));
+            let complete = row.and_then(|row| {
+                let issue = checked_issue(&row_source, &row, reference)?;
+                history.push(&row_source, issue)
+            });
             match complete {
                 Ok(false) => next.push((index, reference, history)),
                 Ok(true) => results[index] = Some(Ok(history.body())),
@@ -722,16 +732,51 @@ fn history_rows(
     runner: &Runner,
     source: &str,
     requests: &[(&IssueRef, Option<&str>)],
-) -> Result<Vec<Value>, GhError> {
+) -> Result<Vec<Result<Value, GhError>>, GhError> {
     let args = discovery_args(requests, DiscoveryRead::History);
-    let mut value = json(source, &runner.run_strict(source, &args)?)?;
-    if value
-        .get("errors")
-        .is_some_and(|errors| errors.as_array().is_none_or(|list| !list.is_empty()))
-    {
-        return Err(GhError::invalid(source, "GraphQL batch returned errors"));
+    let mut value = json(source, &runner.run_graphql_batch(source, &args)?)?;
+    let rows = batch_rows(source, &mut value, requests.len())?;
+    let mut failed = BTreeSet::new();
+    for error in graphql_errors(source, &value)? {
+        let index = error
+            .get("path")
+            .and_then(Value::as_array)
+            .and_then(|path| alias_index(path.first()?))
+            .filter(|index| *index < rows.len())
+            .ok_or_else(|| {
+                GhError::invalid(source, "GraphQL history error has no matching alias")
+            })?;
+        failed.insert(index);
     }
-    batch_rows(source, &mut value, requests.len())
+    Ok(rows
+        .into_iter()
+        .zip(requests)
+        .enumerate()
+        .map(|(index, (row, (reference, _)))| {
+            if failed.contains(&index) {
+                Err(GhError::invalid(
+                    &format!("gh api graphql (edit history of {reference})"),
+                    "GraphQL returned an error for this issue",
+                ))
+            } else {
+                Ok(row)
+            }
+        })
+        .collect())
+}
+
+fn graphql_errors<'a>(source: &str, value: &'a Value) -> Result<&'a [Value], GhError> {
+    match value.get("errors") {
+        None => Ok(&[]),
+        Some(Value::Array(errors)) => Ok(errors),
+        Some(_) => Err(GhError::invalid(source, "GraphQL errors is not an array")),
+    }
+}
+
+fn alias_index(value: &Value) -> Option<usize> {
+    let alias = value.as_str()?;
+    let index: usize = alias.strip_prefix('r')?.parse().ok()?;
+    (alias == format!("r{index}")).then_some(index)
 }
 
 type IssueMetadata = Option<(Issue, Label)>;
@@ -749,7 +794,7 @@ pub fn issue_metadata(
         .map(|reference| (reference, None))
         .collect();
     let args = discovery_args(&requests, DiscoveryRead::Metadata);
-    let mut value = json(SOURCE, &runner.run_metadata_query(SOURCE, &args)?)?;
+    let mut value = json(SOURCE, &runner.run_graphql_batch(SOURCE, &args)?)?;
     let rows = batch_rows(SOURCE, &mut value, requests.len())?;
     validate_missing_errors(SOURCE, &value, &rows)?;
     Ok(rows
@@ -763,23 +808,12 @@ pub fn issue_metadata(
 }
 
 fn validate_missing_errors(source: &str, value: &Value, rows: &[Value]) -> Result<(), GhError> {
-    let Some(errors) = value.get("errors") else {
-        return Ok(());
-    };
-    let errors = errors
-        .as_array()
-        .ok_or_else(|| GhError::invalid(source, "GraphQL errors is not an array"))?;
-    for error in errors {
+    for error in graphql_errors(source, value)? {
         let missing_path = error
             .get("path")
             .and_then(Value::as_array)
             .and_then(|path| {
-                let alias = path.first()?.as_str()?;
-                let index: usize = alias.strip_prefix('r')?.parse().ok()?;
-                if alias != format!("r{index}") {
-                    return None;
-                }
-                let row = rows.get(index)?;
+                let row = rows.get(alias_index(path.first()?)?)?;
                 match path.as_slice() {
                     [_] => Some(row.is_null()),
                     [_, field] if field == "issueOrPullRequest" => {

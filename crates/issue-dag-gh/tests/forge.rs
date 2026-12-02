@@ -786,7 +786,11 @@ fn a_body_change_during_history_pagination_is_unavailable() {
             "prs": [],
             "edit_on_read": {"issue": "o/r#1", "read": 2, "body": "new body"},
         }));
-        fixture["issues"]["o/r#1"]["editors"] = json!(["o", "o"]);
+        let issue = fixture["issues"]["o/r#1"]
+            .as_object_mut()
+            .expect("issue row");
+        issue.remove("graphql_body");
+        issue.insert("editors".to_owned(), json!(["o", "o"]));
         let fake = Fake::new(&fixture);
         let forge = fake.forge("o/r");
         let issue = reference("o/r#1");

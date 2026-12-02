@@ -58,10 +58,9 @@ impl Runner {
         self.request(source, argv, input, false)
     }
 
-    /// gh prints a GraphQL response when nullable objects are missing, but
-    /// exits 1. The metadata reader checks each error path against a null alias
-    /// before it verifies the address with REST.
-    pub fn run_metadata_query(&self, source: &str, argv: &[String]) -> Result<Vec<u8>, GhError> {
+    /// gh exits 1 for GraphQL field errors even when it returns data.
+    /// The reader must validate every error path before using any returned aliases.
+    pub fn run_graphql_batch(&self, source: &str, argv: &[String]) -> Result<Vec<u8>, GhError> {
         self.request(source, argv, None, true)
             .map_err(|refusal| strict_error(source, refusal))
     }
@@ -71,7 +70,7 @@ impl Runner {
         source: &str,
         argv: &[String],
         input: Option<&[u8]>,
-        accept_not_found_aliases: bool,
+        accept_partial_graphql: bool,
     ) -> Result<Vec<u8>, Refusal> {
         let secrets = secrets(&self.env);
         let failed = |detail: String| {
@@ -115,9 +114,9 @@ impl Runner {
             }
         };
         if output.status.success()
-            || (accept_not_found_aliases
+            || (accept_partial_graphql
                 && output.status.code() == Some(1)
-                && only_graphql_not_found(&output.stdout))
+                && has_graphql_partial_data(&output.stdout))
         {
             return Ok(output.stdout);
         }
@@ -149,15 +148,13 @@ fn strict_error(source: &str, refusal: Refusal) -> GhError {
     }
 }
 
-fn only_graphql_not_found(bytes: &[u8]) -> bool {
+fn has_graphql_partial_data(bytes: &[u8]) -> bool {
     use serde_json::Value;
     serde_json::from_slice::<Value>(bytes).is_ok_and(|value| {
         value.get("data").is_some_and(Value::is_object)
             && value
                 .get("errors")
                 .and_then(Value::as_array)
-                .is_some_and(|errors| {
-                    !errors.is_empty() && errors.iter().all(|error| error["type"] == "NOT_FOUND")
-                })
+                .is_some_and(|errors| !errors.is_empty())
     })
 }
