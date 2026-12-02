@@ -404,6 +404,62 @@ fn a_bot_writer_needs_an_explicit_allowlist_entry() {
 }
 
 #[test]
+fn a_version_three_edit_requires_a_compatible_profile_before_the_write() {
+    let mut state = chain();
+    let body =
+        task("o/r#5", &[]).replace(".dag: issue-dag/2", ".dag: issue-dag/3\n.deferred: Waiting");
+    state["issues"]["o/r#5"]["body"] = json!(body);
+    let fixture = Fixture::new(&state);
+    let run = fixture.run(&["--add-edge", "o/r#1->o/r#5"]);
+    assert_refused(&fixture, &run, "edge.child_frontmatter_invalid");
+    assert!(
+        run.errors()[0]["remedy"]
+            .as_str()
+            .unwrap()
+            .contains("--profile issue-dag-planning/3")
+    );
+    assert_eq!(fixture.body("o/r#5"), body);
+}
+
+#[test]
+fn a_version_three_edit_applies_once_and_returns_a_valid_plan() {
+    let mut state = chain();
+    let body =
+        task("o/r#5", &[]).replace(".dag: issue-dag/2", ".dag: issue-dag/3\n.deferred: Waiting");
+    state["issues"]["o/r#5"]["body"] = json!(body);
+    let fixture = Fixture::new(&state);
+    let run = fixture.run(&[
+        "--add-edge",
+        "o/r#1->o/r#5",
+        "--profile",
+        "issue-dag-planning/3",
+    ]);
+    assert_eq!(run.status(), 0, "{}", run.describe());
+    assert_eq!(fixture.patches(), 1);
+    assert_eq!(
+        fixture.body("o/r#5"),
+        body.replace(".blocked_by: []", ".blocked_by: [o/r#1]")
+    );
+    let lines = run.stdout();
+    let plan = lines
+        .iter()
+        .find(|row| row["event"] == "plan")
+        .expect("a post-edit plan");
+    assert_eq!(plan["ok"], true);
+    assert_eq!(plan["planning_profile"], "issue-dag-planning/3");
+    assert_eq!(
+        plan["source"]["formats"],
+        json!(["issue-dag/2", "issue-dag/3"])
+    );
+    assert!(
+        !plan["frontier"]
+            .as_array()
+            .expect("frontier")
+            .contains(&json!("o/r#5"))
+    );
+}
+
+#[test]
 fn a_successful_write_patches_once_and_records_its_editor() {
     let mut state = chain();
     state["writer"] = json!({"login": "dev", "type": "User"});
@@ -877,6 +933,12 @@ fn edit_help_describes_the_edge_edit_result() {
             .iter()
             .any(|l| l["event"] == "schema" && l["id"] == "taskalisk.edge_edit")
     );
+    let plan_versions: Vec<_> = stdout
+        .iter()
+        .filter(|row| row["event"] == "schema" && row["id"] == "taskalisk.plan")
+        .filter_map(|row| row["version"].as_str())
+        .collect();
+    assert_eq!(plan_versions, ["1.0.0", "1.2.0"]);
     // `edit` refuses both view flags, so it never writes a rendering.
     let named: Vec<&Value> = stdout
         .iter()

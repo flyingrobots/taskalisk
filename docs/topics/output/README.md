@@ -49,6 +49,16 @@ under the `taskalisk-repository-pulls-observations/1` envelope. The
 published and weighted profiles use the home inventory for PR status.
 Select the published rules with `--profile issue-dag-planning/2`.
 
+### Mixed-format planning
+
+Run `taskalisk plan --profile issue-dag-planning/3 --capture-bundle` to plan over both `issue-dag/2` and `issue-dag/3` issues. The profile uses the home repository’s pull request inventory. An open task with `.deferred: <reason>` or `.status: blocked` can still appear in the dependency-ready frontier, but it stays out of the dispatch batch. Its dependents still wait for it to close. Declared `active` and `parked` states do not add ranking bonuses under this profile.
+
+The capture uses the `taskalisk-mixed-format-observations/1` envelope. Its `format` identifies the newest document format that the profile can read. The evaluation record lists both admitted formats. Replay the capture with `plan --from-bundle` or `plan --from-record` to reuse the recorded profile offline.
+
+Use `--profile issue-dag-planning/3` with `taskalisk edit` for a version-three issue. The edit applies the same profile to its checks and the resulting plan. The default version-two edit refuses a version-three child before making a GitHub write.
+
+A `taskalisk.plan` result for this profile uses schema 1.2.0. It names the selected `planning_profile`, lists both admitted document formats in `source.formats`, and identifies the newest admitted format in `source.schema`.
+
 ### Estimated critical path
 
 Run `taskalisk plan --profile taskalisk/weighted-critical-path/1` to rank
@@ -67,7 +77,7 @@ include `weighted_critical_path`, `weighted_critical_path_hours`, and
 with `plan --from-record` or `plan --from-bundle`. A published
 `issue-dag-observations/1` bundle continues to replay under
 `issue-dag-planning/2`. Use either envelope with `doctor --bundle` or
-`compare-plans`. `taskalisk plan --help` lists both plan schema versions.
+`compare-plans`. `taskalisk plan --help` lists all supported plan schema versions.
 
 ## Create a task issue
 
@@ -93,7 +103,7 @@ The table gives each one's version. A version is a draft until a release names i
 
 | `_schema.id` | Version | `event` | One line per |
 | --- | --- | --- | --- |
-| `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted) | `plan` | plan (always first among a plan's results) |
+| `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted), 1.2.0 (mixed formats) | `plan` | plan (always first among a plan's results) |
 | `taskalisk.frontier_node` | 1.0.0, 1.1.0 with qualified PR identities | `frontier_node` | Wave 0 node, rank 1 first |
 | `taskalisk.batch` | 1.0.0 | `batch` | plan that compiled |
 | `taskalisk.node` | 1.0.0, 1.1.0 with qualified PR identities | `node` | node in Wave 1 or later |
@@ -104,7 +114,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 1.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
-| `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships) | `doctor.issue` | Rust `doctor` subject, with its findings |
+| `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships), 1.2.0 (`format.V13`) | `doctor.issue` | Rust `doctor` subject, with its findings |
 | `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes, 1.2.0 with hold conflict changes | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
@@ -242,9 +252,7 @@ back to `frontier_blockers`. Each edge names its `.blocked_by` evidence.
 A ready task skipped for a resource lists the conflicting keys and earlier
 batch members, or the full semaphore, its capacity, the requested slots,
 and the earlier holders. A selected task and issues that do not represent
-dispatchable work receive a status and the frontier and batch booleans. An
-effective `.status: blocked` on a ready task sets `dispatch_hold` to
-`status_blocked`.
+dispatchable work receive a status and the frontier and batch booleans. When an explicit `.status: blocked` holds a ready task from dispatch, `dispatch_hold` is `status_blocked`. A ready task held only by `.deferred` has `status: not_dispatchable` and omits `dispatch_hold`.
 
 An issue outside the compiled graph can be identified as closed from a
 metadata lookup within the plan’s existing read scope. A transferred
@@ -383,9 +391,8 @@ The CLI integration tests cover these behaviors:
   `--offline` for `plan` (see *Capture and replay*). A live plan accepts `--profile`
   (see *Estimated critical path*) and `--explain OWNER/REPO#N`. Plan also accepts
   `--emit-roadmap` and `--emit-mermaid` (see *Views* below). The `edit` command
-  accepts `--add-edge`,
-  `--remove-edge` and `--reason`; every other flag and command (`--dry-run` and
-  `--compare-relationships` included) is `startup.arguments_invalid`, exit 3, never ignored. A
+  accepts `--add-edge`, `--remove-edge`, `--profile` (version two or three) and `--reason`.
+  Unsupported options such as `--dry-run` and `--compare-relationships` produce `startup.arguments_invalid` and exit 3. A
   flag's value may follow `=`. `--help` describes `plan` with the schemas of the lines
   it writes and of `parley.error` and `parley.startup.failed` (copies of the writer's, held equal
   by `tests/test_binary_schemas.py`).
@@ -457,7 +464,7 @@ The CLI integration tests cover these behaviors:
     status-coloured flowchart, not the plain one. A reader selects by `_schema.version`.
   - `--emit-roadmap` writes the Python's ROADMAP block. Its artifact hash is the Rust
     document's (see `artifact_hash` above).
-  - `--emit-mermaid` uses `review` when an admitted linked PR is ready for review, or `wip` when all admitted linked PRs are drafts. Without an admitted PR, declared active and parked work uses `active` and `parked`. These four styles remain visible while a task has open prerequisites. For the remaining nodes, `blocked` covers explicitly blocked tasks, opaque nodes, and waiting tasks. `open` is unclaimed ready work, and dashed `done` nodes with dotted edges represent completed prerequisites. Node keys encode the issue ID, and status labels clip long titles at a word boundary, keeping at least 70 characters where clipping applies. Mermaid viewers that enable node interaction follow the canonical GitHub issue link. Whole words can extend past the preferred 96-character clipping window. If the viewer rejects a large diagram, use `--root` to render a smaller scope. Paste the `legend` field below the diagram.
+  - `--emit-mermaid` uses `blocked` for a deferred task under `issue-dag-planning/3`, even when it has an admitted linked PR. Otherwise an admitted PR ready for review gives the node `review`, and all-draft admitted PRs give it `wip`. Without an admitted PR, declared active and parked work uses `active` and `parked`. These four styles remain visible while a task has open prerequisites. For the remaining nodes, `blocked` covers explicitly blocked tasks, opaque nodes, and waiting tasks. `open` is unclaimed ready work, and dashed `done` nodes with dotted edges represent completed prerequisites. Node keys encode the issue ID, and status labels clip long titles at a word boundary, keeping at least 70 characters where clipping applies. Mermaid viewers that enable node interaction follow the canonical GitHub issue link. Whole words can extend past the preferred 96-character clipping window. If the viewer rejects a large diagram, use `--root` to render a smaller scope. Paste the `legend` field below the diagram.
   - A Mermaid label also turns `{` and `}` into parentheses and drops control and
     bidirectional characters (threat model C5); the Python keeps them. A title in the ROADMAP
     block also has each backtick escaped (`` \` ``), so it cannot pair with the fence of a

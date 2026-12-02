@@ -2,8 +2,9 @@
 
 use crate::carrier::{Parse, parse};
 use crate::label::Label;
+use crate::record::FormatVersion;
 use crate::reference::IssueRef;
-use crate::validate::decode;
+use crate::validate::decode_through;
 
 /// One edge edit on a child's `.blocked_by` (rule E1).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,12 +56,21 @@ pub fn rewrite_blocked_by(
     address: &IssueRef,
     edit: &EdgeEdit,
 ) -> Result<Rewrite, Refusal> {
+    rewrite_blocked_by_through(body, address, edit, FormatVersion::V3)
+}
+
+pub fn rewrite_blocked_by_through(
+    body: &str,
+    address: &IssueRef,
+    edit: &EdgeEdit,
+    latest: FormatVersion,
+) -> Result<Rewrite, Refusal> {
     let block = match parse(body) {
         Parse::NoDocument => return Err(Refusal::NoDocument),
         Parse::Unreadable => return Err(Refusal::Invalid(vec![Label::C4])),
         Parse::Block(block) => block,
     };
-    let (validation, record) = decode(&block, Some(address));
+    let (validation, record) = decode_through(&block, Some(address), latest);
     if !validation.violations.is_empty() {
         return Err(Refusal::Invalid(
             validation.violations.into_iter().collect(),

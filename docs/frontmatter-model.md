@@ -8,6 +8,12 @@ is independent of the tool's name, so a tool rename never rewrites an issue.
 The frontmatter of each issue is the only input to the DAG. The skill does not
 read labels, milestones, body sections, or GitHub issue relationships.
 
+## Version-three deferrals
+
+An `issue-dag/3` body can add `.deferred: Waiting for review`. The value is a non-blank string. The reader retains the decoded reason without changing it. The `issue-dag/2` format rejects this key.
+
+Before migrating an issue, configure every reader in normal planning use for its repository to admit the new format. For Taskalisk, run `taskalisk plan --profile issue-dag-planning/3`. Check scheduled or scripted invocations as well as local commands. The default planning profile still admits `issue-dag/2` only. See [Mixed-format planning](topics/output/README.md#mixed-format-planning) for the pull request scope and replay behavior.
+
 ## Carrier
 
 The frontmatter is the first fenced code block of the issue body, with the info

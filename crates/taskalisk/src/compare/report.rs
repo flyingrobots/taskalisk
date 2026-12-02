@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use issue_dag_core::{
-    Finding, Graph, IssueRef, Outcome, PlanningProfile, Severity, Skip, rank, rank_with_profile,
+    Finding, Graph, IssueRef, Outcome, PlanningProfile, Severity, Skip, rank_with_profile,
     select_with_profile, separated_hold_conflicts,
 };
 use serde_json::{Value, json};
@@ -136,11 +136,12 @@ impl Snapshot {
             })
             .collect();
         let dispatch_ranking;
-        let batch_ranking = if profile == PlanningProfile::WeightedCriticalPath {
-            dispatch_ranking = rank(graph)?;
-            &dispatch_ranking
-        } else {
+        let dispatch_profile = profile.dispatch_ranking_profile();
+        let batch_ranking = if dispatch_profile == profile {
             &ranking
+        } else {
+            dispatch_ranking = rank_with_profile(graph, dispatch_profile)?;
+            &dispatch_ranking
         };
         let conflicts = select_with_profile(graph, batch_ranking, capacities, profile)
             .skipped

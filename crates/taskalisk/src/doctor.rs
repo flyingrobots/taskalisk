@@ -30,7 +30,7 @@ const GITHUB_INPUT: &str = "github:issues";
 const RELATIONSHIPS_INPUT: &str = "github:relationships";
 
 /// The message schemas `doctor --help` describes.
-const DESCRIBED: [(&str, &str); 5] = [
+const DESCRIBED: [(&str, &str); 6] = [
     (
         "taskalisk.doctor",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.schema.json"),
@@ -42,6 +42,10 @@ const DESCRIBED: [(&str, &str); 5] = [
     (
         "taskalisk.doctor.issue",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.issue.v1.1.0.schema.json"),
+    ),
+    (
+        "taskalisk.doctor.issue",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.issue.v1.2.0.schema.json"),
     ),
     (
         "parley.error",
@@ -58,6 +62,7 @@ const SUMMARY: (&str, &str) = ("taskalisk.doctor", "1.0.0");
 /// The schema of a subject's line.
 const ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.0.0");
 const AUDITED_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.1.0");
+const DEFERRAL_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.2.0");
 
 /// The doctor's arguments, checked.
 #[derive(Debug, Default)]
@@ -285,7 +290,7 @@ fn help(run: &mut Run<'_>) {
 /// command and the schemas of its two results. The errors' schemas are
 /// `plan`'s too, and that help has described them.
 pub fn list(run: &mut Run<'_>) {
-    describe(run, &DESCRIBED[..3]);
+    describe(run, &DESCRIBED[..4]);
 }
 
 /// The command, then each of `described`.
@@ -317,7 +322,7 @@ fn diagnose(run: &mut Run<'_>, file: &Path, strict: bool) -> u8 {
     let Some(text) = replay::read(run, "--bundle", "bundle", file) else {
         return 0;
     };
-    let Some((bundle, outcome)) = replay::planned(run, "--bundle", &text) else {
+    let Some((bundle, outcome, _)) = replay::planned(run, "--bundle", &text) else {
         return 0;
     };
     diagnose_outcome(run, &bundle, &outcome, strict, None)
@@ -477,6 +482,11 @@ fn diagnose_outcome(
         "_schema": parley::schema_ref(SUMMARY),
     }));
     for (key, group) in &groups {
+        let schema = if group.iter().any(|entry| entry.code == "format.V13") {
+            DEFERRAL_ISSUE
+        } else {
+            issue_schema
+        };
         let count = |severity: Severity| group.iter().filter(|e| e.severity == severity).count();
         run.result(json!({
             "event": "doctor.issue",
@@ -484,7 +494,7 @@ fn diagnose_outcome(
             "errors": count(Severity::Error),
             "warnings": count(Severity::Warning),
             "findings": group.iter().map(Entry::to_json).collect::<Vec<_>>(),
-            "_schema": parley::schema_ref(issue_schema),
+            "_schema": parley::schema_ref(schema),
         }));
     }
     run.step(
@@ -801,7 +811,7 @@ mod tests {
     /// lists them.
     #[test]
     fn the_schema_lists_the_catalogue_codes_in_order() {
-        let (_, text) = DESCRIBED[2];
+        let (_, text) = DESCRIBED[3];
         let schema: Value = serde_json::from_str(text).expect("JSON");
         let listed: Vec<&str> =
             schema["properties"]["findings"]["items"]["properties"]["code"]["enum"]

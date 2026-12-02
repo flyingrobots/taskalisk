@@ -127,7 +127,7 @@ const REFUSED: [&str; 7] = [
 
 /// The message schemas `plan --help` describes: the result lines it writes
 /// and the errors it can report.
-const DESCRIBED: [(&str, &str); 11] = [
+const DESCRIBED: [(&str, &str); 12] = [
     (
         "taskalisk.explanation",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.explanation.schema.json"),
@@ -135,6 +135,10 @@ const DESCRIBED: [(&str, &str); 11] = [
     (
         "taskalisk.plan",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.schema.json"),
+    ),
+    (
+        "taskalisk.plan",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.2.0.schema.json"),
     ),
     (
         "taskalisk.frontier_node",
@@ -208,7 +212,7 @@ pub(crate) struct Arguments {
     pub(crate) reason: Option<String>,
     /// `--from-bundle` or `--from-record`, and its file.
     replay: Option<(Source, String)>,
-    profile: PlanningProfile,
+    pub(crate) profile: PlanningProfile,
     explain: Option<IssueRef>,
     /// `--emit-roadmap` or `--emit-mermaid`: the view written after the
     /// plan's other result lines (flyingrobots/taskalisk#68).
@@ -305,6 +309,9 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
             return Err(unsupported(&format!("the {other} command")));
         }
     };
+    if parsed.command == "edit" {
+        parsed.profile = PlanningProfile::V2;
+    }
     parsed.argv = std::iter::once(parsed.command.to_owned())
         .chain(rest.iter().cloned())
         .collect();
@@ -389,6 +396,7 @@ fn value_flag(
                     matches!(
                         profile,
                         PlanningProfile::V2
+                            | PlanningProfile::V3
                             | PlanningProfile::WeightedCriticalPath
                             | PlanningProfile::CrossRepositoryPullRequests
                     )
@@ -496,8 +504,12 @@ fn contradictions(parsed: &Arguments, rest: &[String]) -> Result<(), StartupFail
             source.flag()
         )));
     }
-    if parsed.command == "edit" && parsed.given.contains("--profile") {
-        return Err(usage("--profile belongs to plan"));
+    if parsed.command == "edit"
+        && !matches!(parsed.profile, PlanningProfile::V2 | PlanningProfile::V3)
+    {
+        return Err(usage(
+            "edit supports only issue-dag-planning/2 and issue-dag-planning/3",
+        ));
     }
     if parsed.command == "edit" && parsed.emit.is_some() {
         return Err(usage(
@@ -733,7 +745,12 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
         && arguments.command == "plan"
         && arguments.replay.is_none()
         && !arguments.offline();
-    if live_repository_pulls || arguments.profile == PlanningProfile::WeightedCriticalPath {
+    if live_repository_pulls
+        || matches!(
+            arguments.profile,
+            PlanningProfile::V3 | PlanningProfile::WeightedCriticalPath
+        )
+    {
         options["planning_profile"] = json!(arguments.profile.id());
     }
     if let Some(reference) = &arguments.explain {
@@ -1259,7 +1276,7 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
             Some(Observed::Value(issue)) => Some(issue),
             _ => None,
         };
-        let line = crate::explain::line(graph, &parameters, target, observed);
+        let line = crate::explain::line(graph, &parameters, target, observed, profile);
         let status = u8::from(line["status"] == "unknown");
         run.result(line);
         return status;
@@ -1388,11 +1405,7 @@ pub(crate) fn conclude(
 /// retained, so its replay is unavailable; with it, the retained record is
 /// written beside the receipt instead ([`replay::capture`]), because it
 /// holds issue bodies, which a receipt never does.
-pub(crate) fn record(run: &mut Run<'_>, parameters: &Parameters, outcome: &Outcome) {
-    record_with_profile(run, parameters, outcome, PlanningProfile::V2);
-}
-
-fn record_with_profile(
+pub(crate) fn record_with_profile(
     run: &mut Run<'_>,
     parameters: &Parameters,
     outcome: &Outcome,
