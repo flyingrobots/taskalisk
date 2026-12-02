@@ -1,0 +1,13 @@
+{
+  "home": "o/a",
+  "default_author": "o",
+  "prs": [],
+  "issues": {
+    "o/a#1": {"id":21,"title":"Prepare inputs","state":"open","body":"```yaml\n.dag: issue-dag/2\n.id: o/a#1\n.kind: task\n.type: task\n.blocked_by: [o/b#2]\n.size_hours: 1\n```\n"},
+    "o/a#2": {"id":22,"title":"Run import","state":"open","body":"```yaml\n.dag: issue-dag/2\n.id: o/a#2\n.kind: task\n.type: task\n.blocked_by: [o/a#1]\n.size_hours: 1\n```\n"},
+    "o/a#3": {"id":23,"title":"Check counts","state":"open","body":"```yaml\n.dag: issue-dag/2\n.id: o/a#3\n.kind: task\n.type: task\n.blocked_by: []\n.size_hours: 1\n```\n"},
+    "o/a#4": {"id":24,"title":"Publish results","state":"open","body":"```yaml\n.dag: issue-dag/2\n.id: o/a#4\n.kind: task\n.type: task\n.blocked_by: [o/a#2, o/b#1]\n.size_hours: 1\n```\n"},
+    "o/b#1": {"id":31,"title":"Authorize input","state":"open","body":"```yaml\n.dag: issue-dag/2\n.id: o/b#1\n.kind: task\n.type: task\n.blocked_by: []\n.size_hours: 1\n```\n"},
+    "o/b#2": {"id":32,"title":"Record scope","state":"closed","state_reason":"completed","body":"```yaml\n.dag: issue-dag/2\n.id: o/b#2\n.kind: task\n.type: task\n.blocked_by: []\n.size_hours: 1\n```\n"}
+  }
+}
