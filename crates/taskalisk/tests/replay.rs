@@ -855,3 +855,41 @@ fn a_captured_cause_replays_as_the_live_run_reported_it() {
     }
     assert_eq!(replayed[0]["problem"], live[0]["problem"]);
 }
+
+#[test]
+fn compare_plans_names_the_task_newly_blocked_by_an_unconditional_hold() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let bundle = root().join(
+        "tests/fixtures/issue-dag/corpus/cases/graph/s2-pull-request-overrides-blocked/bundle.json",
+    );
+    let run = fixture.run(
+        "noread",
+        "compare",
+        &[
+            "compare-plans",
+            "--from-bundle",
+            bundle.to_str().expect("UTF-8"),
+            "--before",
+            "issue-dag-planning/2",
+            "--after",
+            "taskalisk/unconditional-hold-preview/1",
+        ],
+        &[],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let comparison = lines
+        .iter()
+        .find(|line| schema(line) == "taskalisk.plan_comparison")
+        .expect("one comparison");
+    assert_eq!(comparison["before"], "issue-dag-planning/2");
+    assert_eq!(
+        comparison["after"],
+        "taskalisk/unconditional-hold-preview/1"
+    );
+    assert_eq!(comparison["newly_blocked"], json!(["o/r#1"]));
+    assert_eq!(comparison["newly_ready"], json!([]));
+    assert!(comparison["bundle_sha256"].is_string());
+    assert_eq!(comparison["evaluator"]["name"], "taskalisk");
+    assert_eq!(fixture.reads(), "", "a comparison read gh or git");
+}
