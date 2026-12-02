@@ -140,10 +140,11 @@ fn preflight(line: &Value) -> String {
         hs(&line["artifact_hash"]),
         hs(&line["main_sha"])
     )];
+    lines.push("Dry run. Sandbox readiness is unverified.".to_owned());
     let selected = line["selected"].as_array().into_iter().flatten();
     for item in selected {
         lines.push(format!(
-            "Would start {} with {}",
+            "Candidate {} with configured agent {}",
             hs(&item["issue"]),
             hs(&item["agent"])
         ));

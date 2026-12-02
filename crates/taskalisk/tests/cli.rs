@@ -796,6 +796,7 @@ fn executor_dry_run_reports_the_plan_agent_and_approval_without_writes() {
     );
     assert_eq!(result["selected"][0]["issue"], EXECUTOR_ISSUE);
     assert_eq!(result["selected"][0]["agent"], "fixture-agent");
+    assert_eq!(result["sandbox_verified"], false);
     let plan = fixture.plan(&[]);
     assert_eq!(plan.status(), 0, "{}", plan.explain());
     let lines = plan.stdout();

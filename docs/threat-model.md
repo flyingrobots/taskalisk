@@ -273,7 +273,7 @@ is deferred until a repository has more than one approver or sets
 `merge = true`.
 
 **Stage 1 — run-time approval, no keys.** The operator approves at run time
-with `--approve owner/repo#N` after reading the issue. The executor records
+with `--approve owner/repo#N` and the digest of the body they read. The [preflight reference](topics/output/README.md#executor-preflight) shows the command. The executor records
 `Issue:` and `Body-SHA256:` trailers on its first, empty commit of the task
 branch and mirrors them in the PR body marker. That still catches a body
 edited after approval, costs no key management, and the trust gate already

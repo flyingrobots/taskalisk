@@ -308,7 +308,7 @@ fn preflight(run: &mut Run<'_>, cwd: &Path, options: &Options) -> Result<Value, 
         "artifact_hash": artifact, "main_sha": main, "planning_profile": profile.id(),
         "selected": selection.selected, "excluded": selection.excluded,
         "rejected_pull_requests": selection.rejected_pull_requests,
-        "ignored_repository_settings": settings.ignored_repository_settings}))
+        "ignored_repository_settings": settings.ignored_repository_settings, "sandbox_verified": false}))
 }
 
 struct Selection {

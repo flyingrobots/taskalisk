@@ -138,6 +138,10 @@
           }
         }
       }
+    },
+    "sandbox_verified": {
+      "const": false,
+      "description": "This preflight only observes planning inputs. The runner establishes sandbox readiness separately."
     }
   },
   "required": [
@@ -152,6 +156,7 @@
     "ignored_repository_settings",
     "_schema",
     "planning_profile",
-    "rejected_pull_requests"
+    "rejected_pull_requests",
+    "sandbox_verified"
   ]
 }
