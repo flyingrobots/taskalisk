@@ -294,6 +294,13 @@ fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
     let outcome = plan(&parameters, &forge);
     let failures = forge.failures();
     if !failures.is_empty() {
+        if let Ok(Outcome::Incomplete {
+            unavailable,
+            cause: Some(cause),
+        }) = &outcome
+        {
+            cli::not_found(run, unavailable, cause, "gh");
+        }
         for failure in &failures {
             cli::Failure::gh(failure).report(run);
         }
