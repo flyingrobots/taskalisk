@@ -66,10 +66,15 @@ pub(crate) const SECRETS: [&str; 4] = [
     "GITHUB_ENTERPRISE_TOKEN",
 ];
 const INTENT: &str = "Compile issue-dag/2 frontmatter from GitHub into a reduced DAG, rank the open frontier and propose a conflict-free batch (read-only; --from-github)";
-const READS: [&str; 5] = [
+pub(crate) const GITHUB_FINDING_READS: [&str; 3] = [
     "github:issues and their body edit history",
     "github:pull-requests",
     "github:collaborator-permissions",
+];
+const READS: [&str; 5] = [
+    GITHUB_FINDING_READS[0],
+    GITHUB_FINDING_READS[1],
+    GITHUB_FINDING_READS[2],
     "github:CODEOWNERS (--trust-codeowners)",
     "<repo> git branches",
 ];
@@ -1240,11 +1245,19 @@ pub(crate) fn record(run: &mut Run<'_>, parameters: &Parameters, outcome: &Outco
 }
 
 pub(crate) fn reject(run: &mut Run<'_>, rejection: &Rejection) {
+    reject_with_scope_remedy(
+        run,
+        rejection,
+        "add --trust-owner or --trust-repo for that repository, or choose a root inside the scope",
+    );
+}
+
+pub(crate) fn reject_with_scope_remedy(run: &mut Run<'_>, rejection: &Rejection, remedy: &str) {
     let (code, problem, remedy) = match rejection {
         Rejection::RootOutsideScope(root) => (
             "root.out_of_scope",
             format!("--root {root} is outside the trusted repositories"),
-            "add --trust-owner or --trust-repo for that repository, or choose a root inside the scope",
+            remedy,
         ),
         Rejection::RootNotAReference(text) => (
             "root.invalid_reference",

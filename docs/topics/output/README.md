@@ -13,6 +13,7 @@ tests are indexed in the [test plan](test-plan.md).
 | --- | --- | --- |
 | `plan` | GitHub issues, edit history, pull requests, permissions, CODEOWNERS and local branches, or a saved bundle or evaluation record | a bundle and record when capture is requested |
 | `edit` | the live inputs to `plan` | one child issue's `.blocked_by` |
+| `doctor` | GitHub observations for the home repository or `--repo OWNER/NAME` | nothing |
 | `doctor --bundle FILE` | a saved observation bundle | nothing |
 | `compare-plans --from-bundle FILE --before PROFILE --after PROFILE` | one saved observation bundle | nothing |
 
@@ -402,12 +403,15 @@ The CLI integration tests cover these behaviors:
 `taskalisk --help`, with no command, lists `doctor` after `plan`: its command line and the schemas
 of its two results. `taskalisk doctor --help` describes it alone.
 
-`taskalisk doctor --bundle FILE` prints every finding of a recorded `issue-dag-observations/1`
-bundle. It plans the bundle as `plan --from-bundle` does, through a recorded forge alone: no `gh` or
-`git` is read, `effects.network` is false, and the file is the declared input (role
-`observations`). The command must be named first. Its flags are `--bundle FILE` (once, required),
-`--strict`, `--json`, `--human` and `--help`; any other is `startup.arguments_invalid`, exit 3.
-JSON lines are the default, so `--json` changes nothing and is refused with `--human`.
+`taskalisk doctor` reads from GitHub and prints findings for the open issues of the current
+repository. Use `--repo OWNER/NAME` to select another repository and repeat `--root OWNER/REPO#N`
+to seed discovery from specific issues. Live roots must belong to the selected repository owner. For roots from another owner, run `doctor` separately with `--repo OWNER/NAME`. A failed GitHub read ends the run with status 2 and no diagnostic summary.
+
+`taskalisk doctor --bundle FILE` evaluates a recorded `issue-dag-observations/1` bundle through a
+recorded forge. This mode runs without `gh` or `git`, declares `effects.network` as false, and
+uses the file as its `observations` input. Supply either `--bundle FILE` or live discovery options.
+Both modes accept `--strict`, `--json`, `--human`, and `--help`. JSON lines are the default and
+`--json` conflicts with `--human`.
 
 Its two result schemas are version 1.0.0 and live under
 `skills/taskalisk/schemas/`.
@@ -422,12 +426,11 @@ A finding carries its `code`, an entry of `issue-dag-core`'s catalogue `CODES`
 `family`, the fixed `message`, `concerns` when its rule has one, and a `detail` of what its check
 measured. The families are `document` and `profile` (the run's own findings), `cause` (the part of
 a reference that resolves to nothing, D11 to D13, for an incomplete run; its detail holds the
-reason the bundle records), `body` (body warnings of each open issue the run admitted, without the
-title check, since a bundle holds no title), `shape`, `plan` and `trust`. An untrusted issue's body
+reason the bundle records), `body` (body warnings of each open issue the run admitted), `shape`, `plan` and `trust`. Title checks are outside the coverage of both doctor modes. An untrusted issue's body
 is never judged. Nor is a closed issue's, a pull request's, or the body recorded under a
 transferred reference, which the run did not admit. No line carries a title or a line of a body.
 
-An incomplete run prints its cause finding and no other family. The finding's subject is the
+An incomplete bundle run prints its cause finding. The finding's subject is the
 reference whose lookup recorded the cause, as the run reports it (flyingrobots/taskalisk#51). It
 is always a reference the run read. When several slots the run read record the same reason and
 cause, it is the least of those references. For `profile.D12` the message says that a private
@@ -444,11 +447,11 @@ then each subject and its findings indented under it, every GitHub-sourced strin
 | --- | --- |
 | 0 | no error finding, and under `--strict` no warning finding |
 | 1 | an error finding, or under `--strict` a warning finding; the `end` line's `status` is 1 |
-| 2 | a reported `parley.error`, and no `taskalisk.` line: the bundle cannot be read or is over 64 MiB (`bundle.unreadable`), is not a bundle (`bundle.invalid`), is incomplete evidence (`bundle.incomplete`), records a needed observation as unavailable with no cause (`observation.unavailable`), or holds rejected run parameters (`root.out_of_scope` and the rest) |
+| 2 | a reported `parley.error` and no diagnostic summary. A live GitHub read failed, or the bundle cannot be read or is over 64 MiB (`bundle.unreadable`), is not a bundle (`bundle.invalid`), is incomplete evidence (`bundle.incomplete`), records a needed observation as unavailable with no cause (`observation.unavailable`), or holds rejected run parameters (`root.out_of_scope` and the rest) |
 | 3, 4 | as for `plan` |
 
 A reference that resolves to nothing produces a `profile.D11`, `D12`, or
-`D13` finding in `doctor`, exit 1. In `plan` the same condition produces
+`D13` finding with `doctor --bundle`, exit 1. Live `doctor` and `plan` report
 `issue.not_found`, exit 2.
 
 ## Conformance

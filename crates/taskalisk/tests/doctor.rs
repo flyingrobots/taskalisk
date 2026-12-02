@@ -1026,12 +1026,14 @@ fn human_output_is_grouped_by_issue_and_escapes_github_text() {
 fn doctor_refuses_arguments_it_cannot_honour() {
     let fixture = Fixture::new();
     for args in [
-        &["doctor"][..],
-        &["doctor", "--bundle"],
+        &["doctor", "--bundle"][..],
         &["doctor", "--bundle", "a.json", "--bundle", "b.json"],
         &["doctor", "--bundle", "a.json", "--json", "--human"],
         &["doctor", "--bundle", "a.json", "--from-github"],
-        &["doctor", "--bundle", "a.json", "--repo", "."],
+        &["doctor", "--bundle", "a.json", "--repo", "owner/repo"],
+        &["doctor", "--bundle", "a.json", "--root", "owner/repo#1"],
+        &["doctor", "--repo", "."],
+        &["doctor", "--root", "1"],
         &["doctor", "--bundle", "a.json", "--strict=yes"],
         &["doctor", "--bundle", "a.json", "extra"],
     ] {
@@ -1062,7 +1064,7 @@ fn doctor_help_describes_the_command_and_its_schemas() {
         .find(|l| l["event"] == "command")
         .expect("a command line");
     assert_eq!(command["name"], "doctor");
-    assert_eq!(command["effects"]["network"], false);
+    assert_eq!(command["effects"]["network"], true);
     let described: BTreeSet<&str> = lines
         .iter()
         .filter(|l| l["event"] == "schema")

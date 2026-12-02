@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.doctor/1.0.0",
   "title": "Taskalisk doctor summary",
-  "description": "The first result of doctor --bundle: the outcome of planning the recorded bundle, how many error and warning findings the taskalisk.doctor.issue lines after it carry, and whether the bundle is ok. ok is false when there is an error finding, or a warning finding under --strict; the run then exits 1.",
+  "description": "The first result of doctor from live GitHub or a recorded bundle. It gives the planning outcome and counts the error and warning findings in the taskalisk.doctor.issue lines. ok is false when there is an error finding, or a warning finding under --strict; the run then exits 1.",
   "type": "object",
   "required": [
     "event",
@@ -39,7 +39,7 @@
     "home": {
       "type": "string",
       "minLength": 3,
-      "description": "The bundle's home repository, owner/repo."
+      "description": "The home repository, owner/repo."
     },
     "outcome": {
       "enum": [
@@ -47,7 +47,7 @@
         "invalid",
         "incomplete"
       ],
-      "description": "The outcome of planning the bundle (profile rule F1): planned (warnings only), invalid (an error finding), or incomplete (a reference resolves to nothing, for the cause the bundle records)."
+      "description": "The outcome of planning the observations (profile rule F1). A recorded bundle may produce incomplete when it records a cause for a reference that resolves to nothing."
     },
     "errors": {
       "type": "integer",

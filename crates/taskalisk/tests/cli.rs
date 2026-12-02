@@ -671,6 +671,187 @@ fn a_failed_gh_read_exits_2_with_an_error_and_no_plan() {
 }
 
 #[test]
+fn doctor_without_a_bundle_reports_the_live_home() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let run = fixture.run_in("repo", &["doctor"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let stdout = run.stdout();
+    assert_valid(&stdout);
+    let summary = of(&stdout, "taskalisk.doctor");
+    assert_eq!(summary.len(), 1, "{}", run.explain());
+    assert_eq!(summary[0]["home"], "flyingrobots/geordi");
+    assert_eq!(summary[0]["outcome"], "planned");
+}
+
+#[test]
+fn doctor_declares_its_live_github_read_effects() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let live = fixture.run_in("repo", &["doctor"]);
+    assert_eq!(live.status(), 0, "{}", live.explain());
+    let receipt = live.receipt();
+    let header = receipt
+        .iter()
+        .find(|line| line["event"] == "receipt.head")
+        .expect("receipt header");
+    let reads = json!([
+        "github:repository (when --repo is omitted)",
+        "github:issues and their body edit history",
+        "github:pull-requests",
+        "github:collaborator-permissions",
+        "github:issue owner and repository lookups (when a reference cannot be found)",
+    ]);
+    assert_eq!(header["effects"]["reads"], reads);
+    let missing = fixture.run_in(
+        "repo",
+        &[
+            "doctor",
+            "--repo",
+            HOME,
+            "--root",
+            "flyingrobots/geordi#9999",
+        ],
+    );
+    assert_eq!(missing.status(), 2, "{}", missing.explain());
+    let receipt = missing.receipt();
+    let header = receipt
+        .iter()
+        .find(|line| line["event"] == "receipt.head")
+        .expect("receipt header");
+    assert_eq!(
+        header["effects"]["reads"],
+        Value::Array(reads.as_array().expect("read effects")[1..].to_vec())
+    );
+    let help = fixture.run_in("repo", &["doctor", "--help"]);
+    let output = help.stdout();
+    let command = of(&output, "parley.command");
+    assert_eq!(
+        command[0]["effects"]["reads"],
+        json!([
+            "github:repository (when --repo is omitted)",
+            "github:issues and their body edit history",
+            "github:pull-requests",
+            "github:collaborator-permissions",
+            "github:issue owner and repository lookups (when a reference cannot be found)",
+            "<bundle> (with --bundle)",
+        ])
+    );
+}
+
+#[test]
+fn doctor_uses_an_explicit_repository_and_root_seeds() {
+    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+        state["home"] = json!("flyingrobots/echo");
+        state["issues"]["flyingrobots/geordi#1"]["body"] = json!("unrelated issue");
+    }));
+    let run = fixture.run_in(
+        "rust",
+        &[
+            "doctor",
+            "--repo",
+            "flyingrobots/geordi",
+            "--root",
+            "flyingrobots/geordi#110",
+        ],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let stdout = run.stdout();
+    assert_valid(&stdout);
+    let summary = of(&stdout, "taskalisk.doctor");
+    assert_eq!(summary.len(), 1, "{}", run.explain());
+    assert_eq!(summary[0]["home"], "flyingrobots/geordi");
+    assert!(
+        of(&stdout, "taskalisk.doctor.issue")
+            .iter()
+            .all(|group| group["subject"] != "flyingrobots/geordi#1"),
+        "{}",
+        run.explain()
+    );
+}
+
+#[test]
+fn doctor_explains_how_to_diagnose_a_root_from_another_owner() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let run = fixture.run_in("repo", &["doctor", "--root", "unrelated/repository#1"]);
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    let stderr = run.stderr();
+    let errors = of(&stderr, "parley.error");
+    assert_eq!(errors.len(), 1, "{}", run.explain());
+    assert_eq!(errors[0]["code"], "root.out_of_scope");
+    assert_eq!(
+        errors[0]["remedy"],
+        "choose roots owned by the selected repository owner, or run doctor separately with --repo OWNER/NAME for the other repository"
+    );
+}
+
+#[test]
+fn doctor_exits_2_if_gh_cannot_start() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let directory = fixture.repo();
+    let output = fixture
+        .command(Path::new(env!("CARGO_BIN_EXE_taskalisk")), &directory)
+        .env("PATH", &directory)
+        .arg("doctor")
+        .output()
+        .expect("launch doctor");
+    let run = Run {
+        output,
+        cwd: directory,
+    };
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    assert_eq!(of(&run.stdout(), "taskalisk.doctor"), [] as [&Value; 0]);
+    assert_ne!(of(&run.stderr(), "parley.error"), [] as [&Value; 0]);
+}
+
+#[test]
+fn doctor_exits_2_if_an_observation_fails() {
+    let fixture = Fixture::new(FAILED_STATE);
+    let run = fixture.run_in("repo", &["doctor"]);
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    assert_eq!(of(&run.stdout(), "taskalisk.doctor"), [] as [&Value; 0]);
+    let stderr = run.stderr();
+    assert_valid(&stderr);
+    assert!(
+        of(&stderr, "parley.error")
+            .iter()
+            .any(|error| error["code"] == "gh.command_failed")
+    );
+}
+
+#[test]
+fn doctor_keeps_the_missing_reference_when_another_live_read_also_fails() {
+    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+        state["fail_graphql_for"] = json!(["flyingrobots/geordi#1"]);
+    }));
+    let run = fixture.run_in(
+        "repo",
+        &[
+            "doctor",
+            "--root",
+            "flyingrobots/geordi#9999",
+            "--root",
+            "flyingrobots/geordi#1",
+        ],
+    );
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    assert_eq!(of(&run.stdout(), "taskalisk.doctor"), [] as [&Value; 0]);
+    let stderr = run.stderr();
+    let errors = of(&stderr, "parley.error");
+    assert!(
+        errors
+            .iter()
+            .any(|error| error["code"] == "gh.command_failed"),
+        "{}",
+        run.explain()
+    );
+    assert!(
+        errors.iter().any(|error| error["code"] == "issue.not_found"
+            && error["detail"]["reference"] == "flyingrobots/geordi#9999"),
+        "{}",
+        run.explain()
+    );
+}
+
+#[test]
 fn a_repository_git_cannot_read_exits_2() {
     let fixture = Fixture::new(PLAN_STATE);
     let elsewhere = fixture.dir.join("not-a-repository");

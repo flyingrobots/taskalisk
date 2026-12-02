@@ -89,6 +89,10 @@ schema version under `Unreleased` is a draft and may change in place.
   `EditRefusal::Uncompared`. An applied edit whose stdout is lost exits 4 with no `edge_edit`
   line; the skill and the output contract now name that exception.
 
+- **Live `doctor`** (flyingrobots/taskalisk#50). Run `taskalisk doctor` to diagnose the current
+  GitHub repository. `--repo OWNER/NAME` selects a repository and `--root OWNER/REPO#N` seeds
+  discovery from a specific issue. Failed GitHub reads exit 2 without a diagnostic summary.
+
 - **`doctor --bundle`** (flyingrobots/taskalisk#49, part of #42). The Rust binary's
   `taskalisk doctor --bundle FILE` prints every finding of a recorded observation bundle, with no
   `gh` or `git` read (the bundle is planned through a recorded forge, as `plan --from-bundle`
