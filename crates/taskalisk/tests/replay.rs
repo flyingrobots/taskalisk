@@ -449,6 +449,70 @@ fn weighted_live_plan_preserves_both_paths_through_bundle_and_record_replay() {
 }
 
 #[test]
+fn weighted_frontier_keeps_the_batch_in_dispatch_score_order() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let original = root().join(
+        "tests/fixtures/issue-dag/corpus/cases/graph/s2-pull-request-overrides-blocked/bundle.json",
+    );
+    let mut bundle: Value =
+        serde_json::from_str(&fs::read_to_string(original).expect("original bundle"))
+            .expect("JSON");
+    bundle["bundle"] = json!("taskalisk-weighted-observations/1");
+    bundle["profile"] = json!("taskalisk/weighted-critical-path/1");
+    bundle["observations"]["home_open_pull_requests"]["value"] = json!([]);
+    bundle["observations"]["home_open_issues"]["value"] = json!(["o/r#1", "o/r#2"]);
+    let issues = &mut bundle["observations"]["issues"];
+    let mut task = issues["o/r#1"].clone();
+    let text = "```yaml\n.dag: issue-dag/2\n.id: o/r#1\n.kind: task\n.type: feature\n.blocked_by: []\n```\n";
+    task["value"]["body"]["value"]["text"] = json!(text);
+    issues["o/r#1"] = task.clone();
+    task["value"]["address"] = json!("o/r#2");
+    task["value"]["body"]["value"]["text"] = json!(
+        text.replace("o/r#1", "o/r#2")
+            .replace(".type: feature\n", ".type: feature\n.size_hours: 8\n")
+    );
+    issues["o/r#2"] = task;
+    let path = fixture.dir.join("weighted-ordered-batch.json");
+    fs::write(&path, bundle.to_string()).expect("write the bundle");
+    let run = fixture.replay(
+        "weighted-batch",
+        &["--from-bundle", path.to_str().expect("path")],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let plan = lines
+        .iter()
+        .find(|row| schema(row) == "taskalisk.plan")
+        .expect("plan");
+    let batch = lines
+        .iter()
+        .find(|row| schema(row) == "taskalisk.batch")
+        .expect("batch");
+    assert_eq!(plan["frontier"], json!(["o/r#2", "o/r#1"]));
+    assert_eq!(plan["batch"], json!(["o/r#1", "o/r#2"]));
+    assert_eq!(batch["members"][0]["priority_score"], 10);
+    assert_eq!(batch["members"][1]["priority_score"], 10);
+    assert_eq!(fixture.reads(), "");
+    validate(&lines);
+}
+
+#[test]
+fn replay_discovery_names_both_possible_plan_schema_versions() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let help = fixture.replay("replay-help", &["--from-bundle", "unused.json", "--help"]);
+    assert_eq!(help.status(), 0, "{}", help.explain());
+    let lines = help.stdout();
+    let versions: Vec<_> = lines
+        .iter()
+        .filter(|line| schema(line) == "parley.schema" && line["id"] == "taskalisk.plan")
+        .map(|line| line["version"].as_str().expect("schema version"))
+        .collect();
+    assert_eq!(versions, ["1.0.0", "1.1.0"]);
+    assert_eq!(fixture.reads(), "");
+    validate(&lines);
+}
+
+#[test]
 fn tools_consume_the_observations_captured_by_a_weighted_plan() {
     let profile = "taskalisk/weighted-critical-path/1";
     let fixture = Fixture::new(PLAN_STATE);
