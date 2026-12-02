@@ -230,6 +230,7 @@ fn effects(bundle: Option<&str>, live: bool, implicit_repository: bool) -> Value
             reads.push("github:repository (when --repo is omitted)");
         }
         reads.extend(cli::GITHUB_FINDING_READS);
+        reads.push("github:issue owner and repository lookups (when a reference cannot be found)");
     }
     reads.extend(bundle);
     json!({"reads": reads, "writes": [], "network": live, "idempotent": true})
