@@ -309,13 +309,7 @@ The CLI integration tests cover these behaviors:
     status-coloured flowchart, not the plain one. A reader selects by `_schema.version`.
   - `--emit-roadmap` writes the Python's ROADMAP block. Its artifact hash is the Rust
     document's (see `artifact_hash` above).
-  - `--emit-mermaid` writes the status-coloured flowchart: the Python's waves and edges, each
-    node with a class (`review` for a ready pull request or `.status: in-review`, `active` for a
-    draft pull request or `wip`, `in-progress`, `active`; `blocked` for a node that waits or is
-    blocked; `open` otherwise), the completed prerequisites as `done` nodes with dashed borders
-    and dotted edges, and a `classDef` per class whose light fills and dark text read on
-    GitHub's light and dark themes alike. Node keys encode each byte of the id, so two ids never
-    share one. The line also carries `legend`, one Markdown line to paste under the diagram.
+  - `--emit-mermaid` uses `review` when an admitted linked PR is ready for review, or `wip` when all admitted linked PRs are drafts. Without an admitted PR, declared active and parked work uses `active` and `parked`. These four styles remain visible while a task has open prerequisites. For the remaining nodes, `blocked` covers explicitly blocked tasks, opaque nodes, and waiting tasks. `open` is unclaimed ready work, and dashed `done` nodes with dotted edges represent completed prerequisites. Node keys encode the issue ID, and status labels clip long titles at a word boundary, keeping at least 70 characters where clipping applies. Mermaid viewers that enable node interaction follow the canonical GitHub issue link. Whole words can extend past the preferred 96-character clipping window. If the viewer rejects a large diagram, use `--root` to render a smaller scope. Paste the `legend` field below the diagram.
   - A Mermaid label also turns `{` and `}` into parentheses and drops control and
     bidirectional characters (threat model C5); the Python keeps them. A title in the ROADMAP
     block also has each backtick escaped (`` \` ``), so it cannot pair with the fence of a

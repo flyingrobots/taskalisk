@@ -228,8 +228,7 @@ unbalance a code span: a resource key stays in its own
 `crates/taskalisk/tests/views.rs`). The renderer also turns `{` and `}` into parentheses and drops every control and
 bidirectional character in a label, so no title can open a Mermaid
 directive (`%%{init: ...}%%`), which Mermaid reads anywhere in the text; a
-label always starts with its issue id, so it is never a Markdown string, and
-keeps at most 48 characters of title. Tests: `hostile_titles_stay_inside_their_labels`
+label always starts with its issue id, so it is never a Markdown string. The plain ROADMAP diagram keeps the 48-character limit. The status-coloured diagram clips long titles at whole words and encodes literal entity introducers and colons so Mermaid treats them as text. It generates links from validated issue references and a fixed GitHub host. Tests: `hostile_titles_stay_inside_their_labels`
 in `crates/taskalisk/tests/views.rs`, over a fixture whose titles hold HTML,
 Mermaid syntax, Markdown, line breaks, NUL, bidirectional controls and a
 title far past the limit. Untrusted titles are never rendered (C3); for the

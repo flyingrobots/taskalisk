@@ -743,10 +743,12 @@ fn a_replay_renders_the_status_coloured_diagram() {
     // placeholder.
     for node in [
         r#"["flyingrobots/geordi#1: (title not recorded in the bundle)"]:::review"#,
-        r#"["flyingrobots/geordi#3: (title not recorded in the bundle)"]:::active"#,
+        r#"["flyingrobots/geordi#3: (title not recorded in the bundle)"]:::wip"#,
+        r#"["flyingrobots/geordi#4: (title not recorded in the bundle)"]:::parked"#,
         r#"["flyingrobots/echo#5: (title not recorded in the bundle)"]:::open"#,
         r#"["flyingrobots/echo#6: (title not recorded in the bundle)"]:::blocked"#,
         r#"["flyingrobots/bunny#7: done"]:::done"#,
+        r#"click N_flyingrobots_2fbunny_237 "https://github.com/flyingrobots/bunny/issues/7""#,
     ] {
         assert!(text.contains(node), "{node}:\n{text}");
     }
