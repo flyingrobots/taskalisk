@@ -802,6 +802,26 @@ fn help(run: &mut Run<'_>, command: &str) {
             ),
         );
     }
+    if command == "plan" {
+        described.extend([
+            (
+                "taskalisk.frontier_node",
+                include_str!(
+                    "../../../skills/taskalisk/schemas/taskalisk.frontier_node.v1.1.0.schema.json"
+                ),
+            ),
+            (
+                "taskalisk.node",
+                include_str!("../../../skills/taskalisk/schemas/taskalisk.node.v1.1.0.schema.json"),
+            ),
+            (
+                "taskalisk.finding",
+                include_str!(
+                    "../../../skills/taskalisk/schemas/taskalisk.finding.v1.1.0.schema.json"
+                ),
+            ),
+        ]);
+    }
     let emits: Vec<Value> = described
         .iter()
         .map(|(id, text)| {

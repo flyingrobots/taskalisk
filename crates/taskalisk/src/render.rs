@@ -52,6 +52,7 @@ use crate::sha256;
 /// The version of every message this module writes. A view's line has its
 /// own ([`crate::views::RENDERING_VERSION`]).
 pub const SCHEMA_VERSION: &str = "1.0.0";
+const QUALIFIED_PR_SCHEMA_VERSION: &str = "1.1.0";
 
 /// The title 1.x gives an untrusted issue, whose own is never shown
 /// (threat model C3).
@@ -303,6 +304,19 @@ pub(crate) fn message_at(name: &str, version: &str, mut fields: Map<String, Valu
         json!({"id": format!("taskalisk.{name}"), "version": version}),
     );
     Value::Object(fields)
+}
+
+fn node_message(name: &str, fields: Map<String, Value>) -> Value {
+    let has_qualified_link = fields
+        .get("linked_open_prs")
+        .and_then(Value::as_array)
+        .is_some_and(|pulls| pulls.iter().any(|pull| pull.get("repository").is_some()));
+    let version = if has_qualified_link {
+        QUALIFIED_PR_SCHEMA_VERSION
+    } else {
+        SCHEMA_VERSION
+    };
+    message_at(name, version, fields)
 }
 
 pub(crate) fn object(value: Value) -> Map<String, Value> {
@@ -695,7 +709,7 @@ impl<'a> Compiled<'a> {
                     "score".into(),
                     json!({"total": self.terms(id).total(), "terms": terms}),
                 );
-                message("frontier_node", fields)
+                node_message("frontier_node", fields)
             })
             .collect()
     }
@@ -768,7 +782,7 @@ impl<'a> Compiled<'a> {
             for id in ids {
                 let mut fields = self.docs.get(id).cloned().unwrap_or_default();
                 fields.insert("wave".into(), json!(k));
-                out.push(message("node", fields));
+                out.push(node_message("node", fields));
             }
         }
         out
@@ -1199,7 +1213,17 @@ fn finding(
     if let Some(detail) = detail {
         fields.insert("detail".into(), detail);
     }
-    message("finding", fields)
+    let version = if code == "pull_request.untrusted"
+        && fields
+            .get("detail")
+            .and_then(|detail| detail.get("repository"))
+            .is_some()
+    {
+        QUALIFIED_PR_SCHEMA_VERSION
+    } else {
+        SCHEMA_VERSION
+    };
+    message_at("finding", version, fields)
 }
 
 fn field(value: &Value, key: &str) -> String {

@@ -42,6 +42,8 @@ issues in that repository can have `recoverable_branches` entries.
 Taskalisk reads branches from the local checkout. An empty list on a
 remote node carries no information about branches in that repository.
 
+In node and frontier schema 1.1.0, a linked pull request with a different repository has `linked_open_prs[].repository`. Use that repository with the PR number to identify the link, including in an offline replay where `url` may be absent. Other links use the issue’s repository. A rejected PR from an additional repository uses finding schema 1.1.0 and names its repository in `detail.repository`.
+
 The profile captures remote inventories in `repository_open_pull_requests`
 under the `taskalisk-repository-pulls-observations/1` envelope. The
 published and weighted profiles use the home inventory for PR status.
@@ -92,12 +94,12 @@ The table gives each one's version. A version is a draft until a release names i
 | `_schema.id` | Version | `event` | One line per |
 | --- | --- | --- | --- |
 | `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted) | `plan` | plan (always first among a plan's results) |
-| `taskalisk.frontier_node` | 1.0.0 | `frontier_node` | Wave 0 node, rank 1 first |
+| `taskalisk.frontier_node` | 1.0.0, 1.1.0 with qualified PR identities | `frontier_node` | Wave 0 node, rank 1 first |
 | `taskalisk.batch` | 1.0.0 | `batch` | plan that compiled |
-| `taskalisk.node` | 1.0.0 | `node` | node in Wave 1 or later |
+| `taskalisk.node` | 1.0.0, 1.1.0 with qualified PR identities | `node` | node in Wave 1 or later |
 | `taskalisk.wave` | 1.0.0 | `wave` | wave, with its ids in rank order |
 | `taskalisk.edge` | 1.0.0 | `edge` | edge of the reduced graph, with its evidence |
-| `taskalisk.finding` | 1.0.0 | `finding` | thing a reader must see (codes below) |
+| `taskalisk.finding` | 1.0.0, 1.1.0 with qualified PR identities | `finding` | thing a reader must see (codes below) |
 | `taskalisk.create` | 1.0.0 | `create` | exact draft and approval digest, or the completed issue reference |
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 1.0.0 | `edge_edit` | edit (first among an edit's results) |

@@ -514,6 +514,9 @@ fn a_live_plan_rejects_remote_forks_and_uses_the_pull_requests_repository_for_tr
     assert_eq!(rejected[0]["detail"]["number"], 8);
     assert_eq!(rejected[1]["detail"]["number"], 8);
     assert_eq!(rejected[1]["detail"]["repository"], "flyingrobots/echo");
+    assert_eq!(rejected[0]["_schema"]["version"], "1.0.0");
+    assert_eq!(rejected[1]["_schema"]["version"], "1.1.0");
+
     assert_valid(&output);
     let reads = fs::read_to_string(fixture.dir.join("log")).expect("the call log");
     assert!(reads.contains("repos/flyingrobots/echo/collaborators/reviewer/permission"));
@@ -572,6 +575,21 @@ fn qualified_review_links_select_versioned_node_schemas() {
         );
     }
     assert_valid(&lines);
+    let help = fixture.run_in("help", &["plan", "--help"]);
+    assert_eq!(help.status(), 0, "{}", help.explain());
+    let descriptions = help.stdout();
+    for schema_id in [
+        "taskalisk.frontier_node",
+        "taskalisk.node",
+        "taskalisk.finding",
+    ] {
+        let versions: Vec<_> = descriptions
+            .iter()
+            .filter(|line| line["event"] == "schema" && line["id"] == schema_id)
+            .filter_map(|line| line["version"].as_str())
+            .collect();
+        assert_eq!(versions, ["1.0.0", "1.1.0"], "{schema_id}");
+    }
 }
 
 #[test]
