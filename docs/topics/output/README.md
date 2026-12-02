@@ -32,7 +32,9 @@ remain available for readers of old receipts.
 
 `taskalisk execute --dry-run --config-dir DIR` reports which tasks from the live plan could start and the configured agent it would use. `--repo DIR` points at a local checkout and `--config-dir DIR` points at an operator directory outside that checkout. The command checks the GitHub main tip and its check runs, consults the git-locks inventory in the checkout’s common Git directory, and writes a receipt.
 
-After reading an issue, pass `--approve OWNER/REPO#N` to approve the body observed by this run. The result binds the approval to the SHA-256 of that body with LF line endings. A subsequent run can use `--approved-body OWNER/REPO#N=SHA256` to check that approval against the current body. A mismatch requires a new approval. Use `--ack-unmodeled OWNER/REPO#N` for an open home issue deliberately kept outside the graph.
+Put `settings.toml` in the operator directory. It must contain at least one `[[agent]]` table with a unique `name` and an `argv` array whose first item is the agent executable. The dry run reports the first configured agent. The runtime probe can confirm availability only when the agent runner starts inside its sandbox.
+
+Read the exact issue body you intend to approve. Calculate the SHA-256 over that text after changing CRLF and CR line endings to LF. Pass `--approve OWNER/REPO#N --approved-body OWNER/REPO#N=SHA256` to compare the reviewed body with GitHub. The digest argument can also be supplied by itself when checking an existing approval. A missing digest leaves the issue excluded. A mismatch requires a new approval. Use `--ack-unmodeled OWNER/REPO#N` for an open home issue deliberately kept outside the graph.
 
 The `taskalisk.preflight` result carries the normal plan's artifact hash, its planning profile, the observed main commit, the candidate tasks, and the reason for each exclusion. A trusted draft with a live task lease is in flight. A trusted draft whose lease has expired or is absent is stalled. Fork pull requests are excluded from both decisions. The dry run performs no GitHub writes and launches no agents.
 

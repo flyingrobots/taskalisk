@@ -24,13 +24,14 @@ const SCHEMA: &str =
     include_str!("../../../skills/taskalisk/schemas/taskalisk.preflight.schema.json");
 const ERROR_SCHEMA: &str = include_str!("../schemas/parley.error.schema.json");
 const STARTUP_SCHEMA: &str = include_str!("../schemas/parley.startup.failed.schema.json");
-const INTENT: &str = "Run execute --dry-run --config-dir DIR to check a live plan and report dispatch candidates. Use --approve ISSUE to approve the current body after reading it. Use --approved-body ISSUE=SHA256 to check an existing approval.";
+const INTENT: &str = "Run execute --dry-run --config-dir DIR to check a live plan and report dispatch candidates. Read the issue before approving its digest. Use --approve ISSUE with --approved-body ISSUE=SHA256 to check the reviewed body.";
 
 #[derive(Default)]
 struct Options {
     repo: Option<PathBuf>,
     config: Option<PathBuf>,
-    approvals: BTreeMap<IssueRef, Option<String>>,
+    approvals: BTreeMap<IssueRef, String>,
+    approval_requests: BTreeSet<IssueRef>,
     acknowledged: BTreeSet<IssueRef>,
     trust: Vec<String>,
 }
@@ -71,7 +72,11 @@ fn parse(args: &[String]) -> Result<Option<Options>, StartupFailure> {
                 options.acknowledged.insert(issue(value)?);
             }
             "--trust" => options.trust.push(value.clone()),
-            "--approve" => add_approval(&mut options, issue(value)?, None)?,
+            "--approve" => {
+                if !options.approval_requests.insert(issue(value)?) {
+                    return Err(cli::usage("give at most one --approve per issue"));
+                }
+            }
             "--approved-body" => {
                 let (reference, digest) = value
                     .split_once('=')
@@ -82,7 +87,13 @@ fn parse(args: &[String]) -> Result<Option<Options>, StartupFailure> {
                                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
                     })
                     .ok_or_else(|| cli::usage("--approved-body needs owner/repo#N=SHA256"))?;
-                add_approval(&mut options, issue(reference)?, Some(digest.to_owned()))?;
+                if options
+                    .approvals
+                    .insert(issue(reference)?, digest.to_owned())
+                    .is_some()
+                {
+                    return Err(cli::usage("give at most one --approved-body per issue"));
+                }
             }
             _ => {}
         }
@@ -91,17 +102,6 @@ fn parse(args: &[String]) -> Result<Option<Options>, StartupFailure> {
         return Err(cli::usage("give --dry-run and --config-dir DIR"));
     }
     Ok(Some(options))
-}
-
-fn add_approval(
-    options: &mut Options,
-    issue: IssueRef,
-    digest: Option<String>,
-) -> Result<(), StartupFailure> {
-    if options.approvals.insert(issue, digest).is_some() {
-        return Err(cli::usage("give at most one approval per issue"));
-    }
-    Ok(())
 }
 
 fn effects() -> Value {
@@ -226,14 +226,16 @@ const LOCKS: Failure = Failure::new(
 
 fn preflight(run: &mut Run<'_>, cwd: &Path, options: &Options) -> Result<Value, Failure> {
     let repo_dir = cwd.join(options.repo.as_deref().unwrap_or_else(|| Path::new(".")));
+    let repository = cli::open_worktree(&repo_dir).map_err(|_| PLAN)?;
+    let repo_dir = repository.path();
     let config = cwd.join(options.config.as_deref().ok_or(SETTINGS)?);
-    let settings = load_operator_settings(&config, &repo_dir).map_err(|_| SETTINGS)?;
-    let home = repository_of("gh", &[], &repo_dir).map_err(|_| PLAN)?;
-    let branches = cli::branch_names(&repo_dir).map_err(|_| PLAN)?;
+    let settings = load_operator_settings(&config, repo_dir).map_err(|_| SETTINGS)?;
+    let home = repository_of("gh", &[], repo_dir).map_err(|_| PLAN)?;
+    let branches = cli::branch_names(repo_dir).map_err(|_| PLAN)?;
     let mut arguments = cli::Arguments::default();
     arguments.trust.clone_from(&options.trust);
     let parameters = cli::parameters(&arguments, home.clone());
-    let forge = GhForge::new(home.clone()).current_dir(&repo_dir);
+    let forge = GhForge::new(home.clone()).current_dir(repo_dir);
     let profile = PlanningProfile::CrossRepositoryPullRequests;
     run.step(
         "compile the live backlog",
@@ -286,7 +288,7 @@ fn preflight(run: &mut Run<'_>, cwd: &Path, options: &Options) -> Result<Value, 
         Some(json!({"artifact_hash": artifact, "planning_profile": profile.id()})),
     );
     let main = forge.green_main().map_err(|_| MAIN)?.ok_or(MAIN)?;
-    let leases = leases(&repo_dir)?;
+    let leases = leases(repo_dir)?;
     let batch: Vec<_> = plan["batch"]
         .as_array()
         .ok_or(PLAN)?
@@ -341,12 +343,20 @@ fn select_candidates(
             .approvals
             .get(&issue)
         {
+            None if options.approval_requests.contains(&issue) => Some("approval-digest-required"),
             None => Some("approval-required"),
-            Some(Some(prior)) if *prior != hash => Some("needs-reapproval"),
+            Some(prior) if *prior != hash => Some("needs-reapproval"),
             Some(_) => None,
         });
         if let Some(reason) = reason {
-            exclusions.insert(key, reason);
+            let mut excluded = json!({"issue": key, "reason": reason});
+            if matches!(
+                reason,
+                "approval-required" | "approval-digest-required" | "needs-reapproval"
+            ) {
+                excluded["body_sha256"] = json!(hash);
+            }
+            exclusions.insert(issue, excluded);
         } else {
             selected_issues.insert(issue);
             selected.push(json!({"issue": key, "agent": agent, "body_sha256": hash}));
@@ -363,25 +373,29 @@ fn select_candidates(
                 "waiting-on-prerequisite"
             }
         });
-        exclusions.entry(issue.to_string()).or_insert(reason);
+        exclusions
+            .entry(issue.clone())
+            .or_insert_with(|| json!({"issue": issue.to_string(), "reason": reason}));
     }
     for (issue, reason) in &graph.untrusted_issue_reasons {
         if !reason.closed {
-            exclusions.insert(issue.to_string(), "untrusted");
+            exclusions.insert(
+                issue.clone(),
+                json!({"issue": issue.to_string(), "reason": "untrusted"}),
+            );
         }
     }
     for issue in &graph.unmodeled {
-        exclusions.entry(issue.to_string()).or_insert("unmodeled");
+        exclusions
+            .entry(issue.clone())
+            .or_insert_with(|| json!({"issue": issue.to_string(), "reason": "unmodeled"}));
     }
     let rejected_pull_requests: Vec<_> = graph
         .untrusted_pull_request_reasons
         .iter()
         .map(|pull| json!({"repository": pull.repository.to_string(), "number": pull.number}))
         .collect();
-    let excluded: Vec<_> = exclusions
-        .into_iter()
-        .map(|(issue, reason)| json!({"issue": issue, "reason": reason}))
-        .collect();
+    let excluded = exclusions.into_values().collect();
     Ok(Selection {
         selected,
         excluded,

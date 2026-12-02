@@ -711,6 +711,8 @@ fn live_pr_inventory_profile_changes_the_receipt_invocation() {
 }
 
 const EXECUTOR_ISSUE: &str = "flyingrobots/echo#5";
+const EXECUTOR_APPROVED_BODY: &str =
+    "flyingrobots/echo#5=13e5b265ac44df29c58389df2fb2065f7c483cfaee95e820242eb56e765fd273";
 
 fn executor_fixture(change: impl FnOnce(&mut Value), lease: Option<Value>) -> Fixture {
     let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
@@ -771,7 +773,15 @@ fn executor_preflight(fixture: &Fixture, flags: &[&str]) -> Run {
 #[test]
 fn executor_dry_run_reports_the_plan_agent_and_approval_without_writes() {
     let fixture = executor_fixture(|_| {}, None);
-    let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
+    let run = executor_preflight(
+        &fixture,
+        &[
+            "--approve",
+            EXECUTOR_ISSUE,
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+        ],
+    );
     assert_eq!(run.status(), 0, "{}", run.explain());
     let lines = run.stdout();
     let result = of(&lines, "taskalisk.preflight")[0];
@@ -809,7 +819,8 @@ fn executor_exclusion(run: &Run, expected: &str) {
         result["excluded"]
             .as_array()
             .expect("excluded tasks")
-            .contains(&json!({"issue": EXECUTOR_ISSUE, "reason": expected})),
+            .iter()
+            .any(|row| row["issue"] == EXECUTOR_ISSUE && row["reason"] == expected),
         "{}",
         run.explain()
     );
@@ -927,7 +938,7 @@ fn executor_dry_run_never_adopts_a_fork_draft() {
         },
         None,
     );
-    let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
+    let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
     assert_eq!(run.status(), 0, "{}", run.explain());
     let lines = run.stdout();
     let result = of(&lines, "taskalisk.preflight")[0];
