@@ -318,7 +318,7 @@ fn each_state_gets_its_class() {
 }
 
 #[test]
-fn status_diagram_keeps_the_full_safe_title_and_uses_canonical_links() {
+fn status_diagram_keeps_complete_words_and_uses_canonical_links() {
     let case = "golden-plan-rich--every-status";
     let selected = IssueRef::parse("flyingrobots/geordi#1").expect("issue reference");
     let long = "The bridge keeps every completed turn in the decision ledger before publishing a review of the original request";
@@ -330,10 +330,15 @@ fn status_diagram_keeps_the_full_safe_title_and_uses_canonical_links() {
         .urls
         .insert(selected, "https://invalid.example/not-an-issue".to_owned());
     let diagram = rendered(case, Some(&display), View::StatusMermaid).expect("a diagram");
-    assert!(
-        diagram.contains(&format!("{long} (details) 'quoted'")),
-        "{diagram}"
-    );
+    let label = diagram
+        .lines()
+        .find_map(|line| line.split_once("[\"flyingrobots/geordi#1: "))
+        .and_then(|(_, label)| label.split_once("\"]"))
+        .map(|(label, _)| label)
+        .expect("long label");
+    let clipped = label.strip_suffix("...").expect("long title clipped");
+    assert!((70..=96).contains(&clipped.chars().count()), "{label:?}");
+    assert!(long.starts_with(&format!("{clipped} ")), "{label:?}");
     let nodes = classes(&diagram);
     for id in nodes.keys() {
         let (repository, number) = id.rsplit_once('#').expect("issue ID");
@@ -351,6 +356,22 @@ fn status_diagram_keeps_the_full_safe_title_and_uses_canonical_links() {
         );
     }
     assert!(!diagram.contains("invalid.example"), "{diagram}");
+}
+
+#[test]
+fn status_labels_protect_literal_mermaid_and_html_entity_syntax() {
+    let case = "golden-plan-rich--every-status";
+    let selected = IssueRef::parse("flyingrobots/geordi#1").expect("issue reference");
+    let mut display = display_of(&python(case));
+    display.titles.insert(
+        selected,
+        "Keep #quot; and &amp; in style color:#fff;".to_owned(),
+    );
+    let diagram = rendered(case, Some(&display), View::StatusMermaid).expect("a diagram");
+    assert!(
+        diagram.contains("Keep #35;quot; and #38;amp; in style color#58;#35;fff;"),
+        "{diagram}"
+    );
 }
 
 #[test]
@@ -451,9 +472,14 @@ fn hostile_titles_stay_inside_their_labels() {
                 assert!(title.chars().count() <= 48, "{label}");
             }
         }
-        // The fixture's entity code reaches its label whole, not cut before
-        // its `;` by the title limit. A label keeps it as written.
-        assert!(diagram.contains(": T4 #quot; "), "{diagram}");
+        // The plain view keeps its historical output. The hosted status
+        // view encodes a literal hash to prevent entity interpretation.
+        let entity_text = if which == View::Mermaid {
+            ": T4 #quot; "
+        } else {
+            ": T4 #35;quot; "
+        };
+        assert!(diagram.contains(entity_text), "{diagram}");
         for directive in ["%%{", "<script", "-->  N_evil", ":::open --> N_evil"] {
             assert!(!diagram.contains(directive), "{directive} in:\n{diagram}");
         }
