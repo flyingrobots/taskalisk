@@ -15,6 +15,7 @@ RFCs describe proposed behavior and how it would be built and verified. The [doc
 | [0001. Native milestones](0001-native-milestones.md) | Draft | Membership, completion gates, generated views and authorized commands |
 | [0002. Completion evidence](0002-completion-evidence.md) | Draft for discussion | Machine checks, human review and evidence-driven issue state |
 | [0003. Issue sources](0003-issue-sources.md) | Draft for discussion | Provider-neutral planning and a second read-only adapter |
+| [0004. From feature proposal to a Taskalisk milestone](0004-feature-design-workflow.md) | Draft for discussion | Feature-design skill, reviewed delivery planning, and verification prerequisites |
 
 _Table 1. Proposed changes. Completion evidence and issue sources are independent of the milestone rollout._
 
@@ -25,7 +26,7 @@ Use the RFC status to determine whether a proposal has been accepted.
 Use the same sections for each proposal. Keep design decisions and implementation details distinct so reviewers can agree on the behavior before reviewing the mechanism.
 
 1. **Summary.** State who needs the change and what they should be able to do.
-2. **Design proposal.** Specify observable behavior, authority, and alternatives where the trade-off matters.
+2. **Design proposal.** Specify observable behavior and authority. Identify the affected contracts and meaningful alternatives if the proposal changes an existing decision.
 3. **Technical design.** Describe data, interfaces, failure behavior, and compatibility.
 4. **Verification and rollout.** Give cases that can be reproduced and a path to adoption.
 5. **Open decisions.** Name what still needs agreement, or omit the section when everything is settled.

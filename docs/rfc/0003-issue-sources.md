@@ -30,7 +30,7 @@ Keep GitHub milestone publication in its adapter. One service can supply several
 
 ## Verification and rollout
 
-Use equivalent GitHub and second-source fixtures to compare dependency edges, cycle findings, frontier and rank. Exercise identical display IDs from different namespaces, a missing observation, and a provider with no review or milestone capability. Capture and replay the second source offline and verify the existing GitHub compatibility fixtures. Exercise duplicate authority, incompatible adapters, and an issue-to-review link that cannot be verified.
+Start with a deterministic local file fixture feeding the shared planner. Compare its dependency edges, cycle findings, frontier and rank with the equivalent GitHub fixture under an explicit identity mapping and equivalent policy assumptions. Compare those observations while allowing provider IDs and receipts to differ. Exercise identical display IDs from different namespaces, a missing observation, and a provider with no review or milestone capability. Capture and replay the second source offline and verify the existing GitHub compatibility fixtures. Exercise duplicate authority, incompatible adapters, and an issue-to-review link that cannot be verified.
 
 ## Open decisions
 
