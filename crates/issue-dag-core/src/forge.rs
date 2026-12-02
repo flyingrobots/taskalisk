@@ -32,6 +32,12 @@ pub trait Forge {
     /// [`Missing`] when the list was not recorded.
     fn home_open_pull_requests(&self) -> Lookup<Vec<PullRequest>>;
 
+    /// Prepare metadata for one discovery wave. Every reference is in the read scope.
+    fn prepare_issues(&self, _references: &[IssueRef]) {}
+
+    /// Prepare body and edit observations for one discovery wave after author admission.
+    fn prepare_bodies(&self, _references: &[IssueRef]) {}
+
     /// What a reference resolves to (bundle rule OB8). Unavailable when it
     /// resolves to nothing the planner can see (profile rule D10).
     ///

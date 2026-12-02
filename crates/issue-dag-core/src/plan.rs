@@ -4,7 +4,7 @@
 //! (F1 to F5). Ranking and batch selection (K and B rules) are in `rank` and
 //! `batch`.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::admission::{
     Admission, Distrusted, Gaps, NotAdmitted, PullNotAdmitted, Undecided, lookup,
@@ -485,6 +485,11 @@ enum Visit {
     Document(Box<Document>),
 }
 
+enum IssueHeader {
+    Visited(Visit),
+    Trusted(Box<Issue>),
+}
+
 /// An admitted issue that holds a document.
 struct Document {
     issue: Issue,
@@ -631,37 +636,64 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             order: Vec::new(),
             naming: BTreeMap::new(),
         };
-        let mut undecided = BTreeSet::new();
-        let mut queue: VecDeque<IssueRef> = seeds.into_iter().collect();
-        while let Some(reference) = queue.pop_front() {
-            if closure.visits.contains_key(&reference) || undecided.contains(&reference) {
-                continue;
-            }
-            let Some(visit) = gaps.note(self.visit(&reference)) else {
-                undecided.insert(reference);
-                continue;
-            };
-            if let Visit::Document(document) = &visit {
-                for name in document.reading.names() {
-                    closure
-                        .naming
-                        .entry(name.clone())
-                        .or_default()
-                        .push(reference.clone());
-                    queue.push_back(name.clone());
+        let mut seen = BTreeSet::new();
+        let mut next_wave = seeds;
+        while !next_wave.is_empty() {
+            let wave: Vec<_> = std::mem::take(&mut next_wave)
+                .into_iter()
+                .filter(|reference| seen.insert(reference.clone()))
+                .collect();
+            let in_scope: Vec<_> = wave
+                .iter()
+                .filter(|reference| self.parameters.read_scope.contains(&Repo::of(reference)))
+                .cloned()
+                .collect();
+            self.forge.prepare_issues(&in_scope);
+            let headers: Vec<_> = wave
+                .into_iter()
+                .filter_map(|reference| {
+                    gaps.note(self.visit_header(&reference))
+                        .map(|header| (reference, header))
+                })
+                .collect();
+            let trusted: Vec<_> = headers
+                .iter()
+                .filter(|(_, header)| matches!(header, IssueHeader::Trusted(_)))
+                .map(|(reference, _)| reference.clone())
+                .collect();
+            self.forge.prepare_bodies(&trusted);
+            for (reference, header) in headers {
+                let visit = match header {
+                    IssueHeader::Visited(visit) => visit,
+                    IssueHeader::Trusted(issue) => {
+                        let Some(visit) = gaps.note(self.visit_body(&reference, *issue)) else {
+                            continue;
+                        };
+                        visit
+                    }
+                };
+                if let Visit::Document(document) = &visit {
+                    for name in document.reading.names() {
+                        closure
+                            .naming
+                            .entry(name.clone())
+                            .or_default()
+                            .push(reference.clone());
+                        next_wave.push(name.clone());
+                    }
                 }
+                closure.order.push(reference.clone());
+                closure.visits.insert(reference, visit);
             }
-            closure.order.push(reference.clone());
-            closure.visits.insert(reference, visit);
         }
         closure
     }
 
-    /// D3 to D8 for one reference.
-    fn visit(&mut self, reference: &IssueRef) -> Result<Visit, Undecided> {
+    /// D3 to D6 for one reference, through the author trust check.
+    fn visit_header(&mut self, reference: &IssueRef) -> Result<IssueHeader, Undecided> {
         let repo = Repo::of(reference);
         if !self.parameters.read_scope.contains(&repo) {
-            return Ok(Visit::OutOfScope);
+            return Ok(IssueHeader::Visited(Visit::OutOfScope));
         }
         // D10 to D13: a reference that resolves to no issue is unavailable,
         // with the cause its slot records, if any (OB17).
@@ -681,10 +713,10 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             }
         };
         if issue.pull_request {
-            return Ok(Visit::PullRequest);
+            return Ok(IssueHeader::Visited(Visit::PullRequest));
         }
         if issue.address != *reference {
-            return Ok(Visit::Transferred);
+            return Ok(IssueHeader::Visited(Visit::Transferred));
         }
         let author = issue.author.as_ref();
         if let Some(why) =
@@ -695,11 +727,20 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
                 login: author.map(|a| a.login.clone()),
                 why,
             });
-            return Ok(Visit::Untrusted(Box::new(issue), reason));
+            return Ok(IssueHeader::Visited(Visit::Untrusted(
+                Box::new(issue),
+                reason,
+            )));
         }
-        // C15: the body is read only once the author is trusted.
+        Ok(IssueHeader::Trusted(Box::new(issue)))
+    }
+
+    /// D6 to D8 after trusted author admission (C15).
+    fn visit_body(&mut self, reference: &IssueRef, issue: Issue) -> Result<Visit, Undecided> {
         let body = value(self.forge.body(reference)?)?;
-        let editors = self.admission.untrusted_editors(author, &body, &repo)?;
+        let editors =
+            self.admission
+                .untrusted_editors(issue.author.as_ref(), &body, &Repo::of(reference))?;
         if !editors.is_empty() {
             return Ok(Visit::Untrusted(
                 Box::new(issue),
