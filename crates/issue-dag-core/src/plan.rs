@@ -1875,6 +1875,56 @@ mod tests {
     }
 
     #[test]
+    fn v3_holds_deferred_tasks_even_with_linked_prs_and_removes_declared_ranking_bonuses() {
+        let with_status = |number, state| {
+            task(number, &[]).replace(
+                ".blocked_by: []",
+                &format!(".blocked_by: []\n.status: {state}"),
+            )
+        };
+        let deferred = task(2, &[])
+            .replace("issue-dag/2", "issue-dag/3")
+            .replace(".blocked_by: []", ".blocked_by: []\n.deferred: Waiting");
+        let mut observations = tasks(vec![
+            (1, with_status(1, "blocked")),
+            (2, deferred),
+            (3, with_status(3, "active")),
+            (4, with_status(4, "parked")),
+            (5, task(5, &[2])),
+        ]);
+        let draft = pull("o/r#1", Observed::Value(true));
+        let mut ready = pull("o/r#2", Observed::Value(false));
+        ready.number = 9;
+        observations.home_open_pull_requests = Some(Observed::Value(vec![draft, ready]));
+        let repo = Repo::parse("o/r").expect("repo");
+        observations.permissions.insert(
+            repo,
+            BTreeMap::from([("o".to_owned(), Observed::Value(Some("admin".to_owned())))]),
+        );
+        let params = parameters(&["o/r#1", "o/r#2", "o/r#3", "o/r#4", "o/r#5"]);
+        let profile =
+            super::PlanningProfile::named("issue-dag-planning/3").expect("version-three profile");
+        let outcome =
+            super::plan_with_profile(&params, &RecordedForge::new(&observations), profile);
+        let Ok(Outcome::Planned { graph, .. }) = outcome else {
+            panic!("expected a mixed-version plan, got {outcome:?}");
+        };
+        for id in [reference("o/r#1"), reference("o/r#2")] {
+            assert_eq!(graph.nodes[&id].status, Some(NodeStatus::Blocked));
+            assert_eq!(graph.nodes[&id].pull_requests.len(), 1);
+            assert!(graph.ready.contains(&id));
+        }
+        assert!(!graph.ready.contains(&reference("o/r#5")));
+        let ranking = crate::rank_with_profile(&graph, profile).expect("acyclic graph");
+        assert_eq!(ranking.terms[&reference("o/r#3")].in_flight, 0);
+        assert_eq!(ranking.terms[&reference("o/r#4")].parked, 0);
+        assert_eq!(
+            crate::select(&graph, &ranking, &params.capacities).selected,
+            [reference("o/r#3"), reference("o/r#4")]
+        );
+    }
+
+    #[test]
     fn s2_a_node_carries_the_admitted_pull_requests_that_close_it() {
         let mut observations = tasks(vec![(1, task(1, &[])), (2, task(2, &[]))]);
         let mut ready = pull("o/r#1", Observed::Value(false));
