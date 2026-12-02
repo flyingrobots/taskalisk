@@ -145,9 +145,9 @@ exists, and pass the body with `--body-file`.
      code starts `gh.` or `git.`. Use the error's `retryable` field.
      When `gh.mutation_failed` reports an unknown write outcome, read the
      issue before attempting another edit.
-     Invalid frontmatter in the closure, an unknown reference, or a cycle is
+     Invalid frontmatter in the closure, an unknown prerequisite, or a cycle is
      a `parley.error` coded `frontmatter.invalid`, `graph.unresolved_prerequisites`
-     or `graph.cycle`. Both exit `2`; the code tells them apart (1.x exited `1`
+     or `graph.cycle`. These exit `2`; the code tells them apart (1.x exited `1`
      for the second kind). Never treat a failed query as an empty backlog, and
      never dispatch from a plan line whose `ok` is false.
 5. **Discovery Across Repositories**
@@ -241,12 +241,19 @@ the last is `parley.end`, whose `status` is the exit status. Errors are
 and `detail`. Exit `0` means success, `2` a reported error, `3` a usage error
 (one `parley.startup.failed` line on stderr), and `4` an output failure.
 `doctor` exits `1` on an error finding or on a warning with `--strict`.
+`plan --explain` exits `1` when the requested issue is unknown.
 `--human` prints a compact ranked table and the findings. Run `taskalisk plan --help`,
 `taskalisk edit --help` or `taskalisk doctor --help` for the command's output schemas.
 
 ### Reading a plan
 
-A plan's stdout is, in this order (the smallest answer first):
+Use `taskalisk plan --explain OWNER/REPO#N --human` to see what keeps
+one issue from the frontier or the dispatch batch. Without `--human`, the
+result is `taskalisk.explanation`. This reads the live plan and makes no
+issue changes. If the requested issue is unknown, the command reports
+`status: unknown` and exits `1`.
+
+An ordinary plan without `--explain` writes these results in order:
 
 | Line (`_schema.id`) | Carries |
 | --- | --- |

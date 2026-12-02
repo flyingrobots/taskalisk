@@ -35,9 +35,9 @@ use std::path::{Component, Path, PathBuf};
 
 use issue_dag_bundle::{Evaluator, unretained_for_ranking};
 use issue_dag_core::{
-    Cause, Identity, IssueRef, IssueState, Observations, Observed, Outcome, Parameters,
-    PlanningProfile, ReadScope, Rejection, Repo, TRUST_POLICY, TrustParameters, codeowners_persons,
-    is_name, plan_with_profile,
+    Cause, Forge, Identity, IssueRef, IssueState, Observations, Observed, Outcome, Parameters,
+    PlanningProfile, ReadScope, Rejection, Repo, Severity, TRUST_POLICY, TrustParameters,
+    codeowners_persons, is_name, plan_with_profile,
 };
 use issue_dag_gh::{GhError, GhForge, Shown, repository_of};
 use issue_dag_git::{GitError, GitRepository};
@@ -66,7 +66,7 @@ pub(crate) const SECRETS: [&str; 4] = [
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
 ];
-const INTENT: &str = "Compile issue-dag/2 frontmatter from GitHub into a reduced DAG, rank the open frontier and propose a conflict-free batch (read-only; --from-github)";
+const INTENT: &str = "Compile issue-dag/2 frontmatter from GitHub into a reduced DAG, rank the open frontier and propose a conflict-free batch, or use --explain OWNER/REPO#N to explain one issue (read-only)";
 pub(crate) const GITHUB_FINDING_READS: [&str; 3] = [
     "github:issues and their body edit history",
     "github:pull-requests",
@@ -81,8 +81,9 @@ const READS: [&str; 5] = [
 ];
 const COMMANDS: [&str; 4] = ["plan", "edit", "verify", "inventory"];
 /// The Python's flags that take a value.
-const VALUE_FLAGS: [&str; 13] = [
+const VALUE_FLAGS: [&str; 14] = [
     "--profile",
+    "--explain",
     "--repo",
     "--milestone",
     "--root",
@@ -126,7 +127,11 @@ const REFUSED: [&str; 7] = [
 
 /// The message schemas `plan --help` describes: the result lines it writes
 /// and the errors it can report.
-const DESCRIBED: [(&str, &str); 10] = [
+const DESCRIBED: [(&str, &str); 11] = [
+    (
+        "taskalisk.explanation",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.explanation.schema.json"),
+    ),
     (
         "taskalisk.plan",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.schema.json"),
@@ -204,6 +209,7 @@ pub(crate) struct Arguments {
     /// `--from-bundle` or `--from-record`, and its file.
     replay: Option<(Source, String)>,
     profile: PlanningProfile,
+    explain: Option<IssueRef>,
     /// `--emit-roadmap` or `--emit-mermaid`: the view written after the
     /// plan's other result lines (flyingrobots/taskalisk#68).
     emit: Option<View>,
@@ -320,8 +326,8 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
         if REFUSED.contains(&flag) {
             return Err(unsupported(flag));
         }
-        if !parsed.given.insert(flag.to_owned()) && flag == "--profile" {
-            return Err(usage("give --profile once"));
+        if !parsed.given.insert(flag.to_owned()) && matches!(flag, "--profile" | "--explain") {
+            return Err(usage(format!("give {flag} once")));
         }
         if switch(&mut parsed, flag, inline)? {
             continue;
@@ -351,6 +357,12 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
             }
             "--repo" => parsed.repo = Some(value),
             "--root" => parsed.roots.push(value),
+            "--explain" => {
+                parsed.explain = Some(
+                    IssueRef::parse(&value)
+                        .ok_or_else(|| usage("--explain expects OWNER/REPO#N"))?,
+                );
+            }
             "--sem-capacity" => parsed.capacities.push(value),
             "--trust" => parsed.trust.push(value),
             "--trust-owner" => parsed.trust_owners.push(value),
@@ -430,6 +442,16 @@ fn edge_arguments(parsed: &mut Arguments, edges: &[(bool, String)]) -> Result<()
 /// parameters a recorded bundle already holds (flyingrobots/taskalisk#59).
 /// An edit reads GitHub live, so it takes none of them.
 fn contradictions(parsed: &Arguments, rest: &[String]) -> Result<(), StartupFailure> {
+    if parsed.explain.is_some()
+        && (parsed.command != "plan"
+            || parsed.replay.is_some()
+            || parsed.offline()
+            || parsed.emit.is_some())
+    {
+        return Err(usage(
+            "--explain requires a live plan and cannot be combined with a view",
+        ));
+    }
     if parsed.command == "edit"
         && (parsed.replay.is_some() || parsed.offline() || parsed.capture_bundle())
     {
@@ -593,7 +615,8 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
             crate::budget_plan::describe(&mut run, false);
         }
     } else {
-        execute(&mut run, &arguments, recorded, &repo_dir);
+        let status = execute(&mut run, &arguments, recorded, &repo_dir);
+        return run.end_with(status);
     }
     run.end()
 }
@@ -605,7 +628,7 @@ fn execute(
     arguments: &Arguments,
     recorded: Option<(Source, PathBuf)>,
     repo_dir: &Path,
-) {
+) -> u8 {
     if arguments.inferred {
         run.step(
             &format!("command {} inferred from the 1.x mode flags", arguments.command),
@@ -624,9 +647,10 @@ fn execute(
         ),
         None => match &arguments.edge {
             Some(request) => edit::edit_live(run, arguments, request, repo_dir),
-            None => plan_live(run, arguments, repo_dir),
+            None => return plan_live(run, arguments, repo_dir),
         },
     }
+    0
 }
 
 /// What the run reads and writes: a live plan reads GitHub and git, and
@@ -683,6 +707,9 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
     if arguments.profile == PlanningProfile::WeightedCriticalPath {
         options["planning_profile"] = json!(arguments.profile.id());
     }
+    if let Some(reference) = &arguments.explain {
+        options["explain"] = json!(reference.to_string());
+    }
     if let Some(request) = &arguments.edge {
         options["edge"] = request.resolved(arguments.reason.as_deref());
     }
@@ -731,7 +758,7 @@ fn help(run: &mut Run<'_>, command: &str) {
         edit::DESCRIBED
             .iter()
             .chain(DESCRIBED.iter())
-            .filter(|(id, _)| *id != "taskalisk.rendering")
+            .filter(|(id, _)| !matches!(*id, "taskalisk.rendering" | "taskalisk.explanation"))
             .copied()
             .collect()
     } else {
@@ -980,6 +1007,9 @@ pub(crate) fn observed(run: &mut Run<'_>, observations: &Observations, display: 
             Observed::Unavailable(_) => None,
         })
         .map(|(reference, issue)| {
+            if issue.address != *reference {
+                return json!({"id": reference.to_string(), "lookup": "transferred"});
+            }
             let body = match observations.bodies.get(reference) {
                 Some(Observed::Value(body)) => json!(digest(Some(&body.text))),
                 _ => Value::Null,
@@ -1084,10 +1114,13 @@ pub(crate) fn parameters(arguments: &Arguments, home: Repo) -> Parameters {
 }
 
 /// Reads the backlog, plans it, and writes the result lines and errors.
-fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
+fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
     let home = match repository_of("gh", &[], repo_dir) {
         Ok(home) => home,
-        Err(error) => return Failure::gh(&error).report(run),
+        Err(error) => {
+            Failure::gh(&error).report(run);
+            return 0;
+        }
     };
     run.step(
         &format!("the home repository is {home}"),
@@ -1096,7 +1129,10 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
     );
     let branches = match branch_names(repo_dir) {
         Ok(branches) => branches,
-        Err(error) => return Failure::git(&error).report(run),
+        Err(error) => {
+            Failure::git(&error).report(run);
+            return 0;
+        }
     };
     run.step(
         &format!("listed {} branch(es)", branches.len()),
@@ -1106,6 +1142,22 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
     let parameters = parameters(arguments, home.clone());
     let forge = GhForge::new(home).current_dir(repo_dir);
     let outcome = plan_with_profile(&parameters, &forge, arguments.profile);
+    let target = match (&outcome, &arguments.explain) {
+        (Ok(Outcome::Planned { graph, findings }), Some(target))
+            if !findings.iter().any(|finding| {
+                finding.severity() == Severity::Error && finding.label() != "X3"
+            }) =>
+        {
+            if forge.failures().is_empty()
+                && !crate::explain::known(graph, target)
+                && parameters.read_scope.contains(&Repo::of(target))
+            {
+                let _ = forge.issue(target);
+            }
+            Some((graph, target))
+        }
+        _ => None,
+    };
     let failures = forge.failures();
     let observations = forge.observations();
     if let Some(Observed::Value(pulls)) = &observations.home_open_pull_requests {
@@ -1120,7 +1172,7 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
     if failures.is_empty() {
         observed(run, &observations, &display);
     }
-    let outcome = match outcome {
+    let outcome = match &outcome {
         Ok(outcome) => outcome,
         Err(missing) => {
             // The gh forge records every slot it reads; a missing one is a defect.
@@ -1131,22 +1183,35 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
                 Some(false),
                 None,
             );
-            return;
+            return 0;
         }
     };
     if arguments.capture_bundle() {
         replay::capture(run, &parameters, &observations, arguments.profile);
     } else {
-        record_with_profile(run, &parameters, &outcome, arguments.profile);
+        record_with_profile(run, &parameters, outcome, arguments.profile);
+    }
+    if let Some((graph, target)) = target
+        && failures.is_empty()
+    {
+        let observed = match observations.issues.get(target) {
+            Some(Observed::Value(issue)) => Some(issue),
+            _ => None,
+        };
+        let line = crate::explain::line(graph, &parameters, target, observed);
+        let status = u8::from(line["status"] == "unknown");
+        run.result(line);
+        return status;
     }
     conclude(
         run,
         &parameters,
-        &outcome,
+        outcome,
         &failures,
         &display,
         arguments.emit,
     );
+    0
 }
 
 /// A reference that resolves to nothing, for the recorded cause (profile

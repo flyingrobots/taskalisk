@@ -39,6 +39,7 @@ pub fn render(line: &Value) -> Option<String> {
         "plan" => Some(plan(line)),
         "plan_comparison" => Some(comparison(line)),
         "budget_plan" => Some(budget_plan(line)),
+        "explanation" => Some(explanation(line)),
         "frontier_node" => Some(format!(
             "{:>4} {:>6}  {:<32} {:<12} {}",
             line["rank"].to_string(),
@@ -223,6 +224,57 @@ fn comparison(line: &Value) -> String {
         line["resource_conflict_changes"],
         line["finding_consequence_changes"],
     )
+}
+
+fn explanation(line: &Value) -> String {
+    let reason = match line["status"].as_str().unwrap_or_default() {
+        "blocked" => "waiting on open prerequisites",
+        "selected" => "on the frontier and selected for the batch",
+        "holds_conflict" => "on the frontier but skipped for a resource hold",
+        "semaphore_full" => "on the frontier but skipped for semaphore capacity",
+        "not_dispatchable" if line["dispatch_hold"] == "status_blocked" => {
+            "on the frontier but `.status: blocked` holds it from dispatch"
+        }
+        "not_dispatchable" => "on the frontier but held from dispatch",
+        "container" => "a container groups work and has no frontier position",
+        "opaque" => "an opaque issue cannot establish a dispatchable task",
+        "closed" => "closed",
+        "unmodeled" => "an issue without task frontmatter",
+        "untrusted" => "outside the plan’s admitted work",
+        "outside_plan" => "outside this plan’s discovery roots",
+        _ => "no issue was found within this plan’s read scope",
+    };
+    let mut out = format!("{}: {reason}", hs(&line["issue"]));
+    for edge in line["blocker_edges"].as_array().into_iter().flatten() {
+        let _ = write!(out, "\n  {}", hs(&edge["evidence"]));
+    }
+    for conflict in line["hold_conflicts"].as_array().into_iter().flatten() {
+        let _ = write!(
+            out,
+            "\n  {} conflicts with {} held by {}",
+            hs(&conflict["key"]),
+            hs(&conflict["held_key"]),
+            hs(&conflict["holder"])
+        );
+    }
+    for conflict in line["semaphore_conflicts"].as_array().into_iter().flatten() {
+        let _ = write!(
+            out,
+            "\n  {} needs {} slots of {}",
+            hs(&conflict["name"]),
+            conflict["requested"],
+            conflict["capacity"]
+        );
+        for holder in conflict["holders"].as_array().into_iter().flatten() {
+            let _ = write!(
+                out,
+                "\n    {} holds {}",
+                hs(&holder["issue"]),
+                holder["slots"]
+            );
+        }
+    }
+    out
 }
 
 fn plan(line: &Value) -> String {

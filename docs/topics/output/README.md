@@ -65,6 +65,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.doctor.issue` | 1.0.0 | `doctor.issue` | Rust `doctor` subject, with its findings |
 | `taskalisk.plan_comparison` | 1.0.0 | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
+| `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
 
 Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning` lines on stderr;
 discovery is `parley.command` and `parley.schema`; a usage error is `parley.startup.failed`.
@@ -166,6 +167,30 @@ A node line's `size_hours` is an integer or null. An issue whose `.size_hours` i
 a `frontmatter.violation` (the plan is not `ok`), and its line carries null; the plan's
 `artifact_hash` is computed over the 1.x document, which keeps the value as written.
 
+### Explain one issue
+
+Run `taskalisk plan --explain OWNER/REPO#N` to inspect an issue against the
+live plan. This form reports one `explanation` result instead of the plan’s
+ordinary result lines. It makes no tracker writes.
+
+For a blocked task, `blocker_edges` lists the reduced open prerequisites
+back to `frontier_blockers`. Each edge names its `.blocked_by` evidence.
+A ready task skipped for a resource lists the conflicting keys and earlier
+batch members, or the full semaphore, its capacity, the requested slots,
+and the earlier holders. A selected task and issues that do not represent
+dispatchable work receive a status and the frontier and batch booleans. An
+effective `.status: blocked` on a ready task sets `dispatch_hold` to
+`status_blocked`.
+
+An issue outside the compiled graph can be identified as closed from a
+metadata lookup within the plan’s existing read scope. A transferred
+lookup is recorded against the requested reference without attributing the
+destination’s state or digests to that reference. Repositories outside that
+scope are never queried. An unknown issue returns an explanation and exits
+1. A failed read or an invalid plan produces the normal plan diagnostics.
+Use `--human` for prose. The `--explain` form takes live planning options and
+cannot be combined with offline replay or either view flag.
+
 ## Errors and exit status
 
 | Code | When | `retryable` |
@@ -200,7 +225,7 @@ An error from a `gh` or `git` call carries `detail: {source, error, phase}`, whe
 | 2 | it failed and reported one or more `parley.error` lines |
 | 3 | a usage error before the run began, or a schema file of the declaration that cannot be read (`startup.declaration_unreadable`): one `parley.startup.failed` line on stderr, nothing on stdout, no receipt |
 | 4 | an output or receipt sink failed |
-| 1 | `doctor` produced an error finding, or a warning under `--strict` |
+| 1 | `doctor` produced an error finding or a strict warning, or `plan --explain` found no issue in scope |
 
 1.x used 1 for "the graph or frontmatter is invalid" and 2 for "GitHub could not be read". Both are
 now 2, because Parley reserves 2 for a reported error; the error code's namespace (`gh.`, `git.`
@@ -288,12 +313,13 @@ Every line is written with its keys in sorted order, the envelope's included.
 
 The CLI integration tests cover these behaviors:
 
-- **Commands and flags.** The command table above lists each command and its inputs. `--repo`, `--root`, `--sem-capacity`, `--trust`,
+- **Commands and flags.** The command table above lists the supported commands. `--repo`, `--root`, `--sem-capacity`, `--trust`,
   `--trust-owner`, `--trust-repo`, `--trust-codeowners`, `--from-github`, `--human` and `--help`
   are accepted, with the binary's own `--capture-bundle`, `--from-bundle`, `--from-record` and
-  `--offline` for `plan` (see *Capture and replay*). A live `plan` accepts `--profile`
-  (see *Estimated critical path*). Plans also accept `--emit-roadmap` and
-  `--emit-mermaid` (see *Views* below; `edit` refuses them), and for `edit` only `--add-edge`,
+  `--offline` for `plan` (see *Capture and replay*). A live plan accepts `--profile`
+  (see *Estimated critical path*) and `--explain OWNER/REPO#N`. Plan also accepts
+  `--emit-roadmap` and `--emit-mermaid` (see *Views* below). The `edit` command
+  accepts `--add-edge`,
   `--remove-edge` and `--reason`; every other flag and command (`--dry-run` and
   `--compare-relationships` included) is `startup.arguments_invalid`, exit 3, never ignored. A
   flag's value may follow `=`. `--help` describes `plan` with the schemas of the lines
