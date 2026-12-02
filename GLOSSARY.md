@@ -1,6 +1,6 @@
 # Taskalisk glossary
 
-These terms distinguish how Taskalisk groups work, orders it and records its acceptance. The milestone and evidence terms describe the models proposed in the [RFCs](docs/rfc/README.md).
+These terms distinguish how Taskalisk groups work, orders it and records its acceptance. The milestone, workstream and evidence terms describe the models proposed in the [RFCs](docs/rfc/README.md).
 
 ## Planning
 
@@ -26,9 +26,19 @@ The system that supplies the issues and observations for a plan.
 
 The open tasks with no incomplete prerequisites.
 
-## Milestones
+## Milestones and workstreams
 
-A milestone groups work toward an outcome that someone can accept.
+A milestone marks a specific achievement. A workstream groups work that continues over time.
+
+**Milestone**
+
+A specific achievement with an optional target date and a formal end recorded by its close-milestone task. Acceptance requires its member work to be settled and any milestone-wide criteria to be satisfied.
+
+**Workstream**
+
+An ongoing grouping of related tasks with no formal start, close task, or acceptance criteria of its own. Its tasks can belong to milestones or remain unassigned.
+
+Dependencies can connect tasks across workstreams. A workstream itself cannot block or be blocked, become a milestone child, or appear as an entry on the Taskalisk roadmap.
 
 **Native milestone**
 
@@ -40,7 +50,7 @@ The GitHub issue that represents an enrolled milestone and gives maintainers a p
 
 **Close-milestone task**
 
-The issue that represents acceptance of a milestone outcome. A dependent can wait on it as a completion gate.
+The task that records formal acceptance of a milestone and serves as its completion gate. It holds any milestone-wide acceptance criteria, including machine-checkable criteria that go beyond the checks on member tasks.
 
 **Milestone view**
 
