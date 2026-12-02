@@ -1015,15 +1015,26 @@ fn compare_plans_reports_the_missing_observation_path() {
 
 #[test]
 fn compare_plans_preserves_its_input_when_pruning_receipts() {
-    compare_with_receipt_pruning(false);
+    compare_with_receipt_pruning(InputPath::DirectSymlink);
 }
 
 #[test]
 fn compare_plans_preserves_an_intermediate_input_symlink() {
-    compare_with_receipt_pruning(true);
+    compare_with_receipt_pruning(InputPath::IntermediateSymlink);
 }
 
-fn compare_with_receipt_pruning(intermediate: bool) {
+#[test]
+fn compare_plans_preserves_case_aliases_on_case_insensitive_storage() {
+    compare_with_receipt_pruning(InputPath::CaseAlias);
+}
+
+enum InputPath {
+    DirectSymlink,
+    IntermediateSymlink,
+    CaseAlias,
+}
+
+fn compare_with_receipt_pruning(input: InputPath) {
     let fixture = Fixture::new(PLAN_STATE);
     let captured = fixture.live("compare", &["--capture-bundle"]);
     assert_eq!(captured.status(), 0, "{}", captured.explain());
@@ -1038,17 +1049,40 @@ fn compare_with_receipt_pruning(intermediate: bool) {
         )
         .expect("a newer completed receipt");
     }
-    let alias = fixture.dir.join("oldest-bundle.json");
-    let named_target = if intermediate {
-        let external = fixture.dir.join("external.json");
-        fs::write(&external, &bytes).expect("a bundle outside the receipt directory");
-        let inner = bundle.with_file_name("inner-symlink.json");
-        std::os::unix::fs::symlink(external, &inner).expect("an intermediate sidecar link");
-        inner
-    } else {
-        bundle.clone()
+    let alias = match input {
+        InputPath::DirectSymlink | InputPath::IntermediateSymlink => {
+            let alias = fixture.dir.join("oldest-bundle.json");
+            let named_target = if matches!(input, InputPath::IntermediateSymlink) {
+                let external = fixture.dir.join("external.json");
+                fs::write(&external, &bytes).expect("a bundle outside the receipt directory");
+                let inner = bundle.with_file_name("inner-symlink.json");
+                std::os::unix::fs::symlink(external, &inner).expect("an intermediate sidecar link");
+                inner
+            } else {
+                bundle.clone()
+            };
+            std::os::unix::fs::symlink(named_target, &alias).expect("a symlink to the input");
+            alias
+        }
+        InputPath::CaseAlias => {
+            let suffix = bundle
+                .strip_prefix(&receipts)
+                .expect("bundle under receipts");
+            let alias = fixture
+                .dir
+                .join("compare/.PARLEY/RECEIPTS")
+                .join(suffix.to_str().expect("UTF-8").to_ascii_lowercase());
+            if !alias.try_exists().expect("the alias can be checked") {
+                // A case-sensitive volume has no alias to test.
+                return;
+            }
+            assert_eq!(
+                fs::read(&alias).expect("the input alias is readable"),
+                bytes
+            );
+            alias
+        }
     };
-    std::os::unix::fs::symlink(named_target, &alias).expect("a symlink to the input");
     let run = fixture.run(
         "noread",
         "compare",
