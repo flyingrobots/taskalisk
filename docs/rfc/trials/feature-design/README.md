@@ -66,13 +66,15 @@ and Git executables absent from `PATH`. [Live capture and replay contract](../..
 
 ## Tracker proposal held for approval
 
-The revised bundle supplies the exact draft frontmatter for each synthetic
-address. The operations below show the proposed titles, dependency and
-grouping changes, and acceptance obligations. Candidate slugs and synthetic
-addresses stay in the proposal until a maintainer approves promotion.
-Before asking for publication approval, resolve actual issue targets, show
-the final bodies and tracker mutations, and handle IDs allocated by GitHub
-as part of the approved publication plan.
+The [tracker proposal](tracker-proposal.json) lists every operation in
+order. Issue creation reserves numbers using the listed titles, labels,
+and temporary body. The remaining operations replace each temporary body
+with the complete body at its JSON Pointer in the revised bundle. Resolve
+every synthetic address through the numbers allocated in the first pass,
+including addresses in the frontmatter and prose, before replacing a body.
+The payload holds all writes for approval. A real publication must name
+its target repository and have approval for both the number reservation
+and the resolved body writes. [Revised bodies](after-review.json)
 
 | Proposed operation | Issue or field changes | Basis and acceptance |
 | --- | --- | --- |
@@ -80,15 +82,16 @@ as part of the approved publication plan.
 | Promote rendering candidate, #2 | Title **Render the preliminary milestone graph**, task, no prerequisites | Emit Mermaid from the declared issue graph and check that it parses with the existing verifier. |
 | Promote notes candidate, #3 | Title **Draft release notes**, task, no prerequisites | Provide the release changes and migration notes for the maintainer to review. |
 | Promote close-task candidate, #4 | Title **Close the milestone after human acceptance**, task. Replace draft prerequisite #2 with #7 and keep #3. | The maintainer attests to the retained acceptance basis after the evidence and notes are available. |
-| Reuse or promote release task, #5 | Title **Cut the Rust release**, task outside this pilot, blocked by #4 | Cut the release after the prerequisite closes. |
+| Promote release candidate, #5 | Title **Cut the Rust release**, task outside this pilot, blocked by #4 | Cut the release after the prerequisite closes. |
 | Promote verifier candidate, #6 | Title **Add a verifier for stale milestone acceptance**, task, no prerequisites | Provide a check that records the relevant member transition and verifies that live evaluation and replay explain the stale gate. |
 | Promote verification candidate, #7 | Title **Verify acceptance invalidation and offline replay**, task, blocked by #2 and #6 | Run the reopened-member scenario and retain the recorded basis and the two matching explanations. |
 
 The proposed milestone membership is the five children listed under #1.
 The current Taskalisk write contract supports authoring issue bodies and
 explicit edges with approval. A future RFC 0001 publication could add
-native milestone creation, membership and generated comments once that
-capability exists and is separately approved. The trial produced only
+the proposed native milestone creation and membership operations once
+that capability exists and is separately approved. The JSON lists those
+operations apart from the v1 issue writes. The trial produced only
 the two local previews. [Propose, then apply](../../../../skills/taskalisk/SKILL.md#workflow)
 
 ## First implementation task
