@@ -349,29 +349,7 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
             i += 1;
             value.clone()
         };
-        match flag {
-            "--profile" => {
-                parsed.profile = PlanningProfile::named(&value)
-                    .filter(|profile| *profile != PlanningProfile::UnconditionalHoldPreview)
-                    .ok_or_else(|| usage(format!("unsupported plan profile {value}")))?;
-            }
-            "--repo" => parsed.repo = Some(value),
-            "--root" => parsed.roots.push(value),
-            "--explain" => {
-                parsed.explain = Some(
-                    IssueRef::parse(&value)
-                        .ok_or_else(|| usage("--explain expects OWNER/REPO#N"))?,
-                );
-            }
-            "--sem-capacity" => parsed.capacities.push(value),
-            "--trust" => parsed.trust.push(value),
-            "--trust-owner" => parsed.trust_owners.push(value),
-            "--add-edge" | "--remove-edge" => edges.push((flag == "--add-edge", value)),
-            "--reason" => parsed.reason = Some(value),
-            "--from-bundle" => parsed.replay = Some((Source::Bundle, value)),
-            "--from-record" => parsed.replay = Some((Source::Record, value)),
-            _ => parsed.trust_repos.push(value),
-        }
+        value_flag(&mut parsed, &mut edges, flag, value)?;
     }
     edge_arguments(&mut parsed, &edges)?;
     if parsed.writer.help {
@@ -394,6 +372,38 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
         )));
     }
     Ok(parsed)
+}
+
+/// Record the validated value of a flag.
+fn value_flag(
+    parsed: &mut Arguments,
+    edges: &mut Vec<(bool, String)>,
+    flag: &str,
+    value: String,
+) -> Result<(), StartupFailure> {
+    match flag {
+        "--profile" => {
+            parsed.profile = PlanningProfile::named(&value)
+                .filter(|profile| *profile != PlanningProfile::UnconditionalHoldPreview)
+                .ok_or_else(|| usage(format!("unsupported plan profile {value}")))?;
+        }
+        "--repo" => parsed.repo = Some(value),
+        "--root" => parsed.roots.push(value),
+        "--explain" => {
+            parsed.explain = Some(
+                IssueRef::parse(&value).ok_or_else(|| usage("--explain expects OWNER/REPO#N"))?,
+            );
+        }
+        "--sem-capacity" => parsed.capacities.push(value),
+        "--trust" => parsed.trust.push(value),
+        "--trust-owner" => parsed.trust_owners.push(value),
+        "--add-edge" | "--remove-edge" => edges.push((flag == "--add-edge", value)),
+        "--reason" => parsed.reason = Some(value),
+        "--from-bundle" => parsed.replay = Some((Source::Bundle, value)),
+        "--from-record" => parsed.replay = Some((Source::Record, value)),
+        _ => parsed.trust_repos.push(value),
+    }
+    Ok(())
 }
 
 /// A flag that takes no value, recorded in `parsed`: `true` when `flag` is
@@ -766,7 +776,7 @@ fn help(run: &mut Run<'_>, command: &str) {
     };
     if command == "plan" {
         described.insert(
-            1,
+            2,
             (
                 "taskalisk.plan",
                 include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.1.0.schema.json"),
