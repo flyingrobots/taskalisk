@@ -29,7 +29,7 @@ use crate::not_found;
 use crate::parley::Run;
 
 /// What `edit --help` says the command does.
-pub const INTENT: &str = "Add or remove one edge in a child issue's frontmatter .blocked_by: the plan with the edit is compiled in memory and checked first, the child is reread just before the one write, and nothing is restored or retried (--add-edge, --remove-edge)";
+pub const INTENT: &str = "Apply one prerequisite edit after checking the candidate graph and rereading the child. Choose --add-edge or --remove-edge exactly once. Repeated flags are rejected before GitHub is read. A failed write is never retried or restored.";
 
 /// The result schema `edit --help` describes besides the plan's.
 pub const DESCRIBED: [(&str, &str); 1] = [(
@@ -74,6 +74,20 @@ impl Request {
     /// Why the edge cannot be edited: none or more than one given, a
     /// reference that is not `owner/repo#N`, or a self-edge (E1).
     pub fn parse(edges: &[(bool, String)]) -> Result<Self, String> {
+        let mut seen_add = false;
+        let mut seen_remove = false;
+        for (add, _) in edges {
+            let (flag, seen) = if *add {
+                ("--add-edge", &mut seen_add)
+            } else {
+                ("--remove-edge", &mut seen_remove)
+            };
+            if std::mem::replace(seen, true) {
+                return Err(format!(
+                    "{flag} was given more than once. Edit accepts exactly one edge."
+                ));
+            }
+        }
         let [(add, text)] = edges else {
             return Err(if edges.is_empty() {
                 "edit needs --add-edge or --remove-edge".to_owned()

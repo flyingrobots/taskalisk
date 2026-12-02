@@ -405,7 +405,12 @@ fn edge_arguments(parsed: &mut Arguments, edges: &[(bool, String)]) -> Result<()
         ));
     }
     if parsed.command == "edit" && !parsed.writer.help {
-        parsed.edge = Some(edit::Request::parse(edges).map_err(usage)?);
+        parsed.edge = Some(
+            edit::Request::parse(edges).map_err(|problem| StartupFailure {
+                remedy: "see taskalisk edit --help".to_owned(),
+                ..usage(problem)
+            })?,
+        );
     }
     Ok(())
 }
