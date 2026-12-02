@@ -1012,3 +1012,43 @@ fn compare_plans_reports_the_missing_observation_path() {
             .all(|line| schema(line) != "taskalisk.plan_comparison")
     );
 }
+
+#[test]
+fn compare_plans_preserves_its_input_when_pruning_receipts() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let captured = fixture.live("compare", &["--capture-bundle"]);
+    assert_eq!(captured.status(), 0, "{}", captured.explain());
+    let bundle = captured.captured("bundle");
+    let bytes = fs::read(&bundle).expect("the captured bundle");
+    let receipts = captured.receipts();
+    for i in 0..49 {
+        let receipt = receipts.join(format!("ZZ{i:02}.jsonl"));
+        fs::write(
+            receipt,
+            "{\"event\":\"receipt.head\",\"tool\":\"taskalisk\"}\n{\"event\":\"end\"}\n",
+        )
+        .expect("a newer completed receipt");
+    }
+    let alias = fixture.dir.join("oldest-bundle.json");
+    std::os::unix::fs::symlink(&bundle, &alias).expect("a symlink to the captured input");
+    let run = fixture.run(
+        "noread",
+        "compare",
+        &[
+            "compare-plans",
+            "--from-bundle",
+            alias.to_str().expect("UTF-8"),
+            "--before",
+            "issue-dag-planning/2",
+            "--after",
+            "taskalisk/unconditional-hold-preview/1",
+        ],
+        &[],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert_eq!(fs::read(bundle).expect("the input survives"), bytes);
+    assert!(
+        !receipts.join("ZZ00.jsonl").exists(),
+        "retention still prunes an older receipt"
+    );
+}
