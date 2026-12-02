@@ -370,6 +370,30 @@ fn a_backlog_with_no_stranger_gives_lines_that_all_validate() {
 }
 
 #[test]
+fn rooted_issue_discovery_fetches_trusted_bodies_in_waves() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let run = fixture.plan(&["--root", "flyingrobots/geordi#9"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    assert!(
+        lines.iter().any(|line| {
+            line["event"] == "frontier_node" && line["id"] == "flyingrobots/echo#5"
+        }),
+        "the discovered closure must include the cross-repository prerequisite"
+    );
+    let requests = fs::read_to_string(fixture.dir.join("log")).expect("the gh call log");
+    let body_requests: Vec<_> = requests
+        .lines()
+        .filter(|request| request.contains(r#""graphql""#) && request.contains("userContentEdits"))
+        .collect();
+    assert_eq!(
+        body_requests.len(),
+        3,
+        "the three discovery waves should require three trusted body reads, got {body_requests:#?}"
+    );
+}
+
+#[test]
 fn every_plan_records_its_evaluation_in_the_receipt() {
     let fixture = Fixture::new(RICH_STATE);
     let run = fixture.plan(&[]);
