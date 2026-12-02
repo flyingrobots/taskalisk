@@ -1015,6 +1015,15 @@ fn compare_plans_reports_the_missing_observation_path() {
 
 #[test]
 fn compare_plans_preserves_its_input_when_pruning_receipts() {
+    compare_with_receipt_pruning(false);
+}
+
+#[test]
+fn compare_plans_preserves_an_intermediate_input_symlink() {
+    compare_with_receipt_pruning(true);
+}
+
+fn compare_with_receipt_pruning(intermediate: bool) {
     let fixture = Fixture::new(PLAN_STATE);
     let captured = fixture.live("compare", &["--capture-bundle"]);
     assert_eq!(captured.status(), 0, "{}", captured.explain());
@@ -1030,7 +1039,16 @@ fn compare_plans_preserves_its_input_when_pruning_receipts() {
         .expect("a newer completed receipt");
     }
     let alias = fixture.dir.join("oldest-bundle.json");
-    std::os::unix::fs::symlink(&bundle, &alias).expect("a symlink to the captured input");
+    let named_target = if intermediate {
+        let external = fixture.dir.join("external.json");
+        fs::write(&external, &bytes).expect("a bundle outside the receipt directory");
+        let inner = bundle.with_file_name("inner-symlink.json");
+        std::os::unix::fs::symlink(external, &inner).expect("an intermediate sidecar link");
+        inner
+    } else {
+        bundle.clone()
+    };
+    std::os::unix::fs::symlink(named_target, &alias).expect("a symlink to the input");
     let run = fixture.run(
         "noread",
         "compare",
@@ -1046,7 +1064,8 @@ fn compare_plans_preserves_its_input_when_pruning_receipts() {
         &[],
     );
     assert_eq!(run.status(), 0, "{}", run.explain());
-    assert_eq!(fs::read(bundle).expect("the input survives"), bytes);
+    assert_eq!(fs::read(alias).expect("the named path survives"), bytes);
+    assert_eq!(fs::read(bundle).expect("the input receipt survives"), bytes);
     assert!(
         !receipts.join("ZZ00.jsonl").exists(),
         "retention still prunes an older receipt"
