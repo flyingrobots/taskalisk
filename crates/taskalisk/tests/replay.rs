@@ -1028,6 +1028,7 @@ fn compare_plans_preserves_case_aliases_on_case_insensitive_storage() {
     compare_with_receipt_pruning(InputPath::CaseAlias);
 }
 
+#[derive(Clone, Copy)]
 enum InputPath {
     DirectSymlink,
     IntermediateSymlink,

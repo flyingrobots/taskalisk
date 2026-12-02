@@ -856,7 +856,7 @@ impl<'w> Run<'w> {
             return;
         }
         let protected = match input {
-            None => std::collections::BTreeSet::new(),
+            None => input_path::Receipts::default(),
             Some(path) => {
                 let Some(receipts) = input_path::receipts(path, &self.receipt_dir) else {
                     self.step(
@@ -871,8 +871,8 @@ impl<'w> Run<'w> {
         };
         mine.retain(|(_, name)| {
             *name != own
-                && !protected.contains(std::ffi::OsStr::new(name))
-                && !protected.contains(std::ffi::OsStr::new(name.trim_end_matches(".jsonl")))
+                && !protected.contains(&self.receipt_dir.join(name))
+                && !protected.contains(&self.receipt_dir.join(name.trim_end_matches(".jsonl")))
         });
         mine.sort();
         let now = SystemTime::now();
