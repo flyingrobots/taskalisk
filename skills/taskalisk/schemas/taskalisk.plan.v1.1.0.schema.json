@@ -66,7 +66,7 @@
     "artifact_hash": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$",
-      "description": "SHA-256 of the canonical result document (sorted keys, compact separators, trailing LF), the same value the 1.x compiler printed as meta.artifact_hash."
+      "description": "SHA-256 of the canonical weighted result document (sorted keys, compact separators, trailing LF). The document includes weighted metrics and scores."
     },
     "source": {
       "type": "object",

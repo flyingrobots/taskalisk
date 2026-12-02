@@ -208,7 +208,8 @@ of the six excluded containers (#32). An untrusted
 issue or pull request is no exception: the core keeps the trust gate's reasons, and the renderer
 words them as the Python does (#46). Otherwise it is a different, equally
 deterministic hash of a different document. Compare `artifact_hash` values from one implementation
-only. The parity tests (`crates/taskalisk/tests/parity.rs`) assert equality where it holds and,
+and profile only. The weighted profile hashes the weighted metrics and scores in its result.
+The parity tests (`crates/taskalisk/tests/parity.rs`) assert equality where it holds and,
 elsewhere, that the hash is 64 hexadecimal digits and the same on every run.
 
 Where the specification records a difference from the Python
