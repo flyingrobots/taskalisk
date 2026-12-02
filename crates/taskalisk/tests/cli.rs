@@ -521,6 +521,60 @@ fn a_live_plan_rejects_remote_forks_and_uses_the_pull_requests_repository_for_tr
 }
 
 #[test]
+fn qualified_review_links_select_versioned_node_schemas() {
+    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+        state["collaborators"][HOME] = json!({"reviewer": "write"});
+        state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+        let mut home = review_pr("geordi", 8, false, 1);
+        home["closingIssuesReferences"]
+            .as_array_mut()
+            .expect("refs")
+            .push(json!({
+                "number": 5,
+                "repository": {"name": "echo", "owner": {"login": "flyingrobots"}},
+            }));
+        let mut remote = review_pr("echo", 8, true, 5);
+        remote["closingIssuesReferences"]
+            .as_array_mut()
+            .expect("refs")
+            .push(json!({
+                "number": 1,
+                "repository": {"name": "geordi", "owner": {"login": "flyingrobots"}},
+            }));
+        state["prs"] = json!([home]);
+        state["prs_by_repo"]["flyingrobots/echo"] = json!([remote]);
+    }));
+    let run = fixture.plan(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    for (event, id, pr_repository) in [
+        (
+            "frontier_node",
+            "flyingrobots/echo#5",
+            "flyingrobots/geordi",
+        ),
+        ("node", "flyingrobots/geordi#1", "flyingrobots/echo"),
+    ] {
+        let node = lines
+            .iter()
+            .find(|line| line["event"] == event && line["id"] == id)
+            .expect("task");
+        assert_eq!(
+            node["_schema"]["version"], "1.1.0",
+            "{event} carried a qualified PR link"
+        );
+        assert!(
+            node["linked_open_prs"]
+                .as_array()
+                .expect("links")
+                .iter()
+                .any(|link| link["repository"] == pr_repository)
+        );
+    }
+    assert_valid(&lines);
+}
+
+#[test]
 fn a_live_plan_keeps_a_home_opaque_issue_out_of_remote_review() {
     let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
         let issue = state["issues"]["flyingrobots/geordi#1"]["body"]
