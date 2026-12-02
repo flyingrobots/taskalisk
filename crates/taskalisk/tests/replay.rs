@@ -1393,3 +1393,72 @@ fn compare_with_receipt_pruning(input: InputPath) {
         "retention still prunes an older receipt"
     );
 }
+
+#[test]
+fn repository_holds_preview_removes_local_conflicts_but_keeps_host_conflicts() {
+    let fixture = Fixture::new(RICH_STATE);
+    for (case, host) in [("ordinary", false), ("host", true)] {
+        if host {
+            fixture.change(|state| {
+                for issue in ["flyingrobots/echo#5", "flyingrobots/geordi#3"] {
+                    let body = &mut state["issues"][issue]["body"];
+                    *body = json!(
+                        body.as_str()
+                            .expect("body")
+                            .replace(".holds: [", ".holds: [host/")
+                    );
+                }
+            });
+        }
+        let captured = fixture.live(case, &["--sem-capacity", "gpu=2", "--capture-bundle"]);
+        assert_eq!(captured.status(), 0, "{}", captured.explain());
+        let bundle = captured.captured("bundle");
+        let run = fixture.run(
+            "noread",
+            &format!("compare-{case}"),
+            &[
+                "compare-plans",
+                "--from-bundle",
+                bundle.to_str().expect("bundle"),
+                "--before",
+                "issue-dag-planning/2",
+                "--after",
+                "taskalisk/repository-holds-preview/1",
+            ],
+            &[],
+        );
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let lines = run.stdout();
+        let comparison = lines
+            .iter()
+            .find(|line| schema(line) == "taskalisk.plan_comparison")
+            .expect("comparison");
+        assert_eq!(comparison["newly_ready"], json!([]));
+        assert_eq!(comparison["newly_blocked"], json!([]));
+        let changes = &comparison["hold_conflict_changes"];
+        assert_eq!(changes["added"], json!([]));
+        if host {
+            assert_eq!(changes["removed"], json!([]));
+            assert_eq!(comparison["resource_conflict_changes"], json!([]));
+        } else {
+            assert_eq!(
+                changes["removed"],
+                json!([{
+                    "first": "flyingrobots/echo#5",
+                    "first_key": "docs/",
+                    "second": "flyingrobots/geordi#3",
+                    "second_key": "docs/plans/"
+                }])
+            );
+            assert_eq!(
+                comparison["resource_conflict_changes"],
+                json!([{
+                    "issue": "flyingrobots/echo#5",
+                    "before": {"reason": "holds conflict", "semaphores": null},
+                    "after": null
+                }])
+            );
+        }
+        validate(&lines);
+    }
+}
