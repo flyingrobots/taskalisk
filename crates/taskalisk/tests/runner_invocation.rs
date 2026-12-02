@@ -18,6 +18,7 @@ use taskalisk::runner::{
 
 #[derive(Default)]
 struct FixtureSandbox {
+    deny_verification: bool,
     operations: Mutex<Vec<String>>,
     prompt_path: Mutex<Option<PathBuf>>,
 }
@@ -118,4 +119,32 @@ fn a_request_without_a_trusted_sandbox_is_refused() {
         }),
         Err(RunError::SandboxRequired)
     ));
+}
+
+#[test]
+fn a_sandbox_verification_refusal_prevents_any_agent_probe() {
+    let sandbox = FixtureSandbox {
+        deny_verification: true,
+        ..FixtureSandbox::default()
+    };
+    assert!(sandbox.deny_verification);
+    let runner = AgentRunner::new(settings(), Some(&sandbox));
+    let worktree = tempfile::tempdir().expect("fixture worktree");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
+    let result = runner.run(&AgentRun {
+        issue: &issue,
+        worktree: worktree.path(),
+        prompt: "fixture prompt",
+    });
+    assert!(
+        matches!(result, Err(RunError::Io(ref error)) if error.kind() == io::ErrorKind::PermissionDenied),
+        "{result:?}"
+    );
+    assert!(
+        sandbox
+            .operations
+            .lock()
+            .expect("fixture operations")
+            .is_empty()
+    );
 }
