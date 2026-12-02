@@ -728,6 +728,31 @@ fn batch_history_followups_read_only_issues_with_more_edit_pages() {
 }
 
 #[test]
+fn a_failed_followup_batch_keeps_completed_history_observations() {
+    let mut fixture = with(&json!({
+        "edits_page_size": 1,
+        "prs": [],
+        "edit_on_read": {"issue": "o/r#2", "read": 2, "fail": true},
+    }));
+    fixture["issues"]["o/r#2"]["association"] = json!("COLLABORATOR");
+    fixture["issues"]["o/r#2"]["editors"] = json!(["Dev", "Dev"]);
+    let fake = Fake::new(&fixture);
+    let forge = fake.forge("o/r");
+    let outcome = plan(&parameters(&["o/r#1", "o/r#2"]), &forge).expect("all slots recorded");
+    assert!(matches!(outcome, Outcome::Incomplete { .. }), "{outcome:?}");
+    let bodies = forge.observations().bodies;
+    assert!(
+        matches!(bodies.get(&reference("o/r#1")), Some(Observed::Value(body)) if body.text == "B1"),
+        "finished sibling history was lost: {bodies:?}"
+    );
+    assert!(matches!(
+        bodies.get(&reference("o/r#2")),
+        Some(Observed::Unavailable(_))
+    ));
+    assert_eq!(forge.failures().len(), 1);
+}
+
+#[test]
 fn c15_an_issue_read_costs_no_edit_history_query() {
     let fake = Fake::new(&state());
     let forge = fake.forge("o/r");
