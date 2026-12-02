@@ -512,6 +512,38 @@ fn a_failed_edit_history_leaves_the_body_unavailable() {
 }
 
 #[test]
+fn edit_history_reads_101_editors_in_two_pages_without_a_fake_override() {
+    let mut fixture = state();
+    fixture
+        .as_object_mut()
+        .expect("the fixture object")
+        .remove("edits_page_size");
+    let editors: Vec<_> = (0..101).map(|index| format!("editor-{index}")).collect();
+    fixture["issues"]["o/r#2"]["editors"] = json!(editors);
+    let fake = Fake::new(&fixture);
+    let forge = fake.forge("o/r");
+    let issue = reference("o/r#2");
+    assert!(matches!(forge.issue(&issue), Ok(Observed::Value(_))));
+    let body = forge.body(&issue).expect("body lookup");
+    let Observed::Value(body) = body else {
+        panic!(
+            "full history should be readable: {body:?}; {:?}",
+            forge.failures()
+        );
+    };
+    let expected: Vec<_> = editors
+        .iter()
+        .map(|login| Some(actor(login, "User")))
+        .collect();
+    assert_eq!(body.editors, expected);
+    assert_eq!(forge.failures(), Vec::new());
+    assert_eq!(edit_history_calls(&fake), ["number=2", "number=2"]);
+    let calls = fake.calls();
+    let last = calls.last().expect("the request for the second page");
+    assert!(last.iter().any(|argument| argument.starts_with("after=")));
+}
+
+#[test]
 fn an_edit_history_past_its_page_bound_is_refused() {
     let fake = Fake::new(&with(&json!({"edits_page_size": 1})));
     let forge = fake.forge("o/r").limits(Limits {
