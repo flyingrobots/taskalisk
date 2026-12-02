@@ -1560,31 +1560,43 @@ fn doctor_relationships_rejects_partial_native_lists_without_drift_claims() {
 }
 
 #[test]
-fn doctor_relationships_rejects_a_relative_repository_url() {
-    let state = changed_state(&relationship_state(), |state| {
-        state["relationship_pages"] = json!({"blocked_by": {"flyingrobots/geordi#1": [
-            ["flyingrobots/geordi#3"],
-            [{"number": 2, "repository_url": "repos/flyingrobots/geordi"}]
-        ]}});
-    });
-    let fixture = Fixture::new(&state);
-    let run = fixture.run_in(
-        "invalid-url",
-        &["doctor", "--repo", "flyingrobots/geordi", "--relationships"],
-    );
-    assert_eq!(run.status(), 2, "{}", run.explain());
-    let lines = run.stdout();
-    assert_eq!(of(&lines, "taskalisk.doctor"), [] as [&Value; 0]);
-    assert_eq!(of(&lines, "taskalisk.doctor.issue"), [] as [&Value; 0]);
-    let receipt = run.receipt();
-    let inputs = of(&receipt, "parley.receipt.inputs")[0];
-    assert_eq!(inputs["inputs"][1]["error"], "input.unreadable");
-    assert!(inputs.get("inv").is_none());
-    assert!(
-        run.stderr()
-            .iter()
-            .any(|line| { line["code"] == "gh.response_invalid" && line["retryable"] == false })
-    );
+fn doctor_relationships_rejects_malformed_repository_urls() {
+    for (case, url) in [
+        ("relative", "repos/flyingrobots/geordi"),
+        (
+            "signed-port",
+            "https://api.github.com:+443/repos/flyingrobots/geordi",
+        ),
+        (
+            "dot-segment",
+            "https://api.github.com/repos/flyingrobots/..",
+        ),
+    ] {
+        let state = changed_state(&relationship_state(), |state| {
+            state["relationship_pages"] = json!({"blocked_by": {"flyingrobots/geordi#1": [
+                ["flyingrobots/geordi#3"],
+                [{"number": 2, "repository_url": url}]
+            ]}});
+        });
+        let fixture = Fixture::new(&state);
+        let run = fixture.run_in(
+            case,
+            &["doctor", "--repo", "flyingrobots/geordi", "--relationships"],
+        );
+        assert_eq!(run.status(), 2, "{}", run.explain());
+        let lines = run.stdout();
+        assert_eq!(of(&lines, "taskalisk.doctor"), [] as [&Value; 0]);
+        assert_eq!(of(&lines, "taskalisk.doctor.issue"), [] as [&Value; 0]);
+        let receipt = run.receipt();
+        let inputs = of(&receipt, "parley.receipt.inputs")[0];
+        assert_eq!(inputs["inputs"][1]["error"], "input.unreadable");
+        assert!(inputs.get("inv").is_none());
+        assert!(
+            run.stderr().iter().any(|line| {
+                line["code"] == "gh.response_invalid" && line["retryable"] == false
+            })
+        );
+    }
 }
 
 #[test]
