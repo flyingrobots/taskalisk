@@ -391,6 +391,20 @@ fn rooted_issue_discovery_fetches_trusted_bodies_in_waves() {
         3,
         "the three discovery waves should require three trusted body reads, got {body_requests:#?}"
     );
+    let metadata_requests = requests
+        .lines()
+        .filter(|request| request.contains("TaskaliskIssueMetadata"))
+        .count();
+    assert_eq!(
+        metadata_requests, 3,
+        "the three discovery waves should also batch metadata"
+    );
+    assert!(
+        !requests
+            .lines()
+            .any(|request| request.contains("repos/flyingrobots/echo/issues/5")),
+        "an ordinary GraphQL lookup should not need an individual REST issue read"
+    );
 }
 
 #[test]
