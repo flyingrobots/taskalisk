@@ -275,7 +275,7 @@ fn decided(lines: &[Value]) -> Vec<Value> {
     }
     lines
         .iter()
-        .filter(|l| schema(l).starts_with("taskalisk."))
+        .filter(|l| schema(l).starts_with("taskalisk.") && schema(l) != "taskalisk.rendering")
         .map(|l| {
             let mut l = l.clone();
             let object = l.as_object_mut().expect("an object");
@@ -391,7 +391,10 @@ fn version_three_live_plan_replays_a_held_task_in_a_mixed_graph() {
         ".dag: issue-dag/3\n.deferred: waiting for an operator",
     ));
     let fixture = Fixture::new(&state.to_string());
-    let live = fixture.live("v3-live", &["--capture-bundle", "--profile", profile]);
+    let live = fixture.live(
+        "v3-live",
+        &["--capture-bundle", "--profile", profile, "--emit-roadmap"],
+    );
     assert_eq!(live.status(), 0, "{}", live.explain());
     let lines = live.stdout();
     let plan = lines
@@ -420,6 +423,21 @@ fn version_three_live_plan_replays_a_held_task_in_a_mixed_graph() {
     );
     validate(&lines);
 
+    let assert_roadmap = |output: &[Value]| {
+        let roadmap = output
+            .iter()
+            .find(|row| row["format"] == "roadmap")
+            .expect("roadmap rendering")["text"]
+            .as_str()
+            .expect("roadmap text");
+        assert!(roadmap.contains(&format!("Planning profile `{profile}`")));
+        assert!(roadmap.contains(&format!(
+            "`taskalisk plan [--root <ref>] --profile {profile} --emit-roadmap`"
+        )));
+        assert!(!roadmap.contains("Estimated critical path"));
+    };
+    assert_roadmap(&lines);
+
     let record: Value = serde_json::from_str(
         &fs::read_to_string(live.captured("evaluation")).expect("saved evaluation"),
     )
@@ -432,11 +450,15 @@ fn version_three_live_plan_replays_a_held_task_in_a_mixed_graph() {
     );
     for (name, flag) in [("bundle", "--from-bundle"), ("evaluation", "--from-record")] {
         let path = live.captured(name);
-        let offline = fixture.replay(name, &[flag, path.to_str().expect("input path")]);
+        let offline = fixture.replay(
+            name,
+            &[flag, path.to_str().expect("input path"), "--emit-roadmap"],
+        );
         assert_eq!(offline.status(), 0, "{}", offline.explain());
         assert_eq!(fixture.reads(), "", "replay called gh or git");
         let offline = offline.stdout();
         assert_same_plan(&offline, &lines);
+        assert_roadmap(&offline);
         validate(&offline);
     }
 }
