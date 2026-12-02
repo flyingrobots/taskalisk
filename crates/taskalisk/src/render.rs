@@ -40,10 +40,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use issue_dag_core::{
-    Batch, DENSITY_BAND, Discovered, Distrust, Distrusted, Edge, Finding, Graph, Identity,
-    IssueRef, NodeStatus, NotAdmitted, Outcome, Parameters, PlanningProfile, PullNotAdmitted,
-    Ranking, Repo, Severity, Skip, Terms, UntrustedIssue, UntrustedPullRequest, edge_density,
-    rank_with_profile, select,
+    Batch, DENSITY_BAND, Discovered, Distrust, Distrusted, Edge, Finding, FormatVersion, Graph,
+    Identity, IssueRef, NodeStatus, NotAdmitted, Outcome, Parameters, PlanningProfile,
+    PullNotAdmitted, Ranking, Repo, Severity, Skip, Terms, UntrustedIssue, UntrustedPullRequest,
+    edge_density, rank_with_profile, select,
 };
 use serde_json::{Map, Value, json};
 
@@ -422,15 +422,19 @@ fn plan_line(
         fields.insert("frontier".into(), json!(texts(&c.ranking.ready)));
         fields.insert("batch".into(), json!(texts(&c.batch.selected)));
     }
-    if display.is_some_and(|display| display.profile == PlanningProfile::WeightedCriticalPath) {
-        fields.insert(
-            "planning_profile".into(),
-            json!(PlanningProfile::WeightedCriticalPath.id()),
-        );
-        message_at("plan", "1.1.0", fields)
-    } else {
-        message("plan", fields)
+    let profile = display.map_or(PlanningProfile::V2, |display| display.profile);
+    let version = match profile {
+        PlanningProfile::WeightedCriticalPath => "1.1.0",
+        PlanningProfile::V3 => "1.2.0",
+        _ => return message("plan", fields),
+    };
+    fields.insert("planning_profile".into(), json!(profile.id()));
+    if profile == PlanningProfile::V3 {
+        fields["source"]["schema"] = json!(profile.latest_format().as_str());
+        fields["source"]["formats"] =
+            json!([FormatVersion::V2.as_str(), profile.latest_format().as_str()]);
     }
+    message_at("plan", version, fields)
 }
 
 /// The plan line's `source`: the home repository, the roots as given and

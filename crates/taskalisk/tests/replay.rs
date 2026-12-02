@@ -399,6 +399,13 @@ fn version_three_live_plan_replays_a_held_task_in_a_mixed_graph() {
         .find(|row| schema(row) == "taskalisk.plan")
         .expect("plan");
     assert_eq!(plan["ok"], true);
+    assert_eq!(plan["_schema"]["version"], "1.2.0");
+    assert_eq!(plan["planning_profile"], profile);
+    assert_eq!(plan["source"]["schema"], "issue-dag/3");
+    assert_eq!(
+        plan["source"]["formats"],
+        json!(["issue-dag/2", "issue-dag/3"])
+    );
     assert!(
         plan["frontier"]
             .as_array()
@@ -722,7 +729,7 @@ fn weighted_roadmap_records_profile_depth_units_and_regeneration() {
 }
 
 #[test]
-fn replay_discovery_names_both_possible_plan_schema_versions() {
+fn replay_discovery_names_each_supported_plan_schema_version() {
     let fixture = Fixture::new(PLAN_STATE);
     let help = fixture.replay("replay-help", &["--from-bundle", "unused.json", "--help"]);
     assert_eq!(help.status(), 0, "{}", help.explain());
@@ -732,7 +739,7 @@ fn replay_discovery_names_both_possible_plan_schema_versions() {
         .filter(|line| schema(line) == "parley.schema" && line["id"] == "taskalisk.plan")
         .map(|line| line["version"].as_str().expect("schema version"))
         .collect();
-    assert_eq!(versions, ["1.0.0", "1.1.0"]);
+    assert_eq!(versions, ["1.0.0", "1.1.0", "1.2.0"]);
     assert_eq!(fixture.reads(), "");
     validate(&lines);
 }

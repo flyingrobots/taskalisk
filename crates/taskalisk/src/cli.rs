@@ -127,7 +127,7 @@ const REFUSED: [&str; 7] = [
 
 /// The message schemas `plan --help` describes: the result lines it writes
 /// and the errors it can report.
-const DESCRIBED: [(&str, &str); 11] = [
+const DESCRIBED: [(&str, &str); 12] = [
     (
         "taskalisk.explanation",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.explanation.schema.json"),
@@ -135,6 +135,10 @@ const DESCRIBED: [(&str, &str); 11] = [
     (
         "taskalisk.plan",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.schema.json"),
+    ),
+    (
+        "taskalisk.plan",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.2.0.schema.json"),
     ),
     (
         "taskalisk.frontier_node",

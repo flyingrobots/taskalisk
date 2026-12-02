@@ -57,6 +57,8 @@ The capture uses the `taskalisk-mixed-format-observations/1` envelope. Its `form
 
 Use `--profile issue-dag-planning/3` with `taskalisk edit` for a version-three issue. The edit applies the same profile to its checks and the resulting plan. The default version-two edit refuses a version-three child before making a GitHub write.
 
+A `taskalisk.plan` result for this profile uses schema 1.2.0. It names the selected `planning_profile`, lists both admitted document formats in `source.formats`, and identifies the newest admitted format in `source.schema`.
+
 ### Estimated critical path
 
 Run `taskalisk plan --profile taskalisk/weighted-critical-path/1` to rank
@@ -75,7 +77,7 @@ include `weighted_critical_path`, `weighted_critical_path_hours`, and
 with `plan --from-record` or `plan --from-bundle`. A published
 `issue-dag-observations/1` bundle continues to replay under
 `issue-dag-planning/2`. Use either envelope with `doctor --bundle` or
-`compare-plans`. `taskalisk plan --help` lists both plan schema versions.
+`compare-plans`. `taskalisk plan --help` lists all supported plan schema versions.
 
 ## Create a task issue
 
@@ -101,7 +103,7 @@ The table gives each one's version. A version is a draft until a release names i
 
 | `_schema.id` | Version | `event` | One line per |
 | --- | --- | --- | --- |
-| `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted) | `plan` | plan (always first among a plan's results) |
+| `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted), 1.2.0 (mixed formats) | `plan` | plan (always first among a plan's results) |
 | `taskalisk.frontier_node` | 1.0.0, 1.1.0 with qualified PR identities | `frontier_node` | Wave 0 node, rank 1 first |
 | `taskalisk.batch` | 1.0.0 | `batch` | plan that compiled |
 | `taskalisk.node` | 1.0.0, 1.1.0 with qualified PR identities | `node` | node in Wave 1 or later |

@@ -446,6 +446,11 @@ fn a_version_three_edit_applies_once_and_returns_a_valid_plan() {
         .find(|row| row["event"] == "plan")
         .expect("a post-edit plan");
     assert_eq!(plan["ok"], true);
+    assert_eq!(plan["planning_profile"], "issue-dag-planning/3");
+    assert_eq!(
+        plan["source"]["formats"],
+        json!(["issue-dag/2", "issue-dag/3"])
+    );
     assert!(
         !plan["frontier"]
             .as_array()
@@ -928,6 +933,12 @@ fn edit_help_describes_the_edge_edit_result() {
             .iter()
             .any(|l| l["event"] == "schema" && l["id"] == "taskalisk.edge_edit")
     );
+    let plan_versions: Vec<_> = stdout
+        .iter()
+        .filter(|row| row["event"] == "schema" && row["id"] == "taskalisk.plan")
+        .filter_map(|row| row["version"].as_str())
+        .collect();
+    assert_eq!(plan_versions, ["1.0.0", "1.2.0"]);
     // `edit` refuses both view flags, so it never writes a rendering.
     let named: Vec<&Value> = stdout
         .iter()
