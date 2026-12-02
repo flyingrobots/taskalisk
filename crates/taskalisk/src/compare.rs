@@ -164,7 +164,7 @@ pub fn main(
         human: human_asked.then_some(human::render as parley::Human),
         retention: 50,
     };
-    let mut run = match Run::start(start, stdout, stderr) {
+    let mut run = match Run::start_with_input(start, stdout, stderr, file.as_deref()) {
         Ok(run) => run,
         Err(failure) => {
             return parley::startup_failed(TOOL, VERSION, &failure, human_asked, secrets, stderr);

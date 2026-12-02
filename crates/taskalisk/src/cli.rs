@@ -544,7 +544,15 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
             .then_some(human::render as parley::Human),
         retention: RETENTION,
     };
-    let mut run = match Run::start(start, stdout, stderr) {
+    let mut run = match Run::start_with_input(
+        start,
+        stdout,
+        stderr,
+        recorded
+            .as_ref()
+            .filter(|_| !arguments.writer.help)
+            .map(|(_, path)| path.as_path()),
+    ) {
         Ok(run) => run,
         Err(failure) => {
             return parley::startup_failed(TOOL, VERSION, &failure, human_asked, &secrets, stderr);

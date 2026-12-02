@@ -64,7 +64,7 @@ Use `taskalisk compare-plans --from-bundle FILE --before issue-dag-planning/2 --
 
 The preview gives `.status: blocked` precedence over linked PR status. The normal `plan` and replay commands continue to use the published profile. The preview isolates this change for comparison and does not select the future planning profile.
 
-`newly_ready` and `newly_blocked` show changes in eligibility for dispatch. A task with all its prerequisites complete can still be held from dispatch. `rank_changes` shows positions and scores before and after. `resource_conflict_changes` compares skips caused by holds or full semaphores. These four fields are null if either plan is invalid. `finding_consequence_changes` compares which findings cause rejection or remain advisory. A successful comparison is finite evidence about the supplied bundle. An unreadable bundle or a required missing observation reports a Parley error.
+`newly_ready` and `newly_blocked` show changes in eligibility for dispatch. A task with all its prerequisites complete can still be held from dispatch. `rank_changes` shows positions and scores before and after. `resource_conflict_changes` compares skips caused by holds or full semaphores. These four fields are null if either plan is invalid. `finding_consequence_changes` compares which findings cause rejection or remain advisory. A successful comparison is finite evidence about the supplied bundle. A comparison of two evaluable outcomes exits 0, including outcomes with invalid graphs. An unreadable bundle or a required missing observation reports a Parley error and exits 2.
 
 ### The plan line
 
@@ -228,7 +228,7 @@ replaces the script at the cutover (#32); `v` is the crate's version, so a recei
 ran. The envelope is a port of the vendored writer's, not a call to it, and keeps its rules:
 the bootstrap line, one sequence across the streams and the receipt, the receipt under
 `.parley/receipts/` of the working directory, `inv` over the declared input `github:issues`, the
-`gh` token variables redacted, sidecars past 65,536 bytes, retention of 50 receipts, `--human`.
+`gh` token variables redacted, sidecars past 65,536 bytes, retention of 50 receipts, `--human`. When a command reads an explicitly selected receipt sidecar, its own retention pass skips that receipt and prunes another eligible receipt.
 Every line is written with its keys in sorted order, the envelope's included.
 
 The CLI integration tests cover these behaviors:

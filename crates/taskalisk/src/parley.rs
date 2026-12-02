@@ -302,6 +302,16 @@ impl<'w> Run<'w> {
         stdout: &'w mut dyn Write,
         stderr: &'w mut dyn Write,
     ) -> Result<Self, StartupFailure> {
+        Self::start_with_input(start, stdout, stderr, None)
+    }
+
+    /// Starts a run without pruning the receipt that contains its input.
+    pub(crate) fn start_with_input(
+        start: Start<'_>,
+        stdout: &'w mut dyn Write,
+        stderr: &'w mut dyn Write,
+        input: Option<&Path>,
+    ) -> Result<Self, StartupFailure> {
         let parley = start.cwd.join(".parley");
         let receipt_dir = parley.join("receipts");
         let unwritable = |error: &std::io::Error| StartupFailure {
@@ -385,7 +395,7 @@ impl<'w> Run<'w> {
             &start.secret_names,
             &resolved_found,
         );
-        run.retain(start.tool, start.retention);
+        run.retain(start.tool, start.retention, input);
         Ok(run)
     }
 
@@ -821,7 +831,7 @@ impl<'w> Run<'w> {
 
     /// Past `count` receipts of this tool, deletes the oldest completed ones
     /// with their sidecars; other tools' receipts are never touched.
-    fn retain(&mut self, tool: &str, count: usize) {
+    fn retain(&mut self, tool: &str, count: usize, input: Option<&Path>) {
         let Ok(entries) = fs::read_dir(&self.receipt_dir) else {
             return;
         };
@@ -843,7 +853,14 @@ impl<'w> Run<'w> {
         if total <= count {
             return;
         }
-        mine.retain(|(_, name)| *name != own);
+        let protected = input.map_or_else(Vec::new, |path| input_receipts(path, &self.receipt_dir));
+        mine.retain(|(_, name)| {
+            *name != own
+                && !protected.iter().any(|entry| {
+                    entry == std::ffi::OsStr::new(name)
+                        || entry == std::ffi::OsStr::new(name.trim_end_matches(".jsonl"))
+                })
+        });
         mine.sort();
         let now = SystemTime::now();
         let mut deleted = Vec::new();
@@ -863,10 +880,33 @@ impl<'w> Run<'w> {
         }
         let decision = format!("retention: deleted {} receipt bundle(s)", deleted.len());
         let because = format!(
-            "{total} receipts of {tool} exceeded its retention count of {count}; the oldest completed bundles of this tool are deleted with their sidecars, and no other tool's receipts are counted or touched (spec section 5.1)"
+            "{total} receipts of {tool} exceeded its retention count of {count}; the oldest eligible bundles of this tool are deleted with their sidecars; the current input and other tools' receipts are kept (spec section 5.1)"
         );
         self.step(&decision, &because, Some(json!({"receipts": deleted})));
     }
+}
+
+/// Match both the named path and its target, so an alias inside a sidecar or
+/// a symlink to one remains usable through retention.
+fn input_receipts(input: &Path, dir: &Path) -> Vec<std::ffi::OsString> {
+    let physical_dir = dir.canonicalize().ok();
+    let target = input.canonicalize().ok();
+    std::iter::once(input)
+        .chain(target.as_deref())
+        .filter_map(|path| {
+            path.ancestors().find_map(|ancestor| {
+                let parent = ancestor.parent()?;
+                let in_receipts = parent == dir
+                    || physical_dir
+                        .as_ref()
+                        .is_some_and(|dir| parent.canonicalize().ok().as_ref() == Some(dir));
+                in_receipts
+                    .then(|| ancestor.file_name())
+                    .flatten()
+                    .map(std::ffi::OsStr::to_os_string)
+            })
+        })
+        .collect()
 }
 
 /// The `(id, version)` a line names in `_schema`.
