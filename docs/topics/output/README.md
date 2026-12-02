@@ -59,7 +59,9 @@ Use `--profile issue-dag-planning/3` with `taskalisk edit` for a version-three i
 
 A `taskalisk.plan` result for this profile uses schema 1.2.0. It names the selected `planning_profile`, lists both admitted document formats in `source.formats`, and identifies the newest admitted format in `source.schema`.
 
-Use `--profile issue-dag-planning/4` for planning or editing with version-four documents. The same capture and replay commands apply. A plan under this profile uses schema 1.3.0 and lists all three admitted formats. A `doctor.issue` row containing `format.L5` uses schema 1.3.0.
+Use `--profile issue-dag-planning/4` to plan, edit, or run live diagnostics with version-four documents. The same capture and replay commands apply. Both mixed-format profiles use the home repository's pull request inventory. If the backlog has in-flight pull requests in other task repositories, capture with the current default `taskalisk plan --capture-bundle` before relabelling any issues. Compare that capture with `taskalisk compare-plans --from-bundle FILE --before taskalisk/cross-repository-pull-requests/1 --after issue-dag-planning/4`.
+
+A plan under the version-four profile uses schema 1.3.0 and lists all three admitted formats. A `doctor.issue` row containing `format.L5` uses schema 1.3.0.
 
 ### Estimated critical path
 
@@ -400,7 +402,7 @@ The CLI integration tests cover these behaviors:
   `--offline` for `plan` (see *Capture and replay*). A live plan accepts `--profile`
   (see *Estimated critical path*) and `--explain OWNER/REPO#N`. Plan also accepts
   `--emit-roadmap` and `--emit-mermaid` (see *Views* below). The `edit` command
-  accepts `--add-edge`, `--remove-edge`, `--profile` (version two or three) and `--reason`.
+  accepts `--add-edge`, `--remove-edge`, `--profile` (versions two through four) and `--reason`.
   Unsupported options such as `--dry-run` and `--compare-relationships` produce `startup.arguments_invalid` and exit 3. A
   flag's value may follow `=`. `--help` describes `plan` with the schemas of the lines
   it writes and of `parley.error` and `parley.startup.failed` (copies of the writer's, held equal
@@ -565,15 +567,14 @@ of its two results. `taskalisk doctor --help` describes it alone.
 repository. Use `--repo OWNER/NAME` to select another repository and repeat `--root OWNER/REPO#N`
 to seed discovery from specific issues. Live roots must belong to the selected repository owner. For roots from another owner, run `doctor` separately with `--repo OWNER/NAME`. A failed GitHub read ends the run with status 2 and no diagnostic summary.
 
+Live diagnostics use `issue-dag-planning/2` by default. Select `--profile issue-dag-planning/3` or `--profile issue-dag-planning/4` to diagnose a mixed-format backlog.
+
 `taskalisk doctor --bundle FILE` reads a recorded observation bundle through a recorded
-forge. It accepts `issue-dag-observations/1` and `taskalisk-weighted-observations/1`. This mode runs without `gh` or `git`, declares `effects.network` as false, and
-uses the file as its `observations` input. Supply either `--bundle FILE` or live discovery options.
+forge and uses its recorded planning profile. It accepts `issue-dag-observations/1`, `taskalisk-weighted-observations/1`, `taskalisk-repository-pulls-observations/1`, and `taskalisk-mixed-format-observations/1`. This mode runs without `gh` or `git`, declares `effects.network` as false, and uses the file as its `observations` input. Supply either `--bundle FILE` or live discovery options.
 Both modes accept `--strict`, `--json`, `--human`, and `--help`. JSON lines are the default and
 `--json` conflicts with `--human`.
 
-The summary uses schema 1.0.0. The subject lines use schema 1.0.0 by default
-and 1.1.0 with `--relationships`. Both schemas live under
-`skills/taskalisk/schemas/`.
+The summary uses schema 1.0.0. Subject lines use schema 1.0.0 by default and 1.1.0 with `--relationships`. A subject with `format.V13` uses schema 1.2.0. A subject with `format.L5` uses schema 1.3.0. The schemas live under `skills/taskalisk/schemas/`.
 
 | `_schema.id` | `event` | One line per |
 | --- | --- | --- |

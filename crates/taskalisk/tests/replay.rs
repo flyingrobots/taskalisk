@@ -536,29 +536,43 @@ fn doctor_reports_a_version_four_resource_key_violation() {
     );
     assert_eq!(live.status(), 2, "{}", live.explain());
     let bundle = live.captured("bundle");
-    let doctor = fixture.run(
+    let doctor_replay = fixture.run(
         "noread",
         "doctor-v4",
         &["doctor", "--bundle", bundle.to_str().expect("bundle path")],
         &[],
     );
-    assert_eq!(doctor.status(), 1, "{}", doctor.explain());
-    let lines = doctor.stdout();
-    let subject = lines
-        .iter()
-        .find(|row| {
-            row["subject"] == "flyingrobots/geordi#1" && schema(row) == "taskalisk.doctor.issue"
-        })
-        .expect("format error by issue");
-    assert_eq!(subject["_schema"]["version"], "1.3.0");
-    assert!(
-        subject["findings"]
-            .as_array()
-            .expect("findings")
-            .iter()
-            .any(|finding| { finding["code"] == "format.L5" && finding["severity"] == "error" })
+    let doctor_live = fixture.run(
+        "bin",
+        "doctor-v4-live",
+        &[
+            "doctor",
+            "--repo",
+            "flyingrobots/geordi",
+            "--profile",
+            "issue-dag-planning/4",
+        ],
+        &[],
     );
-    validate(&lines);
+    for doctor in [doctor_live, doctor_replay] {
+        assert_eq!(doctor.status(), 1, "{}", doctor.explain());
+        let lines = doctor.stdout();
+        let subject = lines
+            .iter()
+            .find(|row| {
+                row["subject"] == "flyingrobots/geordi#1" && schema(row) == "taskalisk.doctor.issue"
+            })
+            .expect("format error by issue");
+        assert_eq!(subject["_schema"]["version"], "1.3.0");
+        assert!(
+            subject["findings"]
+                .as_array()
+                .expect("findings")
+                .iter()
+                .any(|finding| finding["code"] == "format.L5" && finding["severity"] == "error")
+        );
+        validate(&lines);
+    }
 }
 
 #[test]

@@ -9,8 +9,9 @@ use std::io::Write;
 use std::path::Path;
 
 use issue_dag_core::{
-    Bundle, Cause, Detail, Discovered, Finding, Graph, IssueRef, LABELS, Outcome, PlanDetail, Repo,
-    Severity, code, plan, plan_warnings, shape_warnings, trust_findings,
+    Bundle, Cause, Detail, Discovered, Finding, Graph, IssueRef, LABELS, Outcome, PlanDetail,
+    PlanningProfile, Repo, Severity, code, plan_warnings, plan_with_profile, shape_warnings,
+    trust_findings,
 };
 use issue_dag_gh::{GhForge, repository_of};
 use serde_json::{Value, json};
@@ -24,7 +25,7 @@ mod relationships;
 /// How many receipts of this tool to keep, as `plan` keeps them.
 const RETENTION: usize = 50;
 
-const INTENT: &str = "Report findings grouped by issue from live GitHub or a recorded observation bundle. Use --relationships for live native-link drift (read-only)";
+const INTENT: &str = "Report findings grouped by issue from live GitHub or a recorded observation bundle (read-only). Use --profile for a published live planning profile or --relationships for live native-link drift.";
 const GITHUB_INPUT: &str = "github:issues";
 const RELATIONSHIPS_INPUT: &str = "github:relationships";
 
@@ -73,6 +74,7 @@ const RESOURCE_KEY_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.3.0");
 struct Arguments {
     bundle: Option<String>,
     repo: Option<Repo>,
+    profile: Option<PlanningProfile>,
     roots: Vec<String>,
     strict: bool,
     mode: DiagnosticMode,
@@ -105,7 +107,7 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             _ => (args[i].as_str(), None),
         };
         i += 1;
-        if matches!(flag, "--bundle" | "--repo" | "--root") {
+        if matches!(flag, "--bundle" | "--repo" | "--root" | "--profile") {
             let value = if let Some(value) = inline {
                 value.to_owned()
             } else {
@@ -121,6 +123,18 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
                 "--repo" if parsed.repo.is_none() => {
                     parsed.repo = Some(
                         Repo::parse(&value).ok_or_else(|| usage("--repo expects owner/name"))?,
+                    );
+                }
+                "--profile" if parsed.profile.is_none() => {
+                    parsed.profile = Some(
+                        PlanningProfile::named(&value)
+                            .filter(|profile| {
+                                matches!(
+                                    profile,
+                                    PlanningProfile::V2 | PlanningProfile::V3 | PlanningProfile::V4
+                                )
+                            })
+                            .ok_or_else(|| usage(format!("unsupported doctor profile {value}")))?,
                     );
                 }
                 "--root" => {
@@ -146,7 +160,7 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             "--help" | "-h" => &mut parsed.help,
             other if other.starts_with('-') => {
                 return Err(usage(format!(
-                    "unrecognized argument {other}; doctor takes --bundle FILE, --repo OWNER/NAME, --root OWNER/REPO#N, --relationships, --strict, --json, --human and --help, each spelled in full"
+                    "unrecognized argument {other}. Doctor takes --bundle FILE, --repo OWNER/NAME, --root OWNER/REPO#N, --profile PROFILE, --relationships, --strict, --json, --human and --help, each spelled in full"
                 )));
             }
             other => return Err(usage(format!("unrecognized argument {other}"))),
@@ -169,6 +183,9 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
         return Err(usage(
             "--repo, --root and --relationships select live GitHub observations and cannot be combined with --bundle",
         ));
+    }
+    if parsed.bundle.is_some() && parsed.profile.is_some() {
+        return Err(usage("--bundle uses the recorded planning profile"));
     }
     Ok(parsed)
 }
@@ -217,6 +234,9 @@ pub fn main(
     if arguments.mode == DiagnosticMode::Relationships && !arguments.help {
         resolved["options"]["relationships"] = json!(true);
         inputs.push(json!({"path": RELATIONSHIPS_INPUT, "role": "observations"}));
+    }
+    if let Some(profile) = arguments.profile.filter(|_| !arguments.help) {
+        resolved["options"]["planning_profile"] = json!(profile.id());
     }
     let start = Start {
         tool: TOOL,
@@ -347,7 +367,7 @@ fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
     let mut parameters = cli::parameters(&cli::Arguments::default(), home.clone());
     parameters.roots.clone_from(&arguments.roots);
     let forge = GhForge::new(home).current_dir(cwd);
-    let outcome = plan(&parameters, &forge);
+    let outcome = plan_with_profile(&parameters, &forge, arguments.profile.unwrap_or_default());
     let failures = forge.failures();
     if !failures.is_empty() {
         if let Ok(Outcome::Incomplete {
@@ -792,7 +812,7 @@ fn prose(line: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DESCRIBED, RESOURCE_KEY_ISSUE, parse, prose};
+    use super::{DESCRIBED, PlanningProfile, RESOURCE_KEY_ISSUE, parse, prose};
     use issue_dag_core::{CODES, Severity};
     use serde_json::{Value, json};
 
@@ -839,6 +859,26 @@ mod tests {
         assert!(parsed.strict && !parsed.human);
         assert!(parse(&strings(&["--bundle=b.json", "--json"])).is_ok());
         assert!(parse(&strings(&["--help"])).is_ok_and(|p| p.help));
+        let mixed = parse(&strings(&["--profile=issue-dag-planning/4"])).expect("valid");
+        assert_eq!(
+            mixed.profile.map(PlanningProfile::id),
+            Some("issue-dag-planning/4")
+        );
+        assert!(
+            parse(&strings(&[
+                "--bundle",
+                "b.json",
+                "--profile=issue-dag-planning/4"
+            ]))
+            .is_err()
+        );
+        assert!(
+            parse(&strings(&[
+                "--profile=issue-dag-planning/4",
+                "--profile=issue-dag-planning/2"
+            ]))
+            .is_err()
+        );
         let live = parse(&[]).expect("the default is live");
         assert!(live.bundle.is_none() && live.repo.is_none() && live.roots.is_empty());
         let scoped = parse(&strings(&["--repo=O/R", "--root", "O/R#1", "--root=o/r#2"]))
