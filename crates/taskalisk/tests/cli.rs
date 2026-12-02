@@ -555,6 +555,28 @@ fn a_live_plan_refuses_an_incomplete_remote_pr_inventory() {
 }
 
 #[test]
+fn live_pr_inventory_profile_changes_the_receipt_invocation() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let invocation = |args| {
+        let run = fixture.plan(args);
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let receipt = run.receipt();
+        of(&receipt, "parley.receipt.inputs")[0]["inv"]
+            .as_str()
+            .expect("invocation identity")
+            .to_owned()
+    };
+    let implicit = invocation(&[]);
+    let explicit = invocation(&["--profile", "taskalisk/cross-repository-pull-requests/1"]);
+    let legacy = invocation(&["--profile", "issue-dag-planning/2"]);
+    assert_eq!(implicit, explicit);
+    assert_ne!(
+        implicit, legacy,
+        "different live rules shared an invocation"
+    );
+}
+
+#[test]
 fn every_plan_records_its_evaluation_in_the_receipt() {
     let fixture = Fixture::new(RICH_STATE);
     let run = fixture.plan(&[]);
