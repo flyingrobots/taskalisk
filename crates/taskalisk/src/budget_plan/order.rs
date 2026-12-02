@@ -54,16 +54,30 @@ impl<'a> Sequence<'a> {
                 .is_some_and(|parents| parents.iter().all(|parent| merged.contains(parent)))
     }
 
+    fn violated_budget<'usage>(
+        &self,
+        issue: &IssueRef,
+        used: &'usage Usage,
+    ) -> Option<&'usage str> {
+        let claims = self.claims.get(issue);
+        used.iter().find_map(|(key, used)| {
+            let delta = claims
+                .and_then(|claims| claims.get(key))
+                .copied()
+                .unwrap_or_default();
+            let next = *used + i128::from(delta);
+            (!(0..=i128::from(self.catalog[key].capacity)).contains(&next)).then_some(key.as_str())
+        })
+    }
+
     fn after(&self, issue: &IssueRef, used: &Usage) -> Result<Usage, String> {
+        if let Some(budget) = self.violated_budget(issue, used) {
+            return Err(budget.to_owned());
+        }
         let mut next = used.clone();
         if let Some(claims) = self.claims.get(issue) {
             for (key, delta) in claims {
                 *next.get_mut(key).expect("validated catalog key") += i128::from(*delta);
-            }
-        }
-        for (key, value) in &next {
-            if !(0..=i128::from(self.catalog[key].capacity)).contains(value) {
-                return Err(key.clone());
             }
         }
         Ok(next)
@@ -132,7 +146,7 @@ impl<'a> Sequence<'a> {
             for (issue, next) in fitting {
                 let unblocked: Vec<_> = blocked
                     .iter()
-                    .filter(|(task, _)| self.after(task, &next).is_ok())
+                    .filter(|(task, _)| self.violated_budget(task, &next).is_none())
                     .collect();
                 if choice.is_none() || unblocked.len() > best.len() {
                     choice = Some((issue, next));
@@ -155,7 +169,7 @@ impl<'a> Sequence<'a> {
                 continue;
             }
             let reason = if self.ready(issue, &merged) {
-                json!({"reason": "outside budget bounds", "budget": self.after(issue, &used).err()})
+                json!({"reason": "outside budget bounds", "budget": self.violated_budget(issue, &used)})
             } else {
                 json!({"reason": "held or unmet prerequisites", "budget": null})
             };
@@ -203,11 +217,16 @@ pub fn report(
     let catalog: BTreeMap<_, _> = catalog.iter().map(|(key, limit)| {
         (key, json!({"capacity": limit.capacity, "used": limit.used, "basis": limit.basis, "measured_at": limit.measured_at}))
     }).collect();
+    let estimates: BTreeMap<_, _> = claims
+        .iter()
+        .map(|(issue, deltas)| (issue.to_string(), deltas))
+        .collect();
     let ignored_untrusted: Vec<_> = graph.untrusted.iter().map(ToString::to_string).collect();
     json!({
         "_schema": crate::parley::schema_ref(super::RESULT),
         "event": "budget_plan",
         "catalog": catalog,
+        "estimates": estimates,
         "recommended": sequence.recommend(ranking),
         "requested_order": requested.map(|order| sequence.requested(order)),
         "batch": sequence.batch(graph, ranking, semaphores),

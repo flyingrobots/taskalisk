@@ -38,6 +38,7 @@ pub fn render(line: &Value) -> Option<String> {
     match line["event"].as_str()? {
         "plan" => Some(plan(line)),
         "plan_comparison" => Some(comparison(line)),
+        "budget_plan" => Some(budget_plan(line)),
         "frontier_node" => Some(format!(
             "{:>4} {:>6}  {:<32} {:<12} {}",
             line["rank"].to_string(),
@@ -129,6 +130,53 @@ pub fn render(line: &Value) -> Option<String> {
         )),
         _ => None,
     }
+}
+
+fn budget_plan(line: &Value) -> String {
+    let order: Vec<_> = line["recommended"]["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|step| hs(&step["issue"]))
+        .collect();
+    let mut lines = vec![format!(
+        "Recommended merge order: {}",
+        if order.is_empty() {
+            "(empty)".to_owned()
+        } else {
+            order.join(" → ")
+        },
+    )];
+    for step in line["recommended"]["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        lines.push(format!(
+            "  {} headroom {}",
+            hs(&step["issue"]),
+            hs(&step["headroom"])
+        ));
+    }
+    if line["recommended"]["complete"] == false {
+        lines.push("Recommendation is a feasible prefix. Some tasks remain.".to_owned());
+    }
+    if line["batch"]["fits"] == false {
+        let violations = &line["batch"]["violations"];
+        lines.push(format!(
+            "Batch can exceed budget bounds: {}",
+            hs(violations)
+        ));
+    }
+    if line["requested_order"]["fits"] == false {
+        let failure = &line["requested_order"]["first_failure"];
+        lines.push(format!(
+            "Requested order first fails at {}: {}",
+            hs(&failure["issue"]),
+            hs(&failure["reason"])
+        ));
+    }
+    lines.join("\n")
 }
 
 fn comparison(line: &Value) -> String {

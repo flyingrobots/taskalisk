@@ -1,7 +1,8 @@
 //! The offline budget planner uses the ordinary observation and admission path.
 
-use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{env, fs};
 
@@ -15,13 +16,17 @@ struct Inputs(PathBuf);
 
 impl Inputs {
     fn new(bundle: &str) -> Self {
+        Self::with_catalog(bundle, CATALOG)
+    }
+
+    fn with_catalog(bundle: &str, catalog: &str) -> Self {
         let path = env::temp_dir().join(format!(
             "taskalisk-budget-test-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir(&path).expect("private budget test input directory");
-        fs::write(path.join("catalog.json"), CATALOG).expect("catalog");
+        fs::write(path.join("catalog.json"), catalog).expect("catalog");
         fs::write(path.join("bundle.json"), bundle).expect("bundle");
         Self(path)
     }
@@ -47,6 +52,11 @@ impl Drop for Inputs {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+fn receipt(out: &Output) -> Vec<u8> {
+    let start = event(&out.stdout, "run");
+    fs::read(start["paths"]["receipt"].as_str().expect("receipt path")).expect("receipt")
 }
 
 fn event(stream: &[u8], name: &str) -> Value {
@@ -83,6 +93,11 @@ fn a_freeing_task_enables_a_consumer_and_the_budget_flags_a_bad_order_and_batch(
         result["catalog"]["package-bytes"]["measured_at"],
         "2026-12-02"
     );
+    assert_eq!(result["recommended"]["complete"], true);
+    assert_eq!(
+        result["recommended"]["soft_edges"][0],
+        json!({"from": "o/r#2", "to": "o/r#1", "budget": "package-bytes"})
+    );
     assert_eq!(result["requested_order"]["fits"], false);
     assert_eq!(result["requested_order"]["first_failure"]["issue"], "o/r#1");
     assert_eq!(result["batch"]["fits"], false);
@@ -104,4 +119,156 @@ fn a_declaration_for_an_unknown_budget_gets_a_typed_error() {
     assert_eq!(error["code"], "budget.unknown_budget");
     assert_eq!(error["detail"]["issue"], "o/r#1");
     assert_eq!(error["detail"]["budget"], "unknown-budget");
+}
+
+#[test]
+fn an_unsafe_prefix_is_flagged_even_when_the_batch_net_fits() {
+    let mut bundle: Value = serde_json::from_str(BUNDLE).expect("original bundle");
+    let text = &mut bundle["observations"]["issues"]["o/r#3"]["value"]["body"]["value"]["text"];
+    *text = Value::String(
+        text.as_str()
+            .unwrap()
+            .replace("\"package-bytes\": 8", "\"package-bytes\": 0"),
+    );
+    let out = Inputs::new(&bundle.to_string()).run(&["--order", "o/r#2,o/r#1,o/r#3,o/r#4"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let result = event(&out.stdout, "budget_plan");
+    assert_eq!(result["requested_order"]["fits"], true);
+    assert_eq!(
+        result["requested_order"]["steps"][3]["headroom"]["package-bytes"],
+        9
+    );
+    assert_eq!(result["batch"]["fits"], false);
+    assert_eq!(result["batch"]["violations"][0]["maximum_used"], "103");
+}
+
+#[test]
+fn untrusted_and_quoted_budget_declarations_are_ignored() {
+    let mut bundle: Value = serde_json::from_str(BUNDLE).expect("original bundle");
+    bundle["observations"]["issues"]["o/r#5"]["value"]["body"] = json!({
+        "value": {
+            "editors": [{"login": "stranger", "type": "User"}],
+            "text": "```taskalisk-budget\n{ \"schema\": \"taskalisk-budget/1\", \"deltas\": { \"untrusted\": 999 } }\n```\n"
+        }
+    });
+    let text = &mut bundle["observations"]["issues"]["o/r#1"]["value"]["body"]["value"]["text"];
+    *text = json!(format!(
+        "{}
+> ```taskalisk-budget
+> {{ \"schema\": \"taskalisk-budget/1\", \"deltas\": {{ \"quoted\": 999 }} }}
+> ```
+",
+        text.as_str().unwrap()
+    ));
+    let out = Inputs::new(&bundle.to_string()).run(&[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let result = event(&out.stdout, "budget_plan");
+    assert_eq!(result["ignored_untrusted"], json!(["o/r#5"]));
+    assert_eq!(
+        result["recommended"]["steps"][3]["headroom"]["package-bytes"],
+        1
+    );
+}
+
+#[test]
+fn repeated_json_members_and_impossible_dates_are_errors() {
+    for malformed in [
+        CATALOG.replace("\"capacity\": 100", "\"capacity\": 100, \"capacity\": 1000"),
+        CATALOG.replace("2026-12-02", "2026-02-29"),
+    ] {
+        let out = Inputs::with_catalog(BUNDLE, &malformed).run(&[]);
+        assert_eq!(out.status.code(), Some(2));
+        assert_eq!(
+            event(&out.stderr, "error")["code"],
+            "budget.catalog_invalid"
+        );
+    }
+}
+
+#[test]
+fn the_receipt_identifies_each_file_by_its_own_digest() {
+    let inputs = Inputs::new(BUNDLE);
+    let out = inputs.run(&[]);
+    assert!(out.status.success());
+    let result = event(&out.stdout, "budget_plan");
+    let receipt = event(&receipt(&out), "receipt.inputs");
+    let descriptors = receipt["inputs"].as_array().expect("input descriptors");
+    assert_eq!(descriptors.len(), 2);
+    assert_eq!(descriptors[0]["sha256"], result["bundle_sha256"]);
+    assert_eq!(descriptors[1]["sha256"], result["catalog_sha256"]);
+    assert_ne!(descriptors[0]["sha256"], descriptors[1]["sha256"]);
+}
+
+#[test]
+fn the_output_and_receipt_use_the_published_schemas() {
+    let inputs = Inputs::new(BUNDLE);
+    let out = inputs.run(&["--order", "o/r#1,o/r#2,o/r#4,o/r#3"]);
+    assert!(out.status.success());
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+    let mut process = Command::new("python3")
+        .current_dir(tests)
+        .arg("validate_lines.py")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("schema validator");
+    let mut stdin = process.stdin.take().expect("validator input");
+    stdin.write_all(&out.stdout).expect("stdout");
+    stdin.write_all(&receipt(&out)).expect("receipt");
+    drop(stdin);
+    let validated = process.wait_with_output().expect("validator exits");
+    assert!(
+        validated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&validated.stdout)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn retention_protects_both_budget_input_paths() {
+    let inputs = Inputs::new(BUNDLE);
+    let receipts = inputs.0.join(".parley/receipts");
+    fs::create_dir_all(&receipts).expect("receipt directory");
+    for number in 0..53 {
+        let prefix = format!("older-{number:02}");
+        let body = "{\"event\":\"receipt.head\",\"tool\":\"taskalisk\"}\n{\"event\":\"end\"}\n";
+        fs::write(receipts.join(format!("{prefix}.jsonl")), body).expect("completed receipt");
+    }
+    for (number, file) in [(0, "bundle.json"), (1, "catalog.json")] {
+        let folder = receipts.join(format!("older-{number:02}"));
+        fs::create_dir(&folder).expect("sidecar folder");
+        fs::rename(inputs.0.join(file), folder.join(file)).expect("relocate test input");
+        std::os::unix::fs::symlink(folder.join(file), inputs.0.join(file))
+            .expect("input path alias");
+    }
+    let out = inputs.run(&[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(inputs.0.join("bundle.json").exists());
+    assert!(inputs.0.join("catalog.json").exists());
+    assert!(
+        fs::read_dir(receipts)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .path()
+                    .extension()
+                    .is_some_and(|extension| extension == "jsonl")
+            })
+            .count()
+            <= 50
+    );
 }

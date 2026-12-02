@@ -182,12 +182,11 @@ pub fn main(
         human: human_asked.then_some(human::render as parley::Human),
         retention: 50,
     };
-    let mut run = match Run::start_with_input(
-        start,
-        stdout,
-        stderr,
-        files.as_ref().map(|(bundle, _)| bundle.as_path()),
-    ) {
+    let inputs = files
+        .as_ref()
+        .map(|(bundle, catalog)| [bundle.as_path(), catalog.as_path()]);
+    let input_paths = inputs.as_ref().map_or(&[][..], |paths| paths.as_slice());
+    let mut run = match Run::start_with_inputs(start, stdout, stderr, input_paths) {
         Ok(run) => run,
         Err(failure) => {
             return parley::startup_failed(TOOL, VERSION, &failure, human_asked, secrets, stderr);
@@ -195,7 +194,7 @@ pub fn main(
     };
     match (request, files) {
         (Some(request), Some((bundle, catalog))) => {
-            evaluate(&mut run, &bundle, &catalog, request.order.as_deref())
+            evaluate(&mut run, &bundle, &catalog, request.order.as_deref());
         }
         _ => describe(&mut run, true),
     }
@@ -208,10 +207,14 @@ fn evaluate(
     catalog_path: &Path,
     requested: Option<&[IssueRef]>,
 ) {
-    let Some(bundle_text) = replay::read(run, "--from-bundle", "bundle", bundle_path) else {
+    let Some(bundle_text) =
+        replay::read_input(run, "--from-bundle", "bundle", bundle_path, Some(0))
+    else {
         return;
     };
-    let Some(catalog_text) = replay::read(run, "--catalog", "budget.catalog", catalog_path) else {
+    let Some(catalog_text) =
+        replay::read_input(run, "--catalog", "budget.catalog", catalog_path, Some(1))
+    else {
         return;
     };
     let Some((bundle, outcome)) = replay::planned(run, "--from-bundle", &bundle_text) else {
