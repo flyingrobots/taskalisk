@@ -1607,3 +1607,36 @@ fn explain_records_a_transferred_lookup_without_assigning_its_state_to_the_old_i
     assert_eq!(observed, &json!({"id": subject, "lookup": "transferred"}));
     assert_valid(&receipt);
 }
+
+#[test]
+fn create_previews_the_exact_task_before_making_any_github_request() {
+    let fixture = Fixture::new(RICH_STATE);
+    let draft = fixture.dir.join("task.md");
+    let body = "```yaml\n.dag: issue-dag/2\n.kind: task\n.type: feature\n.blocked_by: []\n```\n\n## Outcome\n\nA new task.\n";
+    fs::write(&draft, body).expect("draft");
+    let run = fixture.run_in(
+        "preview",
+        &[
+            "create",
+            "--repo",
+            "flyingrobots/geordi",
+            "--title",
+            "Add one task",
+            "--body-file",
+            draft.to_str().expect("draft path"),
+        ],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let stdout = run.stdout();
+    let preview = of(&stdout, "taskalisk.create")[0];
+    assert_eq!(preview["status"], "approval_required");
+    assert_eq!(preview["repository"], "flyingrobots/geordi");
+    assert_eq!(preview["title"], "Add one task");
+    assert_eq!(preview["body"], body);
+    assert_eq!(preview["approval"].as_str().expect("approval").len(), 64);
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
+        ""
+    );
+    assert_valid(&stdout);
+}
