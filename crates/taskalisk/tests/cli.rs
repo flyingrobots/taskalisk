@@ -593,6 +593,38 @@ fn qualified_review_links_select_versioned_node_schemas() {
 }
 
 #[test]
+fn a_version_four_hold_with_backticks_cannot_reach_the_roadmap() {
+    let state = changed_state(RICH_STATE, |state| {
+        let body = &mut state["issues"]["flyingrobots/geordi#1"]["body"];
+        let lines = body
+            .as_str()
+            .expect("fixture body")
+            .lines()
+            .filter(|line| !line.starts_with(".holds:"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        *body = json!(lines.replace(
+            ".dag: issue-dag/2",
+            &format!(".dag: issue-dag/4\n.holds: [\"{}\"]", "`".repeat(80)),
+        ));
+    });
+    let fixture = Fixture::new(&state);
+    let run = fixture.plan(&["--profile", "issue-dag-planning/4", "--emit-roadmap"]);
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    let lines = run.stdout();
+    assert!(of(&lines, "taskalisk.finding").iter().any(|line| {
+        line["code"] == "frontmatter.violation"
+            && line["subject"] == "flyingrobots/geordi#1"
+            && line["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("backtick")
+    }));
+    assert!(of(&lines, "taskalisk.rendering").is_empty());
+    assert_valid(&lines);
+}
+
+#[test]
 fn a_live_plan_keeps_a_home_opaque_issue_out_of_remote_review() {
     let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
         let issue = state["issues"]["flyingrobots/geordi#1"]["body"]
