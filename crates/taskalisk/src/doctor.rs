@@ -312,6 +312,14 @@ fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
             return 2;
         }
     };
+    if let Outcome::Rejected(rejection) = &outcome {
+        cli::reject_with_scope_remedy(
+            run,
+            rejection,
+            "choose roots owned by the selected repository owner, or run doctor separately with --repo OWNER/NAME for the other repository",
+        );
+        return 2;
+    }
     if let Outcome::Incomplete { unavailable, cause } = &outcome {
         if let Some(cause) = cause {
             cli::not_found(run, unavailable, cause, "gh");

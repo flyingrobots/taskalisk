@@ -1240,11 +1240,19 @@ pub(crate) fn record(run: &mut Run<'_>, parameters: &Parameters, outcome: &Outco
 }
 
 pub(crate) fn reject(run: &mut Run<'_>, rejection: &Rejection) {
+    reject_with_scope_remedy(
+        run,
+        rejection,
+        "add --trust-owner or --trust-repo for that repository, or choose a root inside the scope",
+    );
+}
+
+pub(crate) fn reject_with_scope_remedy(run: &mut Run<'_>, rejection: &Rejection, remedy: &str) {
     let (code, problem, remedy) = match rejection {
         Rejection::RootOutsideScope(root) => (
             "root.out_of_scope",
             format!("--root {root} is outside the trusted repositories"),
-            "add --trust-owner or --trust-repo for that repository, or choose a root inside the scope",
+            remedy,
         ),
         Rejection::RootNotAReference(text) => (
             "root.invalid_reference",
