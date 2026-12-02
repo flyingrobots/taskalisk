@@ -554,6 +554,15 @@ fn doctor_reports_a_version_four_resource_key_violation() {
         ],
         &[],
     );
+    let receipt = doctor_live.receipt();
+    let input = receipt
+        .iter()
+        .find(|row| row["event"] == "receipt.inputs")
+        .expect("doctor observation input");
+    assert_eq!(
+        input["inputs"][0]["sha256"],
+        live.capture()["bundle"]["sha256"]
+    );
     for doctor in [doctor_live, doctor_replay] {
         assert_eq!(doctor.status(), 1, "{}", doctor.explain());
         let lines = doctor.stdout();

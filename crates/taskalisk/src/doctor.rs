@@ -367,7 +367,8 @@ fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
     let mut parameters = cli::parameters(&cli::Arguments::default(), home.clone());
     parameters.roots.clone_from(&arguments.roots);
     let forge = GhForge::new(home).current_dir(cwd);
-    let outcome = plan_with_profile(&parameters, &forge, arguments.profile.unwrap_or_default());
+    let profile = arguments.profile.unwrap_or_default();
+    let outcome = plan_with_profile(&parameters, &forge, profile);
     let failures = forge.failures();
     if !failures.is_empty() {
         if let Ok(Outcome::Incomplete {
@@ -421,7 +422,17 @@ fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
         parameters,
         observations: forge.observations(),
     };
-    run.input_at(0, &issue_dag_bundle::dump(&bundle));
+    let Ok(input) = issue_dag_bundle::envelope_for_profile(&bundle, profile) else {
+        run.error(
+            "bundle.invalid",
+            "the live planning profile has no observation envelope",
+            Some("report this defect with the receipt"),
+            Some(false),
+            None,
+        );
+        return 2;
+    };
+    run.input_at(0, &input.to_string());
     let audit = if arguments.mode == DiagnosticMode::Relationships {
         let discovered = match &outcome {
             Outcome::Planned { graph, .. } => graph.discovered(),
