@@ -94,7 +94,9 @@ The preview gives `.status: blocked` precedence over linked PR status. The hold 
 Use `--after taskalisk/completed-prerequisites-preview/1` to evaluate
 the completed-closure rule against a retained bundle. A closed prerequisite
 satisfies its edges only when its recorded close reason is `completed`.
-Canceled work and missing or unrecognized reasons leave the edge unsatisfied.
+Canceled work, a null close reason, and unrecognized reasons leave the edge
+unsatisfied. A task waiting for such an edge has no forecast wave, and its
+dependents stay out of the forecast until it can run.
 
 A comparison that names this preview on either side emits schema 1.1.0.
 Its `closed_prerequisite_changes` lists edges that become newly unsatisfied
