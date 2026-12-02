@@ -496,9 +496,10 @@ fn no_untrusted_title_reaches_a_view() {
     let bundle = load(&bundle_text(CASE)).expect("bundle");
     let mut display = Display::default();
     for id in bundle.observations.issues.keys() {
-        display
-            .titles
-            .insert(id.clone(), format!("HOSTILE {id} title"));
+        display.titles.insert(
+            id.clone(),
+            format!("HOSTILE {} issue {} title", id.repo(), id.number()),
+        );
     }
     assert!(
         display.titles.keys().any(|id| id.to_string() == UNTRUSTED),
@@ -507,7 +508,7 @@ fn no_untrusted_title_reaches_a_view() {
     for which in [View::Roadmap, View::Mermaid, View::StatusMermaid] {
         let text = rendered(CASE, Some(&display), which).expect("a view");
         assert!(
-            !text.contains(&format!("HOSTILE {UNTRUSTED} title")),
+            !text.contains("HOSTILE geordi issue 1 title"),
             "{which:?}: an untrusted title was rendered:\n{text}"
         );
         assert!(
@@ -516,7 +517,7 @@ fn no_untrusted_title_reaches_a_view() {
         );
         // Trusted titles are rendered, so the check above is not vacuous.
         assert!(
-            text.contains("HOSTILE flyingrobots/echo#5 title"),
+            text.contains("HOSTILE echo issue 5 title"),
             "{which:?}: no trusted title:\n{text}"
         );
         // Nothing of a body either: the fixture's holds hostile text.

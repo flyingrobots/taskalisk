@@ -19,7 +19,7 @@ schema version under `Unreleased` is a draft and may change in place.
   and checksums. Install the Rust CLI from the same source revision.
 
 
-- **Mermaid issue nodes** (flyingrobots/taskalisk#141) show full escaped titles, distinct draft, active, and parked styles, and canonical GitHub issue links. The legend lists every class.
+- **Mermaid issue nodes** (flyingrobots/taskalisk#141) show longer titles clipped at word boundaries, distinct draft, active, and parked styles, and canonical GitHub issue links. The legend lists every class.
 
 - **The ROADMAP block and a status-coloured Mermaid diagram in the Rust binary**
   (flyingrobots/taskalisk#68). `crates/taskalisk/src/views.rs` renders, without I/O, the
