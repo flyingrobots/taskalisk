@@ -62,6 +62,8 @@ impl AgentSettings {
 pub struct OperatorSettings {
     /// The configured agents in preference order.
     pub agents: Vec<AgentSettings>,
+    /// Explicitly trusted identities for planning, supplied by the operator.
+    pub trust: Vec<String>,
     /// Maximum simultaneous invocations made by this runner.
     pub max_concurrent_agents: NonZeroUsize,
     /// Whether repository-supplied settings were found and ignored.
@@ -81,6 +83,8 @@ pub enum SettingsError {
 #[serde(deny_unknown_fields)]
 struct SettingsFile {
     agent: Vec<AgentEntry>,
+    #[serde(default)]
+    trust: Vec<String>,
     max_concurrent_agents: Option<NonZeroUsize>,
 }
 
@@ -219,7 +223,14 @@ pub fn load_operator_settings(
         return Err(SettingsError::Invalid);
     }
     let settings: SettingsFile = toml::from_str(&text).map_err(|_| SettingsError::Invalid)?;
-    if settings.agent.is_empty() {
+    if settings.agent.is_empty()
+        || settings.trust.iter().any(|identity| {
+            identity.is_empty()
+                || identity
+                    .chars()
+                    .any(|ch| ch.is_whitespace() || ch.is_control())
+        })
+    {
         return Err(SettingsError::Invalid);
     }
     let agents: Vec<_> = settings
@@ -235,6 +246,7 @@ pub fn load_operator_settings(
         fs::symlink_metadata(worktree.join(".taskalisk").join(FILE)).is_ok();
     Ok(OperatorSettings {
         agents,
+        trust: settings.trust,
         max_concurrent_agents: settings.max_concurrent_agents.unwrap_or(NonZeroUsize::MIN),
         ignored_repository_settings,
     })

@@ -217,7 +217,7 @@ impl GhForge {
         repository_of(&self.runner.program, &self.runner.env, dir)
     }
 
-    /// Observe the current home main commit only if every listed check succeeded.
+    /// Observe the current home main commit if its checks and combined status are green.
     ///
     /// # Errors
     /// Refuses failed or malformed GitHub reads, including incomplete check pages.

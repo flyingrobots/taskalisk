@@ -65,6 +65,7 @@ fn repository_settings_cannot_replace_an_operator_agent_command() {
                 argv: vec!["operator-agent".into(), "{prompt_file}".into()],
                 timeout: Duration::from_mins(90),
             }],
+            trust: Vec::new(),
             max_concurrent_agents: NonZeroUsize::MIN,
             ignored_repository_settings: true,
         }),

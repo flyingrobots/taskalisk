@@ -162,7 +162,38 @@ pub fn green_main(runner: &Runner, repo: &Repo) -> Result<Option<String>, GhErro
     if u64::try_from(seen.len()).ok() != total {
         return Err(GhError::invalid(&source, "incomplete check-run inventory"));
     }
-    Ok((green && !seen.is_empty() && main_head(runner, repo)? == head).then_some(head))
+    Ok((green
+        && !seen.is_empty()
+        && green_commit_status(runner, repo, &head)?
+        && main_head(runner, repo)? == head)
+        .then_some(head))
+}
+
+fn green_commit_status(runner: &Runner, repo: &Repo, head: &str) -> Result<bool, GhError> {
+    let path = format!("repos/{repo}/commits/{head}/status");
+    let source = format!("gh api {path}");
+    let bytes = runner.run_strict(&source, &args(&["api", &path]))?;
+    let value = json(&source, &bytes)?;
+    let count = value["total_count"].as_u64();
+    let statuses = value["statuses"].as_array();
+    if value["sha"] != head || count.is_none() || statuses.is_none() {
+        return Err(GhError::invalid(
+            &source,
+            "unreadable combined commit status",
+        ));
+    }
+    match (
+        count,
+        statuses.is_some_and(Vec::is_empty),
+        value["state"].as_str(),
+    ) {
+        (Some(0), true, Some("pending")) | (Some(1..), false, Some("success")) => Ok(true),
+        (Some(1..), false, Some("pending" | "failure" | "error")) => Ok(false),
+        _ => Err(GhError::invalid(
+            &source,
+            "inconsistent combined commit status",
+        )),
+    }
 }
 
 fn main_head(runner: &Runner, repo: &Repo) -> Result<String, GhError> {

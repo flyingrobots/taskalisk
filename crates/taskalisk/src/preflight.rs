@@ -233,7 +233,8 @@ fn preflight(run: &mut Run<'_>, cwd: &Path, options: &Options) -> Result<Value, 
     let home = repository_of("gh", &[], repo_dir).map_err(|_| PLAN)?;
     let branches = cli::branch_names(repo_dir).map_err(|_| PLAN)?;
     let mut arguments = cli::Arguments::default();
-    arguments.trust.clone_from(&options.trust);
+    arguments.trust.clone_from(&settings.trust);
+    arguments.trust.extend(options.trust.iter().cloned());
     let parameters = cli::parameters(&arguments, home.clone());
     let forge = GhForge::new(home.clone()).current_dir(repo_dir);
     let profile = PlanningProfile::CrossRepositoryPullRequests;
@@ -279,7 +280,7 @@ fn preflight(run: &mut Run<'_>, cwd: &Path, options: &Options) -> Result<Value, 
     }
     run.step(
         "check main and task leases",
-        "observe check runs for the current main commit and read the lease inventory",
+        "observe check runs and combined status for the current main commit and read the lease inventory",
         None,
     );
     run.step(
