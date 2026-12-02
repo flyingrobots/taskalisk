@@ -11,5 +11,8 @@ publish = false
 issue-dag-core = { path = "../issue-dag-core" }
 serde_json = "1"
 
+[dev-dependencies]
+issue-dag-bundle = { path = "../issue-dag-bundle" }
+
 [lints]
 workspace = true

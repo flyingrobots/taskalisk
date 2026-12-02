@@ -39,11 +39,16 @@
 use core::fmt;
 use std::collections::BTreeMap;
 
-use issue_dag_core::{Missing, Observations, Observed, Outcome, Parameters, RecordedForge, plan};
+use issue_dag_core::{
+    Missing, Observations, Observed, Outcome, Parameters, PlanningProfile, RecordedForge,
+    plan_with_profile,
+};
 use serde_json::{Value, json};
 
-use crate::result::outcome_json;
-use crate::{BundleError, FORMAT, PROFILE, Read, exact, fail, list, load, slot, strict, text};
+use crate::result::outcome_for_ranking;
+use crate::{
+    BundleError, FORMAT, PROFILE, Read, exact, fail, list, load_for_ranking, slot, strict, text,
+};
 
 /// The record version this crate writes and reads.
 pub const RECORD_VERSION: &str = "taskalisk-evaluation/1";
@@ -123,7 +128,18 @@ impl EvaluationRecord {
             v.as_object()
                 .map_or_else(|| fail(at, "not an object"), |_| Ok(()))
         })?;
-        let result = exact(&r["result"], "result", &["outcome"], &RESULT_MEMBERS)?;
+        let mut members = RESULT_MEMBERS.to_vec();
+        if r["profile"] == PlanningProfile::WeightedCriticalPath.id() {
+            members.extend([
+                "weighted_critical_path",
+                "weighted_critical_path_hours",
+                "default_size_hours",
+            ]);
+        }
+        if r["profile"] == PlanningProfile::CrossRepositoryPullRequests.id() {
+            members.extend(["repository_untrusted_pull_requests"]);
+        }
+        let result = exact(&r["result"], "result", &["outcome"], &members)?;
         text(&result["outcome"], "result.outcome")?;
         Ok(Self { value })
     }
@@ -253,16 +269,18 @@ pub fn evaluate(
     evaluator: &Evaluator,
 ) -> Result<EvaluationRecord, EvaluationError> {
     let retained = strict::parse(bundle_text, "bundle").map_err(EvaluationError::Bundle)?;
-    let bundle = load(bundle_text).map_err(EvaluationError::Bundle)?;
-    let outcome = plan(
+    let (bundle, profile) = load_for_ranking(bundle_text).map_err(EvaluationError::Bundle)?;
+    let outcome = plan_with_profile(
         &bundle.parameters,
         &RecordedForge::new(&bundle.observations),
+        profile,
     )
     .map_err(EvaluationError::Missing)?;
     Ok(write(
         &bundle.parameters,
         &outcome,
         evaluator,
+        profile,
         Observed::Value((retained, not_observed(&bundle.observations))),
     ))
 }
@@ -281,10 +299,40 @@ pub fn unretained(
     evaluator: &Evaluator,
     why: &str,
 ) -> EvaluationRecord {
+    unretained_for_ranking(parameters, outcome, evaluator, false, why)
+}
+
+/// Records a run without saved observations using its selected ranking profile.
+#[must_use]
+pub fn unretained_for_ranking(
+    parameters: &Parameters,
+    outcome: &Outcome,
+    evaluator: &Evaluator,
+    weighted: bool,
+    why: &str,
+) -> EvaluationRecord {
+    let profile = if weighted {
+        PlanningProfile::WeightedCriticalPath
+    } else {
+        PlanningProfile::V2
+    };
+    unretained_for_profile(parameters, outcome, evaluator, profile, why)
+}
+
+/// Records a run without saved observations using its selected planning profile.
+#[must_use]
+pub fn unretained_for_profile(
+    parameters: &Parameters,
+    outcome: &Outcome,
+    evaluator: &Evaluator,
+    profile: PlanningProfile,
+    why: &str,
+) -> EvaluationRecord {
     write(
         parameters,
         outcome,
         evaluator,
+        profile,
         Observed::Unavailable(why.to_owned()),
     )
 }
@@ -293,6 +341,7 @@ fn write(
     parameters: &Parameters,
     outcome: &Outcome,
     evaluator: &Evaluator,
+    profile: PlanningProfile,
     retained: Observed<(Value, Value)>,
 ) -> EvaluationRecord {
     let (observations, not_observed) = match retained {
@@ -302,12 +351,12 @@ fn write(
     let value = json!({
         "record": RECORD_VERSION,
         "formats": [FORMAT],
-        "profile": PROFILE,
+        "profile": profile.id(),
         "evaluator": {"name": evaluator.name, "version": evaluator.version},
         "discovery": discovery(parameters),
         "not_observed": not_observed,
         "observations": observations,
-        "result": Value::Object(outcome_json(outcome, &parameters.capacities)),
+        "result": Value::Object(outcome_for_ranking(outcome, &parameters.capacities, profile)),
     });
     EvaluationRecord { value }
 }
@@ -356,6 +405,22 @@ fn not_observed(o: &Observations) -> Value {
             }
         }
         None => {}
+    }
+    for (repo, inventory) in &o.repository_open_pull_requests {
+        let path = format!(
+            "observations.repository_open_pull_requests[{:?}]",
+            repo.to_string()
+        );
+        match inventory {
+            Observed::Unavailable(why) => note(path, why),
+            Observed::Value(prs) => {
+                for (i, pr) in prs.iter().enumerate() {
+                    if let Observed::Unavailable(why) = &pr.draft {
+                        note(format!("{path}[{i}].draft"), why);
+                    }
+                }
+            }
+        }
     }
     for (r, issue) in &o.issues {
         if let Observed::Unavailable(why) = issue {
@@ -433,14 +498,22 @@ pub fn replay(record_text: &str, evaluator: &Evaluator) -> Read<Replay> {
     {
         return fail("profile", "is not the profile of the retained bundle");
     }
-    if *record.member("formats") != json!([FORMAT]) || record.member("profile") != PROFILE {
+    if *record.member("formats") != json!([FORMAT])
+        || ![
+            PROFILE,
+            PlanningProfile::WeightedCriticalPath.id(),
+            PlanningProfile::CrossRepositoryPullRequests.id(),
+        ]
+        .iter()
+        .any(|id| record.member("profile") == *id)
+    {
         return Ok(Replay::Unavailable(format!(
-            "this evaluator plans {FORMAT} under {PROFILE}; the record names {} under {}",
+            "this evaluator cannot plan the recorded format {} under profile {}",
             record.member("formats"),
             record.member("profile"),
         )));
     }
-    let bundle = match load(&retained.to_string()) {
+    let (bundle, profile) = match load_for_ranking(&retained.to_string()) {
         Ok(bundle) => bundle,
         Err(e) => {
             return Ok(Replay::Unavailable(format!(
@@ -460,9 +533,10 @@ pub fn replay(record_text: &str, evaluator: &Evaluator) -> Read<Replay> {
             "is not the unavailable slots of the retained bundle",
         );
     }
-    let outcome = match plan(
+    let outcome = match plan_with_profile(
         &bundle.parameters,
         &RecordedForge::new(&bundle.observations),
+        profile,
     ) {
         Ok(outcome) => outcome,
         Err(missing) => {
@@ -471,8 +545,12 @@ pub fn replay(record_text: &str, evaluator: &Evaluator) -> Read<Replay> {
             )));
         }
     };
-    let recomputed =
-        Value::Object(outcome_json(&outcome, &bundle.parameters.capacities)).to_string();
+    let recomputed = Value::Object(outcome_for_ranking(
+        &outcome,
+        &bundle.parameters.capacities,
+        profile,
+    ))
+    .to_string();
     let recorded = record.result().to_string();
     let evaluators = Evaluators {
         recorded: record.evaluator(),

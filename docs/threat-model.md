@@ -129,14 +129,11 @@ An issue is **trusted** only when all of the following hold:
 - Owner, repository and login names compare case-insensitively, as GitHub
   treats them.
 
-Order and cost: the author is checked first, from the REST issue object that
-discovery already holds. An author whose association is not `OWNER`,
+Discovery checks the author first. It uses the cached home listing or metadata from a bounded GraphQL discovery wave. A missing or redirected result is verified through the REST issue lookup. A GraphQL field error tied to one metadata alias leaves that slot unavailable while valid siblings can still proceed through author and editor checks. An author whose association is not `OWNER`,
 `MEMBER` or `COLLABORATOR` has no collaborator standing by GitHub's own
 account, so a stranger's issue costs no further query (see C15); a `MEMBER`
 or `COLLABORATOR` author costs one cached permission lookup per login.
-Bot logins are compared in one normalised spelling (`x[bot]`, `app/x`, GraphQL `x` typed Bot), distinct from any human `x`. Only an issue whose author passes is looked up in GitHub's edit history
-(GraphQL `userContentEdits`), and that query also returns the body, so the
-editors checked are the editors of the body that is parsed.
+Bot logins are compared in one normalised spelling (`x[bot]`, `app/x`, GraphQL `x` typed Bot), distinct from any human `x`. Only issues whose authors pass enter the edit-history batch (GraphQL `userContentEdits`). Each alias returns the issue body and the edit history. Follow-up pages include only unfinished histories. A failed page leaves affected observations unavailable and preserves complete sibling observations.
 
 Any trust lookup that cannot run (the edit-history query, the permission
 endpoint, a CODEOWNERS fetch that is not a 404) exits `2` and no graph is
@@ -228,8 +225,7 @@ unbalance a code span: a resource key stays in its own
 `crates/taskalisk/tests/views.rs`). The renderer also turns `{` and `}` into parentheses and drops every control and
 bidirectional character in a label, so no title can open a Mermaid
 directive (`%%{init: ...}%%`), which Mermaid reads anywhere in the text; a
-label always starts with its issue id, so it is never a Markdown string, and
-keeps at most 48 characters of title. Tests: `hostile_titles_stay_inside_their_labels`
+label always starts with its issue id, so it is never a Markdown string. The plain ROADMAP diagram keeps the 48-character limit. The status-coloured diagram clips long titles at whole words and encodes literal entity introducers and colons so Mermaid treats them as text. It generates links from validated issue references and a fixed GitHub host. Tests: `hostile_titles_stay_inside_their_labels`
 in `crates/taskalisk/tests/views.rs`, over a fixture whose titles hold HTML,
 Mermaid syntax, Markdown, line breaks, NUL, bidirectional controls and a
 title far past the limit. Untrusted titles are never rendered (C3); for the
@@ -488,9 +484,7 @@ the file. It never widens the scope (C2).
   Allowlist that repository's editors with `--trust`, which skips the lookup.
 - **Titles** are outside the edit-history gate (C1). A `RenamedTitleEvent`
   actor check is a follow-up.
-- **One GraphQL query per trusted issue** for edit history (none for a
-  stranger's). flyingrobots/taskalisk#7 batches reads once a real graph is
-  measured slow; the batched query must keep the same fail-closed behavior.
+- **Issue discovery batches** fetch metadata and admitted edit histories in separate requests of up to 20 issues per discovery wave. Missing or malformed evidence withholds the graph.
 - **Executor writes.** When the executor lands, SKILL.md doctrine 8 must say
   so: the compiler's only GitHub write stays the `.blocked_by` edit; the
   executor adds pushes to its own task branches (and, in Stage 2, its approval

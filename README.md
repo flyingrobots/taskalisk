@@ -31,8 +31,7 @@ put the binary on PATH for the skill.
   and can render a roadmap or a Mermaid diagram.
 - `plan --capture-bundle` saves the observations and evaluation record.
   `plan --offline --from-bundle FILE` or `--from-record FILE` replays the plan.
-- `doctor --bundle FILE` groups findings by issue offline. With `--strict`,
-  warnings fail the check.
+- `doctor` groups live GitHub findings by issue. Use `doctor --bundle FILE` to check saved observations offline. With `--strict`, warnings fail the check.
 - `edit` validates and applies one prerequisite edit, then replans.
 
 Output defaults to versioned [Parley](https://github.com/flyingrobots/parley)
@@ -114,6 +113,14 @@ compatibility fixtures. CLI integration tests use `git` 2.36 or later
 and `python3` for the fake `gh` and the independent Parley validator. The
 skill's ranked-frontier integration test also uses `jq`.
 The Python suite checks repository tooling, schemas and fixture provenance.
+
+The Mermaid CI job parses every committed `.mmd` in
+`tests/fixtures/render/views/` with a pinned Mermaid CLI and browser. To
+run the same check locally, install the versions in the
+[test workflow](.github/workflows/test.yml) and run
+`python3 scripts/check_mermaid.py --mmdc /path/to/mmdc`. The script prints
+the number of passing diagrams and names any failures.
+See [the toolchain decision](docs/decisions/0014-parse-golden-mermaid-diagrams-in-ci.md).
 
 Run the opt-in, read-only live check with an authenticated `gh`:
 

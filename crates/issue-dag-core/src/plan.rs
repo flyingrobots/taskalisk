@@ -4,7 +4,7 @@
 //! (F1 to F5). Ranking and batch selection (K and B rules) are in `rank` and
 //! `batch`.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::admission::{
     Admission, Distrusted, Gaps, NotAdmitted, PullNotAdmitted, Undecided, lookup,
@@ -14,7 +14,8 @@ use crate::finding::{Finding, Rule, Severity};
 use crate::forge::Forge;
 use crate::label::Label;
 use crate::observation::{
-    Cause, Issue, IssueState, Missing, Observed, Parameters, Repo, TRUST_POLICY,
+    Cause, Issue, IssueState, Lookup, Missing, Observed, Parameters, PullRequest, Repo,
+    TRUST_POLICY,
 };
 use crate::record::{Kind, MeterClaim, Status, TaskType};
 use crate::reference::{IssueRef, MAX_NUMBER};
@@ -114,8 +115,10 @@ pub struct UntrustedPullRequest {
 }
 
 /// An admitted open pull request that closes a node (rules S1, S2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkedPullRequest {
+    /// Repository whose open inventory observed the pull request.
+    pub repository: Repo,
     /// Its number.
     pub number: u64,
     /// Whether it is a draft.
@@ -151,6 +154,8 @@ pub struct Graph {
     pub edges: BTreeSet<Edge>,
     /// The satisfied edges: each completed prerequisite of an open task.
     pub satisfied: BTreeSet<Edge>,
+    /// Edges held by closed prerequisites without completed closure in the preview.
+    pub closed_unsatisfied: BTreeSet<Edge>,
     /// The satisfied edges whose prerequisite was closed as `not_planned`.
     pub not_planned: BTreeSet<Edge>,
     /// The edges the reduction removes (rule G5).
@@ -282,7 +287,7 @@ pub enum Outcome {
     },
 }
 
-/// Planning rules available to the evaluator. Live planning uses [`Self::V2`].
+/// Planning rules available to the evaluator. The published profile is the core default.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PlanningProfile {
     /// The published issue-dag planning profile.
@@ -290,6 +295,14 @@ pub enum PlanningProfile {
     V2,
     /// The published rules with explicit blocked status taking precedence over PR status.
     UnconditionalHoldPreview,
+    /// The published rules with only completed closure satisfying a closed prerequisite.
+    CompletedPrerequisitesPreview,
+    /// The published graph rules with repository-scoped exclusive holds.
+    RepositoryHoldsPreview,
+    /// The published graph rules, with estimated hours as the ranking depth.
+    WeightedCriticalPath,
+    /// Uses the published graph rules with PR inventory across the discovered task repositories.
+    CrossRepositoryPullRequests,
 }
 
 impl PlanningProfile {
@@ -299,15 +312,26 @@ impl PlanningProfile {
         match self {
             Self::V2 => "issue-dag-planning/2",
             Self::UnconditionalHoldPreview => "taskalisk/unconditional-hold-preview/1",
+            Self::CompletedPrerequisitesPreview => "taskalisk/completed-prerequisites-preview/1",
+            Self::RepositoryHoldsPreview => "taskalisk/repository-holds-preview/1",
+            Self::WeightedCriticalPath => "taskalisk/weighted-critical-path/1",
+            Self::CrossRepositoryPullRequests => "taskalisk/cross-repository-pull-requests/1",
         }
     }
 
     /// Resolves a supported exact identity.
     #[must_use]
     pub fn named(id: &str) -> Option<Self> {
-        [Self::V2, Self::UnconditionalHoldPreview]
-            .into_iter()
-            .find(|profile| profile.id() == id)
+        [
+            Self::V2,
+            Self::UnconditionalHoldPreview,
+            Self::CompletedPrerequisitesPreview,
+            Self::RepositoryHoldsPreview,
+            Self::WeightedCriticalPath,
+            Self::CrossRepositoryPullRequests,
+        ]
+        .into_iter()
+        .find(|profile| profile.id() == id)
     }
 }
 
@@ -472,6 +496,11 @@ enum Visit {
     Document(Box<Document>),
 }
 
+enum IssueHeader {
+    Visited(Visit),
+    Trusted(Box<Issue>),
+}
+
 /// An admitted issue that holds a document.
 struct Document {
     issue: Issue,
@@ -481,7 +510,7 @@ struct Document {
 
 /// For each issue, the number and draft slot of each admitted pull request
 /// that closes it (S1). A slot is read only where S2 needs it (I5).
-type Linked = BTreeMap<IssueRef, Vec<(u64, Observed<bool>)>>;
+type Linked = BTreeMap<IssueRef, Vec<(Repo, u64, Observed<bool>)>>;
 
 /// The closure of a run (D2): every reference visited, and the documents
 /// that name each one.
@@ -497,6 +526,21 @@ struct Closure {
 }
 
 impl Closure {
+    fn open_task_repositories(&self) -> BTreeSet<Repo> {
+        self.visits
+            .iter()
+            .filter_map(|(reference, visit)| match visit {
+                Visit::Document(document)
+                    if document.issue.state == IssueState::Open
+                        && document.reading.kind == Some(Kind::Task) =>
+                {
+                    Some(Repo::of(reference))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// A seed that no document read in the run names (D6, D7).
     fn unnamed_seed(&self, reference: &IssueRef) -> bool {
         self.seeds.contains(reference) && self.naming.get(reference).is_none_or(Vec::is_empty)
@@ -559,11 +603,37 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             gaps.note(lookup(self.forge.home_open_issues()))
                 .unwrap_or_default()
         };
-        let (linked, untrusted_pull_requests) = self.pull_requests(&mut gaps);
+        let home = self.parameters.home.clone();
+        let mut linked = Linked::new();
+        let mut untrusted_pull_requests = Vec::new();
+        let home_pulls = self.forge.home_open_pull_requests();
+        self.link_pull_requests(
+            home_pulls,
+            &home,
+            &mut linked,
+            &mut untrusted_pull_requests,
+            &mut gaps,
+        );
         let closure = self.closure(seeds, has_roots, &mut gaps);
+        if profile == PlanningProfile::CrossRepositoryPullRequests {
+            for repo in closure
+                .open_task_repositories()
+                .into_iter()
+                .filter(|repo| *repo != home)
+            {
+                let pulls = self.forge.repository_open_pull_requests(&repo);
+                self.link_pull_requests(
+                    pulls,
+                    &repo,
+                    &mut linked,
+                    &mut untrusted_pull_requests,
+                    &mut gaps,
+                );
+            }
+        }
         gaps.check()?;
         let mut assembly = Assembly::new(&closure, untrusted_pull_requests);
-        assembly.prerequisites();
+        assembly.prerequisites(profile);
         assembly.statuses(&linked, &self.parameters.home, profile)?;
         Ok(assembly.outcome())
     }
@@ -571,27 +641,34 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
     /// I4 and AD9: for each issue, the draft slots of the admitted pull
     /// requests that close it; and those not admitted, with why, each once,
     /// in the order observed.
-    fn pull_requests(&mut self, gaps: &mut Gaps) -> (Linked, Vec<UntrustedPullRequest>) {
-        let mut linked = Linked::new();
-        let mut untrusted: Vec<UntrustedPullRequest> = Vec::new();
-        let home = &self.parameters.home;
-        let pulls = gaps
-            .note(lookup(self.forge.home_open_pull_requests()))
-            .unwrap_or_default();
+    fn link_pull_requests(
+        &mut self,
+        pulls: Lookup<Vec<PullRequest>>,
+        repository: &Repo,
+        linked: &mut Linked,
+        untrusted: &mut Vec<UntrustedPullRequest>,
+        gaps: &mut Gaps,
+    ) {
+        let pulls = gaps.note(lookup(pulls)).unwrap_or_default();
         for pull in pulls {
             if pull.closes.is_empty() {
                 continue;
             }
-            match gaps.note(self.admission.pull_request_not_admitted(&pull, home)) {
+            match gaps.note(self.admission.pull_request_not_admitted(&pull, repository)) {
                 Some(None) => {
                     for closed in pull.closes {
-                        linked
-                            .entry(closed)
-                            .or_default()
-                            .push((pull.number, pull.draft.clone()));
+                        linked.entry(closed).or_default().push((
+                            repository.clone(),
+                            pull.number,
+                            pull.draft.clone(),
+                        ));
                     }
                 }
-                Some(Some(reason)) if !untrusted.iter().any(|u| u.number == pull.number) => {
+                Some(Some(reason))
+                    if !untrusted
+                        .iter()
+                        .any(|u| u.repository == *repository && u.number == pull.number) =>
+                {
                     untrusted.push(UntrustedPullRequest {
                         repository: pull.repository.clone(),
                         number: pull.number,
@@ -604,7 +681,6 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
                 Some(Some(_)) | None => {}
             }
         }
-        (linked, untrusted)
     }
 
     /// D2: visits the seeds and every reference D8 adds, each once. A
@@ -618,37 +694,64 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             order: Vec::new(),
             naming: BTreeMap::new(),
         };
-        let mut undecided = BTreeSet::new();
-        let mut queue: VecDeque<IssueRef> = seeds.into_iter().collect();
-        while let Some(reference) = queue.pop_front() {
-            if closure.visits.contains_key(&reference) || undecided.contains(&reference) {
-                continue;
-            }
-            let Some(visit) = gaps.note(self.visit(&reference)) else {
-                undecided.insert(reference);
-                continue;
-            };
-            if let Visit::Document(document) = &visit {
-                for name in document.reading.names() {
-                    closure
-                        .naming
-                        .entry(name.clone())
-                        .or_default()
-                        .push(reference.clone());
-                    queue.push_back(name.clone());
+        let mut seen = BTreeSet::new();
+        let mut next_wave = seeds;
+        while !next_wave.is_empty() {
+            let wave: Vec<_> = std::mem::take(&mut next_wave)
+                .into_iter()
+                .filter(|reference| seen.insert(reference.clone()))
+                .collect();
+            let in_scope: Vec<_> = wave
+                .iter()
+                .filter(|reference| self.parameters.read_scope.contains(&Repo::of(reference)))
+                .cloned()
+                .collect();
+            self.forge.prepare_issues(&in_scope);
+            let headers: Vec<_> = wave
+                .into_iter()
+                .filter_map(|reference| {
+                    gaps.note(self.visit_header(&reference))
+                        .map(|header| (reference, header))
+                })
+                .collect();
+            let trusted: Vec<_> = headers
+                .iter()
+                .filter(|(_, header)| matches!(header, IssueHeader::Trusted(_)))
+                .map(|(reference, _)| reference.clone())
+                .collect();
+            self.forge.prepare_bodies(&trusted);
+            for (reference, header) in headers {
+                let visit = match header {
+                    IssueHeader::Visited(visit) => visit,
+                    IssueHeader::Trusted(issue) => {
+                        let Some(visit) = gaps.note(self.visit_body(&reference, *issue)) else {
+                            continue;
+                        };
+                        visit
+                    }
+                };
+                if let Visit::Document(document) = &visit {
+                    for name in document.reading.names() {
+                        closure
+                            .naming
+                            .entry(name.clone())
+                            .or_default()
+                            .push(reference.clone());
+                        next_wave.push(name.clone());
+                    }
                 }
+                closure.order.push(reference.clone());
+                closure.visits.insert(reference, visit);
             }
-            closure.order.push(reference.clone());
-            closure.visits.insert(reference, visit);
         }
         closure
     }
 
-    /// D3 to D8 for one reference.
-    fn visit(&mut self, reference: &IssueRef) -> Result<Visit, Undecided> {
+    /// D3 to D6 for one reference, through the author trust check.
+    fn visit_header(&mut self, reference: &IssueRef) -> Result<IssueHeader, Undecided> {
         let repo = Repo::of(reference);
         if !self.parameters.read_scope.contains(&repo) {
-            return Ok(Visit::OutOfScope);
+            return Ok(IssueHeader::Visited(Visit::OutOfScope));
         }
         // D10 to D13: a reference that resolves to no issue is unavailable,
         // with the cause its slot records, if any (OB17).
@@ -668,10 +771,10 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             }
         };
         if issue.pull_request {
-            return Ok(Visit::PullRequest);
+            return Ok(IssueHeader::Visited(Visit::PullRequest));
         }
         if issue.address != *reference {
-            return Ok(Visit::Transferred);
+            return Ok(IssueHeader::Visited(Visit::Transferred));
         }
         let author = issue.author.as_ref();
         if let Some(why) =
@@ -682,11 +785,20 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
                 login: author.map(|a| a.login.clone()),
                 why,
             });
-            return Ok(Visit::Untrusted(Box::new(issue), reason));
+            return Ok(IssueHeader::Visited(Visit::Untrusted(
+                Box::new(issue),
+                reason,
+            )));
         }
-        // C15: the body is read only once the author is trusted.
+        Ok(IssueHeader::Trusted(Box::new(issue)))
+    }
+
+    /// D6 to D8 after trusted author admission (C15).
+    fn visit_body(&mut self, reference: &IssueRef, issue: Issue) -> Result<Visit, Undecided> {
         let body = value(self.forge.body(reference)?)?;
-        let editors = self.admission.untrusted_editors(author, &body, &repo)?;
+        let editors =
+            self.admission
+                .untrusted_editors(issue.author.as_ref(), &body, &Repo::of(reference))?;
         if !editors.is_empty() {
             return Ok(Visit::Untrusted(
                 Box::new(issue),
@@ -842,7 +954,7 @@ impl<'c> Assembly<'c> {
     }
 
     /// X2, X3 and G3, for each open task.
-    fn prerequisites(&mut self) {
+    fn prerequisites(&mut self, profile: PlanningProfile) {
         let tasks: Vec<(IssueRef, &Reading)> = self
             .readings
             .iter()
@@ -853,7 +965,7 @@ impl<'c> Assembly<'c> {
             let mut distinct = BTreeSet::new();
             for prerequisite in &reading.blocked_by {
                 if distinct.insert(prerequisite) {
-                    self.prerequisite(prerequisite, &task);
+                    self.prerequisite(prerequisite, &task, profile);
                 }
             }
         }
@@ -873,7 +985,7 @@ impl<'c> Assembly<'c> {
         self.unknown.sort_by_key(key);
     }
 
-    fn prerequisite(&mut self, prerequisite: &IssueRef, task: &IssueRef) {
+    fn prerequisite(&mut self, prerequisite: &IssueRef, task: &IssueRef, profile: PlanningProfile) {
         if self.graph.containers.contains_key(prerequisite) {
             self.finding(task, Rule::X2, Some(prerequisite));
             return;
@@ -894,11 +1006,17 @@ impl<'c> Assembly<'c> {
             self.graph.edges.insert(edge);
             return;
         }
-        let not_planned = self
+        let close_reason = self
             .issues
             .get(prerequisite)
-            .is_some_and(|i| i.state_reason.as_deref() == Some("not_planned"));
-        if not_planned && self.graph.not_planned.insert(edge.clone()) {
+            .and_then(|issue| issue.state_reason.as_deref());
+        if profile == PlanningProfile::CompletedPrerequisitesPreview
+            && close_reason != Some("completed")
+        {
+            self.graph.closed_unsatisfied.insert(edge);
+            return;
+        }
+        if close_reason == Some("not_planned") && self.graph.not_planned.insert(edge.clone()) {
             self.graph.not_planned_order.push(edge.clone());
         }
         self.graph.satisfied.insert(edge);
@@ -921,10 +1039,20 @@ impl<'c> Assembly<'c> {
                 continue;
             }
             let mut pulls = Vec::new();
-            if Repo::of(id) == *home && !node.untrusted {
-                for (number, slot) in linked.get(id).into_iter().flatten() {
+            let is_task = self
+                .readings
+                .get(id)
+                .is_some_and(|r| r.kind == Some(Kind::Task));
+            let in_pr_scope = Repo::of(id) == *home
+                || (profile == PlanningProfile::CrossRepositoryPullRequests && is_task);
+            if in_pr_scope && !node.untrusted {
+                for (repository, number, slot) in linked.get(id).into_iter().flatten() {
+                    if repository != home && !is_task {
+                        continue;
+                    }
                     if let Some(draft) = gaps.note(value(slot.clone())) {
                         pulls.push(LinkedPullRequest {
+                            repository: repository.clone(),
                             number: *number,
                             draft,
                         });
@@ -976,7 +1104,12 @@ impl<'c> Assembly<'c> {
         };
         let mut graph = self.graph;
         graph.redundant = redundant;
-        let targets: BTreeSet<&IssueRef> = graph.edges.iter().map(|e| &e.to).collect();
+        let targets: BTreeSet<&IssueRef> = graph
+            .edges
+            .iter()
+            .chain(&graph.closed_unsatisfied)
+            .map(|edge| &edge.to)
+            .collect();
         graph.ready = graph
             .nodes
             .iter()
@@ -1765,10 +1898,12 @@ mod tests {
             one.pull_requests,
             vec![
                 LinkedPullRequest {
+                    repository: Repo::parse("o/r").expect("repo"),
                     number: 8,
                     draft: true
                 },
                 LinkedPullRequest {
+                    repository: Repo::parse("o/r").expect("repo"),
                     number: 9,
                     draft: false
                 },

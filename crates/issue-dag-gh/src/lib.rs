@@ -2,13 +2,11 @@
 //! 0001, section 2).
 //!
 //! Every read runs `gh` with an argument vector, never a shell string; the
-//! program defaults to `gh` on `PATH`. The reads are the Python compiler's:
-//! the REST issue list and issue, the edit-history GraphQL query with its
-//! pagination guards, `gh pr list` with closing references, the
-//! collaborator permission and the CODEOWNERS file, with the same limits.
-//! The edit-history query runs only when [`Forge::body`] is asked, which the
-//! planner does only for an issue whose author is trusted, so an issue a
-//! stranger wrote costs no further query (threat model C15).
+//! program defaults to `gh` on `PATH`. The planner uses the REST issue list
+//! and bounded GraphQL batches for issue metadata and trusted edit histories.
+//! A missing or redirected metadata result is verified with REST. Body
+//! batches contain only author-admitted issues (threat model C15). The forge
+//! also reads PR closing references, collaborator permissions, and CODEOWNERS.
 //!
 //! The forge fails closed. A read that fails, answers in the wrong shape, or
 //! fills its list limit is a [`GhError`], never an empty answer: the slot is
@@ -75,6 +73,8 @@ pub struct Shown {
     /// number, as `gh pr list` gave it. Never in the observations, so the
     /// bundle and the corpus digest do not change.
     pub pull_request_urls: BTreeMap<u64, String>,
+    /// The observed URL of a pull request in an additional repository.
+    pub remote_pull_request_urls: BTreeMap<Repo, BTreeMap<u64, String>>,
 }
 
 impl Shown {
@@ -149,7 +149,32 @@ pub struct GhForge {
     repositories: RefCell<BTreeMap<Repo, Option<bool>>>,
 }
 
+/// GitHub's native outgoing relationship lists for one issue.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IssueRelationships {
+    /// Prerequisites that GitHub lists for the issue.
+    pub blocked_by: std::collections::BTreeSet<IssueRef>,
+    /// GitHub sub-issues of the issue.
+    pub sub_issues: std::collections::BTreeSet<IssueRef>,
+}
+
 impl GhForge {
+    /// Reads both native relationship lists without changing either side.
+    ///
+    /// # Errors
+    /// Returns the adapter error if either list is unavailable or incomplete.
+    pub fn relationships(&self, issue: &IssueRef) -> Result<IssueRelationships, GhError> {
+        Ok(IssueRelationships {
+            blocked_by: read::issue_relationships(
+                &self.runner,
+                issue,
+                "dependencies/blocked_by",
+                self.limits,
+            )?,
+            sub_issues: read::issue_relationships(&self.runner, issue, "sub_issues", self.limits)?,
+        })
+    }
+
     /// A forge for the home repository `home`, running `gh` from `PATH`
     /// with the default [`Limits`].
     #[must_use]
@@ -328,7 +353,7 @@ impl Forge for GhForge {
         let cached = self.read.borrow().home_open_pull_requests.clone();
         let slot = cached.unwrap_or_else(|| {
             let read =
-                read::home_open_pull_requests(&self.runner, &self.home, self.limits).map(|pulls| {
+                read::open_pull_requests(&self.runner, &self.home, self.limits).map(|pulls| {
                     let mut shown = self.shown.borrow_mut();
                     pulls
                         .into_iter()
@@ -344,6 +369,112 @@ impl Forge for GhForge {
         });
         self.read.borrow_mut().home_open_pull_requests = Some(slot.clone());
         Ok(slot)
+    }
+
+    fn repository_open_pull_requests(&self, repo: &Repo) -> Lookup<Vec<PullRequest>> {
+        let cached = self
+            .read
+            .borrow()
+            .repository_open_pull_requests
+            .get(repo)
+            .cloned();
+        if let Some(slot) = cached {
+            return Ok(slot);
+        }
+        let read = read::open_pull_requests(&self.runner, repo, self.limits).map(|pulls| {
+            let mut shown = self.shown.borrow_mut();
+            pulls
+                .into_iter()
+                .map(|(pull, url)| {
+                    if let Some(url) = url {
+                        shown
+                            .remote_pull_request_urls
+                            .entry(repo.clone())
+                            .or_default()
+                            .insert(pull.number, url);
+                    }
+                    pull
+                })
+                .collect()
+        });
+        let slot = self.settle(read);
+        self.read
+            .borrow_mut()
+            .repository_open_pull_requests
+            .insert(repo.clone(), slot.clone());
+        Ok(slot)
+    }
+
+    fn prepare_issues(&self, references: &[IssueRef]) {
+        let pending: Vec<_> = {
+            let observations = self.read.borrow();
+            references
+                .iter()
+                .filter(|reference| !observations.issues.contains_key(*reference))
+                .cloned()
+                .collect()
+        };
+        for chunk in pending.chunks(read::DISCOVERY_BATCH_SIZE) {
+            match read::issue_metadata(&self.runner, chunk) {
+                Ok(rows) => {
+                    for (reference, row) in chunk.iter().zip(rows) {
+                        let slot = match row {
+                            Ok(Some((issue, label))) => {
+                                self.shown.borrow_mut().keep(reference, label);
+                                Observed::Value(issue)
+                            }
+                            Ok(None) => {
+                                let _ = self.issue(reference);
+                                continue;
+                            }
+                            Err(error) => self.settle(Err(error)),
+                        };
+                        self.read
+                            .borrow_mut()
+                            .issues
+                            .insert(reference.clone(), slot);
+                    }
+                }
+                Err(error) => {
+                    let slot = self.settle(Err(error));
+                    let mut observations = self.read.borrow_mut();
+                    observations
+                        .issues
+                        .extend(chunk.iter().map(|r| (r.clone(), slot.clone())));
+                }
+            }
+        }
+    }
+
+    fn prepare_bodies(&self, references: &[IssueRef]) {
+        let pending: Vec<_> = {
+            let observations = self.read.borrow();
+            references
+                .iter()
+                .filter(|reference| !observations.bodies.contains_key(*reference))
+                .cloned()
+                .collect()
+        };
+        for chunk in pending.chunks(read::DISCOVERY_BATCH_SIZE) {
+            let results = read::edit_histories(&self.runner, chunk, self.limits);
+            let mut reported = Vec::new();
+            for (reference, result) in chunk.iter().zip(results) {
+                let slot = if let Err(error) = &result
+                    && reported.contains(error)
+                {
+                    Observed::Unavailable(error.to_string())
+                } else {
+                    if let Err(error) = &result {
+                        reported.push(error.clone());
+                    }
+                    self.settle(result)
+                };
+                self.read
+                    .borrow_mut()
+                    .bodies
+                    .insert(reference.clone(), slot);
+            }
+        }
     }
 
     /// The REST issue alone; its body is [`Forge::body`]'s read.

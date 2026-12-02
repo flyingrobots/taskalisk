@@ -29,10 +29,12 @@ use std::io::Read as _;
 use std::path::Path;
 
 use issue_dag_bundle::{
-    Evaluator, Evaluators, Replay, dump, evaluate, load, replay as replay_record,
+    Evaluator, Evaluators, Replay, envelope_for_profile, evaluate, load_for_ranking,
+    replay as replay_record,
 };
 use issue_dag_core::{
-    Bundle, Missing, Observations, Observed, Outcome, Parameters, RecordedForge, plan,
+    Bundle, Missing, Observations, Observed, Outcome, Parameters, PlanningProfile, RecordedForge,
+    plan_with_profile,
 };
 use issue_dag_gh::Shown;
 use serde_json::{Value, json};
@@ -90,7 +92,12 @@ fn evaluators(e: &Evaluators) -> Value {
 /// Writes the run's bundle and its retained evaluation record beside the
 /// receipt, and records where in a receipt step. A capture that cannot be
 /// made is a reported error: the run asked for it.
-pub fn capture(run: &mut Run<'_>, parameters: &Parameters, observations: &Observations) {
+pub fn capture(
+    run: &mut Run<'_>,
+    parameters: &Parameters,
+    observations: &Observations,
+    profile: PlanningProfile,
+) {
     let failed = |run: &mut Run<'_>, why: &str| {
         run.error(
             "bundle.capture_failed",
@@ -104,7 +111,7 @@ pub fn capture(run: &mut Run<'_>, parameters: &Parameters, observations: &Observ
         parameters: parameters.clone(),
         observations: observations.clone(),
     };
-    let mut value: Value = match serde_json::from_str(&dump(&bundle)) {
+    let mut value: Value = match envelope_for_profile(&bundle, profile) {
         Ok(value) => value,
         Err(e) => return failed(run, &e.to_string()),
     };
@@ -176,7 +183,10 @@ pub fn replay(run: &mut Run<'_>, source: Source, path: &Path, emit: Option<View>
             None => return,
         },
     };
-    let Some((bundle, outcome)) = planned(run, source.flag(), &bundle_text) else {
+    let Some((bundle, profile)) = load_profiled_bundle(run, &bundle_text) else {
+        return;
+    };
+    let Some(outcome) = plan_bundle(run, source.flag(), &bundle, profile) else {
         return;
     };
     conclude(
@@ -185,15 +195,30 @@ pub fn replay(run: &mut Run<'_>, source: Source, path: &Path, emit: Option<View>
         &bundle.observations,
         &outcome,
         emit,
+        profile,
     );
 }
 
 /// The text of the file `flag` names, supplied as the run's declared input;
 /// `None` after reporting `<kind>.unreadable`.
 pub fn read(run: &mut Run<'_>, flag: &str, kind: &str, path: &Path) -> Option<String> {
+    read_input(run, flag, kind, path, None)
+}
+
+pub fn read_input(
+    run: &mut Run<'_>,
+    flag: &str,
+    kind: &str,
+    path: &Path,
+    input_index: Option<usize>,
+) -> Option<String> {
     match read_limited(path) {
         Ok(text) => {
-            run.input(&text);
+            if let Some(index) = input_index {
+                run.input_at(index, &text);
+            } else {
+                run.input(&text);
+            }
             Some(text)
         }
         Err(e) => {
@@ -220,10 +245,21 @@ pub fn read(run: &mut Run<'_>, flag: &str, kind: &str, path: &Path) -> Option<St
 /// why the text is not a usable bundle (`bundle.invalid`,
 /// `bundle.incomplete`).
 pub fn planned(run: &mut Run<'_>, flag: &str, text: &str) -> Option<(Bundle, Outcome)> {
-    let bundle = load_bundle(run, text)?;
-    let outcome = match plan(
+    let (bundle, profile) = load_profiled_bundle(run, text)?;
+    let outcome = plan_bundle(run, flag, &bundle, profile)?;
+    Some((bundle, outcome))
+}
+
+fn plan_bundle(
+    run: &mut Run<'_>,
+    flag: &str,
+    bundle: &Bundle,
+    profile: PlanningProfile,
+) -> Option<Outcome> {
+    let outcome = match plan_with_profile(
         &bundle.parameters,
         &RecordedForge::new(&bundle.observations),
+        profile,
     ) {
         Ok(outcome) => outcome,
         Err(missing) => {
@@ -236,7 +272,7 @@ pub fn planned(run: &mut Run<'_>, flag: &str, text: &str) -> Option<(Bundle, Out
         "the run reads only the bundle, through a recorded forge: no gh or git call is made, and a slot the bundle does not hold is missing, never empty",
         Some(json!({"source": flag, "home": bundle.parameters.home.to_string()})),
     );
-    Some((bundle, outcome))
+    Some(outcome)
 }
 
 /// A required observation was never retained (bundle rule OB5).
@@ -254,13 +290,17 @@ pub fn missing_observation(run: &mut Run<'_>, missing: &Missing) {
 
 /// Loads the retained input, reporting an invalid bundle consistently for each reader.
 pub fn load_bundle(run: &mut Run<'_>, text: &str) -> Option<Bundle> {
-    match load(text) {
+    load_profiled_bundle(run, text).map(|(bundle, _)| bundle)
+}
+
+fn load_profiled_bundle(run: &mut Run<'_>, text: &str) -> Option<(Bundle, PlanningProfile)> {
+    match load_for_ranking(text) {
         Ok(bundle) => Some(bundle),
         Err(e) => {
             run.error(
                 "bundle.invalid",
-                &cli::one_sentence(&format!("not an issue-dag-observations/1 bundle: {e}")),
-                Some("give a bundle that plan --capture-bundle wrote, or that the bundle rules OB1 to OB17 accept"),
+                &cli::one_sentence(&format!("not a supported observation bundle: {e}")),
+                Some("give a valid observation bundle for a supported planning profile"),
                 Some(false),
                 Some(json!({"at": e.at, "problem": e.problem, "phase": "replay"})),
             );
@@ -359,6 +399,7 @@ fn conclude(
     observations: &Observations,
     outcome: &Outcome,
     emit: Option<View>,
+    profile: PlanningProfile,
 ) {
     match outcome {
         Outcome::Rejected(rejection) => cli::reject(run, rejection),
@@ -381,7 +422,8 @@ fn conclude(
                 titles,
                 ..Shown::default()
             };
-            let display = cli::display(shown, observations, parameters, &[]);
+            let mut display = cli::display(shown, observations, parameters, &[]);
+            display.profile = profile;
             cli::results(run, parameters, outcome, &display, emit);
         }
     }

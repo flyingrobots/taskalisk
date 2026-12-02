@@ -55,6 +55,23 @@ impl Runner {
         argv: &[String],
         input: Option<&[u8]>,
     ) -> Result<Vec<u8>, Refusal> {
+        self.request(source, argv, input, false)
+    }
+
+    /// gh exits 1 for GraphQL field errors even when it returns data.
+    /// The reader must validate every error path before using any returned aliases.
+    pub fn run_graphql_batch(&self, source: &str, argv: &[String]) -> Result<Vec<u8>, GhError> {
+        self.request(source, argv, None, true)
+            .map_err(|refusal| strict_error(source, refusal))
+    }
+
+    fn request(
+        &self,
+        source: &str,
+        argv: &[String],
+        input: Option<&[u8]>,
+        accept_partial_graphql: bool,
+    ) -> Result<Vec<u8>, Refusal> {
         let secrets = secrets(&self.env);
         let failed = |detail: String| {
             Refusal::Failed(GhError::CommandFailed {
@@ -96,7 +113,11 @@ impl Runner {
                 child.wait_with_output().map_err(not_run)?
             }
         };
-        if output.status.success() {
+        if output.status.success()
+            || (accept_partial_graphql
+                && output.status.code() == Some(1)
+                && has_graphql_partial_data(&output.stdout))
+        {
             return Ok(output.stdout);
         }
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -112,12 +133,28 @@ impl Runner {
 
     /// Runs `gh`; HTTP 404 is a failure like any other.
     pub fn run_strict(&self, source: &str, argv: &[String]) -> Result<Vec<u8>, GhError> {
-        self.run(source, argv).map_err(|refusal| match refusal {
-            Refusal::Failed(error) => error,
-            Refusal::NotFound => GhError::CommandFailed {
-                source: source.to_owned(),
-                detail: "Not Found (HTTP 404)".to_owned(),
-            },
-        })
+        self.run(source, argv)
+            .map_err(|refusal| strict_error(source, refusal))
     }
+}
+
+fn strict_error(source: &str, refusal: Refusal) -> GhError {
+    match refusal {
+        Refusal::Failed(error) => error,
+        Refusal::NotFound => GhError::CommandFailed {
+            source: source.to_owned(),
+            detail: "Not Found (HTTP 404)".to_owned(),
+        },
+    }
+}
+
+fn has_graphql_partial_data(bytes: &[u8]) -> bool {
+    use serde_json::Value;
+    serde_json::from_slice::<Value>(bytes).is_ok_and(|value| {
+        value.get("data").is_some_and(Value::is_object)
+            && value
+                .get("errors")
+                .and_then(Value::as_array)
+                .is_some_and(|errors| !errors.is_empty())
+    })
 }

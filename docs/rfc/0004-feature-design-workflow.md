@@ -61,6 +61,16 @@ Trial the skill design on the native milestone example. Trace two terms to the g
 
 Test one acceptance item with an existing verifier, one that needs a capability task, and one requiring human judgment. Verify that the capability task holds only the work that requires its evidence. Record where the trial needed judgment and use that to refine the skill before publishing it.
 
+### Trial results
+
+The offline trial changed a milestone acceptance requirement after review.
+It added a verifier capability and a scenario task while keeping release
+notes independently eligible. Both previews compiled with Taskalisk and
+the existing Mermaid verifier parsed their diagrams. The issue plan stays
+a proposal until a maintainer approves the exact tracker writes. The
+first implementation task is a draft-only rehearsal of the composed
+workflow. [Reproducible trial and publication proposal](trials/feature-design/README.md)
+
 ## Open decisions
 
 Decide where the skill should live and how it should turn an RFC review outcome into an approved publication plan. Determine how draft work is stored between sessions and how the skill discovers which verification capabilities are already available. Leave the verifier protocol and automatic issue closure to RFC 0002.

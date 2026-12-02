@@ -29,11 +29,10 @@ and the plan warnings share the catalogue:
 These are the Rust crate's codes. The Python compiler reports frontmatter
 problems as `frontmatter.violation` and `frontmatter.warning` lines; their
 codes are in the [output reference](../output/README.md#finding-codes).
-The Rust binary's `taskalisk doctor --bundle FILE` prints every family for a
-recorded bundle under these codes, grouped by issue
-([`doctor`](../output/README.md#doctor)); its schema's list of codes is held
-equal to `CODES` by a test, so a new family is printed only once the schema
-lists it.
+The Rust binary's `taskalisk doctor` prints these finding families grouped by
+issue. It reads from GitHub by default and uses recorded observations with
+`--bundle FILE`. Live lookup failures are reported as operational errors. A test checks that the schema lists every code in `CODES`.
+[Doctor output reference](../output/README.md#doctor)
 
 ## How to read a code
 
@@ -935,3 +934,19 @@ closes `flyingrobots/geordi#2`: `flyingrobots/geordi#7` receives
 
 To fix: nothing, if the pull request is not ours to count. Otherwise have a
 trusted person open it from a branch of the home repository.
+
+### `taskalisk.relationship-drift`
+
+**Severity:** warning. **Rule:** [Native GitHub relationships](../output/README.md#native-github-relationships).
+
+An opt-in `doctor --relationships` finding for a link that appears only in
+validated frontmatter or only in the visible GitHub list. The subject owns the
+link and `concerns` names the other issue. `detail.kind` is `blocked_by` or
+`sub_issues`, and `detail.side` names the side where the link exists.
+
+For example, if `o/r#10` declares `.blocked_by: [o/r#11]` and GitHub lists only
+`o/r#12`, doctor reports two warnings for `o/r#10`. One names `o/r#11` on the
+`frontmatter` side and one names `o/r#12` on the `github` side.
+
+To fix: check the intended dependency or membership. Propose and approve
+any tracker edit before applying it. Planning continues to use frontmatter.

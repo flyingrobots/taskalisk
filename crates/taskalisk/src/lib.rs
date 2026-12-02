@@ -11,10 +11,13 @@
 //! edge in a child issue's `.blocked_by`, checked before its one write
 //! (flyingrobots/taskalisk#1).
 
+mod budget_plan;
 pub mod cli;
 mod compare;
+mod create;
 mod doctor;
 mod edit;
+mod explain;
 mod human;
 mod not_found;
 pub mod parley;

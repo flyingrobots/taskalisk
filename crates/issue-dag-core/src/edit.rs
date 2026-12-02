@@ -192,6 +192,18 @@ impl<F: Forge + ?Sized> Forge for Proposed<'_, F> {
         self.inner.home_open_pull_requests()
     }
 
+    fn repository_open_pull_requests(&self, repo: &Repo) -> Lookup<Vec<PullRequest>> {
+        self.inner.repository_open_pull_requests(repo)
+    }
+
+    fn prepare_issues(&self, references: &[IssueRef]) {
+        self.inner.prepare_issues(references);
+    }
+
+    fn prepare_bodies(&self, references: &[IssueRef]) {
+        self.inner.prepare_bodies(references);
+    }
+
     fn issue(&self, reference: &IssueRef) -> Lookup<Issue> {
         self.inner.issue(reference)
     }
@@ -526,10 +538,23 @@ pub fn writer_admitted<F: Forge + ?Sized>(
     child: &IssueRef,
     writer: &Actor,
 ) -> Result<bool, Undecided> {
+    writer_admitted_in(parameters, forge, &Repo::of(child), writer)
+}
+
+/// Whether the account a write is made as is admitted in the target repository.
+///
+/// # Errors
+/// [`Undecided`] when a lookup the policy reaches cannot be made.
+pub fn writer_admitted_in<F: Forge + ?Sized>(
+    parameters: &Parameters,
+    forge: &F,
+    repository: &Repo,
+    writer: &Actor,
+) -> Result<bool, Undecided> {
     if writer.login.trim().is_empty() {
         return Ok(false);
     }
-    admission(parameters, forge).trusted(Some(writer), &Repo::of(child), None)
+    admission(parameters, forge).trusted(Some(writer), repository, None)
 }
 
 /// The final reread (E7).

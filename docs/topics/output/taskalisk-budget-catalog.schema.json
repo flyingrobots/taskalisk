@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk-budget-catalog/1.0.0",
+  "title": "Taskalisk budget catalog",
+  "type": "object",
+  "required": [
+    "schema",
+    "budgets"
+  ],
+  "properties": {
+    "schema": {
+      "const": "taskalisk-budget-catalog/1"
+    },
+    "budgets": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]+$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "capacity",
+          "used",
+          "basis",
+          "measured_at"
+        ],
+        "properties": {
+          "capacity": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "Use 0 for zero and a nonnegative 64-bit JSON integer token for other values. Taskalisk rejects fraction and exponent syntax."
+          },
+          "used": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 18446744073709551615,
+            "description": "Use 0 for zero and a nonnegative 64-bit JSON integer token for other values. Taskalisk rejects fraction and exponent syntax."
+          },
+          "basis": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "[^\\u0009-\\u000d\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
+          },
+          "measured_at": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "minProperties": 1
+    }
+  },
+  "additionalProperties": false
+}

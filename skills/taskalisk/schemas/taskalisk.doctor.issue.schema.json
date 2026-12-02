@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.doctor.issue/1.0.0",
   "title": "Taskalisk doctor issue",
-  "description": "Every finding doctor --bundle found for one subject: an issue, a pull request (a trust warning), the reference whose lookup recorded the cause of an incomplete run, or, with subject null, the plan as a whole (a plan warning). One line per subject, issues in the order of their references, the plan last; findings sorted by code, then the reference they concern. A finding's code is an entry of issue-dag-core's catalogue CODES (docs/topics/findings/README.md) and its severity is the catalogue's. A message is fixed text for its code; no line carries a title or a line of a body.",
+  "description": "Every finding doctor found for one subject: an issue, a pull request (a trust warning), the reference whose lookup recorded the cause of an incomplete run, or, with subject null, the plan as a whole (a plan warning). One line per subject, issues in the order of their references, the plan last; findings sorted by code, then the reference they concern. A finding's code is an entry of issue-dag-core's catalogue CODES (docs/topics/findings/README.md) and its severity is the catalogue's. A message is fixed text for its code; no line carries a title or a line of a body.",
   "type": "object",
   "required": [
     "event",

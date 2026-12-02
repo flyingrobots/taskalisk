@@ -93,3 +93,31 @@ jobs:
           cargo test --workspace --locked --release -- --list perf_ > perf-listed.log 2>&1
           cargo test --workspace --locked --release -- --ignored perf_ 2>&1 | tee perf.log
           python3 scripts/check_perf_tests.py perf-listed.log perf.log
+
+  mermaid:
+    name: Mermaid golden diagrams
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.16.0'
+          package-manager-cache: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13.11'
+      - name: Install Mermaid CLI and parse the golden diagrams
+        env:
+          PUPPETEER_CACHE_DIR: ${{ runner.temp }}/mermaid-browser
+          PUPPETEER_CHROME_HEADLESS_SHELL_VERSION: '158.0.8127.88'
+        run: |
+          toolchain="$RUNNER_TEMP/mermaid-toolchain"
+          npm install --prefix "$toolchain" --ignore-scripts --no-audit --no-fund \
+            @mermaid-js/mermaid-cli@12.2.0 mermaid@12.2.0 puppeteer@25.19.0
+          "$toolchain/node_modules/.bin/puppeteer" browsers install "chrome-headless-shell@$PUPPETEER_CHROME_HEADLESS_SHELL_VERSION"
+          # Ubuntu's Chrome AppArmor profile permits browser sandbox namespaces.
+          aa-exec --profile=chrome python scripts/check_mermaid.py \
+            --mmdc "$toolchain/node_modules/.bin/mmdc"

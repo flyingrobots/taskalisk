@@ -288,7 +288,7 @@ pub struct Run<'w> {
     redacted_any: bool,
     error_reported: bool,
     sink_failed: bool,
-    supplied: Option<Value>,
+    supplied: Vec<Option<Value>>,
     bookkeeping: Value,
 }
 
@@ -313,6 +313,16 @@ impl<'w> Run<'w> {
         stdout: &'w mut dyn Write,
         stderr: &'w mut dyn Write,
         input: Option<&Path>,
+    ) -> Result<Self, StartupFailure> {
+        Self::start_with_inputs(start, stdout, stderr, input.as_slice())
+    }
+
+    /// Starts a run while protecting every input path from receipt retention.
+    pub(crate) fn start_with_inputs(
+        start: Start<'_>,
+        stdout: &'w mut dyn Write,
+        stderr: &'w mut dyn Write,
+        input_paths: &[&Path],
     ) -> Result<Self, StartupFailure> {
         let parley = start.cwd.join(".parley");
         let receipt_dir = parley.join("receipts");
@@ -358,6 +368,7 @@ impl<'w> Run<'w> {
             .create_new(true)
             .open(&receipt_path)
             .map_err(|e| unwritable(&e))?;
+        let supplied = vec![None; start.inputs.len()];
         let mut run = Self {
             tool: start.tool.to_owned(),
             v: start.v.to_owned(),
@@ -376,7 +387,7 @@ impl<'w> Run<'w> {
             redacted_any: false,
             error_reported: false,
             sink_failed: false,
-            supplied: None,
+            supplied,
             bookkeeping: Value::Null,
         };
         run.bookkeeping = json!([
@@ -397,7 +408,7 @@ impl<'w> Run<'w> {
             &start.secret_names,
             &resolved_found,
         );
-        run.retain(start.tool, start.retention, input);
+        run.retain(start.tool, start.retention, input_paths);
         Ok(run)
     }
 
@@ -518,6 +529,21 @@ impl<'w> Run<'w> {
         );
     }
 
+    /// Show a user-requested preview without copying its draft body into a receipt.
+    pub(crate) fn preview(&mut self, line: Value) {
+        let schema = schema_of(&line);
+        self.emit(
+            To {
+                stdout: true,
+                stderr: false,
+                receipt: false,
+            },
+            line,
+            (&schema.0, &schema.1),
+            false,
+        );
+    }
+
     /// A description (`parley.command`, `parley.schema`): to stdout and the
     /// receipt.
     pub fn describe(&mut self, line: Value, schema: (&str, &str)) {
@@ -599,6 +625,13 @@ impl<'w> Run<'w> {
         found
     }
 
+    /// Whether text contains a value the writer is configured to redact.
+    pub(crate) fn contains_declared_secret(&self, text: &str) -> bool {
+        self.secrets
+            .iter()
+            .any(|secret| text.contains(secret.as_str()))
+    }
+
     /// Stores `text` as `name` in the run's own directory beside its
     /// receipt, `.parley/receipts/<run>/`, where its sidecars go, so that
     /// retention deletes it with the receipt and `.parley/.gitignore` keeps
@@ -614,7 +647,7 @@ impl<'w> Run<'w> {
     /// with nothing written, when `text` still holds a declared secret's
     /// value (inside an object key, which [`Run::redact`] does not reach).
     pub fn store(&self, name: &str, text: &str) -> std::io::Result<String> {
-        if self.secrets.iter().any(|s| text.contains(s.as_str())) {
+        if self.contains_declared_secret(text) {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 "a declared secret's value is in an object key, which is not redacted",
@@ -634,7 +667,13 @@ impl<'w> Run<'w> {
     /// Supplies the bytes of the declared input, whose digest the receipt
     /// carries and `inv` covers.
     pub fn input(&mut self, data: &str) {
-        self.supplied = Some(json!(sha256::hex(data.as_bytes())));
+        self.supplied
+            .fill(Some(json!(sha256::hex(data.as_bytes()))));
+    }
+
+    /// Supplies one input in the order of the descriptors declared at start.
+    pub(crate) fn input_at(&mut self, index: usize, data: &str) {
+        self.supplied[index] = Some(json!(sha256::hex(data.as_bytes())));
     }
 
     fn finalise_inputs(&mut self) {
@@ -644,9 +683,10 @@ impl<'w> Run<'w> {
         let inputs: Vec<Value> = self
             .inputs
             .iter()
-            .map(|decl| {
+            .zip(&self.supplied)
+            .map(|(decl, supplied)| {
                 let mut d = decl.clone();
-                match &self.supplied {
+                match supplied {
                     Some(digest) => d["sha256"] = digest.clone(),
                     None => d["error"] = json!("input.unreadable"),
                 }
@@ -833,7 +873,7 @@ impl<'w> Run<'w> {
 
     /// Past `count` receipts of this tool, deletes the oldest completed ones
     /// with their sidecars; other tools' receipts are never touched.
-    fn retain(&mut self, tool: &str, count: usize, input: Option<&Path>) {
+    fn retain(&mut self, tool: &str, count: usize, input_paths: &[&Path]) {
         let Ok(entries) = fs::read_dir(&self.receipt_dir) else {
             return;
         };
@@ -855,24 +895,25 @@ impl<'w> Run<'w> {
         if total <= count {
             return;
         }
-        let protected = match input {
-            None => input_path::Receipts::default(),
-            Some(path) => {
-                let Some(receipts) = input_path::receipts(path, &self.receipt_dir) else {
-                    self.step(
-                        "retention deferred",
-                        "this run could not determine which receipts its selected input path needs",
-                        None,
-                    );
-                    return;
-                };
-                receipts
-            }
+        let protected: Option<Vec<_>> = input_paths
+            .iter()
+            .map(|path| input_path::receipts(path, &self.receipt_dir))
+            .collect();
+        let Some(protected) = protected else {
+            self.step(
+                "retention deferred",
+                "this run could not determine which receipts its selected input paths need",
+                None,
+            );
+            return;
         };
         mine.retain(|(_, name)| {
             *name != own
-                && !protected.contains(&self.receipt_dir.join(name))
-                && !protected.contains(&self.receipt_dir.join(name.trim_end_matches(".jsonl")))
+                && !protected.iter().any(|receipts| {
+                    receipts.contains(&self.receipt_dir.join(name))
+                        || receipts
+                            .contains(&self.receipt_dir.join(name.trim_end_matches(".jsonl")))
+                })
         });
         mine.sort();
         let now = SystemTime::now();

@@ -17,6 +17,7 @@ mod admission;
 mod batch;
 mod body;
 mod carrier;
+mod create;
 mod edit;
 mod finding;
 mod forge;
@@ -39,13 +40,19 @@ pub use admission::{
     Admission, Distrust, Distrusted, Identity, NotAdmitted, PullNotAdmitted, Undecided,
     codeowners_persons,
 };
-pub use batch::{Batch, Skip, keys_conflict, select};
+pub use batch::{
+    Batch, HoldConflict, Skip, keys_conflict, select, select_with_profile, separated_hold_conflicts,
+};
 pub use body::{BODY_WARNINGS, BodyWarning, body_warnings};
 pub use carrier::{Block, Entry, Integer, Parse, Slot, Value, parse, trim};
+pub use create::{CreateFailure, ForgeCreate, TaskDraft};
 pub use edit::{
     Checked, Conflict, EditRefusal, ForgeWrite, Proposed, check_edit, recheck, writer_admitted,
+    writer_admitted_in,
 };
-pub use finding::{CODES, Code, Finding, LABELS, PROFILE_RULES, Rule, Severity, code, findings};
+pub use finding::{
+    CODES, Code, Finding, LABELS, PROFILE_RULES, RELATIONSHIP_DRIFT, Rule, Severity, code, findings,
+};
 pub use forge::{Bundle, Forge, LocalRepository, NoLocalRepository, Observations, RecordedForge};
 pub use label::Label;
 pub use local::{AheadBehind, Branch, BranchScope, Checkout, Worktree};
@@ -60,13 +67,13 @@ pub use plan::{
 pub use plan_warning::{
     DENSITY_BAND, PLAN_WARNINGS, PlanDetail, PlanWarning, edge_density, plan_warnings,
 };
-pub use rank::{Ranking, Terms, rank};
+pub use rank::{Ranking, Terms, WeightedCriticalPath, rank, rank_with_profile};
 pub use record::{Kind, MeterClaim, Record, Status, TaskType, VERSION};
 pub use reference::{IssueRef, MAX_NUMBER, is_name};
 pub use rewrite::{EdgeEdit, Refusal, Rewrite, rewrite_blocked_by};
 pub use shape::{Detail, SHAPE_WARNINGS, ShapeFinding, ShapeWarning, shape_warnings};
 pub use trust::{TRUST_WARNINGS, TrustFinding, TrustSubject, trust_findings};
-pub use validate::{Validation, validate};
+pub use validate::{Validation, decode, validate};
 
 /// The judgement of one body.
 #[derive(Clone, Debug, PartialEq, Eq)]

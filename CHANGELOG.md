@@ -12,6 +12,10 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- `taskalisk budget-plan` (flyingrobots/taskalisk#18) evaluates cumulative merge budgets offline, reports headroom, and flags unsafe merge orders and batches.
+
+- **Mermaid fixture validation** (flyingrobots/taskalisk#152) runs in CI with a pinned CLI and Chrome build and names any failed diagrams.
+
 - `taskalisk compare-plans` (flyingrobots/taskalisk#34) compares the dispatch frontier, ranking, resource conflicts and finding consequences for two profiles on one saved observation bundle.
 
 - **The skill ZIP packages both `taskalisk` and `taskalisk-execute`**
@@ -19,12 +23,13 @@ schema version under `Unreleased` is a draft and may change in place.
   and checksums. Install the Rust CLI from the same source revision.
 
 
+- **Mermaid issue nodes** (flyingrobots/taskalisk#141) show longer titles clipped at word boundaries, distinct draft, active, and parked styles, and canonical GitHub issue links. The legend lists every class.
+
 - **The ROADMAP block and a status-coloured Mermaid diagram in the Rust binary**
   (flyingrobots/taskalisk#68). `crates/taskalisk/src/views.rs` renders, without I/O, the
   Python's ROADMAP block (`--emit-roadmap`) and Mermaid flowchart, and a new flowchart that
-  colours every node by its state: light dashed done (the completed prerequisites, with dotted
-  edges), grey blocked, green open and unclaimed, blue active (a draft pull request), purple in
-  review, with fills that read on GitHub's light and dark themes. The binary's `--emit-roadmap`
+  colours nodes by state and draws completed prerequisites with dashed borders and dotted edges.
+  The current colours are listed in the `--emit-mermaid` legend. The binary's `--emit-roadmap`
   and `--emit-mermaid`, refused until now, write one `taskalisk.rendering` line after the other
   results for a plan that is `ok`, live or replayed; `--emit-mermaid` writes the coloured
   diagram, with the legend in the line's new optional `legend` field. The binary writes the
@@ -50,8 +55,7 @@ schema version under `Unreleased` is a draft and may change in place.
   holds hostile titles (HTML, Mermaid syntax, Markdown, line breaks, NUL, bidirectional
   controls, a title past the limit). `SKILL.md` documents the legend and how to post the
   diagram on a pinned container issue. Tests check that no view shows the title of an untrusted
-  issue (C3). Not done yet: the Mermaid CLI check of the golden diagrams that #68 asks for
-  (`scripts/check_mermaid.py` and its CI job do not exist).
+  issue (C3). The Mermaid CLI check in CI is tracked separately by flyingrobots/taskalisk#152.
 
 - **The Rust binary's `edit`: an edge edit checked before its write** (flyingrobots/taskalisk#1;
   supersedes the Python draft #19). `taskalisk edit --add-edge|--remove-edge "<parent>-><child>"
@@ -88,6 +92,10 @@ schema version under `Unreleased` is a draft and may change in place.
   refused as `edge.graph_invalid` with `detail.compared: false`, a new variant
   `EditRefusal::Uncompared`. An applied edit whose stdout is lost exits 4 with no `edge_edit`
   line; the skill and the output contract now name that exception.
+
+- **Live `doctor`** (flyingrobots/taskalisk#50). Run `taskalisk doctor` to diagnose the current
+  GitHub repository. `--repo OWNER/NAME` selects a repository and `--root OWNER/REPO#N` seeds
+  discovery from a specific issue. Failed GitHub reads exit 2 without a diagnostic summary.
 
 - **`doctor --bundle`** (flyingrobots/taskalisk#49, part of #42). The Rust binary's
   `taskalisk doctor --bundle FILE` prints every finding of a recorded observation bundle, with no

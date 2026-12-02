@@ -1,56 +1,36 @@
-//! `taskalisk doctor --bundle FILE` (flyingrobots/taskalisk#49): every
-//! finding of a recorded observation bundle, grouped by issue.
+//! Read-only diagnostics from GitHub or a recorded observation bundle.
 //!
-//! The bundle is planned through a [`issue_dag_core::RecordedForge`] alone,
-//! as `plan --from-bundle` plans it ([`crate::replay`]): no `gh` or `git`
-//! call is made. Every family of findings is then read from the outcome:
-//!
-//! - **document** and **profile**: the findings the run itself reports
-//!   (frontmatter rules C, L, V, P3 and X1; the run's D3, D4, D5, X2, X3, G4);
-//! - **cause**: the part of a reference that resolves to nothing (D11 to
-//!   D13), for an incomplete run whose bundle records it, about the
-//!   reference whose lookup recorded it;
-//! - **body**: [`issue_dag_core::body_warnings`] of each open issue the run
-//!   admitted at its own reference, without its title, which a bundle does
-//!   not record;
-//! - **shape** and **plan**: [`issue_dag_core::shape_warnings`] and
-//!   [`issue_dag_core::plan_warnings`] of the run's graph, when it has one;
-//! - **trust**: [`issue_dag_core::trust_findings`] of what discovery read.
-//!
-//! Its lines are a `taskalisk.doctor` summary, then one `taskalisk.doctor.issue`
-//! line per subject: the issues and pull requests in the order of their
-//! references, then the plan as a whole.
-//!
-//! Exit statuses: 0 no error finding (and, under `--strict`, no warning
-//! finding); 1 an error finding, or under `--strict` a warning finding; 2 a
-//! reported `parley.error`: the bundle cannot be read, is not a bundle, is
-//! incomplete evidence (OB5), records an observation the run needs as
-//! unavailable with no cause, or holds rejected run parameters; 3 a usage
-//! error; 4 an output or receipt sink failure. Status 1 is free for this in
-//! the Rust binary: the output contract reserves it only for the Python
-//! script whose writer cannot be imported.
+//! The report groups findings by issue and uses the same evaluator for both
+//! sources. Live diagnostics resolve the home repository with `gh`, unless
+//! the caller supplies `--repo`. Any failed live read ends with status 2.
 
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 
 use issue_dag_core::{
-    Bundle, Cause, Detail, Discovered, Finding, Graph, IssueState, LABELS, Observed, Outcome,
-    PlanDetail, Severity, body_warnings, code, plan_warnings, shape_warnings, trust_findings,
+    Bundle, Cause, Detail, Discovered, Finding, Graph, IssueRef, IssueState, LABELS, Observed,
+    Outcome, PlanDetail, Repo, Severity, body_warnings, code, plan, plan_warnings, shape_warnings,
+    trust_findings,
 };
+use issue_dag_gh::{GhForge, repository_of};
 use serde_json::{Value, json};
 
 use crate::cli::{self, SECRETS, TOOL, VERSION};
 use crate::parley::{self, Run, Start, StartupFailure, schemas};
 use crate::{human, not_found, replay};
 
+mod relationships;
+
 /// How many receipts of this tool to keep, as `plan` keeps them.
 const RETENTION: usize = 50;
 
-const INTENT: &str = "Print every finding of a recorded issue-dag-observations/1 bundle, grouped by issue, and exit by the worst one (read-only; no gh or git read)";
+const INTENT: &str = "Report findings grouped by issue from live GitHub or a recorded observation bundle. Use --relationships for live native-link drift (read-only)";
+const GITHUB_INPUT: &str = "github:issues";
+const RELATIONSHIPS_INPUT: &str = "github:relationships";
 
 /// The message schemas `doctor --help` describes.
-const DESCRIBED: [(&str, &str); 4] = [
+const DESCRIBED: [(&str, &str); 5] = [
     (
         "taskalisk.doctor",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.schema.json"),
@@ -58,6 +38,10 @@ const DESCRIBED: [(&str, &str); 4] = [
     (
         "taskalisk.doctor.issue",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.issue.schema.json"),
+    ),
+    (
+        "taskalisk.doctor.issue",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.issue.v1.1.0.schema.json"),
     ),
     (
         "parley.error",
@@ -73,14 +57,25 @@ const DESCRIBED: [(&str, &str); 4] = [
 const SUMMARY: (&str, &str) = ("taskalisk.doctor", "1.0.0");
 /// The schema of a subject's line.
 const ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.0.0");
+const AUDITED_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.1.0");
 
 /// The doctor's arguments, checked.
 #[derive(Debug, Default)]
 struct Arguments {
     bundle: Option<String>,
+    repo: Option<Repo>,
+    roots: Vec<String>,
     strict: bool,
+    mode: DiagnosticMode,
     human: bool,
     help: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum DiagnosticMode {
+    #[default]
+    Standard,
+    Relationships,
 }
 
 fn usage(problem: impl Into<String>) -> StartupFailure {
@@ -101,21 +96,38 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             _ => (args[i].as_str(), None),
         };
         i += 1;
-        if flag == "--bundle" {
-            if parsed.bundle.is_some() {
-                return Err(usage("give one --bundle"));
-            }
+        if matches!(flag, "--bundle" | "--repo" | "--root") {
             let value = if let Some(value) = inline {
                 value.to_owned()
             } else {
                 let value = args
                     .get(i)
                     .filter(|v| !v.starts_with('-') || v.len() == 1)
-                    .ok_or_else(|| usage("--bundle expects a file"))?;
+                    .ok_or_else(|| usage(format!("{flag} expects a value")))?;
                 i += 1;
                 value.clone()
             };
-            parsed.bundle = Some(value);
+            match flag {
+                "--bundle" if parsed.bundle.is_none() => parsed.bundle = Some(value),
+                "--repo" if parsed.repo.is_none() => {
+                    parsed.repo = Some(
+                        Repo::parse(&value).ok_or_else(|| usage("--repo expects owner/name"))?,
+                    );
+                }
+                "--root" => {
+                    let root = IssueRef::parse(&value)
+                        .ok_or_else(|| usage("--root expects owner/repo#N"))?;
+                    parsed.roots.push(root.to_string());
+                }
+                _ => return Err(usage(format!("give one {flag}"))),
+            }
+            continue;
+        }
+        if flag == "--relationships" {
+            if inline.is_some() {
+                return Err(usage("--relationships takes no value"));
+            }
+            parsed.mode = DiagnosticMode::Relationships;
             continue;
         }
         let switch = match flag {
@@ -125,7 +137,7 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             "--help" | "-h" => &mut parsed.help,
             other if other.starts_with('-') => {
                 return Err(usage(format!(
-                    "unrecognized argument {other}; doctor takes --bundle FILE, --strict, --json, --human and --help, each spelled in full"
+                    "unrecognized argument {other}; doctor takes --bundle FILE, --repo OWNER/NAME, --root OWNER/REPO#N, --relationships, --strict, --json, --human and --help, each spelled in full"
                 )));
             }
             other => return Err(usage(format!("unrecognized argument {other}"))),
@@ -140,8 +152,14 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             "--json and --human contradict each other: JSON lines are the default, --human prints prose",
         ));
     }
-    if parsed.bundle.is_none() && !parsed.help {
-        return Err(usage("doctor needs --bundle FILE"));
+    if parsed.bundle.is_some()
+        && (parsed.repo.is_some()
+            || !parsed.roots.is_empty()
+            || parsed.mode == DiagnosticMode::Relationships)
+    {
+        return Err(usage(
+            "--repo, --root and --relationships select live GitHub observations and cannot be combined with --bundle",
+        ));
     }
     Ok(parsed)
 }
@@ -165,7 +183,7 @@ pub fn main(
     };
     let file = arguments.bundle.as_ref().map(|f| cwd.join(f));
     let shown = file.as_ref().map(|f| cli::relative(f, cwd));
-    let (resolved, inputs) = match (&shown, arguments.help) {
+    let (mut resolved, mut inputs) = match (&shown, arguments.help) {
         (Some(shown), false) => (
             json!({
                 "command": "doctor",
@@ -174,11 +192,23 @@ pub fn main(
             }),
             vec![json!({"path": shown, "role": "observations"})],
         ),
-        _ => (
+        (None, false) => (
+            json!({"command": "doctor", "question": {
+                "source": GITHUB_INPUT,
+                "repository": arguments.repo.as_ref().map(ToString::to_string),
+                "roots": arguments.roots,
+            }, "options": {"strict": arguments.strict}}),
+            vec![json!({"path": GITHUB_INPUT, "role": "observations"})],
+        ),
+        (_, true) => (
             json!({"discovery": "help", "command": "doctor"}),
             Vec::new(),
         ),
     };
+    if arguments.mode == DiagnosticMode::Relationships && !arguments.help {
+        resolved["options"]["relationships"] = json!(true);
+        inputs.push(json!({"path": RELATIONSHIPS_INPUT, "role": "observations"}));
+    }
     let start = Start {
         tool: TOOL,
         v: VERSION,
@@ -191,7 +221,12 @@ pub fn main(
             .collect(),
         resolved,
         inputs,
-        effects: effects(shown.as_deref()),
+        effects: effects(
+            shown.as_deref(),
+            !arguments.help && file.is_none(),
+            arguments.repo.is_none(),
+            arguments.mode == DiagnosticMode::Relationships && !arguments.help,
+        ),
         secrets: secrets.to_vec(),
         secret_names,
         human: arguments.human.then_some(prose as parley::Human),
@@ -208,27 +243,37 @@ pub fn main(
             return parley::startup_failed(TOOL, VERSION, &failure, human_asked, secrets, stderr);
         }
     };
-    match file {
-        Some(file) if !arguments.help => {
-            let status = diagnose(&mut run, &file, arguments.strict);
-            run.end_with(status)
-        }
-        _ => {
-            help(&mut run);
-            run.end()
-        }
+    if arguments.help {
+        help(&mut run);
+        return run.end();
     }
+    let status = match file {
+        Some(file) => diagnose(&mut run, &file, arguments.strict),
+        None => diagnose_live(&mut run, cwd, &arguments),
+    };
+    run.end_with(status)
 }
 
-/// What doctor reads and writes: the bundle alone, and nothing. Its
-/// receipt is the run's bookkeeping, which the writer declares.
-fn effects(bundle: Option<&str>) -> Value {
-    json!({
-        "reads": [bundle.unwrap_or("<bundle>")],
-        "writes": [],
-        "network": false,
-        "idempotent": true,
-    })
+/// Doctor reports observations and writes only its local receipt.
+fn effects(
+    bundle: Option<&str>,
+    live: bool,
+    implicit_repository: bool,
+    relationships: bool,
+) -> Value {
+    let mut reads = Vec::new();
+    if live {
+        if implicit_repository {
+            reads.push("github:repository (when --repo is omitted)");
+        }
+        reads.extend(cli::GITHUB_FINDING_READS);
+        reads.push("github:issue owner and repository lookups (when a reference cannot be found)");
+    }
+    if relationships {
+        reads.push("github:blocked-by relationships and sub-issues (with --relationships)");
+    }
+    reads.extend(bundle);
+    json!({"reads": reads, "writes": [], "network": live, "idempotent": true})
 }
 
 /// `doctor --help`: the command and the schemas of its results and errors.
@@ -240,7 +285,7 @@ fn help(run: &mut Run<'_>) {
 /// command and the schemas of its two results. The errors' schemas are
 /// `plan`'s too, and that help has described them.
 pub fn list(run: &mut Run<'_>) {
-    describe(run, &[DESCRIBED[0], DESCRIBED[1]]);
+    describe(run, &DESCRIBED[..3]);
 }
 
 /// The command, then each of `described`.
@@ -249,7 +294,7 @@ fn describe(run: &mut Run<'_>, described: &[(&str, &str)]) {
         .iter()
         .map(|(id, text)| json!({"id": id, "version": cli::schema_version(text)}))
         .collect();
-    let mut effects = effects(None);
+    let mut effects = effects(Some("<bundle> (with --bundle)"), true, true, true);
     effects["bookkeeping"] = run.bookkeeping();
     run.describe(
         json!({"event": "command", "name": "doctor", "intent": INTENT, "effects": effects,
@@ -275,7 +320,109 @@ fn diagnose(run: &mut Run<'_>, file: &Path, strict: bool) -> u8 {
     let Some((bundle, outcome)) = replay::planned(run, "--bundle", &text) else {
         return 0;
     };
-    let (name, found) = match &outcome {
+    diagnose_outcome(run, &bundle, &outcome, strict, None)
+}
+
+fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
+    let home = if let Some(home) = &arguments.repo {
+        home.clone()
+    } else {
+        match repository_of("gh", &[], cwd) {
+            Ok(home) => home,
+            Err(error) => {
+                cli::Failure::gh(&error).report(run);
+                return 2;
+            }
+        }
+    };
+    let mut parameters = cli::parameters(&cli::Arguments::default(), home.clone());
+    parameters.roots.clone_from(&arguments.roots);
+    let forge = GhForge::new(home).current_dir(cwd);
+    let outcome = plan(&parameters, &forge);
+    let failures = forge.failures();
+    if !failures.is_empty() {
+        if let Ok(Outcome::Incomplete {
+            unavailable,
+            cause: Some(cause),
+        }) = &outcome
+        {
+            cli::not_found(run, unavailable, cause, "gh");
+        }
+        for failure in &failures {
+            cli::Failure::gh(failure).report(run);
+        }
+        return 2;
+    }
+    let outcome = match outcome {
+        Ok(outcome) => outcome,
+        Err(missing) => {
+            run.error(
+                "plan.observation_missing",
+                &format!("the planner read a slot the forge did not record: {missing}"),
+                Some("report this defect with the receipt"),
+                Some(false),
+                None,
+            );
+            return 2;
+        }
+    };
+    if let Outcome::Rejected(rejection) = &outcome {
+        cli::reject_with_scope_remedy(
+            run,
+            rejection,
+            "choose roots owned by the selected repository owner, or run doctor separately with --repo OWNER/NAME for the other repository",
+        );
+        return 2;
+    }
+    if let Outcome::Incomplete { unavailable, cause } = &outcome {
+        if let Some(cause) = cause {
+            cli::not_found(run, unavailable, cause, "gh");
+        } else {
+            run.error(
+                "gh.response_invalid",
+                &cli::one_sentence(unavailable),
+                Some("check the GitHub response; nothing was diagnosed from a partial read"),
+                Some(false),
+                None,
+            );
+        }
+        return 2;
+    }
+    let bundle = Bundle {
+        parameters,
+        observations: forge.observations(),
+    };
+    run.input_at(0, &issue_dag_bundle::dump(&bundle));
+    let audit = if arguments.mode == DiagnosticMode::Relationships {
+        let discovered = match &outcome {
+            Outcome::Planned { graph, .. } => graph.discovered(),
+            Outcome::Invalid { discovered, .. } => discovered.clone(),
+            _ => unreachable!("live incomplete and rejected outcomes already returned"),
+        };
+        match relationships::inspect(&forge, &bundle, &discovered) {
+            Ok(audit) => {
+                run.input_at(1, &json!(audit.observations).to_string());
+                Some(audit.entries)
+            }
+            Err(error) => {
+                cli::Failure::gh(&error).report(run);
+                return 2;
+            }
+        }
+    } else {
+        None
+    };
+    diagnose_outcome(run, &bundle, &outcome, arguments.strict, audit)
+}
+
+fn diagnose_outcome(
+    run: &mut Run<'_>,
+    bundle: &Bundle,
+    outcome: &Outcome,
+    strict: bool,
+    relationship_findings: Option<Vec<(Option<String>, Entry)>>,
+) -> u8 {
+    let (name, mut found) = match outcome {
         Outcome::Rejected(rejection) => {
             cli::reject(run, rejection);
             return 0;
@@ -293,7 +440,7 @@ fn diagnose(run: &mut Run<'_>, file: &Path, strict: bool) -> u8 {
         } => ("incomplete", vec![cause_entry(unavailable, cause)]),
         Outcome::Planned { findings, graph } => (
             "planned",
-            entries(&bundle, findings, Some(graph), &graph.discovered()),
+            entries(bundle, findings, Some(graph), &graph.discovered()),
         ),
         Outcome::Invalid {
             findings,
@@ -302,9 +449,13 @@ fn diagnose(run: &mut Run<'_>, file: &Path, strict: bool) -> u8 {
             ..
         } => (
             "invalid",
-            entries(&bundle, findings, graph.as_ref(), discovered),
+            entries(bundle, findings, graph.as_ref(), discovered),
         ),
     };
+    let issue_schema = relationship_findings.map_or(ISSUE, |extra| {
+        found.extend(extra);
+        AUDITED_ISSUE
+    });
     let groups = grouped(found);
     let count = |severity: Severity| -> usize {
         groups
@@ -333,12 +484,12 @@ fn diagnose(run: &mut Run<'_>, file: &Path, strict: bool) -> u8 {
             "errors": count(Severity::Error),
             "warnings": count(Severity::Warning),
             "findings": group.iter().map(Entry::to_json).collect::<Vec<_>>(),
-            "_schema": parley::schema_ref(ISSUE),
+            "_schema": parley::schema_ref(issue_schema),
         }));
     }
     run.step(
-        &format!("diagnosed the bundle: {errors} error(s), {warnings} warning(s)"),
-        "doctor prints every finding family of the recorded bundle (document, profile, cause, body, shape, plan, trust); an error finding, or a warning under --strict, ends the run with status 1",
+        &format!("diagnosed the observations: {errors} error(s), {warnings} warning(s)"),
+        "doctor prints findings from the observations and any requested relationship comparison. An error finding, or a warning under --strict, ends the run with status 1",
         Some(json!({"outcome": name, "strict": strict, "ok": ok})),
     );
     u8::from(!ok)
@@ -650,7 +801,7 @@ mod tests {
     /// lists them.
     #[test]
     fn the_schema_lists_the_catalogue_codes_in_order() {
-        let (_, text) = DESCRIBED[1];
+        let (_, text) = DESCRIBED[2];
         let schema: Value = serde_json::from_str(text).expect("JSON");
         let listed: Vec<&str> =
             schema["properties"]["findings"]["items"]["properties"]["code"]["enum"]
@@ -681,9 +832,17 @@ mod tests {
         assert!(parsed.strict && !parsed.human);
         assert!(parse(&strings(&["--bundle=b.json", "--json"])).is_ok());
         assert!(parse(&strings(&["--help"])).is_ok_and(|p| p.help));
+        let live = parse(&[]).expect("the default is live");
+        assert!(live.bundle.is_none() && live.repo.is_none() && live.roots.is_empty());
+        let scoped = parse(&strings(&["--repo=O/R", "--root", "O/R#1", "--root=o/r#2"]))
+            .expect("live options");
+        assert_eq!(
+            scoped.repo.map(|repo| repo.to_string()).as_deref(),
+            Some("o/r")
+        );
+        assert_eq!(scoped.roots, ["o/r#1", "o/r#2"]);
         for bad in [
-            &[][..],
-            &["--bundle"],
+            &["--bundle"][..],
             &["--bundle", "--strict"],
             &["--bundle", "a", "--bundle", "b"],
             &["--bundle", "a", "--json", "--human"],

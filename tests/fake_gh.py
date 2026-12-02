@@ -13,15 +13,19 @@ State shape:
    "blocked_by": {"owner/repo#N": ["owner/repo#M", ...]},
    "prs": [{"number": int, "isDraft": bool, "url": str, "author": {"login": str}, "isCrossRepository": bool,
             "closingIssuesReferences": [{"number": int, "repository": {"name": str, "owner": {"login": str}}}]}],
+   "prs_by_repo": {"owner/repo": [...]},                # overrides the home-only "prs" fallback
+   "pr_list_failures": {"owner/repo": "message"},
    "collaborators": {"owner/repo": ["login", ...] | {"login": "write"|"triage"|...}},
    "collaborators_forbidden": bool,                   # 403 instead of 404
    "codeowners": {"owner/repo": {".github/CODEOWNERS": "text"}},
    "contents_fail": bool,                             # 500 from the contents endpoint
    "fail_graphql": bool,
+   "metadata_batch_fault": "omit" | "nested" | "wrong-alias",
+   "history_batch_fault": "omit" | "wrong-identity",
    "fail_graphql_for": ["owner/repo#N", ...],         # GraphQL fails for these issues only
    "graphql_no_cursor": bool,                         # hasNextPage true without endCursor
    "graphql_repeat_cursor": bool,                     # every page returns the same endCursor, with hasNextPage true
-   "edits_page_size": int,
+   "edits_page_size": int,                            # narrower cap on the page size requested in the query
    "patch_fail": bool,                                # every PATCH of an issue body fails (HTTP 502)
    "patch_fail_after": int,                           # that many PATCHes succeed, then every later one fails
    "patch_lost": bool,                                # a PATCH applies, then gh fails as if the answer was lost
@@ -112,15 +116,124 @@ def graphql(state, args):
             i += 2
         else:
             i += 1
+    query = variables.get("query", "")
+    if query.startswith("query TaskaliskIssueMetadata("):
+        graphql_issue_metadata(state, query, variables)
+        return
+    connection = re.search(r"\buserContentEdits\s*\(([^()]*)\)", query)
+    first = re.search(r"\bfirst\s*:\s*(-?[0-9]+)(?=[\s,]|$)", connection[1]) if connection else None
+    if first is None:
+        fail("fake gh: expected an integer first argument on userContentEdits")
+    requested = int(first[1])
+    if requested < 0 or requested > 100:
+        if requested < 0:
+            kind = "INVALID_PAGINATION"
+            message = "`first` on the `userContentEdits` connection cannot be less than zero."
+        else:
+            kind = "EXCESSIVE_PAGINATION"
+            message = (
+                f"Requesting {requested} records on the `userContentEdits` connection "
+                "exceeds the `first` limit of 100 records."
+            )
+        suffix = "0" if query.startswith("query TaskaliskEditHistories(") else ""
+        key = f"{variables[f'owner{suffix}']}/{variables[f'name{suffix}']}#{variables[f'number{suffix}']}"
+        issue = state["issues"].get(key, {})
+        body = issue.get("graphql_body", issue.get("body", ""))
+        print(json.dumps({
+            "data": {"repository": {"issue": {"body": body, "userContentEdits": None}}},
+            "errors": [{
+                "type": kind,
+                "path": ["repository", "issue", "userContentEdits"],
+                "message": message,
+            }],
+        }))
+        fail(f"gh: {message}")
+    if query.startswith("query TaskaliskEditHistories("):
+        rows = {}
+        errors = []
+        for index in re.findall(r"\br([0-9]+):repository\(", query):
+            owner, name, number = (variables[f"{key}{index}"] for key in ("owner", "name", "number"))
+            key = f"{owner}/{name}#{number}"
+            after = variables.get(f"after{index}")
+            issue = graphql_history_page(state, key, requested, after)
+            alias = f"r{index}"
+            if after and key == state.get("history_alias_error"):
+                issue["userContentEdits"] = None
+                errors.append({"type": "FORBIDDEN", "path": [alias, "issue", "userContentEdits"]})
+            rows[alias] = {"issue": issue}
+        fault = state.get("history_batch_fault")
+        if fault == "omit":
+            rows.pop(next(reversed(rows)))
+        elif fault == "wrong-identity":
+            rows[next(iter(rows))]["issue"]["number"] += 1
+        if errors:
+            print(json.dumps({"data": rows, "errors": errors}))
+            fail("gh: GraphQL history alias unavailable (fake)")
+        print(json.dumps({"data": rows}))
+        return
     key = f"{variables['owner']}/{variables['name']}#{variables['number']}"
+    issue = graphql_history_page(state, key, requested, variables.get("after"))
+    print(json.dumps({"data": {"repository": {"issue": issue}}}))
+
+
+def graphql_issue_metadata(state, query, variables):
+    rows = {}
+    errors = []
+    folded = {key.lower(): key for key in state["issues"]}
+    for index in re.findall(r"\br([0-9]+):repository\(", query):
+        owner, name, number = (variables[f"{key}{index}"] for key in ("owner", "name", "number"))
+        alias = f"r{index}"
+        slug = f"{owner}/{name}"
+        key = folded.get(f"{slug}#{number}".lower())
+        if key is None or is_private(state, slug):
+            present = any(repo.lower() == slug.lower() for repo in repositories(state))
+            rows[alias] = {"issueOrPullRequest": None} if present and not is_private(state, slug) else None
+            path = [alias, "issueOrPullRequest"] if rows[alias] is not None else [alias]
+            errors.append({"type": "NOT_FOUND", "path": path, "message": "could not resolve alias"})
+            continue
+        if state.get("issue_get_returns_list"):
+            rows[alias] = {"issueOrPullRequest": []}
+            continue
+        source = issue_obj(state, key)
+        actor = source["user"]
+        issue = {
+            "__typename": "PullRequest" if "pull_request" in source else "Issue",
+            "number": source["number"], "repository": {"nameWithOwner": key.rsplit("#", 1)[0]},
+            "title": source["title"], "url": source["html_url"],
+            "authorAssociation": source["author_association"],
+            "author": {"login": actor["login"], "__typename": actor["type"]} if actor else None,
+        }
+        if issue["__typename"] == "Issue":
+            reason = source["state_reason"]
+            issue["issueState"] = source["state"].upper()
+            issue["stateReason"] = reason.upper() if isinstance(reason, str) else reason
+        else:
+            issue["pullRequestState"] = source["state"].upper()
+        rows[alias] = {"issueOrPullRequest": issue}
+    fault = state.get("metadata_batch_fault")
+    if fault == "omit":
+        rows.pop(next(reversed(rows)))
+    elif fault == "wrong-alias":
+        rows["unexpected"] = rows.pop(next(reversed(rows)))
+    elif fault == "nested":
+        alias = next(iter(rows))
+        errors.append({"type": "NOT_FOUND", "path": [alias, "issueOrPullRequest", "author"]})
+    output = {"data": rows}
+    if errors:
+        output["errors"] = errors
+    print(json.dumps(output))
+    if errors:
+        fail("gh: GraphQL metadata could not resolve an alias (fake)")
+
+
+def graphql_history_page(state, key, requested, after):
     folded = {k.lower(): k for k in state["issues"]}
     key = folded.get(key.lower(), key)
     if key in state.get("fail_graphql_for", []):
         fail(f"gh: GraphQL unavailable for {key} (fake)")
     it = state["issues"].get(key)
     if it is None:
-        print(json.dumps({"data": {"repository": {"issue": None}}, "errors": [{"message": "Could not resolve to an Issue"}]}))
-        sys.exit(1)
+        fail("gh: Could not resolve to an Issue (fake)")
     change = state.get("edit_on_read") or {}
     if change.get("issue") == key:
         reads = state.setdefault("edit_history_reads", {})
@@ -135,21 +248,27 @@ def graphql(state, args):
     author = author_of(state, it)
     # The creation edit is by the author actor, with the author's own type.
     editors = it.get("editors", [{"login": author, "type": it.get("author_type", "User")}])
-    page = int(state.get("edits_page_size", 1000))
-    start = int(variables.get("after") or 0)
+    page = min(requested, int(state.get("edits_page_size", 100)))
+    start = int(after or 0)
     chunk = editors[start:start + page]
-    has_next = start + page < len(editors) or bool(state.get("graphql_repeat_cursor"))
+    end = start + len(chunk)
+    repeat = state.get("graphql_repeat_cursor")
+    has_next = end < len(editors) or bool(repeat)
+    cursor = "0" if repeat else (str(end) if chunk else None)
     def node(e):
         if isinstance(e, dict):
             return {"editor": {"login": e.get("login"), "__typename": e.get("type", "User")}}
         return {"editor": {"login": e, "__typename": "User"} if e else None}
     edits = None if state.get("graphql_null_edits") else {
-        "pageInfo": {"hasNextPage": has_next, "endCursor": None if state.get("graphql_no_cursor") else ("0" if state.get("graphql_repeat_cursor") else str(start + page))},
+        "pageInfo": {"hasNextPage": has_next, "endCursor": None if state.get("graphql_no_cursor") else cursor},
         "nodes": [node(e) for e in chunk]}
     if edits is not None and "graphql_page_info" in state:
         edits["pageInfo"] = state["graphql_page_info"]
-    out = {"data": {"repository": {"issue": {"body": it.get("graphql_body", it.get("body", "")), "userContentEdits": edits}}}}
-    print(json.dumps(out))
+    repo, number = key.rsplit("#", 1)
+    return {
+        "number": int(number), "repository": {"nameWithOwner": repo},
+        "body": it.get("graphql_body", it.get("body", "")), "userContentEdits": edits,
+    }
 
 def main(argv):
     with open(os.environ["FAKE_GH_LOG"], "a") as f:
@@ -166,8 +285,12 @@ def main(argv):
         print(json.dumps(out)); return
     if argv[:2] == ["pr", "list"]:
         # Like the real gh, return only the requested --json fields.
-        prs = state.get("prs", [])
-        if "--json" in argv:
+        repo = (argv[argv.index("--repo") + 1] if "--repo" in argv else state["home"]).lower()
+        failure = state.get("pr_list_failures", {}).get(repo)
+        if failure is not None:
+            fail(failure)
+        prs = state.get("prs_by_repo", {}).get(repo, state.get("prs", []) if repo == state["home"].lower() else [])
+        if "--json" in argv and isinstance(prs, list):
             fields = argv[argv.index("--json") + 1].split(",")
             prs = [{k: v for k, v in pr.items() if k in fields} for pr in prs]
         print(json.dumps(prs)); return
@@ -215,6 +338,31 @@ def main(argv):
         if state.get("writer_fail"):
             fail("gh: Resource not accessible by integration (HTTP 403)")
         print(json.dumps(writer_of(state))); return
+    creation = re.fullmatch(r"repos/([^/]+/[^/]+)/issues", path)
+    if creation and method == "POST":
+        repo = creation.group(1)
+        if repo not in repositories(state) or is_private(state, repo):
+            fail("gh: Not Found (HTTP 404)")
+        payload = json.load(sys.stdin)
+        numbers = [int(key.rsplit("#", 1)[-1]) for key in state["issues"]
+                   if key.startswith(repo + "#")]
+        number = max(numbers, default=0) + 1
+        key = f"{repo}#{number}"
+        writer = writer_of(state)
+        state["issues"][key] = {
+            "id": 10000 + number, "state": "open", "title": payload["title"],
+            "body": payload["body"], "author": writer["login"],
+            "author_type": writer.get("type", "User"),
+        }
+        if state.get("create_interleave"):
+            state["issues"][f"{repo}#{number + 1}"] = {
+                "id": 10001 + number, "state": "open", "title": "Concurrent task",
+                "body": "somebody else's body",
+            }
+        save(state)
+        if state.get("create_lost"):
+            fail("gh: connection reset after the request was sent (fake)")
+        print(json.dumps(issue_obj(state, key))); return
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/issues\?state=open&per_page=\d+", path)
     if m:
         # The REST list: open issues of that repository, pull requests included, like GitHub.
@@ -253,6 +401,21 @@ def main(argv):
         if text is None:
             fail("gh: Not Found (HTTP 404)")
         print(text); return
+    relation = re.fullmatch(
+        r"repos/([^/]+/[^/]+)/issues/(\d+)/(dependencies/blocked_by|sub_issues)\?per_page=100", path
+    )
+    if relation and method == "GET":
+        key = f"{relation.group(1)}#{relation.group(2)}"
+        if key not in state["issues"]:
+            fail("gh: Not Found (HTTP 404)")
+        name = "blocked_by" if relation.group(3) == "dependencies/blocked_by" else "sub_issues"
+        pages = state.get("relationship_pages", {}).get(name, {}).get(key)
+        if pages is None:
+            pages = [state.get(name, {}).get(key, [])]
+        for page in pages:
+            print(json.dumps([issue_obj(state, target) if isinstance(target, str) else target
+                              for target in page]))
+        return
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/issues/(\d+)(/dependencies/blocked_by(?:/(\d+))?)?", path)
     if not m:
         fail(f"fake gh: unsupported path {path}")
