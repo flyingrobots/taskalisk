@@ -12,6 +12,8 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **Mermaid fixture validation** (flyingrobots/taskalisk#152) runs in CI with a pinned CLI and Chrome build and names any failed diagrams.
+
 - `taskalisk compare-plans` (flyingrobots/taskalisk#34) compares the dispatch frontier, ranking, resource conflicts and finding consequences for two profiles on one saved observation bundle.
 
 - **The skill ZIP packages both `taskalisk` and `taskalisk-execute`**

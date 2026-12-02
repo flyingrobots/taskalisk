@@ -114,6 +114,14 @@ and `python3` for the fake `gh` and the independent Parley validator. The
 skill's ranked-frontier integration test also uses `jq`.
 The Python suite checks repository tooling, schemas and fixture provenance.
 
+The Mermaid CI job parses every committed `.mmd` in
+`tests/fixtures/render/views/` with a pinned Mermaid CLI and browser. To
+run the same check locally, install the versions in the
+[test workflow](.github/workflows/test.yml) and run
+`python3 scripts/check_mermaid.py --mmdc /path/to/mmdc`. The script prints
+the number of passing diagrams and names any failures.
+See [the toolchain decision](docs/decisions/0014-parse-golden-mermaid-diagrams-in-ci.md).
+
 Run the opt-in, read-only live check with an authenticated `gh`:
 
 ```sh
