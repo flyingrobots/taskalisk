@@ -185,7 +185,7 @@ def graphql_issue_metadata(state, query, variables):
         alias = f"r{index}"
         slug = f"{owner}/{name}"
         key = folded.get(f"{slug}#{number}".lower())
-        if key is None:
+        if key is None or is_private(state, slug):
             present = any(repo.lower() == slug.lower() for repo in repositories(state))
             rows[alias] = {"issueOrPullRequest": None} if present and not is_private(state, slug) else None
             path = [alias, "issueOrPullRequest"] if rows[alias] is not None else [alias]

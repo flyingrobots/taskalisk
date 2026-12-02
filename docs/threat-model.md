@@ -129,7 +129,7 @@ An issue is **trusted** only when all of the following hold:
 - Owner, repository and login names compare case-insensitively, as GitHub
   treats them.
 
-Discovery checks the author first. It uses the cached home listing or metadata from a bounded GraphQL discovery wave. A missing or redirected result is verified through the REST issue lookup. An author whose association is not `OWNER`,
+Discovery checks the author first. It uses the cached home listing or metadata from a bounded GraphQL discovery wave. A missing or redirected result is verified through the REST issue lookup. A GraphQL field error tied to one metadata alias leaves that slot unavailable while valid siblings can still proceed through author and editor checks. An author whose association is not `OWNER`,
 `MEMBER` or `COLLABORATOR` has no collaborator standing by GitHub's own
 account, so a stranger's issue costs no further query (see C15); a `MEMBER`
 or `COLLABORATOR` author costs one cached permission lookup per login.

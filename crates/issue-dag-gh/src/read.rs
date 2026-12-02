@@ -738,14 +738,9 @@ fn history_rows(
     let rows = batch_rows(source, &mut value, requests.len())?;
     let mut failed = BTreeSet::new();
     for error in graphql_errors(source, &value)? {
-        let index = error
-            .get("path")
-            .and_then(Value::as_array)
-            .and_then(|path| alias_index(path.first()?))
-            .filter(|index| *index < rows.len())
-            .ok_or_else(|| {
-                GhError::invalid(source, "GraphQL history error has no matching alias")
-            })?;
+        let (index, _) = error_path(error, rows.len()).ok_or_else(|| {
+            GhError::invalid(source, "GraphQL history error has no matching alias")
+        })?;
         failed.insert(index);
     }
     Ok(rows
@@ -773,6 +768,17 @@ fn graphql_errors<'a>(source: &str, value: &'a Value) -> Result<&'a [Value], GhE
     }
 }
 
+fn error_path(error: &Value, alias_count: usize) -> Option<(usize, &[Value])> {
+    let path = error.get("path")?.as_array()?;
+    let (alias, fields) = path.split_first()?;
+    let index = alias_index(alias)?;
+    (index < alias_count
+        && fields.iter().all(|field| {
+            field.as_str().is_some_and(|name| !name.is_empty()) || field.as_u64().is_some()
+        }))
+    .then_some((index, fields))
+}
+
 fn alias_index(value: &Value) -> Option<usize> {
     let alias = value.as_str()?;
     let index: usize = alias.strip_prefix('r')?.parse().ok()?;
@@ -796,40 +802,49 @@ pub fn issue_metadata(
     let args = discovery_args(&requests, DiscoveryRead::Metadata);
     let mut value = json(SOURCE, &runner.run_graphql_batch(SOURCE, &args)?)?;
     let rows = batch_rows(SOURCE, &mut value, requests.len())?;
-    validate_missing_errors(SOURCE, &value, &rows)?;
+    let failed = failed_metadata_aliases(SOURCE, &value, &rows)?;
     Ok(rows
         .iter()
         .zip(references)
-        .map(|(row, reference)| {
+        .enumerate()
+        .map(|(index, (row, reference))| {
             let source = format!("gh api graphql (metadata of {reference})");
+            if failed.contains(&index) {
+                return Err(GhError::invalid(
+                    &source,
+                    "GraphQL returned an error for this issue",
+                ));
+            }
             metadata_row(&source, row, reference)
         })
         .collect())
 }
 
-fn validate_missing_errors(source: &str, value: &Value, rows: &[Value]) -> Result<(), GhError> {
+fn failed_metadata_aliases(
+    source: &str,
+    value: &Value,
+    rows: &[Value],
+) -> Result<BTreeSet<usize>, GhError> {
+    let mut failed = BTreeSet::new();
     for error in graphql_errors(source, value)? {
-        let missing_path = error
-            .get("path")
-            .and_then(Value::as_array)
-            .and_then(|path| {
-                let row = rows.get(alias_index(path.first()?)?)?;
-                match path.as_slice() {
-                    [_] => Some(row.is_null()),
-                    [_, field] if field == "issueOrPullRequest" => {
-                        Some(row.get("issueOrPullRequest").is_some_and(Value::is_null))
-                    }
-                    _ => None,
-                }
-            });
-        if error["type"] != "NOT_FOUND" || missing_path != Some(true) {
-            return Err(GhError::invalid(
-                source,
-                "GraphQL metadata contains an error outside a missing issue alias",
-            ));
+        let (index, fields) = error_path(error, rows.len()).ok_or_else(|| {
+            GhError::invalid(source, "GraphQL metadata error has no matching alias")
+        })?;
+        let row = rows.get(index).ok_or_else(|| {
+            GhError::invalid(source, "GraphQL metadata error has no matching alias")
+        })?;
+        let missing = match fields {
+            [] => row.is_null(),
+            [field] if field == "issueOrPullRequest" => {
+                row.get("issueOrPullRequest").is_some_and(Value::is_null)
+            }
+            _ => false,
+        };
+        if error["type"] != "NOT_FOUND" || !missing {
+            failed.insert(index);
         }
     }
-    Ok(())
+    Ok(failed)
 }
 
 fn metadata_row(source: &str, row: &Value, expected: &IssueRef) -> Result<IssueMetadata, GhError> {
