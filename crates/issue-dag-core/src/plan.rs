@@ -419,6 +419,7 @@ fn value<T>(slot: Observed<T>) -> Result<T, Undecided> {
 #[derive(Clone, Debug, Default)]
 struct Reading {
     kind: Option<Kind>,
+    declares_v3: bool,
     /// `.blocked_by` of a task: its references, without the issue's own
     /// address, in written order.
     blocked_by: Vec<IssueRef>,
@@ -479,6 +480,7 @@ impl Reading {
         };
         Self {
             kind,
+            declares_v3: matches!(one(".dag"), Some(Value::String(version)) if version == FormatVersion::V3.as_str()),
             blocked_by: if kind == Some(Kind::Task) {
                 refs(".blocked_by")
             } else {
@@ -965,8 +967,12 @@ impl<'c> Assembly<'c> {
             Judgement::Invalid(v) => v.violations.iter().copied().collect(),
         };
         for label in labels {
-            self.findings
-                .insert(Finding::document(reference.clone(), label, latest));
+            self.findings.insert(Finding::document(
+                reference.clone(),
+                label,
+                latest,
+                document.reading.declares_v3,
+            ));
         }
         let reading = &document.reading;
         if reading.kind == Some(Kind::Container) {

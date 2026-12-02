@@ -378,8 +378,16 @@ impl Finding {
         Self::coded(subject, Code::of(rule.code()), concerns, rule.message())
     }
 
-    pub(crate) const fn document(subject: IssueRef, label: Label, latest: FormatVersion) -> Self {
+    pub(crate) const fn document(
+        subject: IssueRef,
+        label: Label,
+        latest: FormatVersion,
+        declares_v3: bool,
+    ) -> Self {
         let message = match (latest, label) {
+            (_, Label::P3) if declares_v3 => {
+                "the selected profile does not admit issue-dag/3. Use issue-dag-planning/3 to plan this document"
+            }
             (FormatVersion::V3, Label::P3) => {
                 ".dag names a version this planner does not admit. Use a compatible planning profile"
             }

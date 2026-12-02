@@ -435,6 +435,30 @@ fn version_three_live_plan_replays_a_held_task_in_a_mixed_graph() {
 }
 
 #[test]
+fn the_legacy_profile_reports_how_to_plan_a_version_three_issue() {
+    let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
+    let body = &mut state["issues"]["flyingrobots/geordi#1"]["body"];
+    *body = json!(body.as_str().expect("task body").replace(
+        ".dag: issue-dag/2",
+        ".dag: issue-dag/3\n.deferred: waiting for an operator",
+    ));
+    let fixture = Fixture::new(&state.to_string());
+    let legacy = fixture.live("legacy-plan", &[]);
+    assert_eq!(legacy.status(), 2, "{}", legacy.explain());
+    let lines = legacy.stdout();
+    let finding = lines
+        .iter()
+        .find(|row| {
+            row["code"] == "frontmatter.violation" && row["subject"] == "flyingrobots/geordi#1"
+        })
+        .expect("version finding");
+    assert_eq!(
+        finding["message"],
+        "the selected profile does not admit issue-dag/3. Use issue-dag-planning/3 to plan this document"
+    );
+}
+
+#[test]
 fn doctor_describes_a_version_three_format_error_from_a_bundle() {
     let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
     let body = &mut state["issues"]["flyingrobots/geordi#1"]["body"];
