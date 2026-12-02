@@ -292,6 +292,28 @@ mod tests {
         items.iter().copied().map(r).collect()
     }
 
+    #[test]
+    fn waves_do_not_forecast_tasks_held_by_an_unsatisfied_closed_prerequisite() {
+        let mut graph = graph(4, &[(1, 2), (3, 4)], &[]);
+        graph.nodes.insert(
+            r(5),
+            Node {
+                complete: true,
+                ..Node::default()
+            },
+        );
+        graph.closed_unsatisfied.insert(Edge {
+            from: r(5),
+            to: r(1),
+        });
+        graph.ready.remove(&r(1));
+
+        let ranking = ranked(&graph);
+        assert_eq!(ranking.ready, ids(&[3]));
+        assert_eq!(ranking.waves, [ids(&[3]), ids(&[4])]);
+        assert_eq!(ranking.order.len(), 4);
+    }
+
     fn ranked(graph: &Graph) -> Ranking {
         rank(graph).expect("an acyclic graph")
     }
