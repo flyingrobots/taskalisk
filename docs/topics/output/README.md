@@ -20,9 +20,30 @@ tests are indexed in the [test plan](test-plan.md).
 
 Name the command before its flags. The legacy `--from-github`, `--add-edge`
 and `--remove-edge` forms still select a command. Use a command's `--help`
-to see its result and error schemas. Inventory, hand-written DAG verification,
-relationship drift and receipt comparisons belonged to the previous compiler.
-Their released schema files remain available for readers of old receipts.
+to see its result and error schemas. Use `doctor --relationships` for live
+relationship drift. Inventory, hand-written DAG verification, and receipt
+comparisons belonged to the previous compiler. Its released schema files
+remain available for readers of old receipts.
+
+### Estimated critical path
+
+Run `taskalisk plan --profile taskalisk/weighted-critical-path/1` to rank
+open tasks using estimated hours in the `critical_path_depth` score term.
+The hours apply to the plan’s weighted ranking, and the other score terms
+keep their existing weights. The batch uses the published hop-based
+dispatch ranking, and `taskalisk.batch.members[].priority_score` reports
+that dispatch score. The `frontier_node` lines report weighted scores.
+
+The `plan` event identifies the opt-in `planning_profile`. Its `metrics`
+include `weighted_critical_path`, `weighted_critical_path_hours`, and
+`default_size_hours`. The default is one hour for each missing estimate.
+`critical_path` and `critical_path_length` retain their hop-based meaning.
+`--capture-bundle` records the same profile in the evaluation and in a
+`taskalisk-weighted-observations/1` envelope. Replay either captured file
+with `plan --from-record` or `plan --from-bundle`. A published
+`issue-dag-observations/1` bundle continues to replay under
+`issue-dag-planning/2`. Use either envelope with `doctor --bundle` or
+`compare-plans`. `taskalisk plan --help` lists both plan schema versions.
 
 ## Messages
 
@@ -32,7 +53,7 @@ The table gives each one's version. A version is a draft until a release names i
 
 | `_schema.id` | Version | `event` | One line per |
 | --- | --- | --- | --- |
-| `taskalisk.plan` | 1.0.0 | `plan` | plan (always first among a plan's results) |
+| `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted) | `plan` | plan (always first among a plan's results) |
 | `taskalisk.frontier_node` | 1.0.0 | `frontier_node` | Wave 0 node, rank 1 first |
 | `taskalisk.batch` | 1.0.0 | `batch` | plan that compiled |
 | `taskalisk.node` | 1.0.0 | `node` | node in Wave 1 or later |
@@ -42,7 +63,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 1.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
-| `taskalisk.doctor.issue` | 1.0.0 | `doctor.issue` | Rust `doctor` subject, with its findings |
+| `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships) | `doctor.issue` | Rust `doctor` subject, with its findings |
 | `taskalisk.plan_comparison` | 1.0.0 | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
@@ -57,7 +78,7 @@ A plan's stdout is: the bootstrap line; `edge_edit` (an edit only); `plan`; ever
 `finding` and `rendering`; `end` last. Errors follow the results on stderr.
 
 The plan line is first because it is the smallest thing that answers "what next": its `frontier`
-and `batch` list the ids in rank order, and its `ok` says whether they can be trusted. A caller
+lists the frontier ids in planning rank order and `batch` lists them in dispatch rank order. Its `ok` says whether the results can be trusted. A caller
 that wants only that reads two lines and stops. The frontier nodes come next because the next
 question is "why this order", which their `score` answers. The batch follows the frontier it is
 drawn from. Everything after it is detail for audit and rendering, which most callers skip.
@@ -66,7 +87,7 @@ drawn from. Everything after it is detail for audit and rendering, which most ca
 
 Use `taskalisk compare-plans --from-bundle FILE --before issue-dag-planning/2 --after taskalisk/unconditional-hold-preview/1` to evaluate the same captured observations with both named profiles. This command identifies the input by SHA-256 and records the evaluator version, the profile names and whether each plan compiled. It reads neither GitHub nor git.
 
-The preview gives `.status: blocked` precedence over linked PR status. The normal `plan` and replay commands continue to use the published profile. The preview isolates this change for comparison and does not select the future planning profile.
+The preview gives `.status: blocked` precedence over linked PR status. The hold preview is available through `compare-plans`. The published profile remains the default for a new plan.
 
 `newly_ready` and `newly_blocked` show changes in eligibility for dispatch. A task with all its prerequisites complete can still be held from dispatch. `rank_changes` shows positions and scores before and after. `resource_conflict_changes` compares skips caused by holds or full semaphores. These four fields are null if either plan is invalid. `finding_consequence_changes` compares which findings cause rejection or remain advisory. A successful comparison is finite evidence about the supplied bundle. A comparison of two evaluable outcomes exits 0, including outcomes with invalid graphs. An unreadable bundle or a required missing observation reports a Parley error and exits 2.
 
@@ -111,14 +132,15 @@ plan**. `source` (github mode) holds the repository, the roots and the trust in 
 
 ### A frontier node's score
 
-`priority_score` is unchanged from 1.x. `score.terms` states it:
+The default profile computes `priority_score` as in 1.x. Both profiles
+use the following weights and report the result in `score.terms`.
 
 | Term | Value | Weight |
 | --- | --- | --- |
 | `in_flight` | 1 when the status is `wip`, `in-review`, `in-progress`, `active` or `ready-to-merge` | 1000 |
 | `parked` | 1 when the status is `parked` | 500 |
 | `descendants` | open nodes this one transitively unblocks | 100 |
-| `critical_path_depth` | the longest remaining chain from this node, counting itself | 10 |
+| `critical_path_depth` | the longest remaining chain starting here, including this task, measured in nodes by default or estimated hours under the weighted profile | 10 |
 | `out_degree` | nodes it directly unlocks in the reduced graph | 1 |
 
 Each term is `{value, weight, points}` with `points = value * weight`; `score.total` is their sum
@@ -183,7 +205,7 @@ cannot be combined with offline replay or either view flag.
 | --- | --- | --- |
 | `gh.command_failed` | a `gh` call failed, a trust lookup included | true |
 | `gh.list_limit_reached` | a list filled its limit and may be truncated | false |
-| `gh.response_invalid` | a `gh` answer had the wrong shape (no `isDraft`, no edit-history connection, unparseable JSON), or an edit history repeated a cursor or ran past 1,000 pages | false |
+| `gh.response_invalid` | a `gh` answer had the wrong shape (no `isDraft`, no edit-history connection, unparseable JSON), an edit history repeated a cursor or ran past 1,000 pages, or a native relationship appeared twice across pages | true only for repeated native relationships |
 | `gh.mutation_failed` | the `PATCH` of a child's body failed. The Rust binary reports it with `retryable` false: the write may have been applied (`detail.write_outcome` is `unknown`), and it is never retried or undone (E9) | false |
 | `git.command_failed` | a `git` call failed | true |
 | `root.invalid_reference` | never from the command line: there a `--root` that is not `owner/repo#N` is a startup failure (`startup.arguments_invalid`, exit 3, no `retryable`, no receipt). The code remains for discovery called without that check | false |
@@ -195,7 +217,7 @@ cannot be combined with offline replay or either view flag.
 | `frontmatter.invalid` | an issue in the closure has invalid frontmatter | false |
 | `issue.not_found` | a reference resolves to nothing, for the cause the core recorded; `detail.rule` is `D11`, `D12` or `D13` | false |
 | `bundle.capture_failed` | `--capture-bundle` could not write the bundle or its record | false |
-| `bundle.unreadable`, `bundle.invalid` | the `--from-bundle` file cannot be read or is over 64 MiB, or is not an `issue-dag-observations/1` bundle (`detail.at`, `detail.problem`) | false |
+| `bundle.unreadable`, `bundle.invalid` | the `--from-bundle` file cannot be read or is over 64 MiB, or is not a supported observation bundle (`detail.at`, `detail.problem`) | false |
 | `bundle.incomplete` | the bundle lacks a slot the run reads (bundle rule OB5); `detail.missing` is its path | false |
 | `observation.unavailable` | a replayed bundle records a slot the run needs as unavailable (OB4); `detail.unavailable` is the recorded reason | false |
 | `evaluation.unreadable`, `evaluation.invalid`, `evaluation.unavailable`, `evaluation.differs` | the `--from-record` file cannot be read, is not a `taskalisk-evaluation/1` record, does not retain a bundle this binary can plan, or plans to another result than it records | false |
@@ -251,7 +273,8 @@ of the six excluded containers (#32). An untrusted
 issue or pull request is no exception: the core keeps the trust gate's reasons, and the renderer
 words them as the Python does (#46). Otherwise it is a different, equally
 deterministic hash of a different document. Compare `artifact_hash` values from one implementation
-only. The parity tests (`crates/taskalisk/tests/parity.rs`) assert equality where it holds and,
+and profile only. The weighted profile hashes the weighted metrics and scores in its result.
+The parity tests (`crates/taskalisk/tests/parity.rs`) assert equality where it holds and,
 elsewhere, that the hash is 64 hexadecimal digits and the same on every run.
 
 Where the specification records a difference from the Python
@@ -301,9 +324,10 @@ The CLI integration tests cover these behaviors:
 - **Commands and flags.** The command table above lists the supported commands. `--repo`, `--root`, `--sem-capacity`, `--trust`,
   `--trust-owner`, `--trust-repo`, `--trust-codeowners`, `--from-github`, `--human` and `--help`
   are accepted, with the binary's own `--capture-bundle`, `--from-bundle`, `--from-record` and
-  `--offline` for `plan` (see *Capture and replay*), for `plan` also `--emit-roadmap` and
-  `--emit-mermaid` (see *Views* below). A live plan also accepts `--explain OWNER/REPO#N`.
-  The `edit` command accepts `--add-edge`,
+  `--offline` for `plan` (see *Capture and replay*). A live plan accepts `--profile`
+  (see *Estimated critical path*) and `--explain OWNER/REPO#N`. Plan also accepts
+  `--emit-roadmap` and `--emit-mermaid` (see *Views* below). The `edit` command
+  accepts `--add-edge`,
   `--remove-edge` and `--reason`; every other flag and command (`--dry-run` and
   `--compare-relationships` included) is `startup.arguments_invalid`, exit 3, never ignored. A
   flag's value may follow `=`. `--help` describes `plan` with the schemas of the lines
@@ -328,8 +352,10 @@ The CLI integration tests cover these behaviors:
   its evaluation record` names both files.
 - **Capture and replay** (flyingrobots/taskalisk#59). The Python has no equivalent.
   - `--capture-bundle` (off by default) writes, into the run's own directory beside its receipt,
-    `.parley/receipts/<run>/bundle.json`, the `issue-dag-observations/1` bundle of every slot the
-    `gh` adapter read, and `.parley/receipts/<run>/evaluation.json`, the run's
+    `.parley/receipts/<run>/bundle.json`, an observation bundle holding every slot the
+    `gh` adapter read. The default profile writes `issue-dag-observations/1`, and the
+    weighted profile writes `taskalisk-weighted-observations/1`. Capture also writes
+    `.parley/receipts/<run>/evaluation.json`, the run's
     `taskalisk-evaluation/1` record made by `issue-dag-bundle::evaluate`, which retains that
     bundle. They are where sidecars go: under `.parley/.gitignore` (`*`), created new
     (`O_EXCL`), and deleted with their receipt by retention. They hold every read issue's body
@@ -345,7 +371,7 @@ The CLI integration tests cover these behaviors:
     `evaluation.unavailable` or `evaluation.differs`, exit 2, with no plan. Either reads no `gh`
     and no `git`: the bundle answers through a recorded forge, `effects.network` is false, and
     the file is the declared input (role `observations`), so `inv` covers it. The flags a
-    bundle answers (`--repo`, `--root`, `--sem-capacity`, the trust flags, `--from-github`,
+    bundle answers (`--profile`, `--repo`, `--root`, `--sem-capacity`, the trust flags, `--from-github`,
     `--capture-bundle`) are refused with them, exit 3. A slot the bundle does not hold is
     `bundle.incomplete` (OB5), and one it records as unavailable `observation.unavailable` (or
     `issue.not_found` when it records a cause), exit 2: never read as empty. A file larger than
@@ -466,13 +492,14 @@ of its two results. `taskalisk doctor --help` describes it alone.
 repository. Use `--repo OWNER/NAME` to select another repository and repeat `--root OWNER/REPO#N`
 to seed discovery from specific issues. Live roots must belong to the selected repository owner. For roots from another owner, run `doctor` separately with `--repo OWNER/NAME`. A failed GitHub read ends the run with status 2 and no diagnostic summary.
 
-`taskalisk doctor --bundle FILE` evaluates a recorded `issue-dag-observations/1` bundle through a
-recorded forge. This mode runs without `gh` or `git`, declares `effects.network` as false, and
+`taskalisk doctor --bundle FILE` reads a recorded observation bundle through a recorded
+forge. It accepts `issue-dag-observations/1` and `taskalisk-weighted-observations/1`. This mode runs without `gh` or `git`, declares `effects.network` as false, and
 uses the file as its `observations` input. Supply either `--bundle FILE` or live discovery options.
 Both modes accept `--strict`, `--json`, `--human`, and `--help`. JSON lines are the default and
 `--json` conflicts with `--human`.
 
-Its two result schemas are version 1.0.0 and live under
+The summary uses schema 1.0.0. The subject lines use schema 1.0.0 by default
+and 1.1.0 with `--relationships`. Both schemas live under
 `skills/taskalisk/schemas/`.
 
 | `_schema.id` | `event` | One line per |
@@ -482,10 +509,10 @@ Its two result schemas are version 1.0.0 and live under
 
 A finding carries its `code`, an entry of `issue-dag-core`'s catalogue `CODES`
 (`docs/topics/findings/README.md`, which the schema's enum equals), the catalogue's `severity`, its
-`family`, the fixed `message`, `concerns` when its rule has one, and a `detail` of what its check
+`family`, the diagnostic `message`, `concerns` when its rule has one, and a `detail` of what its check
 measured. The families are `document` and `profile` (the run's own findings), `cause` (the part of
 a reference that resolves to nothing, D11 to D13, for an incomplete run; its detail holds the
-reason the bundle records), `body` (body warnings of each open issue the run admitted), `shape`, `plan` and `trust`. Title checks are outside the coverage of both doctor modes. An untrusted issue's body
+reason the bundle records), `body` (body warnings of each open issue the run admitted), `shape`, `plan` and `trust`. The native audit also uses the `relationship` family. Title checks are outside the coverage of both doctor modes. An untrusted issue's body
 is never judged. Nor is a closed issue's, a pull request's, or the body recorded under a
 transferred reference, which the run did not admit. No line carries a title or a line of a body.
 
@@ -512,6 +539,28 @@ then each subject and its findings indented under it, every GitHub-sourced strin
 A reference that resolves to nothing produces a `profile.D11`, `D12`, or
 `D13` finding with `doctor --bundle`, exit 1. Live `doctor` and `plan` report
 `issue.not_found`, exit 2.
+
+### Native GitHub relationships
+
+`taskalisk doctor --relationships` compares validated `.blocked_by` and
+`.children` declarations with GitHub’s visible blocked-by and sub-issue
+lists. It compares each admitted open issue whose frontmatter is valid
+and in discovery scope. Related references keep their repository IDs
+and are compared as links without following them into other repositories.
+
+Each difference is one `taskalisk.relationship-drift` warning. Its subject
+owns the link, `concerns` names the related issue, and `detail` identifies
+`kind` (`blocked_by` or `sub_issues`) and `side` (`frontmatter` or `github`).
+Duplicates in a declaration represent a single comparison link. Warnings
+contribute to the normal summary and `--strict` exit status.
+
+The flag performs live reads only and cannot be combined with `--bundle`.
+Both native lists must be read successfully. A failed read, malformed page
+or duplicate result across pages exits 2 before emitting a diagnosis.
+When a result appears twice while paginating, the error is retryable.
+The receipt identifies the comparison input separately from the ordinary
+issue observations. `doctor.issue` uses schema 1.1.0 for this mode. Ordinary
+diagnostics use 1.0.0 and make no relationship requests.
 
 ## Conformance
 

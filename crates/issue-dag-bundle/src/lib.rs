@@ -11,11 +11,11 @@ mod evaluation;
 mod result;
 mod strict;
 
-pub use dump::dump;
+pub use dump::{dump, dump_for_ranking};
 
 pub use evaluation::{
     EvaluationError, EvaluationRecord, Evaluator, Evaluators, RECORD_VERSION, Replay, evaluate,
-    replay, unretained,
+    replay, unretained, unretained_for_ranking,
 };
 pub use result::{in_result_order, outcome_json};
 pub use strict::parse as parse_strict_json;
@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use issue_dag_core::{
     Actor, Body, Bundle, CodeownersFile, Issue, IssueRef, IssueState, NotFound, Observations,
-    Observed, Parameters, PullRequest, ReadScope, Repo, TrustParameters, is_name,
+    Observed, Parameters, PlanningProfile, PullRequest, ReadScope, Repo, TrustParameters, is_name,
 };
 use serde_json::{Map, Value};
 
@@ -35,6 +35,8 @@ pub const BUNDLE_VERSION: &str = "issue-dag-observations/1";
 pub const FORMAT: &str = "issue-dag/2";
 /// The planning profile a bundle names (OB2).
 pub const PROFILE: &str = "issue-dag-planning/2";
+/// Taskalisk observation envelope for the weighted ranking profile.
+pub const WEIGHTED_BUNDLE_VERSION: &str = "taskalisk-weighted-observations/1";
 /// Where a CODEOWNERS file may be found (OB11).
 pub const CODEOWNERS_PATHS: [&str; 3] = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"];
 
@@ -70,6 +72,18 @@ fn fail<T>(at: &str, problem: impl Into<String>) -> Read<T> {
 ///
 /// [`BundleError`] when the text is not JSON or breaks a bundle rule.
 pub fn load(text: &str) -> Read<Bundle> {
+    load_envelope(text, false).map(|(bundle, _)| bundle)
+}
+
+/// Reads either the published bundle or the Taskalisk weighted observation envelope.
+///
+/// # Errors
+/// [`BundleError`] for malformed contents, unsupported identities, or a mismatched pair.
+pub fn load_for_ranking(text: &str) -> Read<(Bundle, PlanningProfile)> {
+    load_envelope(text, true)
+}
+
+fn load_envelope(text: &str, allow_weighted: bool) -> Read<(Bundle, PlanningProfile)> {
     let value = strict::parse(text, "bundle")?;
     let top = exact(
         &value,
@@ -77,15 +91,23 @@ pub fn load(text: &str) -> Read<Bundle> {
         &["bundle", "format", "profile", "parameters", "observations"],
         &[],
     )?;
-    expect_text(&top["bundle"], "bundle", BUNDLE_VERSION)?;
+    let profile = if allow_weighted && top["bundle"] == WEIGHTED_BUNDLE_VERSION {
+        PlanningProfile::WeightedCriticalPath
+    } else {
+        expect_text(&top["bundle"], "bundle", BUNDLE_VERSION)?;
+        PlanningProfile::V2
+    };
     expect_text(&top["format"], "format", FORMAT)?;
-    expect_text(&top["profile"], "profile", PROFILE)?;
+    expect_text(&top["profile"], "profile", profile.id())?;
     let parameters = parameters(&top["parameters"])?;
     let observations = observations(&top["observations"], &parameters)?;
-    Ok(Bundle {
-        parameters,
-        observations,
-    })
+    Ok((
+        Bundle {
+            parameters,
+            observations,
+        },
+        profile,
+    ))
 }
 
 /// An object with every member of `required`, some of `optional`, and no

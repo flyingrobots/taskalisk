@@ -34,7 +34,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use issue_dag_core::{IssueRef, Outcome, Parameters};
+use issue_dag_core::{IssueRef, Outcome, Parameters, PlanningProfile};
 use serde_json::Value;
 
 use crate::render::{Display, NotRendered, message_at, result_document};
@@ -688,9 +688,24 @@ fn health(document: &Value) -> Vec<String> {
         "outside"
     };
     let mut out: Vec<String> = Vec::new();
+    let profile = if m["weighted_critical_path_hours"].is_number() {
+        PlanningProfile::WeightedCriticalPath.id()
+    } else {
+        ""
+    };
+    let profile_summary = if profile.is_empty() {
+        String::new()
+    } else {
+        format!("Planning profile `{profile}`. ")
+    };
+    let profile_flag = if profile.is_empty() {
+        String::new()
+    } else {
+        format!(" --profile {profile}")
+    };
     out.push(format!(
         "Compiled from issue frontmatter (`{}`), home `{}`, roots `{roots}`. Artifact hash `{hash}`. \
-         Regenerate with `taskalisk plan [--root <ref>] --emit-roadmap`.",
+         {profile_summary}Regenerate with `taskalisk plan [--root <ref>]{profile_flag} --emit-roadmap`.",
         str_of(&src["schema"]),
         str_of(&src["repository"]),
     ));
@@ -726,6 +741,13 @@ fn health(document: &Value) -> Vec<String> {
         scalar(&m["critical_path_length"]),
         joined(list(&m["critical_path"]), " \u{2192} ")
     ));
+    if !profile.is_empty() {
+        out.push(format!(
+            "| Estimated critical path ({} hours) | {} |",
+            scalar(&m["weighted_critical_path_hours"]),
+            joined(list(&m["weighted_critical_path"]), " \u{2192} ")
+        ));
+    }
     out.push(format!(
         "| Isolated nodes | {} |",
         scalar(&m["isolated_open_node_count"])
@@ -744,12 +766,17 @@ fn health(document: &Value) -> Vec<String> {
 /// The ranked open frontier and the conflict-free batch.
 fn frontier_table(document: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    let depth = if document["metrics"]["weighted_critical_path_hours"].is_number() {
+        "Depth (hours)"
+    } else {
+        "Depth"
+    };
     out.extend(
         [
             "",
             "## Ranked Open Frontier (Wave 0)",
             "",
-            "| Rank | Score | Issue | Title | Status | Unblocks | Depth | Resources | Directly unlocks |",
+            &format!("| Rank | Score | Issue | Title | Status | Unblocks | {depth} | Resources | Directly unlocks |"),
             "| ---: | ---: | --- | --- | --- | ---: | ---: | --- | --- |",
         ]
         .map(str::to_owned),

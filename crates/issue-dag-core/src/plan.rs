@@ -290,6 +290,8 @@ pub enum PlanningProfile {
     V2,
     /// The published rules with explicit blocked status taking precedence over PR status.
     UnconditionalHoldPreview,
+    /// The published graph rules, with estimated hours as the ranking depth.
+    WeightedCriticalPath,
 }
 
 impl PlanningProfile {
@@ -299,15 +301,20 @@ impl PlanningProfile {
         match self {
             Self::V2 => "issue-dag-planning/2",
             Self::UnconditionalHoldPreview => "taskalisk/unconditional-hold-preview/1",
+            Self::WeightedCriticalPath => "taskalisk/weighted-critical-path/1",
         }
     }
 
     /// Resolves a supported exact identity.
     #[must_use]
     pub fn named(id: &str) -> Option<Self> {
-        [Self::V2, Self::UnconditionalHoldPreview]
-            .into_iter()
-            .find(|profile| profile.id() == id)
+        [
+            Self::V2,
+            Self::UnconditionalHoldPreview,
+            Self::WeightedCriticalPath,
+        ]
+        .into_iter()
+        .find(|profile| profile.id() == id)
     }
 }
 

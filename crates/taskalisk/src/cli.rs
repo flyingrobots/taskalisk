@@ -33,11 +33,11 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
-use issue_dag_bundle::{Evaluator, unretained};
+use issue_dag_bundle::{Evaluator, unretained_for_ranking};
 use issue_dag_core::{
     Cause, Forge, Identity, IssueRef, IssueState, Observations, Observed, Outcome, Parameters,
-    ReadScope, Rejection, Repo, Severity, TRUST_POLICY, TrustParameters, codeowners_persons,
-    is_name, plan,
+    PlanningProfile, ReadScope, Rejection, Repo, Severity, TRUST_POLICY, TrustParameters,
+    codeowners_persons, is_name, plan_with_profile,
 };
 use issue_dag_gh::{GhError, GhForge, Shown, repository_of};
 use issue_dag_git::{GitError, GitRepository};
@@ -81,7 +81,8 @@ const READS: [&str; 5] = [
 ];
 const COMMANDS: [&str; 4] = ["plan", "edit", "verify", "inventory"];
 /// The Python's flags that take a value.
-const VALUE_FLAGS: [&str; 13] = [
+const VALUE_FLAGS: [&str; 14] = [
+    "--profile",
     "--explain",
     "--repo",
     "--milestone",
@@ -100,7 +101,8 @@ const VALUE_FLAGS: [&str; 13] = [
 /// replay (flyingrobots/taskalisk#59). The Python has none.
 const OWN_VALUE_FLAGS: [&str; 2] = ["--from-bundle", "--from-record"];
 /// The flags whose values a bundle already records, refused in a replay.
-const ANSWERED_BY_THE_BUNDLE: [&str; 9] = [
+const ANSWERED_BY_THE_BUNDLE: [&str; 10] = [
+    "--profile",
     "--repo",
     "--root",
     "--sem-capacity",
@@ -206,6 +208,7 @@ pub(crate) struct Arguments {
     pub(crate) reason: Option<String>,
     /// `--from-bundle` or `--from-record`, and its file.
     replay: Option<(Source, String)>,
+    profile: PlanningProfile,
     explain: Option<IssueRef>,
     /// `--emit-roadmap` or `--emit-mermaid`: the view written after the
     /// plan's other result lines (flyingrobots/taskalisk#68).
@@ -323,8 +326,8 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
         if REFUSED.contains(&flag) {
             return Err(unsupported(flag));
         }
-        if !parsed.given.insert(flag.to_owned()) && flag == "--explain" {
-            return Err(usage("give --explain once"));
+        if !parsed.given.insert(flag.to_owned()) && matches!(flag, "--profile" | "--explain") {
+            return Err(usage(format!("give {flag} once")));
         }
         if switch(&mut parsed, flag, inline)? {
             continue;
@@ -346,24 +349,7 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
             i += 1;
             value.clone()
         };
-        match flag {
-            "--repo" => parsed.repo = Some(value),
-            "--root" => parsed.roots.push(value),
-            "--explain" => {
-                parsed.explain = Some(
-                    IssueRef::parse(&value)
-                        .ok_or_else(|| usage("--explain expects OWNER/REPO#N"))?,
-                );
-            }
-            "--sem-capacity" => parsed.capacities.push(value),
-            "--trust" => parsed.trust.push(value),
-            "--trust-owner" => parsed.trust_owners.push(value),
-            "--add-edge" | "--remove-edge" => edges.push((flag == "--add-edge", value)),
-            "--reason" => parsed.reason = Some(value),
-            "--from-bundle" => parsed.replay = Some((Source::Bundle, value)),
-            "--from-record" => parsed.replay = Some((Source::Record, value)),
-            _ => parsed.trust_repos.push(value),
-        }
+        value_flag(&mut parsed, &mut edges, flag, value)?;
     }
     edge_arguments(&mut parsed, &edges)?;
     if parsed.writer.help {
@@ -386,6 +372,38 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
         )));
     }
     Ok(parsed)
+}
+
+/// Record the validated value of a flag.
+fn value_flag(
+    parsed: &mut Arguments,
+    edges: &mut Vec<(bool, String)>,
+    flag: &str,
+    value: String,
+) -> Result<(), StartupFailure> {
+    match flag {
+        "--profile" => {
+            parsed.profile = PlanningProfile::named(&value)
+                .filter(|profile| *profile != PlanningProfile::UnconditionalHoldPreview)
+                .ok_or_else(|| usage(format!("unsupported plan profile {value}")))?;
+        }
+        "--repo" => parsed.repo = Some(value),
+        "--root" => parsed.roots.push(value),
+        "--explain" => {
+            parsed.explain = Some(
+                IssueRef::parse(&value).ok_or_else(|| usage("--explain expects OWNER/REPO#N"))?,
+            );
+        }
+        "--sem-capacity" => parsed.capacities.push(value),
+        "--trust" => parsed.trust.push(value),
+        "--trust-owner" => parsed.trust_owners.push(value),
+        "--add-edge" | "--remove-edge" => edges.push((flag == "--add-edge", value)),
+        "--reason" => parsed.reason = Some(value),
+        "--from-bundle" => parsed.replay = Some((Source::Bundle, value)),
+        "--from-record" => parsed.replay = Some((Source::Record, value)),
+        _ => parsed.trust_repos.push(value),
+    }
+    Ok(())
 }
 
 /// A flag that takes no value, recorded in `parsed`: `true` when `flag` is
@@ -469,6 +487,9 @@ fn contradictions(parsed: &Arguments, rest: &[String]) -> Result<(), StartupFail
             "{flag} cannot be given with {}: the recorded bundle holds the run's repository, roots, trust and capacities, and a replay reads nothing live",
             source.flag()
         )));
+    }
+    if parsed.command == "edit" && parsed.given.contains("--profile") {
+        return Err(usage("--profile belongs to plan"));
     }
     if parsed.command == "edit" && parsed.emit.is_some() {
         return Err(usage(
@@ -693,6 +714,9 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
     let mut capacities = arguments.capacities.clone();
     capacities.sort();
     let mut options = json!({"emit": arguments.emit.map(View::format), "compare_relationships": false, "since_last": false, "sem_capacity": capacities});
+    if arguments.profile == PlanningProfile::WeightedCriticalPath {
+        options["planning_profile"] = json!(arguments.profile.id());
+    }
     if let Some(reference) = &arguments.explain {
         options["explain"] = json!(reference.to_string());
     }
@@ -739,7 +763,7 @@ pub(crate) fn relative(path: &Path, base: &Path) -> String {
 /// `plan --help` or `edit --help`: the command and the schemas of its
 /// results and errors.
 fn help(run: &mut Run<'_>, command: &str) {
-    let described: Vec<(&str, &str)> = if command == "edit" {
+    let mut described: Vec<(&str, &str)> = if command == "edit" {
         // `edit` refuses both view flags, so it writes no rendering.
         edit::DESCRIBED
             .iter()
@@ -755,6 +779,15 @@ fn help(run: &mut Run<'_>, command: &str) {
         ));
         plan_schemas
     };
+    if command == "plan" {
+        described.insert(
+            2,
+            (
+                "taskalisk.plan",
+                include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.1.0.schema.json"),
+            ),
+        );
+    }
     let emits: Vec<Value> = described
         .iter()
         .map(|(id, text)| {
@@ -807,7 +840,10 @@ impl Failure {
     pub(crate) fn gh(error: &GhError) -> Self {
         let (source, text) = match error {
             GhError::CommandFailed { source, detail }
-            | GhError::ResponseInvalid { source, detail } => (source.clone(), detail.clone()),
+            | GhError::ResponseInvalid { source, detail }
+            | GhError::RelationshipPagesChanged { source, detail } => {
+                (source.clone(), detail.clone())
+            }
             GhError::ListLimitReached { source, limit } => (
                 source.clone(),
                 format!("the result filled --limit {limit}; possible truncation"),
@@ -817,7 +853,10 @@ impl Failure {
             code: error.code(),
             source,
             error: text,
-            retryable: matches!(error, GhError::CommandFailed { .. }),
+            retryable: matches!(
+                error,
+                GhError::CommandFailed { .. } | GhError::RelationshipPagesChanged { .. }
+            ),
         }
     }
 
@@ -851,7 +890,10 @@ impl Failure {
                 "check `gh auth status` and the network, then rerun; nothing was compiled from a partial read"
             }
             "gh.list_limit_reached" => {
-                "narrow the seeds with --root; a list that fills its limit may be truncated (threat model C15)"
+                "narrow repository discovery with --root, or report the receipt if a single issue relationship list filled its limit"
+            }
+            "gh.response_invalid" if self.retryable => {
+                "rerun when relationship updates settle; the pages may have shifted during the read"
             }
             "gh.response_invalid" => {
                 "report the gh version with the receipt; a malformed answer is not fixed by running again"
@@ -1123,7 +1165,7 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
     );
     let parameters = parameters(arguments, home.clone());
     let forge = GhForge::new(home).current_dir(repo_dir);
-    let outcome = plan(&parameters, &forge);
+    let outcome = plan_with_profile(&parameters, &forge, arguments.profile);
     let target = match (&outcome, &arguments.explain) {
         (Ok(Outcome::Planned { graph, findings }), Some(target))
             if !findings.iter().any(|finding| {
@@ -1150,6 +1192,7 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
         );
     }
     let mut display = display(forge.shown(), &observations, &parameters, &branches);
+    display.profile = arguments.profile;
     if failures.is_empty() {
         observed(run, &observations, &display);
     }
@@ -1168,9 +1211,9 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
         }
     };
     if arguments.capture_bundle() {
-        replay::capture(run, &parameters, &observations);
+        replay::capture(run, &parameters, &observations, arguments.profile);
     } else {
-        record(run, &parameters, outcome);
+        record_with_profile(run, &parameters, outcome, arguments.profile);
     }
     if let Some((graph, target)) = target
         && failures.is_empty()
@@ -1311,13 +1354,23 @@ pub(crate) fn conclude(
 /// written beside the receipt instead ([`replay::capture`]), because it
 /// holds issue bodies, which a receipt never does.
 pub(crate) fn record(run: &mut Run<'_>, parameters: &Parameters, outcome: &Outcome) {
-    let record = unretained(
+    record_with_profile(run, parameters, outcome, PlanningProfile::V2);
+}
+
+fn record_with_profile(
+    run: &mut Run<'_>,
+    parameters: &Parameters,
+    outcome: &Outcome,
+    profile: PlanningProfile,
+) {
+    let record = unretained_for_ranking(
         parameters,
         outcome,
         &Evaluator {
             name: TOOL.to_owned(),
             version: VERSION.to_owned(),
         },
+        profile == PlanningProfile::WeightedCriticalPath,
         "the observation bundle was not captured; plan --capture-bundle captures it (flyingrobots/taskalisk#59)",
     );
     let value: Value = serde_json::from_str(&record.to_json()).unwrap_or(Value::Null);

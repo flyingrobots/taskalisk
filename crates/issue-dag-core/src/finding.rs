@@ -32,7 +32,7 @@ pub const LABELS: [Label; label::VARIANTS] = label::ALL;
 /// ([`NotFound::code`], in [`NotFound::ALL`] order), then Taskalisk's body warnings in
 /// [`crate::BODY_WARNINGS`] order, then its shape warnings in [`crate::SHAPE_WARNINGS`] order,
 /// then its plan warnings in [`crate::PLAN_WARNINGS`] order, then its trust warnings in
-/// [`crate::TRUST_WARNINGS`] order.
+/// [`crate::TRUST_WARNINGS`] order, then the opt-in native relationship warning.
 /// Each code appears once.
 ///
 /// This is the one public source of the codes; the table on [`code`] and
@@ -40,6 +40,9 @@ pub const LABELS: [Label; label::VARIANTS] = label::ALL;
 /// register its codes here: a family supplies an array of its codes with
 /// their severities, and registers it with one line in `FAMILIES` (in this module).
 pub const CODES: &[(&str, Severity)] = &CATALOGUE;
+
+/// A declared relationship disagrees with the visible forge relationship list.
+pub const RELATIONSHIP_DRIFT: &str = "taskalisk.relationship-drift";
 
 /// Each family's codes with their severities, in catalogue order. A new
 /// family of findings is one more line here.
@@ -51,6 +54,7 @@ const FAMILIES: &[&[(&str, Severity)]] = &[
     &SHAPE_CODES,
     &PLAN_CODES,
     &TRUST_CODES,
+    &[(RELATIONSHIP_DRIFT, Severity::Warning)],
 ];
 
 /// The document codes in [`LABELS`] order, with [`Rule::severity`].
@@ -584,6 +588,7 @@ impl fmt::Display for Rule {
 /// | `taskalisk.untrusted-author` | an issue whose author is not trusted (AD8) | warning |
 /// | `taskalisk.untrusted-editor` | an issue an untrusted editor edited (AD8) | warning |
 /// | `taskalisk.untrusted-pull-request` | a pull request closing an issue, not admitted (AD9) | warning |
+/// | `taskalisk.relationship-drift` | frontmatter and the visible native relationship list differ | warning |
 #[must_use]
 pub const fn code(label: Label) -> &'static str {
     match label {
