@@ -497,6 +497,31 @@ fn weighted_frontier_keeps_the_batch_in_dispatch_score_order() {
 }
 
 #[test]
+fn weighted_roadmap_records_profile_depth_units_and_regeneration() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let profile = "taskalisk/weighted-critical-path/1";
+    let live = fixture.live(
+        "weighted-roadmap",
+        &["--profile", profile, "--emit-roadmap"],
+    );
+    assert_eq!(live.status(), 0, "{}", live.explain());
+    let lines = live.stdout();
+    let roadmap = lines
+        .iter()
+        .find(|row| row["format"] == "roadmap")
+        .expect("roadmap rendering")["text"]
+        .as_str()
+        .expect("roadmap text");
+    assert!(roadmap.contains(&format!("Planning profile `{profile}`")));
+    assert!(roadmap.contains(&format!(
+        "`taskalisk plan [--root <ref>] --profile {profile} --emit-roadmap`"
+    )));
+    assert!(roadmap.contains("| Depth (hours) |"));
+    assert!(roadmap.contains("| Estimated critical path (3 hours) |"));
+    validate(&lines);
+}
+
+#[test]
 fn replay_discovery_names_both_possible_plan_schema_versions() {
     let fixture = Fixture::new(PLAN_STATE);
     let help = fixture.replay("replay-help", &["--from-bundle", "unused.json", "--help"]);
