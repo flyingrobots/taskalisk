@@ -984,6 +984,9 @@ pub(crate) fn observed(run: &mut Run<'_>, observations: &Observations, display: 
             Observed::Unavailable(_) => None,
         })
         .map(|(reference, issue)| {
+            if issue.address != *reference {
+                return json!({"id": reference.to_string(), "lookup": "transferred"});
+            }
             let body = match observations.bodies.get(reference) {
                 Some(Observed::Value(body)) => json!(digest(Some(&body.text))),
                 _ => Value::Null,

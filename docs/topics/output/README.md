@@ -162,7 +162,9 @@ effective `.status: blocked` on a ready task sets `dispatch_hold` to
 `status_blocked`.
 
 An issue outside the compiled graph can be identified as closed from a
-metadata lookup within the plan’s existing read scope. Repositories outside that
+metadata lookup within the plan’s existing read scope. A transferred
+lookup is recorded against the requested reference without attributing the
+destination’s state or digests to that reference. Repositories outside that
 scope are never queried. An unknown issue returns an explanation and exits
 1. A failed read or an invalid plan produces the normal plan diagnostics.
 Use `--human` for prose. The `--explain` form takes live planning options and
