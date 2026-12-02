@@ -206,8 +206,8 @@ replaced by `[redacted]` in every line and in the receipt, and the receipt head 
 set. The GitHub adapter also scrubs credential-bearing URL userinfo and
 common secret parameters in `gh` diagnostics. For example, it redacts
 values for `token`, `key`, and `password` where it recognizes them.
-Command diagnostics and local paths replace the home directory with `~`.
-The bootstrap line's receipt path is absolute.
+GitHub and Git command diagnostics replace the home directory with `~`.
+The bootstrap and end records use absolute receipt paths.
 
 ## Implementation details
 
