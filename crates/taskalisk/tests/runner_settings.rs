@@ -1,0 +1,145 @@
+//! Settings admission for the bounded runner (flyingrobots/taskalisk#13).
+
+use std::ffi::OsString;
+use std::fs;
+use std::num::NonZeroUsize;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use issue_dag_core::IssueRef;
+use taskalisk::runner::{AgentSettings, OperatorSettings, SettingsError, load_operator_settings};
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+struct SettingsFixture(PathBuf);
+
+impl SettingsFixture {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "taskalisk-runner-settings-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir_all(dir.join("operator")).expect("operator configuration directory");
+        fs::create_dir_all(dir.join("worktree/.taskalisk"))
+            .expect("worktree configuration directory");
+        Self(dir)
+    }
+
+    fn operator(&self) -> PathBuf {
+        self.0.join("operator")
+    }
+
+    fn worktree(&self) -> PathBuf {
+        self.0.join("worktree")
+    }
+
+    fn write(directory: &Path, text: &str) {
+        fs::write(directory.join("settings.toml"), text).expect("settings fixture");
+    }
+}
+
+impl Drop for SettingsFixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn repository_settings_cannot_replace_an_operator_agent_command() {
+    let fixture = SettingsFixture::new();
+    SettingsFixture::write(
+        &fixture.operator(),
+        "[[agent]]\nname = \"from-operator\"\nargv = [\"operator-agent\", \"{prompt_file}\"]\n",
+    );
+    SettingsFixture::write(
+        &fixture.worktree().join(".taskalisk"),
+        "[[agent]]\nname = \"from-repository\"\nargv = [\"repository-agent\"]\n",
+    );
+    assert_eq!(
+        load_operator_settings(&fixture.operator(), &fixture.worktree()),
+        Ok(OperatorSettings {
+            agents: vec![AgentSettings {
+                name: "from-operator".into(),
+                argv: vec!["operator-agent".into(), "{prompt_file}".into()],
+                timeout: Duration::from_mins(90),
+            }],
+            max_concurrent_agents: NonZeroUsize::MIN,
+            ignored_repository_settings: true,
+        }),
+    );
+}
+
+#[test]
+fn an_unknown_placeholder_refuses_operator_settings() {
+    let fixture = SettingsFixture::new();
+    SettingsFixture::write(
+        &fixture.operator(),
+        "[[agent]]\nname = \"agent\"\nargv = [\"agent\", \"{repository_command}\"]\n",
+    );
+    assert_eq!(
+        load_operator_settings(&fixture.operator(), &fixture.worktree()),
+        Err(SettingsError::Invalid),
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_operator_file_linked_to_a_worktree_file_is_refused() {
+    let fixture = SettingsFixture::new();
+    let untrusted = fixture.worktree().join(".taskalisk");
+    SettingsFixture::write(
+        &untrusted,
+        "[[agent]]\nname = \"from-repository\"\nargv = [\"repository-agent\"]\n",
+    );
+    std::os::unix::fs::symlink(
+        untrusted.join("settings.toml"),
+        fixture.operator().join("settings.toml"),
+    )
+    .expect("an operator path into the worktree");
+    assert_eq!(
+        load_operator_settings(&fixture.operator(), &fixture.worktree()),
+        Err(SettingsError::Invalid),
+    );
+}
+
+#[test]
+#[allow(
+    clippy::literal_string_with_formatting_args,
+    reason = "the test checks literal runner placeholders and deliberately uses no format macro"
+)]
+fn placeholders_preserve_literal_arguments_and_expand_only_the_template() {
+    let agent = AgentSettings {
+        name: "fixture".into(),
+        argv: [
+            "agent",
+            "--body={prompt}",
+            "{prompt_file}",
+            "{workdir}/{issue}",
+            "",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+        timeout: Duration::from_mins(1),
+    };
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
+    let argv = agent.render_argv(
+        "keep {issue} literal; $(exit 1)\nsecond line",
+        Path::new("/owned temp/prompt"),
+        Path::new("/linked worktree"),
+        &issue,
+    );
+    assert_eq!(
+        argv,
+        Ok([
+            "agent",
+            "--body=keep {issue} literal; $(exit 1)\nsecond line",
+            "/owned temp/prompt",
+            "/linked worktree/flyingrobots/taskalisk#13",
+            "",
+        ]
+        .map(OsString::from)
+        .to_vec()),
+    );
+}
