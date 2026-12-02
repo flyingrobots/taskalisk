@@ -1427,3 +1427,91 @@ fn a_reference_gh_cannot_find_is_issue_not_found_with_the_reference() {
         );
     }
 }
+
+fn relationship_state() -> String {
+    let issue = |number: u32, kind: &str, extra: &str| {
+        json!({
+            "id": number, "title": "Fixture", "state": "open", "author": "flyingrobots",
+            "body": format!("```yaml\n.dag: issue-dag/2\n.id: flyingrobots/geordi#{number}\n.kind: {kind}\n{extra}\n```\n\n## Outcome\n\nDeliver one fixture.\n\n## Scope\n\n- A fixture.\n\n## Acceptance\n\n- One fixture.\n"),
+        })
+    };
+    json!({
+        "home": "flyingrobots/geordi",
+        "issues": {
+            "flyingrobots/geordi#1": issue(1,"task",".type: feature\n.blocked_by: [flyingrobots/geordi#2]"),
+            "flyingrobots/geordi#2": issue(2,"task",".type: feature\n.blocked_by: []"),
+            "flyingrobots/geordi#3": issue(3,"task",".type: feature\n.blocked_by: []"),
+            "flyingrobots/geordi#4": issue(4,"container",".children: [flyingrobots/geordi#2]"),
+        },
+        "blocked_by": {"flyingrobots/geordi#1": ["flyingrobots/geordi#3"]},
+        "sub_issues": {"flyingrobots/geordi#4": ["flyingrobots/geordi#3"]},
+    }).to_string()
+}
+
+#[test]
+fn doctor_relationships_names_the_side_of_each_dependency_and_membership_difference() {
+    let fixture = Fixture::new(&relationship_state());
+    let run = fixture.run_in(
+        "drift",
+        &["doctor", "--repo", "flyingrobots/geordi", "--relationships"],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let mut drift = Vec::new();
+    for row in of(&lines, "taskalisk.doctor.issue") {
+        for finding in row["findings"].as_array().expect("findings") {
+            if finding["code"] == "taskalisk.relationship-drift" {
+                assert_eq!(finding["severity"], "warning");
+                drift.push(json!([
+                    row["subject"],
+                    finding["concerns"],
+                    finding["detail"]["kind"],
+                    finding["detail"]["side"]
+                ]));
+            }
+        }
+    }
+    assert_eq!(
+        drift,
+        vec![
+            json!([
+                "flyingrobots/geordi#1",
+                "flyingrobots/geordi#2",
+                "blocked_by",
+                "frontmatter"
+            ]),
+            json!([
+                "flyingrobots/geordi#1",
+                "flyingrobots/geordi#3",
+                "blocked_by",
+                "github"
+            ]),
+            json!([
+                "flyingrobots/geordi#4",
+                "flyingrobots/geordi#2",
+                "sub_issues",
+                "frontmatter"
+            ]),
+            json!([
+                "flyingrobots/geordi#4",
+                "flyingrobots/geordi#3",
+                "sub_issues",
+                "github"
+            ]),
+        ]
+    );
+    assert_valid(&lines);
+}
+
+#[test]
+fn doctor_leaves_relationship_requests_off_by_default() {
+    let fixture = Fixture::new(&relationship_state());
+    let run = fixture.run_in("default", &["doctor", "--repo", "flyingrobots/geordi"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let requests = fs::read_to_string(fixture.dir.join("log")).expect("GitHub log");
+    assert!(
+        !requests.contains("/sub_issues") && !requests.contains("/dependencies/blocked_by"),
+        "{requests}"
+    );
+    assert_valid(&run.stdout());
+}
