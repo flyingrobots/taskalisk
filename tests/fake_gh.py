@@ -192,12 +192,15 @@ def graphql_issue_metadata(state, query, variables):
             "__typename": "PullRequest" if "pull_request" in source else "Issue",
             "number": source["number"], "repository": {"nameWithOwner": key.rsplit("#", 1)[0]},
             "title": source["title"], "url": source["html_url"],
-            "state": source["state"].upper(), "authorAssociation": source["author_association"],
+            "authorAssociation": source["author_association"],
             "author": {"login": actor["login"], "__typename": actor["type"]} if actor else None,
         }
         if issue["__typename"] == "Issue":
             reason = source["state_reason"]
+            issue["issueState"] = source["state"].upper()
             issue["stateReason"] = reason.upper() if isinstance(reason, str) else reason
+        else:
+            issue["pullRequestState"] = source["state"].upper()
         rows[alias] = {"issueOrPullRequest": issue}
     fault = state.get("metadata_batch_fault")
     if fault == "omit":

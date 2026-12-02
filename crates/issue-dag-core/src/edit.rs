@@ -192,6 +192,18 @@ impl<F: Forge + ?Sized> Forge for Proposed<'_, F> {
         self.inner.home_open_pull_requests()
     }
 
+    fn repository_open_pull_requests(&self, repo: &Repo) -> Lookup<Vec<PullRequest>> {
+        self.inner.repository_open_pull_requests(repo)
+    }
+
+    fn prepare_issues(&self, references: &[IssueRef]) {
+        self.inner.prepare_issues(references);
+    }
+
+    fn prepare_bodies(&self, references: &[IssueRef]) {
+        self.inner.prepare_bodies(references);
+    }
+
     fn issue(&self, reference: &IssueRef) -> Lookup<Issue> {
         self.inner.issue(reference)
     }

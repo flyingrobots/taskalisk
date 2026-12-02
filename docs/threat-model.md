@@ -129,14 +129,11 @@ An issue is **trusted** only when all of the following hold:
 - Owner, repository and login names compare case-insensitively, as GitHub
   treats them.
 
-Order and cost: the author is checked first, from the REST issue object that
-discovery already holds. An author whose association is not `OWNER`,
+Discovery checks the author first. It uses the cached home listing or metadata from a bounded GraphQL discovery wave. A missing or redirected result is verified through the REST issue lookup. An author whose association is not `OWNER`,
 `MEMBER` or `COLLABORATOR` has no collaborator standing by GitHub's own
 account, so a stranger's issue costs no further query (see C15); a `MEMBER`
 or `COLLABORATOR` author costs one cached permission lookup per login.
-Bot logins are compared in one normalised spelling (`x[bot]`, `app/x`, GraphQL `x` typed Bot), distinct from any human `x`. Only an issue whose author passes is looked up in GitHub's edit history
-(GraphQL `userContentEdits`), and that query also returns the body, so the
-editors checked are the editors of the body that is parsed.
+Bot logins are compared in one normalised spelling (`x[bot]`, `app/x`, GraphQL `x` typed Bot), distinct from any human `x`. Only issues whose authors pass enter the edit-history batch (GraphQL `userContentEdits`). Each alias returns the issue body and the edit history. Follow-up pages include only unfinished histories. A failed page leaves affected observations unavailable and preserves complete sibling observations.
 
 Any trust lookup that cannot run (the edit-history query, the permission
 endpoint, a CODEOWNERS fetch that is not a 404) exits `2` and no graph is
@@ -487,9 +484,7 @@ the file. It never widens the scope (C2).
   Allowlist that repository's editors with `--trust`, which skips the lookup.
 - **Titles** are outside the edit-history gate (C1). A `RenamedTitleEvent`
   actor check is a follow-up.
-- **One GraphQL query per trusted issue** for edit history (none for a
-  stranger's). flyingrobots/taskalisk#7 batches reads once a real graph is
-  measured slow; the batched query must keep the same fail-closed behavior.
+- **Issue discovery batches** fetch metadata and admitted edit histories in separate requests of up to 20 issues per discovery wave. Missing or malformed evidence withholds the graph.
 - **Executor writes.** When the executor lands, SKILL.md doctrine 8 must say
   so: the compiler's only GitHub write stays the `.blocked_by` edit; the
   executor adds pushes to its own task branches (and, in Stage 2, its approval

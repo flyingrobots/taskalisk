@@ -2,13 +2,11 @@
 //! 0001, section 2).
 //!
 //! Every read runs `gh` with an argument vector, never a shell string; the
-//! program defaults to `gh` on `PATH`. The reads are the Python compiler's:
-//! the REST issue list and issue, the edit-history GraphQL query with its
-//! pagination guards, `gh pr list` with closing references, the
-//! collaborator permission and the CODEOWNERS file, with the same limits.
-//! The edit-history query runs only when [`Forge::body`] is asked, which the
-//! planner does only for an issue whose author is trusted, so an issue a
-//! stranger wrote costs no further query (threat model C15).
+//! program defaults to `gh` on `PATH`. The planner uses the REST issue list
+//! and bounded GraphQL batches for issue metadata and trusted edit histories.
+//! A missing or redirected metadata result is verified with REST. Body
+//! batches contain only author-admitted issues (threat model C15). The forge
+//! also reads PR closing references, collaborator permissions, and CODEOWNERS.
 //!
 //! The forge fails closed. A read that fails, answers in the wrong shape, or
 //! fills its list limit is a [`GhError`], never an empty answer: the slot is
@@ -458,23 +456,23 @@ impl Forge for GhForge {
                 .collect()
         };
         for chunk in pending.chunks(read::DISCOVERY_BATCH_SIZE) {
-            match read::edit_histories(&self.runner, chunk, self.limits) {
-                Ok(results) => {
-                    for (reference, result) in chunk.iter().zip(results) {
-                        let slot = self.settle(result);
-                        self.read
-                            .borrow_mut()
-                            .bodies
-                            .insert(reference.clone(), slot);
+            let results = read::edit_histories(&self.runner, chunk, self.limits);
+            let mut reported = Vec::new();
+            for (reference, result) in chunk.iter().zip(results) {
+                let slot = if let Err(error) = &result
+                    && reported.contains(error)
+                {
+                    Observed::Unavailable(error.to_string())
+                } else {
+                    if let Err(error) = &result {
+                        reported.push(error.clone());
                     }
-                }
-                Err(error) => {
-                    let slot = self.settle(Err(error));
-                    let mut observations = self.read.borrow_mut();
-                    observations
-                        .bodies
-                        .extend(chunk.iter().map(|r| (r.clone(), slot.clone())));
-                }
+                    self.settle(result)
+                };
+                self.read
+                    .borrow_mut()
+                    .bodies
+                    .insert(reference.clone(), slot);
             }
         }
     }

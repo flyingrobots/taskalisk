@@ -663,7 +663,7 @@ pub fn edit_histories(
     runner: &Runner,
     references: &[IssueRef],
     limits: Limits,
-) -> Result<Vec<Result<Body, GhError>>, GhError> {
+) -> Vec<Result<Body, GhError>> {
     const SOURCE: &str = "gh api graphql (issue edit histories)";
     let mut pending: Vec<_> = references
         .iter()
@@ -675,14 +675,22 @@ pub fn edit_histories(
         if pending.is_empty() {
             break;
         }
-        let rows = history_rows(
+        let rows = match history_rows(
             runner,
             SOURCE,
             &pending
                 .iter()
                 .map(|(_, reference, history)| (*reference, history.after.as_deref()))
                 .collect::<Vec<_>>(),
-        )?;
+        ) {
+            Ok(rows) => rows,
+            Err(error) => {
+                for (index, _, _) in pending {
+                    results[index] = Some(Err(error.clone()));
+                }
+                break;
+            }
+        };
         let mut next = Vec::new();
         for ((index, reference, mut history), row) in pending.into_iter().zip(rows) {
             let row_source = format!("gh api graphql (edit history of {reference})");
@@ -696,7 +704,7 @@ pub fn edit_histories(
         }
         pending = next;
     }
-    Ok(results
+    results
         .into_iter()
         .zip(references)
         .map(|(result, reference)| {
@@ -707,7 +715,7 @@ pub fn edit_histories(
                 ))
             })
         })
-        .collect())
+        .collect()
 }
 
 fn history_rows(
@@ -816,7 +824,12 @@ fn metadata_row(source: &str, row: &Value, expected: &IssueRef) -> Result<IssueM
             ));
         }
     };
-    let state = match (text(source, fields, "state")?.as_str(), pull_request) {
+    let state_field = if pull_request {
+        "pullRequestState"
+    } else {
+        "issueState"
+    };
+    let state = match (text(source, fields, state_field)?.as_str(), pull_request) {
         ("OPEN", _) => IssueState::Open,
         ("CLOSED", _) | ("MERGED", true) => IssueState::Closed,
         _ => {
@@ -898,10 +911,10 @@ fn discovery_args(requests: &[(&IssueRef, Option<&str>)], read: DiscoveryRead) -
         let _ = write!(fields, "r{i}:repository(owner:$owner{i},name:$name{i}){{");
         match read {
             DiscoveryRead::Metadata => {
-                const COMMON: &str = "number repository{nameWithOwner} title url author{login __typename} authorAssociation state";
+                const COMMON: &str = "number repository{nameWithOwner} title url author{login __typename} authorAssociation";
                 let _ = write!(
                     fields,
-                    "issueOrPullRequest(number:$number{i}){{__typename ... on Issue{{{COMMON} stateReason}} ... on PullRequest{{{COMMON}}}}}",
+                    "issueOrPullRequest(number:$number{i}){{__typename ... on Issue{{{COMMON} issueState:state stateReason}} ... on PullRequest{{{COMMON} pullRequestState:state}}}}",
                 );
             }
             DiscoveryRead::History => {
