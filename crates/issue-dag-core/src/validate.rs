@@ -315,6 +315,33 @@ mod tests {
     use crate::reference::IssueRef;
     use crate::{Judgement, admit};
 
+    #[test]
+    fn version_three_accepts_an_optional_deferral_and_preserves_version_two() {
+        let v3 = body(&[".dag: issue-dag/3", ".deferred: Waiting for review"]);
+        let Judgement::Valid { record, .. } = admit(&v3, None) else {
+            panic!("version-three task with a reason should decode");
+        };
+        assert_eq!(record.version(), "issue-dag/3");
+        assert_eq!(violations(&[".deferred: Waiting for review"]), [Label::V2]);
+    }
+
+    #[test]
+    fn version_three_rejects_a_blank_or_non_string_deferral() {
+        let cases = [r#".deferred: "  ""#, ".deferred: [waiting]"];
+        for reason in cases {
+            let Judgement::Invalid(result) = admit(&body(&[".dag: issue-dag/3", reason]), None)
+            else {
+                panic!("invalid deferral must be refused: {reason}");
+            };
+            let labels: Vec<&str> = result
+                .violations
+                .iter()
+                .map(|label| label.as_str())
+                .collect();
+            assert_eq!(labels, ["V13"], "{reason}");
+        }
+    }
+
     const TASK: [&str; 5] = [
         ".dag: issue-dag/2",
         ".id: o/r#1",
