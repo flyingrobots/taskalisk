@@ -138,10 +138,24 @@ fn file_source_and_github_produce_the_same_precedence_and_rank() {
     };
 
     assert!(
-        github
-            .calls()
-            .iter()
-            .any(|args| args.iter().any(|arg| { arg == "repos/o/b/issues/1" })),
+        github.calls().iter().any(|args| {
+            args.iter()
+                .any(|arg| arg.starts_with("query=query TaskaliskIssueMetadata("))
+                && args.iter().any(|arg| {
+                    let index = arg
+                        .strip_prefix("name")
+                        .and_then(|rest| rest.strip_suffix("=b"));
+                    index.is_some_and(|index| args.contains(&format!("number{index}=1")))
+                })
+        }),
+        "the cross-repository issue was included in a metadata batch"
+    );
+    let remote = IssueRef::parse("o/b#1").expect("remote issue");
+    assert!(
+        matches!(
+            github_forge.observations().issues.get(&remote),
+            Some(Observed::Value(issue)) if issue.address == remote
+        ),
         "the GitHub adapter resolved the dependency in the second namespace"
     );
     let file = serde_json::from_str(LOCAL).expect("local fixture");
