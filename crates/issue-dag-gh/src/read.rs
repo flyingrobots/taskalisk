@@ -172,12 +172,12 @@ pub fn home_open_issues(
 /// The open pull requests of `home` (bundle rule OB7), each with its URL
 /// when `gh` gave one as text: shown only, never observed, so it is not
 /// part of [`PullRequest`] or of a bundle.
-pub fn home_open_pull_requests(
+pub fn open_pull_requests(
     runner: &Runner,
     home: &Repo,
     limits: Limits,
 ) -> Result<Vec<(PullRequest, Option<String>)>, GhError> {
-    let source = "gh pr list";
+    let source = &format!("gh pr list --repo {home}");
     let limit = limits.pull_requests.to_string();
     let out = runner.run_strict(
         source,
@@ -200,16 +200,24 @@ pub fn home_open_pull_requests(
         .ok_or_else(|| GhError::invalid(source, "expected a JSON array"))?;
     if items.len() >= limits.pull_requests {
         return Err(GhError::ListLimitReached {
-            source: source.to_owned(),
+            source: source.clone(),
             limit: limits.pull_requests,
         });
     }
+    let mut seen = BTreeSet::new();
     items
         .iter()
         .map(|item| {
             let item = object(source, item, "a pull request")?;
+            let pull = pull_request(source, home, item)?;
+            if !seen.insert(pull.number) {
+                return Err(GhError::invalid(
+                    source,
+                    format!("pull request {} was listed twice", pull.number),
+                ));
+            }
             let url = item.get("url").and_then(Value::as_str).map(str::to_owned);
-            Ok((pull_request(source, home, item)?, url))
+            Ok((pull, url))
         })
         .collect()
 }
@@ -222,7 +230,8 @@ fn pull_request(
     let number = item
         .get("number")
         .and_then(Value::as_u64)
-        .ok_or_else(|| GhError::invalid(source, "a pull request has no integer number"))?;
+        .filter(|number| *number > 0)
+        .ok_or_else(|| GhError::invalid(source, "a pull request has no positive integer number"))?;
     let draft = match item.get("isDraft") {
         Some(Value::Bool(draft)) => Observed::Value(*draft),
         // A draft flag that is not a boolean is unavailable (profile rule I5).
