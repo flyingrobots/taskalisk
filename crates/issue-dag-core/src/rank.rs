@@ -2,7 +2,7 @@
 //! open node, the rank order, the waves and the critical path of a graph a
 //! run reported.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::plan::{Graph, Indexed, NodeStatus, PlanningProfile};
 use crate::reference::IssueRef;
@@ -19,7 +19,8 @@ pub struct Ranking {
     /// The ready set in rank order (rules Q1 and K6).
     pub ready: Vec<IssueRef>,
     /// The waves (rule K7): wave `k` holds the nodes of level `k`, each in
-    /// rank order. Wave 0 is the ready set.
+    /// rank order. Wave 0 is the ready set. Tasks waiting on an unsatisfied
+    /// closed prerequisite, directly or transitively, have no forecast wave.
     pub waves: Vec<Vec<IssueRef>>,
     /// The critical path (rule K8), from its first node to its last; empty
     /// when the graph has no open node.
@@ -183,10 +184,7 @@ pub fn rank_with_profile(graph: &Graph, profile: PlanningProfile) -> Option<Rank
     order.sort_by(|&a, &b| score[b].cmp(&score[a]).then_with(|| text[a].cmp(&text[b])));
 
     // K7: each wave in rank order.
-    let mut waves: Vec<Vec<IssueRef>> = vec![Vec::new(); level.iter().max().map_or(0, |l| l + 1)];
-    for &u in &order {
-        waves[level[u]].push(ids[u].clone());
-    }
+    let waves = forecast_waves(graph, ids, &topological, &children, &level, &order);
 
     // K8: from the open node with the greatest (level, identifier), back
     // through the reduced predecessor with the greatest pair.
@@ -221,6 +219,47 @@ pub fn rank_with_profile(graph: &Graph, profile: PlanningProfile) -> Option<Rank
         critical_path,
         weighted_critical_path,
     })
+}
+
+fn forecast_waves(
+    graph: &Graph,
+    ids: &[IssueRef],
+    topological: &[usize],
+    children: &[Vec<usize>],
+    levels: &[usize],
+    order: &[usize],
+) -> Vec<Vec<IssueRef>> {
+    let mut held = Vec::new();
+    if !graph.closed_unsatisfied.is_empty() {
+        let targets: BTreeSet<_> = graph
+            .closed_unsatisfied
+            .iter()
+            .map(|edge| &edge.to)
+            .collect();
+        held = ids.iter().map(|id| targets.contains(id)).collect();
+        for &issue in topological {
+            if held[issue] {
+                for &child in &children[issue] {
+                    held[child] = true;
+                }
+            }
+        }
+    }
+    let scheduled = || {
+        order
+            .iter()
+            .copied()
+            .filter(|&i| held.is_empty() || !held[i])
+    };
+    let count = scheduled()
+        .map(|i| levels[i] + 1)
+        .max()
+        .unwrap_or_else(|| usize::from(!ids.is_empty()));
+    let mut waves = vec![Vec::new(); count];
+    for issue in scheduled() {
+        waves[levels[issue]].push(ids[issue].clone());
+    }
+    waves
 }
 
 fn trace_path<K: Ord>(
@@ -290,6 +329,28 @@ mod tests {
 
     fn ids(items: &[u32]) -> Vec<IssueRef> {
         items.iter().copied().map(r).collect()
+    }
+
+    #[test]
+    fn waves_do_not_forecast_tasks_held_by_an_unsatisfied_closed_prerequisite() {
+        let mut graph = graph(4, &[(1, 2), (3, 4)], &[]);
+        graph.nodes.insert(
+            r(5),
+            Node {
+                complete: true,
+                ..Node::default()
+            },
+        );
+        graph.closed_unsatisfied.insert(Edge {
+            from: r(5),
+            to: r(1),
+        });
+        graph.ready.remove(&r(1));
+
+        let ranking = ranked(&graph);
+        assert_eq!(ranking.ready, ids(&[3]));
+        assert_eq!(ranking.waves, [ids(&[3]), ids(&[4])]);
+        assert_eq!(ranking.order.len(), 4);
     }
 
     fn ranked(graph: &Graph) -> Ranking {

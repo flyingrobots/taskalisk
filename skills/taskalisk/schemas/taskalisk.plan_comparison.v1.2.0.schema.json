@@ -307,6 +307,62 @@
         "additionalProperties": false
       }
     },
+    "closed_prerequisite_changes": {
+      "description": "Closed prerequisite edges that change satisfaction, including edges into tasks already blocked. Null if either plan is invalid.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "newly_unsatisfied",
+        "newly_satisfied"
+      ],
+      "properties": {
+        "newly_unsatisfied": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "blocker",
+              "task"
+            ],
+            "properties": {
+              "blocker": {
+                "type": "string",
+                "minLength": 1
+              },
+              "task": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "newly_satisfied": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "blocker",
+              "task"
+            ],
+            "properties": {
+              "blocker": {
+                "type": "string",
+                "minLength": 1
+              },
+              "task": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
     "hold_conflict_changes": {
       "type": [
         "object",

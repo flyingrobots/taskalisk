@@ -211,7 +211,7 @@ fn budget_plan(line: &Value) -> String {
 }
 
 fn comparison(line: &Value) -> String {
-    let summary = format!(
+    let mut summary = format!(
         "Compare {} ({}) to {} ({})\nBundle SHA-256 {}\nNewly ready: {}\nNewly blocked: {}\nRank changes: {}\nResource conflict changes: {}\nFinding consequence changes: {}",
         hs(&line["before"]),
         hs(&line["before_outcome"]),
@@ -224,11 +224,15 @@ fn comparison(line: &Value) -> String {
         line["resource_conflict_changes"],
         line["finding_consequence_changes"],
     );
-    if let Some(changes) = line.get("hold_conflict_changes") {
-        format!("{summary}\nHold conflict changes: {}", hs(changes))
-    } else {
-        summary
+    for (field, label) in [
+        ("closed_prerequisite_changes", "Closed prerequisite changes"),
+        ("hold_conflict_changes", "Hold conflict changes"),
+    ] {
+        if let Some(changes) = line.get(field) {
+            let _ = write!(summary, "\n{label}: {}", hs(changes));
+        }
     }
+    summary
 }
 
 fn explanation(line: &Value) -> String {

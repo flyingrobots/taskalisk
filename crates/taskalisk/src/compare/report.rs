@@ -8,7 +8,7 @@ use issue_dag_core::{
 };
 use serde_json::{Value, json};
 
-use super::{RESULT, RESULT_WITH_HOLDS, Request, TOOL, VERSION};
+use super::{RESULT, RESULT_WITH_EDGES, RESULT_WITH_HOLDS, Request, TOOL, VERSION};
 use crate::parley;
 
 pub(super) fn comparison(
@@ -33,8 +33,13 @@ pub(super) fn comparison(
         .as_ref()
         .map(|(before, after)| difference(&before.ready, &after.ready));
     let scope = |profile| profile == PlanningProfile::RepositoryHoldsPreview;
-    let schema = if scope(request.before) || scope(request.after) {
+    let compare_holds = scope(request.before) || scope(request.after);
+    let compare_edges =
+        [request.before, request.after].contains(&PlanningProfile::CompletedPrerequisitesPreview);
+    let schema = if compare_holds {
         RESULT_WITH_HOLDS
+    } else if compare_edges {
+        RESULT_WITH_EDGES
     } else {
         RESULT
     };
@@ -53,7 +58,7 @@ pub(super) fn comparison(
         "resource_conflict_changes": plans.as_ref().map(|(before, after)| changes(&before.conflicts, &after.conflicts)),
         "finding_consequence_changes": finding_changes(before_findings, after_findings),
     });
-    if schema == RESULT_WITH_HOLDS {
+    if compare_holds {
         result["hold_conflict_changes"] =
             json!(before_graph.zip(after_graph).map(|(before, after)| {
                 let removed = if !scope(request.before) && scope(request.after) {
@@ -68,6 +73,18 @@ pub(super) fn comparison(
                 };
                 json!({"removed": removed, "added": added})
             }));
+    }
+    if compare_edges {
+        result["closed_prerequisite_changes"] = json!(before_graph.zip(after_graph).map(|(before, after)| {
+            let edge = |edge: &issue_dag_core::Edge| json!({
+                "blocker": edge.from.to_string(),
+                "task": edge.to.to_string(),
+            });
+            json!({
+                "newly_unsatisfied": after.closed_unsatisfied.difference(&before.closed_unsatisfied).map(edge).collect::<Vec<_>>(),
+                "newly_satisfied": before.closed_unsatisfied.difference(&after.closed_unsatisfied).map(edge).collect::<Vec<_>>(),
+            })
+        }));
     }
     result
 }

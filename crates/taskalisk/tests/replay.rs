@@ -1395,6 +1395,65 @@ fn compare_with_receipt_pruning(input: InputPath) {
 }
 
 #[test]
+fn completed_prerequisite_preview_blocks_every_other_close_reason() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let original = root()
+        .join("tests/fixtures/issue-dag/corpus/cases/graph/g2-not-planned-satisfies/bundle.json");
+    let original: Value =
+        serde_json::from_slice(&fs::read(original).expect("fixture bundle")).expect("JSON bundle");
+    for (case, reason) in [
+        ("completed", Some("completed")),
+        ("not-planned", Some("not_planned")),
+        ("duplicate", Some("duplicate")),
+        ("unknown", None),
+    ] {
+        let mut bundle = original.clone();
+        bundle["observations"]["issues"]["o/r#2"]["value"]["state_reason"] = json!(reason);
+        let path = fixture.dir.join(format!("{case}.json"));
+        fs::write(&path, bundle.to_string()).expect("comparison bundle");
+        let run = fixture.run(
+            "noread",
+            case,
+            &[
+                "compare-plans",
+                "--from-bundle",
+                path.to_str().expect("bundle path"),
+                "--before",
+                "issue-dag-planning/2",
+                "--after",
+                "taskalisk/completed-prerequisites-preview/1",
+            ],
+            &[],
+        );
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let lines = run.stdout();
+        let report = lines
+            .iter()
+            .find(|line| schema(line) == "taskalisk.plan_comparison")
+            .expect("comparison report");
+        assert_eq!(report["_schema"]["version"], "1.1.0");
+        assert_eq!(report["newly_ready"], json!([]));
+        let changes = &report["closed_prerequisite_changes"];
+        assert_eq!(changes["newly_satisfied"], json!([]));
+        if case == "completed" {
+            assert_eq!(report["newly_blocked"], json!([]));
+            assert_eq!(changes["newly_unsatisfied"], json!([]));
+        } else {
+            assert_eq!(
+                report["newly_blocked"],
+                json!(["o/r#1"]),
+                "{case}: {report}"
+            );
+            assert_eq!(
+                changes["newly_unsatisfied"],
+                json!([{"blocker": "o/r#2", "task": "o/r#1"}])
+            );
+        }
+        validate(&lines);
+    }
+}
+
+#[test]
 fn repository_holds_preview_removes_local_conflicts_but_keeps_host_conflicts() {
     let fixture = Fixture::new(RICH_STATE);
     for (case, host) in [("ordinary", false), ("host", true)] {
@@ -1461,4 +1520,52 @@ fn repository_holds_preview_removes_local_conflicts_but_keeps_host_conflicts() {
         }
         validate(&lines);
     }
+}
+
+#[test]
+fn compare_plans_reports_both_preview_deltas_in_a_single_result() {
+    let fixture = Fixture::new(RICH_STATE);
+    let live = fixture.live("capture-both", &["--capture-bundle"]);
+    assert_eq!(live.status(), 0, "{}", live.explain());
+    let path = live.captured("bundle");
+    let args = [
+        "compare-plans",
+        "--from-bundle",
+        path.to_str().expect("UTF-8"),
+        "--before",
+        "taskalisk/repository-holds-preview/1",
+        "--after",
+        "taskalisk/completed-prerequisites-preview/1",
+    ];
+    fs::write(fixture.dir.join("log"), "").expect("the gh log");
+    fs::write(fixture.dir.join("git.log"), "").expect("the git log");
+    let machine = fixture.run("noread", "both-previews", &args, &[]);
+    assert_eq!(machine.status(), 0, "{}", machine.explain());
+    assert_eq!(fixture.reads(), "");
+    let lines = machine.stdout();
+    let report = lines
+        .iter()
+        .find(|line| schema(line) == "taskalisk.plan_comparison")
+        .expect("comparison");
+    assert_eq!(report["_schema"]["version"], "1.2.0");
+    assert_eq!(
+        report["closed_prerequisite_changes"]["newly_unsatisfied"],
+        json!([{"blocker": "flyingrobots/echo#99", "task": "flyingrobots/geordi#1"}]),
+    );
+    assert_eq!(
+        report["hold_conflict_changes"]["added"],
+        json!([{
+            "first": "flyingrobots/echo#5", "first_key": "docs/",
+            "second": "flyingrobots/geordi#3", "second_key": "docs/plans/"
+        }]),
+    );
+    validate(&lines);
+
+    let mut args = args.to_vec();
+    args.push("--human");
+    let prose = fixture.run("noread", "both-human", &args, &[]);
+    assert_eq!(prose.status(), 0, "{}", prose.explain());
+    let stdout = String::from_utf8_lossy(&prose.output.stdout);
+    assert!(stdout.contains("Closed prerequisite changes:"), "{stdout}");
+    assert!(stdout.contains("Hold conflict changes:"), "{stdout}");
 }

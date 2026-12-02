@@ -151,6 +151,8 @@ pub struct Graph {
     pub edges: BTreeSet<Edge>,
     /// The satisfied edges: each completed prerequisite of an open task.
     pub satisfied: BTreeSet<Edge>,
+    /// Edges held by closed prerequisites without completed closure in the preview.
+    pub closed_unsatisfied: BTreeSet<Edge>,
     /// The satisfied edges whose prerequisite was closed as `not_planned`.
     pub not_planned: BTreeSet<Edge>,
     /// The edges the reduction removes (rule G5).
@@ -290,6 +292,8 @@ pub enum PlanningProfile {
     V2,
     /// The published rules with explicit blocked status taking precedence over PR status.
     UnconditionalHoldPreview,
+    /// The published rules with only completed closure satisfying a closed prerequisite.
+    CompletedPrerequisitesPreview,
     /// The published graph rules with repository-scoped exclusive holds.
     RepositoryHoldsPreview,
     /// The published graph rules, with estimated hours as the ranking depth.
@@ -303,6 +307,7 @@ impl PlanningProfile {
         match self {
             Self::V2 => "issue-dag-planning/2",
             Self::UnconditionalHoldPreview => "taskalisk/unconditional-hold-preview/1",
+            Self::CompletedPrerequisitesPreview => "taskalisk/completed-prerequisites-preview/1",
             Self::RepositoryHoldsPreview => "taskalisk/repository-holds-preview/1",
             Self::WeightedCriticalPath => "taskalisk/weighted-critical-path/1",
         }
@@ -314,6 +319,7 @@ impl PlanningProfile {
         [
             Self::V2,
             Self::UnconditionalHoldPreview,
+            Self::CompletedPrerequisitesPreview,
             Self::RepositoryHoldsPreview,
             Self::WeightedCriticalPath,
         ]
@@ -574,7 +580,7 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
         let closure = self.closure(seeds, has_roots, &mut gaps);
         gaps.check()?;
         let mut assembly = Assembly::new(&closure, untrusted_pull_requests);
-        assembly.prerequisites();
+        assembly.prerequisites(profile);
         assembly.statuses(&linked, &self.parameters.home, profile)?;
         Ok(assembly.outcome())
     }
@@ -853,7 +859,7 @@ impl<'c> Assembly<'c> {
     }
 
     /// X2, X3 and G3, for each open task.
-    fn prerequisites(&mut self) {
+    fn prerequisites(&mut self, profile: PlanningProfile) {
         let tasks: Vec<(IssueRef, &Reading)> = self
             .readings
             .iter()
@@ -864,7 +870,7 @@ impl<'c> Assembly<'c> {
             let mut distinct = BTreeSet::new();
             for prerequisite in &reading.blocked_by {
                 if distinct.insert(prerequisite) {
-                    self.prerequisite(prerequisite, &task);
+                    self.prerequisite(prerequisite, &task, profile);
                 }
             }
         }
@@ -884,7 +890,7 @@ impl<'c> Assembly<'c> {
         self.unknown.sort_by_key(key);
     }
 
-    fn prerequisite(&mut self, prerequisite: &IssueRef, task: &IssueRef) {
+    fn prerequisite(&mut self, prerequisite: &IssueRef, task: &IssueRef, profile: PlanningProfile) {
         if self.graph.containers.contains_key(prerequisite) {
             self.finding(task, Rule::X2, Some(prerequisite));
             return;
@@ -905,11 +911,17 @@ impl<'c> Assembly<'c> {
             self.graph.edges.insert(edge);
             return;
         }
-        let not_planned = self
+        let close_reason = self
             .issues
             .get(prerequisite)
-            .is_some_and(|i| i.state_reason.as_deref() == Some("not_planned"));
-        if not_planned && self.graph.not_planned.insert(edge.clone()) {
+            .and_then(|issue| issue.state_reason.as_deref());
+        if profile == PlanningProfile::CompletedPrerequisitesPreview
+            && close_reason != Some("completed")
+        {
+            self.graph.closed_unsatisfied.insert(edge);
+            return;
+        }
+        if close_reason == Some("not_planned") && self.graph.not_planned.insert(edge.clone()) {
             self.graph.not_planned_order.push(edge.clone());
         }
         self.graph.satisfied.insert(edge);
@@ -987,7 +999,12 @@ impl<'c> Assembly<'c> {
         };
         let mut graph = self.graph;
         graph.redundant = redundant;
-        let targets: BTreeSet<&IssueRef> = graph.edges.iter().map(|e| &e.to).collect();
+        let targets: BTreeSet<&IssueRef> = graph
+            .edges
+            .iter()
+            .chain(&graph.closed_unsatisfied)
+            .map(|edge| &edge.to)
+            .collect();
         graph.ready = graph
             .nodes
             .iter()
