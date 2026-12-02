@@ -10,6 +10,10 @@ A plan groups tasks by what has to happen first.
 
 An independently deliverable outcome represented by an issue.
 
+**Candidate task**
+
+A proposed piece of work captured during grilling and associated with the milestone under discussion. It can be promoted to a task after review and has no effect on dependency ordering or progress before promotion.
+
 **Container**
 
 An issue that groups tasks or other containers. Ordinary containers organize work without imposing an execution order.

@@ -15,6 +15,7 @@ RFCs describe proposed behavior and how it would be built and verified. The [doc
 | [0001. Native milestones](0001-native-milestones.md) | Draft | Membership, completion gates, generated views and authorized commands |
 | [0002. Completion evidence](0002-completion-evidence.md) | Draft for discussion | Machine checks, human review and evidence-driven issue state |
 | [0003. Issue sources](0003-issue-sources.md) | Draft for discussion | Provider-neutral planning and a second read-only adapter |
+| [0004. From feature proposal to a Taskalisk milestone](0004-feature-design-workflow.md) | Draft for discussion | Feature-design skill, reviewed delivery planning, and verification prerequisites |
 
 _Table 1. Proposed changes. Completion evidence and issue sources are independent of the milestone rollout._
 
