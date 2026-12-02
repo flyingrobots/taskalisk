@@ -706,9 +706,175 @@ fn history_rows(
     source: &str,
     requests: &[(&IssueRef, Option<&str>)],
 ) -> Result<Vec<Value>, GhError> {
+    let args = discovery_args(requests, DiscoveryRead::History);
+    let value = json(source, &runner.run_strict(source, &args)?)?;
+    if value
+        .get("errors")
+        .is_some_and(|errors| errors.as_array().is_none_or(|list| !list.is_empty()))
+    {
+        return Err(GhError::invalid(source, "GraphQL batch returned errors"));
+    }
+    batch_rows(source, &value, requests.len())
+}
+
+type IssueMetadata = Option<(Issue, Label)>;
+
+/// Fetch identity and author metadata without requesting bodies. A null alias
+/// is resolved through the original REST lookup to preserve transfers and
+/// missing owner, repository and issue distinctions.
+pub fn issue_metadata(
+    runner: &Runner,
+    references: &[IssueRef],
+) -> Result<Vec<Result<IssueMetadata, GhError>>, GhError> {
+    const SOURCE: &str = "gh api graphql (issue metadata)";
+    let requests: Vec<_> = references
+        .iter()
+        .map(|reference| (reference, None))
+        .collect();
+    let args = discovery_args(&requests, DiscoveryRead::Metadata);
+    let value = json(SOURCE, &runner.run_metadata_query(SOURCE, &args)?)?;
+    let rows = batch_rows(SOURCE, &value, requests.len())?;
+    validate_missing_errors(SOURCE, &value, &rows)?;
+    Ok(rows
+        .iter()
+        .zip(references)
+        .map(|(row, reference)| {
+            let source = format!("gh api graphql (metadata of {reference})");
+            metadata_row(&source, row, reference)
+        })
+        .collect())
+}
+
+fn validate_missing_errors(source: &str, value: &Value, rows: &[Value]) -> Result<(), GhError> {
+    let Some(errors) = value.get("errors") else {
+        return Ok(());
+    };
+    let errors = errors
+        .as_array()
+        .ok_or_else(|| GhError::invalid(source, "GraphQL errors is not an array"))?;
+    for error in errors {
+        let missing_path = error
+            .get("path")
+            .and_then(Value::as_array)
+            .and_then(|path| {
+                let alias = path.first()?.as_str()?;
+                let index: usize = alias.strip_prefix('r')?.parse().ok()?;
+                if alias != format!("r{index}") {
+                    return None;
+                }
+                let row = rows.get(index)?;
+                match path.as_slice() {
+                    [_] => Some(row.is_null()),
+                    [_, field] if field == "issueOrPullRequest" => {
+                        Some(row.get("issueOrPullRequest").is_some_and(Value::is_null))
+                    }
+                    _ => None,
+                }
+            });
+        if error["type"] != "NOT_FOUND" || missing_path != Some(true) {
+            return Err(GhError::invalid(
+                source,
+                "GraphQL metadata contains an error outside a missing issue alias",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn metadata_row(source: &str, row: &Value, expected: &IssueRef) -> Result<IssueMetadata, GhError> {
+    if row.is_null() {
+        return Ok(None);
+    }
+    let item = row.get("issueOrPullRequest").ok_or_else(|| {
+        GhError::invalid(source, "GraphQL repository has no issueOrPullRequest field")
+    })?;
+    if item.is_null() {
+        return Ok(None);
+    }
+    let fields = object(source, item, "an issue or pull request")?;
+    let address = graphql_address(source, fields)?;
+    if address != *expected {
+        // The REST lookup verifies a transfer rather than assigning one alias's data to another.
+        return Ok(None);
+    }
+    let pull_request = match text(source, fields, "__typename")?.as_str() {
+        "Issue" => false,
+        "PullRequest" => true,
+        _ => {
+            return Err(GhError::invalid(
+                source,
+                "GraphQL object is neither an issue nor a pull request",
+            ));
+        }
+    };
+    let state = match (text(source, fields, "state")?.as_str(), pull_request) {
+        ("OPEN", _) => IssueState::Open,
+        ("CLOSED", _) | ("MERGED", true) => IssueState::Closed,
+        _ => {
+            return Err(GhError::invalid(
+                source,
+                "GraphQL issue or pull request has an invalid state",
+            ));
+        }
+    };
+    let author = match fields.get("author") {
+        Some(Value::Null) => None,
+        Some(author) => {
+            let author = object(source, author, "the author")?;
+            Some(Actor {
+                login: text(source, author, "login")?,
+                actor_type: text(source, author, "__typename")?,
+            })
+        }
+        None => {
+            return Err(GhError::invalid(
+                source,
+                "GraphQL issue or pull request has no author field",
+            ));
+        }
+    };
+    if !fields.contains_key("authorAssociation")
+        || (!pull_request && !fields.contains_key("stateReason"))
+    {
+        return Err(GhError::invalid(
+            source,
+            "GraphQL issue or pull request metadata is incomplete",
+        ));
+    }
+    Ok(Some((
+        Issue {
+            address,
+            pull_request,
+            state,
+            author,
+            state_reason: optional_text(source, fields, "stateReason")?
+                .map(|reason| reason.to_ascii_lowercase()),
+            author_association: optional_text(source, fields, "authorAssociation")?,
+        },
+        Label {
+            title: fields
+                .get("title")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            url: fields.get("url").and_then(Value::as_str).map(str::to_owned),
+        },
+    )))
+}
+
+#[derive(Clone, Copy)]
+enum DiscoveryRead {
+    Metadata,
+    History,
+}
+
+fn discovery_args(requests: &[(&IssueRef, Option<&str>)], read: DiscoveryRead) -> Vec<String> {
     let mut args = args(&["api", "graphql"]);
     let mut parameters = Vec::new();
     let mut fields = String::new();
+    let query_name = match read {
+        DiscoveryRead::Metadata => "TaskaliskIssueMetadata",
+        DiscoveryRead::History => "TaskaliskEditHistories",
+    };
     for (i, (reference, cursor)) in requests.iter().enumerate() {
         parameters.push(format!(
             "$owner{i}:String!,$name{i}:String!,$number{i}:Int!"
@@ -720,41 +886,56 @@ fn history_rows(
         ] {
             args.extend([flag.to_owned(), value]);
         }
-        {
-            parameters.push(format!("$after{i}:String"));
-            if let Some(cursor) = cursor {
-                args.extend(["-f".to_owned(), format!("after{i}={cursor}")]);
+        let _ = write!(fields, "r{i}:repository(owner:$owner{i},name:$name{i}){{");
+        match read {
+            DiscoveryRead::Metadata => {
+                const COMMON: &str = "number repository{nameWithOwner} title url author{login __typename} authorAssociation state";
+                let _ = write!(
+                    fields,
+                    "issueOrPullRequest(number:$number{i}){{__typename ... on Issue{{{COMMON} stateReason}} ... on PullRequest{{{COMMON}}}}}",
+                );
             }
-            let _ = write!(
-                fields,
-                "r{i}:repository(owner:$owner{i},name:$name{i}){{issue(number:$number{i}){{number repository{{nameWithOwner}} {HISTORY_FIELDS}$after{i}{HISTORY_END}}}}}",
-            );
+            DiscoveryRead::History => {
+                parameters.push(format!("$after{i}:String"));
+                if let Some(cursor) = cursor {
+                    args.extend(["-f".to_owned(), format!("after{i}={cursor}")]);
+                }
+                let _ = write!(
+                    fields,
+                    "issue(number:$number{i}){{number repository{{nameWithOwner}} {HISTORY_FIELDS}$after{i}{HISTORY_END}}}",
+                );
+            }
         }
+        fields.push('}');
     }
-    let query = format!(
-        "query TaskaliskEditHistories({}){{{fields}}}",
-        parameters.join(",")
-    );
+    let query = format!("query {query_name}({}){{{fields}}}", parameters.join(","));
     args.extend(["-f".to_owned(), format!("query={query}")]);
-    let value = json(source, &runner.run_strict(source, &args)?)?;
-    if value
-        .get("errors")
-        .is_some_and(|errors| errors.as_array().is_none_or(|list| !list.is_empty()))
-    {
-        return Err(GhError::invalid(source, "GraphQL batch returned errors"));
-    }
+    args
+}
+
+fn batch_rows(source: &str, value: &Value, count: usize) -> Result<Vec<Value>, GhError> {
     let data = value
         .get("data")
         .and_then(Value::as_object)
-        .filter(|data| data.len() == requests.len())
+        .filter(|data| data.len() == count)
         .ok_or_else(|| GhError::invalid(source, "GraphQL batch response has incomplete aliases"))?;
-    (0..requests.len())
+    (0..count)
         .map(|i| {
             data.get(&format!("r{i}")).cloned().ok_or_else(|| {
                 GhError::invalid(source, "GraphQL batch response has an unexpected alias")
             })
         })
         .collect()
+}
+
+fn graphql_address(source: &str, issue: &Map<String, Value>) -> Result<IssueRef, GhError> {
+    let repo = issue
+        .get("repository")
+        .and_then(|r| r.get("nameWithOwner"))
+        .and_then(Value::as_str)
+        .and_then(Repo::parse)
+        .ok_or_else(|| GhError::invalid(source, "GraphQL issue has no repository identity"))?;
+    reference(source, &repo, issue)
 }
 
 fn checked_issue<'a>(
@@ -766,15 +947,16 @@ fn checked_issue<'a>(
         .get("issue")
         .and_then(Value::as_object)
         .ok_or_else(|| GhError::invalid(source, "GraphQL response has no issue"))?;
-    let repo = row
-        .pointer("/issue/repository/nameWithOwner")
-        .and_then(Value::as_str)
-        .and_then(Repo::parse)
-        .ok_or_else(|| GhError::invalid(source, "GraphQL issue has no repository identity"))?;
-    if reference(source, &repo, issue)? != *expected {
+    if graphql_address(source, issue)? != *expected {
         return Err(GhError::invalid(
             source,
             "GraphQL response returned a different issue",
+        ));
+    }
+    if !issue.get("body").is_some_and(Value::is_string) {
+        return Err(GhError::invalid(
+            source,
+            "GraphQL response has no readable issue body",
         ));
     }
     Ok(issue)

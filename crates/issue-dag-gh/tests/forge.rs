@@ -680,6 +680,53 @@ fn edit_history_calls(fake: &Fake) -> Vec<String> {
 }
 
 #[test]
+fn a_missing_or_wrong_batch_alias_cannot_produce_a_partial_plan() {
+    for fault in [
+        json!({"metadata_batch_fault": "omit"}),
+        json!({"metadata_batch_fault": "wrong-alias"}),
+        json!({"metadata_batch_fault": "nested"}),
+        json!({"history_batch_fault": "omit"}),
+        json!({"history_batch_fault": "wrong-identity"}),
+    ] {
+        let fake = Fake::new(&with(&fault));
+        let forge = fake.forge("o/r");
+        let outcome = plan(&parameters(&["o/r#1", "o/r#2"]), &forge).expect("all slots recorded");
+        assert!(
+            matches!(outcome, Outcome::Incomplete { .. }),
+            "{fault}: {outcome:?}"
+        );
+        assert!(
+            forge
+                .failures()
+                .iter()
+                .any(|error| error.code() == "gh.response_invalid"),
+            "{fault}: {:?}",
+            forge.failures(),
+        );
+    }
+}
+
+#[test]
+fn batch_history_followups_read_only_issues_with_more_edit_pages() {
+    let mut fixture = with(&json!({"edits_page_size": 1, "prs": []}));
+    fixture["issues"]["o/r#2"]["association"] = json!("COLLABORATOR");
+    fixture["issues"]["o/r#2"]["editors"] = json!(["Dev", "Dev"]);
+    let fake = Fake::new(&fixture);
+    let forge = fake.forge("o/r");
+    let outcome = plan(&parameters(&["o/r#1", "o/r#2"]), &forge).expect("all slots recorded");
+    assert!(matches!(outcome, Outcome::Planned { .. }), "{outcome:?}");
+    assert_eq!(
+        edit_history_calls(&fake),
+        ["number=1", "number=2", "number=2"]
+    );
+    let bodies = forge.observations().bodies;
+    let Some(Observed::Value(body)) = bodies.get(&reference("o/r#2")) else {
+        panic!("the complete body was not retained: {bodies:?}");
+    };
+    assert_eq!(body.editors.len(), 2);
+}
+
+#[test]
 fn c15_an_issue_read_costs_no_edit_history_query() {
     let fake = Fake::new(&state());
     let forge = fake.forge("o/r");

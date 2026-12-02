@@ -371,6 +371,47 @@ impl Forge for GhForge {
         Ok(slot)
     }
 
+    fn prepare_issues(&self, references: &[IssueRef]) {
+        let pending: Vec<_> = {
+            let observations = self.read.borrow();
+            references
+                .iter()
+                .filter(|reference| !observations.issues.contains_key(*reference))
+                .cloned()
+                .collect()
+        };
+        for chunk in pending.chunks(read::DISCOVERY_BATCH_SIZE) {
+            match read::issue_metadata(&self.runner, chunk) {
+                Ok(rows) => {
+                    for (reference, row) in chunk.iter().zip(rows) {
+                        let slot = match row {
+                            Ok(Some((issue, label))) => {
+                                self.shown.borrow_mut().keep(reference, label);
+                                Observed::Value(issue)
+                            }
+                            Ok(None) => {
+                                let _ = self.issue(reference);
+                                continue;
+                            }
+                            Err(error) => self.settle(Err(error)),
+                        };
+                        self.read
+                            .borrow_mut()
+                            .issues
+                            .insert(reference.clone(), slot);
+                    }
+                }
+                Err(error) => {
+                    let slot = self.settle(Err(error));
+                    let mut observations = self.read.borrow_mut();
+                    observations
+                        .issues
+                        .extend(chunk.iter().map(|r| (r.clone(), slot.clone())));
+                }
+            }
+        }
+    }
+
     fn prepare_bodies(&self, references: &[IssueRef]) {
         let pending: Vec<_> = {
             let observations = self.read.borrow();

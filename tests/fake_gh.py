@@ -18,6 +18,8 @@ State shape:
    "codeowners": {"owner/repo": {".github/CODEOWNERS": "text"}},
    "contents_fail": bool,                             # 500 from the contents endpoint
    "fail_graphql": bool,
+   "metadata_batch_fault": "omit" | "nested" | "wrong-alias",
+   "history_batch_fault": "omit" | "wrong-identity",
    "fail_graphql_for": ["owner/repo#N", ...],         # GraphQL fails for these issues only
    "graphql_no_cursor": bool,                         # hasNextPage true without endCursor
    "graphql_repeat_cursor": bool,                     # every page returns the same endCursor, with hasNextPage true
@@ -113,6 +115,9 @@ def graphql(state, args):
         else:
             i += 1
     query = variables.get("query", "")
+    if query.startswith("query TaskaliskIssueMetadata("):
+        graphql_issue_metadata(state, query, variables)
+        return
     connection = re.search(r"\buserContentEdits\s*\(([^()]*)\)", query)
     first = re.search(r"\bfirst\s*:\s*(-?[0-9]+)(?=[\s,]|$)", connection[1]) if connection else None
     if first is None:
@@ -128,8 +133,12 @@ def graphql(state, args):
                 f"Requesting {requested} records on the `userContentEdits` connection "
                 "exceeds the `first` limit of 100 records."
             )
+        suffix = "0" if query.startswith("query TaskaliskEditHistories(") else ""
+        key = f"{variables[f'owner{suffix}']}/{variables[f'name{suffix}']}#{variables[f'number{suffix}']}"
+        issue = state["issues"].get(key, {})
+        body = issue.get("graphql_body", issue.get("body", ""))
         print(json.dumps({
-            "data": {"repository": {"issue": {"userContentEdits": None}}},
+            "data": {"repository": {"issue": {"body": body, "userContentEdits": None}}},
             "errors": [{
                 "type": kind,
                 "path": ["repository", "issue", "userContentEdits"],
@@ -145,11 +154,63 @@ def graphql(state, args):
                 state, f"{owner}/{name}#{number}", requested, variables.get(f"after{index}"),
             )
             rows[f"r{index}"] = {"issue": issue}
+        fault = state.get("history_batch_fault")
+        if fault == "omit":
+            rows.pop(next(reversed(rows)))
+        elif fault == "wrong-identity":
+            rows[next(iter(rows))]["issue"]["number"] += 1
         print(json.dumps({"data": rows}))
         return
     key = f"{variables['owner']}/{variables['name']}#{variables['number']}"
     issue = graphql_history_page(state, key, requested, variables.get("after"))
     print(json.dumps({"data": {"repository": {"issue": issue}}}))
+
+
+def graphql_issue_metadata(state, query, variables):
+    rows = {}
+    errors = []
+    folded = {key.lower(): key for key in state["issues"]}
+    for index in re.findall(r"\br([0-9]+):repository\(", query):
+        owner, name, number = (variables[f"{key}{index}"] for key in ("owner", "name", "number"))
+        alias = f"r{index}"
+        slug = f"{owner}/{name}"
+        key = folded.get(f"{slug}#{number}".lower())
+        if key is None:
+            present = any(repo.lower() == slug.lower() for repo in repositories(state))
+            rows[alias] = {"issueOrPullRequest": None} if present and not is_private(state, slug) else None
+            path = [alias, "issueOrPullRequest"] if rows[alias] is not None else [alias]
+            errors.append({"type": "NOT_FOUND", "path": path, "message": "could not resolve alias"})
+            continue
+        if state.get("issue_get_returns_list"):
+            rows[alias] = {"issueOrPullRequest": []}
+            continue
+        source = issue_obj(state, key)
+        actor = source["user"]
+        issue = {
+            "__typename": "PullRequest" if "pull_request" in source else "Issue",
+            "number": source["number"], "repository": {"nameWithOwner": key.rsplit("#", 1)[0]},
+            "title": source["title"], "url": source["html_url"],
+            "state": source["state"].upper(), "authorAssociation": source["author_association"],
+            "author": {"login": actor["login"], "__typename": actor["type"]} if actor else None,
+        }
+        if issue["__typename"] == "Issue":
+            reason = source["state_reason"]
+            issue["stateReason"] = reason.upper() if isinstance(reason, str) else reason
+        rows[alias] = {"issueOrPullRequest": issue}
+    fault = state.get("metadata_batch_fault")
+    if fault == "omit":
+        rows.pop(next(reversed(rows)))
+    elif fault == "wrong-alias":
+        rows["unexpected"] = rows.pop(next(reversed(rows)))
+    elif fault == "nested":
+        alias = next(iter(rows))
+        errors.append({"type": "NOT_FOUND", "path": [alias, "issueOrPullRequest", "author"]})
+    output = {"data": rows}
+    if errors:
+        output["errors"] = errors
+    print(json.dumps(output))
+    if errors:
+        fail("gh: GraphQL metadata could not resolve an alias (fake)")
 
 
 def graphql_history_page(state, key, requested, after):
