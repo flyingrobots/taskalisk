@@ -1,11 +1,13 @@
 //! Settings admission for the bounded runner (flyingrobots/taskalisk#13).
 
+use std::ffi::OsString;
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use issue_dag_core::IssueRef;
 use taskalisk::runner::{AgentSettings, OperatorSettings, SettingsError, load_operator_settings};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -99,5 +101,41 @@ fn an_operator_file_linked_to_a_worktree_file_is_refused() {
     assert_eq!(
         load_operator_settings(&fixture.operator(), &fixture.worktree()),
         Err(SettingsError::Invalid),
+    );
+}
+
+#[test]
+fn placeholders_preserve_literal_arguments_and_expand_only_the_template() {
+    let agent = AgentSettings {
+        name: "fixture".into(),
+        argv: [
+            "agent",
+            "--body={prompt}",
+            "{prompt_file}",
+            "{workdir}/{issue}",
+            "",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+        timeout: Duration::from_mins(1),
+    };
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
+    let argv = agent.render_argv(
+        "keep {issue} literal; $(exit 1)\nsecond line",
+        Path::new("/owned temp/prompt"),
+        Path::new("/linked worktree"),
+        &issue,
+    );
+    assert_eq!(
+        argv,
+        Ok([
+            "agent",
+            "--body=keep {issue} literal; $(exit 1)\nsecond line",
+            "/owned temp/prompt",
+            "/linked worktree/flyingrobots/taskalisk#13",
+            "",
+        ]
+        .map(OsString::from)
+        .to_vec()),
     );
 }

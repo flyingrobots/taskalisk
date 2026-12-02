@@ -1,12 +1,14 @@
 //! Configuration read from the operator's directory.
 
 use std::collections::BTreeSet;
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::Read;
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::Path;
 use std::time::Duration;
 
+use issue_dag_core::IssueRef;
 use serde::Deserialize;
 
 const FILE: &str = "settings.toml";
@@ -22,6 +24,22 @@ pub struct AgentSettings {
     pub argv: Vec<String>,
     /// Maximum time allowed for one invocation.
     pub timeout: Duration,
+}
+
+impl AgentSettings {
+    /// Builds the argument vector for one invocation.
+    ///
+    /// # Errors
+    /// Returns an error if an argument template or value is invalid.
+    pub fn render_argv(
+        &self,
+        _prompt: &str,
+        _prompt_file: &Path,
+        _worktree: &Path,
+        _issue: &IssueRef,
+    ) -> Result<Vec<OsString>, SettingsError> {
+        Err(SettingsError::Invalid)
+    }
 }
 
 /// Agent settings and whether the worktree tried to provide settings.
