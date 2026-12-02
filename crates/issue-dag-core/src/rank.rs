@@ -192,8 +192,8 @@ const fn in_flight(status: Option<NodeStatus>) -> bool {
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use super::{Ranking, Terms, rank};
-    use crate::plan::{Edge, Graph, Node, NodeStatus};
+    use super::{Ranking, Terms, rank, rank_with_profile};
+    use crate::plan::{Edge, Graph, Node, NodeStatus, PlanningProfile};
     use crate::reference::IssueRef;
 
     fn r(n: u32) -> IssueRef {
@@ -338,6 +338,44 @@ mod tests {
         let g = graph(6, &[(1, 2), (2, 6), (5, 6), (3, 4)], &[]);
         let ranking = ranked(&g);
         assert_eq!(ranking.critical_path, ids(&[1, 2, 6]));
+    }
+
+    #[test]
+    fn weighted_path_keeps_the_hop_path_and_uses_hours_for_score_depth() {
+        let mut g = graph(5, &[(1, 2), (2, 3), (1, 3)], &[(1, 3)]);
+        for issue in 1..=5 {
+            g.nodes.get_mut(&r(issue)).expect("node").size_hours =
+                Some(if issue == 5 { 8 } else { 1 });
+        }
+
+        let baseline = ranked(&g);
+        let weighted =
+            rank_with_profile(&g, PlanningProfile::WeightedCriticalPath).expect("an acyclic graph");
+        assert_eq!(weighted.critical_path, ids(&[1, 2, 3]));
+        let hours = weighted.weighted_critical_path.expect("weighted profile");
+        assert_eq!(hours.nodes, ids(&[5]));
+        assert_eq!(hours.total_hours, 8);
+        assert_eq!(hours.default_hours, 1);
+        assert_eq!(baseline.terms[&r(5)].critical_path_depth, 1);
+        assert_eq!(weighted.terms[&r(5)].critical_path_depth, 8);
+        assert_eq!(weighted.terms[&r(1)].critical_path_depth, 3);
+        assert_eq!(baseline.ready, ids(&[1, 4, 5]));
+        assert_eq!(weighted.ready, ids(&[1, 5, 4]));
+    }
+
+    #[test]
+    fn weighted_path_without_estimates_preserves_ranking_and_ties() {
+        let g = graph(6, &[(1, 2), (2, 6), (5, 6), (3, 4)], &[]);
+        let baseline = ranked(&g);
+        let mut weighted =
+            rank_with_profile(&g, PlanningProfile::WeightedCriticalPath).expect("an acyclic graph");
+        let hours = weighted
+            .weighted_critical_path
+            .take()
+            .expect("weighted profile");
+        assert_eq!(hours.nodes, baseline.critical_path);
+        assert_eq!(hours.total_hours, 3);
+        assert_eq!(weighted, baseline);
     }
 
     #[test]
