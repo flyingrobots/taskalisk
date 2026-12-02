@@ -35,6 +35,16 @@ Candidate tasks carry no issue-dag frontmatter or live dependency edges. A draft
 
 Small changes can use an existing issue or a short decision record when there is no design to review separately. An accepted RFC can also yield tasks directly when there is no durable decision that warrants an ADR.
 
+### Iterative domain discussion
+
+Use a short loop when a maintainer wants to think through a feature over several sessions. Start with their example and check the current glossary, decisions, and behavior. Restate the distinction in plain language. Try a case that strains the proposed rule, such as a task from another organization counting toward a milestone or a workstream with an empty queue. End each round with the terms and decisions the maintainer accepted, the ideas still being explored, and any candidate tasks.
+
+When a later example changes the model, update the glossary and draft RFC together and point out which earlier decisions or candidate tasks need another look. Ask questions when an answer changes the model or the rollout. The maintainer can pause the discussion at any time and resume from that record.
+
+### Candidate backlog
+
+**Prototype an iterative domain-modeling and brainstorming skill.** Try the discussion loop on the distinction between a milestone and a workstream, then on membership across repositories. Produce a glossary change, an RFC note distinguishing accepted decisions from open questions, and a short handoff another session can resume. Decide after the trial whether to package the loop as a standalone skill or as an entry point in the broader feature-design skill. [Feature-design skill research, #158](https://github.com/flyingrobots/taskalisk/issues/158)
+
 ## Technical design
 
 Compose the existing domain-modeling, grilling and Taskalisk workflows in one skill. Carry forward a short decision log keyed to RFC sections so late changes can identify their affected issue drafts. Link the approved issue bodies to the applicable RFC and ADRs. Use the glossary for agreed terms, the RFC for the proposal and its review, and ADRs for durable decisions. The published graph records ordering in Taskalisk frontmatter. Native milestone grouping can use the capability proposed in RFC 0001 when available. Use the current container convention in the meantime. [Native milestones](0001-native-milestones.md)

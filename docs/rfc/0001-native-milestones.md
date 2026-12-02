@@ -46,6 +46,16 @@ Add fixtures for title changes, moves, reopened members, acknowledged cancellati
 
 ## Open decisions
 
+### Membership across repositories and organizations
+
+A candidate model gives each milestone a canonical home repository. The umbrella, close-milestone task, and generated comments live there. The native GitHub milestone supplies home-repository membership. The umbrella can also name external members by qualified issue reference, such as `org/repo#123`. The close task would wait for every required member across both sets. An external prerequisite remains an edge. It counts as member work only if it was explicitly enrolled. [GitHub milestone API](https://docs.github.com/en/rest/issues/milestones)
+
+Evaluate who can enroll an external issue, how to handle two milestones claiming the same issue, and how to keep a privately visible member from leaking through a public dashboard. The home publisher can update its own views. Remote writes require their own authority. If a required external member falls outside the trusted scope or becomes unreadable, hold acceptance and explain the missing evidence to an authorized maintainer.
+
+Workstreams may span repositories or organizations too. Their tasks can still contribute to a milestone, and the workstream stays an ongoing grouping outside the milestone hierarchy and roadmap. Evaluate GitHub Projects later as a possible grouping or presentation surface. The hand-built release example can exercise the home-repository case before these choices are settled.
+
+### Enrollment and lifecycle
+
 Choose the binding and enrollment storage after checking compatibility with the tool-neutral issue-dag contract and offline replay. Specify the exact command syntax, receipt retention and how a stale acceptance is recorded for re-acceptance. The first release can then test these interfaces as part of the rollout.
 
 A future RFC or ADR could declare which milestone it was written for and appear as a link on that milestone. The existing `related` metadata can carry explicit references today. Discovery, the field name and any generated backlink remain optional follow-up work.
