@@ -343,11 +343,12 @@ fn observations(
         .get("home_open_pull_requests")
         .map(|v| {
             slot(v, "observations.home_open_pull_requests", |v, at| {
-                list(v, at)?
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| pull_request(p, &format!("{at}[{i}]"), &parameters.home))
-                    .collect()
+                pull_inventory(
+                    v,
+                    at,
+                    &parameters.home,
+                    profile == PlanningProfile::CrossRepositoryPullRequests,
+                )
             })
         })
         .transpose()?;
@@ -406,11 +407,7 @@ fn additional_pull_requests(
                 );
             }
             let pulls = slot(value, &at, |value, at| {
-                list(value, at)?
-                    .iter()
-                    .enumerate()
-                    .map(|(i, p)| pull_request(p, &format!("{at}[{i}]"), &repository))
-                    .collect()
+                pull_inventory(value, at, &repository, true)
             })?;
             if repository_open_pull_requests
                 .insert(repository, pulls)
@@ -546,7 +543,31 @@ fn actor(value: &Value, at: &str) -> Read<Option<Actor>> {
     }))
 }
 
-fn pull_request(value: &Value, at: &str, home: &Repo) -> Read<PullRequest> {
+fn pull_inventory(
+    value: &Value,
+    at: &str,
+    repository: &Repo,
+    require_unique: bool,
+) -> Read<Vec<PullRequest>> {
+    let mut seen = BTreeSet::new();
+    list(value, at)?
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let at = format!("{at}[{i}]");
+            let pull = pull_request(row, &at, repository)?;
+            if require_unique && !seen.insert(pull.number) {
+                return fail(
+                    &format!("{at}.number"),
+                    format!("pull request {} was listed twice", pull.number),
+                );
+            }
+            Ok(pull)
+        })
+        .collect()
+}
+
+fn pull_request(value: &Value, at: &str, inventory_repository: &Repo) -> Read<PullRequest> {
     let p = exact(
         value,
         at,
@@ -565,8 +586,11 @@ fn pull_request(value: &Value, at: &str, home: &Repo) -> Read<PullRequest> {
         return fail(&format!("{at}.number"), "not a positive integer");
     };
     let repository = repo(&p["repository"], &format!("{at}.repository"))?;
-    if repository != *home {
-        return fail(&format!("{at}.repository"), "is not the home repository");
+    if repository != *inventory_repository {
+        return fail(
+            &format!("{at}.repository"),
+            "does not match the inventory repository",
+        );
     }
     let head_repository = optional(&p["head_repository"])
         .map(|v| repo(v, &format!("{at}.head_repository")))

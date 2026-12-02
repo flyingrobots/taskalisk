@@ -204,12 +204,20 @@ pub fn open_pull_requests(
             limit: limits.pull_requests,
         });
     }
+    let mut seen = BTreeSet::new();
     items
         .iter()
         .map(|item| {
             let item = object(source, item, "a pull request")?;
+            let pull = pull_request(source, home, item)?;
+            if !seen.insert(pull.number) {
+                return Err(GhError::invalid(
+                    source,
+                    format!("pull request {} was listed twice", pull.number),
+                ));
+            }
             let url = item.get("url").and_then(Value::as_str).map(str::to_owned);
-            Ok((pull_request(source, home, item)?, url))
+            Ok((pull, url))
         })
         .collect()
 }

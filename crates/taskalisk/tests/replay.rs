@@ -659,8 +659,7 @@ fn a_replay_with_reads_disabled_gives_the_captured_plan_after_live_state_changed
     assert_eq!(plan["frontier"], captured.stdout()[1]["frontier"]);
 }
 
-#[test]
-fn recorded_remote_pr_inventory_replays_and_missing_inventory_fails_closed() {
+fn remote_review_fixture() -> Fixture {
     let fixture = Fixture::new(PLAN_STATE);
     fixture.change(|state| {
         state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
@@ -689,6 +688,12 @@ fn recorded_remote_pr_inventory_replays_and_missing_inventory_fails_closed() {
             }],
         }]);
     });
+    fixture
+}
+
+#[test]
+fn recorded_remote_pr_inventory_replays_and_missing_inventory_fails_closed() {
+    let fixture = remote_review_fixture();
     let captured = fixture.live("cross-repo", &["--capture-bundle"]);
     assert_eq!(captured.status(), 0, "{}", captured.explain());
     let bundle = captured.captured("bundle");
@@ -722,7 +727,33 @@ fn recorded_remote_pr_inventory_replays_and_missing_inventory_fails_closed() {
             ])
         );
     }
-    let mut duplicate = obs.clone();
+    obs["observations"]["repository_open_pull_requests"]
+        .as_object_mut()
+        .expect("inventories")
+        .remove("flyingrobots/echo");
+    let missing = fixture.dir.join("missing-remote.json");
+    fs::write(&missing, obs.to_string()).expect("tampered bundle");
+    let replay = fixture.replay(
+        "missing-remote",
+        &["--from-bundle", missing.to_str().expect("UTF-8")],
+    );
+    assert_eq!(replay.status(), 2, "{}", replay.explain());
+    assert_eq!(fixture.reads(), "");
+    assert!(
+        replay.errors().iter().any(|line| {
+            line["code"] == "bundle.incomplete"
+                && line["detail"]["missing"]
+                    == json!(["repository_open_pull_requests", "flyingrobots/echo"])
+        }),
+        "{}",
+        replay.explain()
+    );
+}
+
+#[test]
+fn a_recorded_remote_pr_inventory_rejects_duplicate_identities() {
+    let fixture = remote_review_fixture();
+    let mut duplicate = captured_bundle(&fixture);
     let pulls =
         duplicate["observations"]["repository_open_pull_requests"]["flyingrobots/echo"]["value"]
             .as_array_mut()
@@ -749,28 +780,6 @@ fn recorded_remote_pr_inventory_replays_and_missing_inventory_fails_closed() {
             .any(|line| line["code"] == "bundle.invalid")
     );
     assert_eq!(fixture.reads(), "");
-
-    obs["observations"]["repository_open_pull_requests"]
-        .as_object_mut()
-        .expect("inventories")
-        .remove("flyingrobots/echo");
-    let missing = fixture.dir.join("missing-remote.json");
-    fs::write(&missing, obs.to_string()).expect("tampered bundle");
-    let replay = fixture.replay(
-        "missing-remote",
-        &["--from-bundle", missing.to_str().expect("UTF-8")],
-    );
-    assert_eq!(replay.status(), 2, "{}", replay.explain());
-    assert_eq!(fixture.reads(), "");
-    assert!(
-        replay.errors().iter().any(|line| {
-            line["code"] == "bundle.incomplete"
-                && line["detail"]["missing"]
-                    == json!(["repository_open_pull_requests", "flyingrobots/echo"])
-        }),
-        "{}",
-        replay.explain()
-    );
 }
 
 #[test]
