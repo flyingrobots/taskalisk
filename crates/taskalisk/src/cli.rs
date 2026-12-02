@@ -6,16 +6,15 @@
 //! one edge, checked before its one write, and then plans (its `edit` module,
 //! flyingrobots/taskalisk#1).
 //!
-//! It accepts the Python compiler's plan-mode flags where the core supports
+//! It accepts the legacy plan-mode flags where the core supports
 //! them: `--repo`, `--root`, `--sem-capacity`, `--trust`, `--trust-owner`,
 //! `--trust-repo`, `--trust-codeowners`, `--from-github` (which selects
 //! `plan`, as in 1.x), `--emit-roadmap` and `--emit-mermaid` (a view of the
 //! plan, [`crate::views`]; `--emit-mermaid` is the status-coloured diagram
 //! with its legend, flyingrobots/taskalisk#68), `edit`'s `--add-edge`,
 //! `--remove-edge` and `--reason`, and the writer's `--human` and `--help`.
-//! Every other
-//! flag of the Python's, and every other command, is refused before the run
-//! starts (exit 3), never ignored. The binary's own `doctor` command, named
+//! Other legacy flags and unsupported commands are refused before the run
+//! starts (exit 3). The binary's own `doctor` command, named
 //! first, is handed to its own module (flyingrobots/taskalisk#49).
 //!
 //! Its own flags capture and replay a plan's observations
@@ -150,7 +149,7 @@ const DESCRIBED: [(&str, &str); 10] = [
     ),
     (
         "taskalisk.rendering",
-        include_str!("../../../skills/taskalisk/schemas/binary/taskalisk.rendering.schema.json"),
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.rendering.v1.1.0.schema.json"),
     ),
     (
         "parley.error",
@@ -228,7 +227,7 @@ fn unsupported(what: &str) -> StartupFailure {
     StartupFailure {
         code: "startup.arguments_invalid",
         problem: format!("{what} is not supported by the Rust binary yet"),
-        remedy: "run skills/taskalisk/scripts/taskalisk.py for it".to_owned(),
+        remedy: "run taskalisk --help to see the supported commands".to_owned(),
     }
 }
 

@@ -1,56 +1,15 @@
-"""The Parley schemas the Rust binary's `--help` names are the vendored writer's, byte for byte.
-
-`crates/taskalisk/schemas/` holds copies of the two writer schemas a `plan --help` describes
-(`parley.error` and `parley.startup.failed`), because the binary cannot read them from the Python
-writer. This fails when a copy differs from the text `parley_emit.py` embeds.
-"""
+"""Check published message schemas and the pinned Parley definitions."""
 import hashlib
 import json
 import pathlib
-import re
-import subprocess
-import sys
-import tempfile
 import unittest
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "skills" / "taskalisk" / "scripts"))
+import parley_lines as pl
 
-import parley_emit as pe  # noqa: E402
-import parley_lines as pl  # noqa: E402
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+pe = pl.pe
 
 COPIES = ROOT / "crates" / "taskalisk" / "schemas"
-
-
-class BinaryOnlySchemas(unittest.TestCase):
-    """Decision D22: `skills/taskalisk/schemas/binary/` holds the schemas only the Rust binary writes.
-
-    Every schema there is one the binary embeds (`include_str!` from `crates/taskalisk/src/`), and
-    no Python command lists it under `--schema`; it folds into the top level at the cutover (#32).
-    A schema is its id at its version: the directory may hold a later version of a message the
-    Python writes at an earlier one (`taskalisk.rendering` 1.1.0, beside the Python's 1.0.0).
-    """
-
-    def test_every_binary_schema_is_written_by_the_binary_and_listed_by_no_python_command(self):
-        binary = ROOT / "skills" / "taskalisk" / "schemas" / "binary"
-        files = sorted(p.name for p in binary.glob("*.schema.json"))
-        self.assertTrue(files, "no binary-only schema")
-        sources = "".join(p.read_text(encoding="utf-8") for p in (ROOT / "crates" / "taskalisk" / "src").glob("*.rs"))
-        embedded = set(re.findall(r'include_str!\("[./]*skills/taskalisk/schemas/binary/([^"]+)"\)', sources))
-        self.assertEqual(set(files), embedded, "a binary-only schema the binary does not embed, or the reverse")
-        with tempfile.TemporaryDirectory() as cwd:
-            p = subprocess.run([sys.executable, str(ROOT / "skills" / "taskalisk" / "scripts" / "taskalisk.py"), "--schema"],
-                               cwd=cwd, capture_output=True, text=True)
-        self.assertEqual(p.returncode, 0, p.stderr)
-        described = [json.loads(line) for line in p.stdout.splitlines() if '"parley.schema"' in line]
-        listed = {(line.get("id"), line.get("version")) for line in described}
-        self.assertIn(("taskalisk.rendering", "1.0.0"), listed, "the Python lists its schemas with their versions")
-        for name in files:
-            doc = json.loads((binary / name).read_text(encoding="utf-8"))
-            ref = doc["properties"]["_schema"]["properties"]
-            schema_id, version = ref["id"]["const"], ref["version"]["const"]
-            self.assertEqual(name, f"{schema_id}.schema.json")
-            self.assertNotIn((schema_id, version), listed, f"{schema_id} {version} is listed by a Python command")
 
 
 # The SHA-256 of each schema file as release 2.0.0 shipped it, the first release to name them
@@ -85,6 +44,10 @@ class ReleasedSchemas(unittest.TestCase):
         self.assertEqual(changed, [], "a released schema was edited in place: issue a new version instead")
         self.assertEqual(len(RELEASED), 15)
 
+    def test_the_two_rendering_versions_have_distinct_schema_files(self):
+        self.assertIn(("taskalisk.rendering", "1.0.0"), pl.ALL_SCHEMAS)
+        self.assertIn(("taskalisk.rendering", "1.1.0"), pl.ALL_SCHEMAS)
+
     def test_a_rendering_line_with_a_legend_validates_at_1_1_0(self):
         line = {"event": "rendering", "t": 0, "seq": 1, "run": "r", "format": "mermaid", "text": "flowchart TD",
                 "legend": "**Legend:** green = open.", "_schema": {"id": "taskalisk.rendering", "version": "1.1.0"}}
@@ -104,6 +67,25 @@ class BinarySchemas(unittest.TestCase):
         self.assertEqual(names, ["parley.error.schema.json", "parley.startup.failed.schema.json"])
         for name in names:
             self.assertEqual((COPIES / name).read_text(encoding="utf-8"), pe._SCHEMA_TEXT[name], name)
+
+
+class HistoricalReceipts(unittest.TestCase):
+    def test_pre_cutover_captures_still_validate_against_their_schemas(self):
+        runs = sorted(path for path in (ROOT / "tests/fixtures/doctor").iterdir() if path.is_dir())
+        self.assertGreaterEqual({run.name for run in runs},
+                                {"plan", "inventory", "edit", "gh-failure", "help", "schema", "human"})
+        for run in runs:
+            with self.subTest(run=run.name):
+                streams = ("receipt",) if run.name == "human" else ("stdout", "stderr", "receipt")
+                lines = []
+                for stream in streams:
+                    path = run / f"{stream}.jsonl"
+                    if path.exists():
+                        lines.extend(pl.parse(path.read_text(encoding="utf-8"), stream))
+                self.assertTrue(lines)
+                for line in lines:
+                    result = pe.validate_line(line, pl.ALL_SCHEMAS)
+                    self.assertTrue(result.ok, (line.get("_schema"), result.errors, result.unsupported))
 
 
 if __name__ == "__main__":

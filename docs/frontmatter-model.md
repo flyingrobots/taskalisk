@@ -136,8 +136,7 @@ applies. A proposal to add a trust-bearing key is rejected.
 ## GitHub relationships
 
 GitHub sub-issues and `blocked_by` relationships are optional mirrors for the
-GitHub interface. `--compare-relationships` reports drift between them and the
-frontmatter. The frontmatter wins.
+GitHub interface. Frontmatter supplies the graph.
 
 ## Failure
 

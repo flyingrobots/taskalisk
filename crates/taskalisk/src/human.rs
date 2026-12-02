@@ -1,6 +1,5 @@
-//! `--human`: a plan's lines as prose, as `render_human` in
-//! `skills/taskalisk/scripts/taskalisk.py` writes them. Node, wave and edge
-//! lines print nothing; the receipt is unchanged.
+//! `--human` renders a plan as prose. Node, wave and edge lines print
+//! nothing; the receipt is unchanged.
 
 use std::fmt::Write as _;
 

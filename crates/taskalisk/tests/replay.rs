@@ -21,6 +21,9 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 /// A token value no adapter needs, planted where the bundle would carry it.
 const TOKEN: &str = "zz9tok0123";
 
+const PLAN_STATE: &str = include_str!("../../../tests/fixtures/live/plan.json");
+const RICH_STATE: &str = include_str!("../../../tests/fixtures/live/rich.json");
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -72,7 +75,7 @@ impl Fixture {
                 dir.join("git.log").display()
             ),
         );
-        fs::write(dir.join("state.json"), python_state(state)).expect("the state");
+        fs::write(dir.join("state.json"), state).expect("the state");
         fs::write(dir.join("log"), "").expect("the gh log");
         fs::write(dir.join("git.log"), "").expect("the git log");
         let repo = dir.join("repo");
@@ -177,25 +180,6 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.dir);
     }
-}
-
-fn python_state(expression: &str) -> String {
-    let out = Command::new("python3")
-        .current_dir(root().join("tests"))
-        .args([
-            "-c",
-            &format!(
-                "import json\nfrom golden_scenarios import *\nfrom test_taskalisk import *\nprint(json.dumps({expression}))"
-            ),
-        ])
-        .output()
-        .expect("python3 runs");
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).expect("UTF-8")
 }
 
 struct Run {
@@ -346,7 +330,7 @@ fn evaluator() -> Evaluator {
 
 #[test]
 fn a_capture_writes_the_bundle_the_plan_was_made_from() {
-    let fixture = Fixture::new("rich_state()");
+    let fixture = Fixture::new(RICH_STATE);
     let run = fixture.live("live", &["--capture-bundle"]);
     assert_eq!(run.status(), 0, "{}", run.explain());
     let detail = run.capture();
@@ -398,7 +382,7 @@ fn a_capture_writes_the_bundle_the_plan_was_made_from() {
 
 #[test]
 fn capture_is_off_by_default() {
-    let fixture = Fixture::new("rich_state()");
+    let fixture = Fixture::new(RICH_STATE);
     let run = fixture.live("live", &[]);
     assert_eq!(run.status(), 0, "{}", run.explain());
     let receipts = run.receipts();
@@ -412,7 +396,7 @@ fn capture_is_off_by_default() {
 
 #[test]
 fn a_replay_with_reads_disabled_gives_the_captured_plan_after_live_state_changed() {
-    let fixture = Fixture::new("rich_state()");
+    let fixture = Fixture::new(RICH_STATE);
     let captured = fixture.live("live", &["--sem-capacity", "gpu=1", "--capture-bundle"]);
     assert_eq!(captured.status(), 0, "{}", captured.explain());
     let bundle = captured.captured("bundle");
@@ -444,7 +428,7 @@ fn a_replay_with_reads_disabled_gives_the_captured_plan_after_live_state_changed
 
 #[test]
 fn a_replayed_plan_writes_lines_that_validate() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let captured = fixture.live(
         "live",
         &["--root", "flyingrobots/geordi#9", "--capture-bundle"],
@@ -467,7 +451,7 @@ fn a_replayed_plan_writes_lines_that_validate() {
 
 #[test]
 fn an_evaluation_record_replays_offline() {
-    let fixture = Fixture::new("rich_state()");
+    let fixture = Fixture::new(RICH_STATE);
     let captured = fixture.live("live", &["--capture-bundle"]);
     assert_eq!(captured.status(), 0, "{}", captured.explain());
     let record = captured.captured("evaluation");
@@ -512,7 +496,7 @@ fn an_evaluation_record_replays_offline() {
 
 #[test]
 fn a_record_that_did_not_retain_its_bundle_cannot_replay() {
-    let fixture = Fixture::new("rich_state()");
+    let fixture = Fixture::new(RICH_STATE);
     let live = fixture.live("live", &[]);
     assert_eq!(live.status(), 0, "{}", live.explain());
     let record = live
@@ -547,7 +531,7 @@ fn captured_bundle(fixture: &Fixture) -> Value {
 
 #[test]
 fn a_missing_slot_makes_the_bundle_unusable_never_empty() {
-    let fixture = Fixture::new("rich_state()");
+    let fixture = Fixture::new(RICH_STATE);
     let mut bundle = captured_bundle(&fixture);
     // OB5: the run reads echo#5's issue slot; drop it.
     bundle["observations"]["issues"]
@@ -577,7 +561,7 @@ fn a_missing_slot_makes_the_bundle_unusable_never_empty() {
 
 #[test]
 fn an_unavailable_slot_makes_the_run_incomplete_never_empty() {
-    let fixture = Fixture::new("rich_state()");
+    let fixture = Fixture::new(RICH_STATE);
     let mut bundle = captured_bundle(&fixture);
     bundle["observations"]["issues"]["flyingrobots/echo#5"] =
         json!({"unavailable": "HTTP 502 from the issues endpoint"});
@@ -603,7 +587,7 @@ fn an_unavailable_slot_makes_the_run_incomplete_never_empty() {
 
 #[test]
 fn a_file_that_is_not_a_bundle_is_a_reported_error() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let path = fixture.dir.join("not-a-bundle.json");
     fs::write(&path, r#"{"bundle": "issue-dag-observations/9"}"#).expect("a file");
     let replay = fixture.replay("replay", &["--from-bundle", path.to_str().expect("UTF-8")]);
@@ -624,7 +608,7 @@ const READ_LIMIT: u64 = 64 * 1024 * 1024;
 
 #[test]
 fn a_file_over_the_read_limit_is_refused_unread() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     // A sparse file one byte over the limit: refused before it is read.
     let path = fixture.dir.join("huge.json");
     fs::File::create(&path)
@@ -657,7 +641,7 @@ fn a_file_over_the_read_limit_is_refused_unread() {
 
 #[test]
 fn with_reads_disabled_and_no_bundle_the_command_exits_2() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let repo = fixture.repo();
     let run = fixture.replay("offline", &["--offline", "--repo", &repo]);
     assert_eq!(run.status(), 2, "{}", run.explain());
@@ -667,7 +651,7 @@ fn with_reads_disabled_and_no_bundle_the_command_exits_2() {
 
 #[test]
 fn a_replay_refuses_the_flags_its_bundle_already_answers() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     for extra in [
         &["--root", "flyingrobots/geordi#9"][..],
         &["--sem-capacity", "gpu=1"],
@@ -691,7 +675,7 @@ fn a_replay_refuses_the_flags_its_bundle_already_answers() {
 
 #[test]
 fn a_planted_token_never_reaches_a_bundle() {
-    let fixture = Fixture::new("rich_state()");
+    let fixture = Fixture::new(RICH_STATE);
     // The token in a trusted issue's body, as GitHub would return it, and
     // in the environment as the gh token.
     fixture.change(|state| {
@@ -739,7 +723,7 @@ fn renderings(run: &Run) -> Vec<Value> {
 
 #[test]
 fn a_replay_renders_the_status_coloured_diagram() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let bundle = root().join("tests/fixtures/render/bundles/golden-plan-rich--every-status.json");
     let run = fixture.replay(
         "emit",
@@ -787,7 +771,7 @@ fn a_replay_renders_the_status_coloured_diagram() {
 
 #[test]
 fn a_plan_that_is_not_ok_renders_no_view() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let bundle = root().join("tests/fixtures/issue-dag/corpus/cases/graph/graph-cycle/bundle.json");
     for flag in ["--emit-mermaid", "--emit-roadmap"] {
         let run = fixture.replay(
@@ -822,7 +806,7 @@ fn the_committed_bundle_of_this_repository_replays_offline() {
     for local in ["/Users/", "/home/", "C:\\"] {
         assert!(!text.contains(local), "the bundle holds {local}");
     }
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let replay = fixture.replay(
         "replay",
         &["--from-bundle", bundle.to_str().expect("UTF-8")],
@@ -839,7 +823,7 @@ fn the_committed_bundle_of_this_repository_replays_offline() {
 /// did.
 #[test]
 fn a_captured_cause_replays_as_the_live_run_reported_it() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let captured = fixture.live(
         "live",
         &["--root", "flyingrobots/nothere#1", "--capture-bundle"],

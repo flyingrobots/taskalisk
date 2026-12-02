@@ -4,7 +4,7 @@
 //! `--emit-roadmap` and `--emit-mermaid`, on every fixture of the parity
 //! test: `tests/fixtures/render/views/python/<case>.roadmap.md` and
 //! `<case>.mermaid.mmd` hold the `text` of the Python's `taskalisk.rendering`
-//! line (captured by `tests/capture_render_parity.py`), and the Rust view,
+//! line. The Rust view,
 //! given the display input read from the Python's lines, equals it but for:
 //!
 //! - the artifact hash the block names, which is the Rust one where the
@@ -174,7 +174,10 @@ fn every_view_renders_as_the_python_does() {
                     if unchanged != want {
                         differed.insert(name.clone());
                     }
-                    let want = expected(&want, mermaid, swap);
+                    let want = expected(&want, mermaid, swap).replace(
+                        "Regenerate with `taskalisk.py --from-github [--root <ref>] --emit-roadmap`.",
+                        "Regenerate with `taskalisk plan [--root <ref>] --emit-roadmap`.",
+                    );
                     if want != got {
                         failures.push(format!("{name}:\n--- python\n{want}\n--- rust\n{got}"));
                     }

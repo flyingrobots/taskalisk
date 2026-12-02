@@ -3,8 +3,7 @@
 
 Not a test (unittest discovery skips it). The Rust binary's tests
 (`crates/taskalisk/tests/cli.rs`) pipe a run's stdout, stderr and receipt lines here, so they are
-checked with the vendored writer's bounded checker and the schemas under
-`skills/taskalisk/schemas/` and its `binary/` (decision D22), the same check `tests/parley_lines.py` gives the Python's lines.
+checked with the pinned Parley validator and the schemas under `skills/taskalisk/schemas/`.
 
 Prints one problem per line and exits 1 when any line does not validate or is not a JSON object.
 """

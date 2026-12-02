@@ -1,11 +1,14 @@
 # Changelog
 
-The Taskalisk skill's releases. The skill version (the release tag, and `__version__` in
-`skills/taskalisk/scripts/taskalisk.py`) moves when the code changes; each output message schema
+The Taskalisk skill's releases. Each output message schema
 under `skills/taskalisk/schemas/` has its own version and moves only when that message changes. A
 schema version under `Unreleased` is a draft and may change in place.
 
 ## Unreleased
+
+- **The skill now uses the Rust CLI** (flyingrobots/taskalisk#32). Build from
+  source. Git history retains the former compiler. The Rust tests use the
+  same conformance corpus and saved compatibility results.
 
 ### Added
 

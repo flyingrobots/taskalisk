@@ -1,0 +1,159 @@
+{
+  "home": "flyingrobots/geordi",
+  "blocked_by": {},
+  "issues": {
+    "flyingrobots/geordi#9": {
+      "id": 109,
+      "title": "Roadmap",
+      "state": "open",
+      "labels": [],
+      "body": "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/geordi#9\n.kind: container\n.children: [flyingrobots/geordi#1, flyingrobots/geordi#2, flyingrobots/echo#5, flyingrobots/echo#6, flyingrobots/geordi#110]\narea: notes are free\n```\n\n# Feature\n\nBody text.\n",
+      "state_reason": null
+    },
+    "flyingrobots/geordi#1": {
+      "id": 101,
+      "title": "Home one",
+      "state": "open",
+      "labels": [],
+      "body": "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/geordi#1\n.kind: task\n.type: feature\n.blocked_by: [flyingrobots/echo#5, flyingrobots/echo#99]\n.size_hours: 12\narea: notes are free\n```\n\n# Feature\n\nBody text.\n",
+      "state_reason": null
+    },
+    "flyingrobots/geordi#2": {
+      "id": 102,
+      "title": "Home two",
+      "state": "open",
+      "labels": [],
+      "body": "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/geordi#2\n.kind: task\n.type: feature\n.blocked_by: [flyingrobots/geordi#1]\narea: notes are free\n```\n\n# Feature\n\nBody text.\n",
+      "state_reason": null
+    },
+    "flyingrobots/geordi#110": {
+      "id": 110,
+      "title": "Home 110",
+      "state": "open",
+      "labels": [],
+      "body": "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/geordi#110\n.kind: task\n.type: feature\n.blocked_by: [flyingrobots/bunny#110]\narea: notes are free\n```\n\n# Feature\n\nBody text.\n",
+      "state_reason": null
+    },
+    "flyingrobots/echo#5": {
+      "id": 5005,
+      "title": "Echo five",
+      "state": "open",
+      "labels": [],
+      "body": "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/echo#5\n.kind: task\n.type: feature\n.blocked_by: [flyingrobots/bunny#7]\n.holds: [docs/]\n.meters: [gpu]\narea: notes are free\n```\n\n# Feature\n\nBody text.\n",
+      "state_reason": null
+    },
+    "flyingrobots/echo#6": {
+      "id": 5006,
+      "title": "Echo six",
+      "state": "open",
+      "labels": [],
+      "body": "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/echo#6\n.kind: task\n.type: feature\n.blocked_by: [flyingrobots/echo#5]\narea: notes are free\n```\n\n# Feature\n\nBody text.\n",
+      "state_reason": null
+    },
+    "flyingrobots/bunny#110": {
+      "id": 9110,
+      "title": "Bunny 110, no frontmatter",
+      "state": "open",
+      "labels": [],
+      "body": "Plain body.",
+      "state_reason": null
+    },
+    "flyingrobots/bunny#7": {
+      "id": 9007,
+      "title": "Bunny seven, closed",
+      "state": "closed",
+      "labels": [],
+      "body": "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/bunny#7\n.kind: task\n.type: feature\n.blocked_by: []\narea: notes are free\n```\n\n# Feature\n\nBody text.\n",
+      "state_reason": "completed"
+    },
+    "flyingrobots/geordi#40": {
+      "id": 140,
+      "title": "Legacy, no frontmatter",
+      "state": "open",
+      "labels": [],
+      "body": "No frontmatter here.",
+      "state_reason": null
+    },
+    "flyingrobots/geordi#77": {
+      "id": 177,
+      "title": "Stranger seed",
+      "state": "open",
+      "labels": [],
+      "body": "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/geordi#77\n.kind: task\n.type: feature\n.blocked_by: []\narea: notes are free\n```\n\n# Feature\n\nBody text.\n",
+      "state_reason": null,
+      "author": "mallory",
+      "association": "NONE"
+    },
+    "flyingrobots/echo#99": {
+      "id": 5099,
+      "title": "Dropped idea",
+      "state": "closed",
+      "labels": [],
+      "body": "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/echo#99\n.kind: task\n.type: feature\n.blocked_by: []\narea: notes are free\n```\n\n# Feature\n\nBody text.\n",
+      "state_reason": "not_planned"
+    },
+    "flyingrobots/geordi#3": {
+      "id": 103,
+      "title": "Home three",
+      "state": "open",
+      "labels": [],
+      "body": "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/geordi#3\n.kind: task\n.type: feature\n.blocked_by: []\n.holds: [docs/plans/]\n.meters: [gpu]\narea: notes are free\n```\n\n# Feature\n\nBody text.\n",
+      "state_reason": null
+    },
+    "flyingrobots/geordi#4": {
+      "id": 104,
+      "title": "Home four",
+      "state": "open",
+      "labels": [],
+      "body": "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/geordi#4\n.kind: task\n.type: feature\n.blocked_by: [flyingrobots/geordi#1, flyingrobots/geordi#2]\n.status: parked\narea: notes are free\n```\n\n# Feature\n\nBody text.\n",
+      "state_reason": null
+    }
+  },
+  "collaborators": {
+    "flyingrobots/geordi": [
+      "owner"
+    ]
+  },
+  "prs": [
+    {
+      "number": 8,
+      "isDraft": true,
+      "url": "https://github.com/flyingrobots/geordi/pull/8",
+      "author": {
+        "login": "owner"
+      },
+      "isCrossRepository": false,
+      "closingIssuesReferences": [
+        {
+          "number": 3,
+          "repository": {
+            "name": "geordi",
+            "owner": {
+              "login": "flyingrobots"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "number": 9,
+      "isDraft": false,
+      "url": "https://github.com/flyingrobots/geordi/pull/9",
+      "author": {
+        "login": "mallory"
+      },
+      "isCrossRepository": true,
+      "closingIssuesReferences": [
+        {
+          "number": 2,
+          "repository": {
+            "name": "geordi",
+            "owner": {
+              "login": "flyingrobots"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
