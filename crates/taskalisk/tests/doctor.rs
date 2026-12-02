@@ -1064,7 +1064,7 @@ fn doctor_help_describes_the_command_and_its_schemas() {
         .find(|l| l["event"] == "command")
         .expect("a command line");
     assert_eq!(command["name"], "doctor");
-    assert_eq!(command["effects"]["network"], false);
+    assert_eq!(command["effects"]["network"], true);
     let described: BTreeSet<&str> = lines
         .iter()
         .filter(|l| l["event"] == "schema")

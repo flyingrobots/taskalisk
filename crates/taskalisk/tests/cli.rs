@@ -729,8 +729,8 @@ fn doctor_exits_2_if_gh_cannot_start() {
         cwd: directory,
     };
     assert_eq!(run.status(), 2, "{}", run.explain());
-    assert!(of(&run.stdout(), "taskalisk.doctor").is_empty());
-    assert!(!of(&run.stderr(), "parley.error").is_empty());
+    assert_eq!(of(&run.stdout(), "taskalisk.doctor"), [] as [&Value; 0]);
+    assert_ne!(of(&run.stderr(), "parley.error"), [] as [&Value; 0]);
 }
 
 #[test]
@@ -738,7 +738,7 @@ fn doctor_exits_2_if_an_observation_fails() {
     let fixture = Fixture::new(FAILED_STATE);
     let run = fixture.run_in("repo", &["doctor"]);
     assert_eq!(run.status(), 2, "{}", run.explain());
-    assert!(of(&run.stdout(), "taskalisk.doctor").is_empty());
+    assert_eq!(of(&run.stdout(), "taskalisk.doctor"), [] as [&Value; 0]);
     let stderr = run.stderr();
     assert_valid(&stderr);
     assert!(
