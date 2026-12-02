@@ -84,7 +84,7 @@ and the resolved body writes. [Revised bodies](after-review.json)
 | Promote close-task candidate, #4 | Title **Close the milestone after human acceptance**, task. Replace draft prerequisite #2 with #7 and keep #3. | The maintainer attests to the retained acceptance basis after the evidence and notes are available. |
 | Promote release candidate, #5 | Title **Cut the Rust release**, task outside this pilot, blocked by #4 | Cut the release after the prerequisite closes. |
 | Promote verifier candidate, #6 | Title **Add a verifier for stale milestone acceptance**, task, no prerequisites | Provide a check that records the relevant member transition and verifies that live evaluation and replay explain the stale gate. |
-| Promote verification candidate, #7 | Title **Verify acceptance invalidation and offline replay**, task, blocked by #2 and #6 | Run the reopened-member scenario and retain the recorded basis and the two matching explanations. |
+| Promote verification candidate, #7 | Title **Verify acceptance invalidation and offline replay**, task, blocked by #2 and #6 | Run the simulated reopened-member scenario in an isolated fixture. Retain its recorded basis and the two matching explanations. |
 
 The proposed milestone membership is the five children listed under #1.
 The current Taskalisk write contract supports authoring issue bodies and
