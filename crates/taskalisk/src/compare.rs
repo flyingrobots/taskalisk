@@ -191,15 +191,7 @@ fn compare(run: &mut Run<'_>, request: &Request<'_>, file: &Path) {
     let (before, after) = match outcomes {
         Ok(outcomes) => outcomes,
         Err(missing) => {
-            run.error(
-                "bundle.incomplete",
-                &cli::one_sentence(&format!(
-                    "the comparison needs an unrecorded observation: {missing}"
-                )),
-                Some("capture a bundle with the observations required by both profiles"),
-                Some(false),
-                None,
-            );
+            replay::missing_observation(run, &missing);
             return;
         }
     };

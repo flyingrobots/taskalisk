@@ -31,7 +31,9 @@ use std::path::Path;
 use issue_dag_bundle::{
     Evaluator, Evaluators, Replay, dump, evaluate, load, replay as replay_record,
 };
-use issue_dag_core::{Bundle, Observations, Observed, Outcome, Parameters, RecordedForge, plan};
+use issue_dag_core::{
+    Bundle, Missing, Observations, Observed, Outcome, Parameters, RecordedForge, plan,
+};
 use issue_dag_gh::Shown;
 use serde_json::{Value, json};
 
@@ -225,15 +227,7 @@ pub fn planned(run: &mut Run<'_>, flag: &str, text: &str) -> Option<(Bundle, Out
     ) {
         Ok(outcome) => outcome,
         Err(missing) => {
-            run.error(
-                "bundle.incomplete",
-                &cli::one_sentence(&format!(
-                    "the bundle is incomplete evidence: {missing}; a slot that was not recorded is never read as empty or unavailable (OB5)"
-                )),
-                Some("capture the bundle again; a recorder that leaves out a slot the run reads is a defect"),
-                Some(false),
-                Some(json!({"missing": missing.path, "what": missing.what, "phase": "replay"})),
-            );
+            missing_observation(run, &missing);
             return None;
         }
     };
@@ -243,6 +237,19 @@ pub fn planned(run: &mut Run<'_>, flag: &str, text: &str) -> Option<(Bundle, Out
         Some(json!({"source": flag, "home": bundle.parameters.home.to_string()})),
     );
     Some((bundle, outcome))
+}
+
+/// A required observation was never retained (bundle rule OB5).
+pub fn missing_observation(run: &mut Run<'_>, missing: &Missing) {
+    run.error(
+        "bundle.incomplete",
+        &cli::one_sentence(&format!(
+            "the bundle is incomplete evidence: {missing}; a slot that was not recorded is never read as empty or unavailable (OB5)"
+        )),
+        Some("capture the bundle again; a recorder that leaves out a slot the run reads is a defect"),
+        Some(false),
+        Some(json!({"missing": missing.path, "what": missing.what, "phase": "replay"})),
+    );
 }
 
 /// Loads the retained input, reporting an invalid bundle consistently for each reader.
