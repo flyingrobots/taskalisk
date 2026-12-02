@@ -1608,35 +1608,173 @@ fn explain_records_a_transferred_lookup_without_assigning_its_state_to_the_old_i
     assert_valid(&receipt);
 }
 
+const CREATE_BODY: &str = "```yaml\n.dag: issue-dag/2\n.kind: task\n.type: feature\n.blocked_by: []\n```\n\n## Outcome\n\nA new task.\n";
+
+fn create_task(fixture: &Fixture, approval: Option<&str>) -> Run {
+    let draft = fixture.dir.join("task.md");
+    let mut args = vec![
+        "create",
+        "--repo",
+        "flyingrobots/geordi",
+        "--title",
+        "Add one task",
+        "--body-file",
+        draft.to_str().expect("draft path"),
+    ];
+    if let Some(digest) = approval {
+        args.extend(["--approve", digest]);
+    }
+    fixture.run_in("create", &args)
+}
+
 #[test]
 fn create_previews_the_exact_task_before_making_any_github_request() {
     let fixture = Fixture::new(RICH_STATE);
-    let draft = fixture.dir.join("task.md");
-    let body = "```yaml\n.dag: issue-dag/2\n.kind: task\n.type: feature\n.blocked_by: []\n```\n\n## Outcome\n\nA new task.\n";
-    fs::write(&draft, body).expect("draft");
-    let run = fixture.run_in(
-        "preview",
-        &[
-            "create",
-            "--repo",
-            "flyingrobots/geordi",
-            "--title",
-            "Add one task",
-            "--body-file",
-            draft.to_str().expect("draft path"),
-        ],
-    );
+    fs::write(fixture.dir.join("task.md"), CREATE_BODY).expect("draft");
+    let run = create_task(&fixture, None);
     assert_eq!(run.status(), 0, "{}", run.explain());
     let stdout = run.stdout();
     let preview = of(&stdout, "taskalisk.create")[0];
     assert_eq!(preview["status"], "approval_required");
     assert_eq!(preview["repository"], "flyingrobots/geordi");
     assert_eq!(preview["title"], "Add one task");
-    assert_eq!(preview["body"], body);
+    assert_eq!(preview["body"], CREATE_BODY);
     assert_eq!(preview["approval"].as_str().expect("approval").len(), 64);
+    assert!(
+        !run.receipt()
+            .iter()
+            .any(|line| line.to_string().contains("A new task")),
+        "draft prose reached the receipt"
+    );
     assert_eq!(
         fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
         ""
     );
     assert_valid(&stdout);
+}
+
+#[test]
+fn approved_creation_uses_githubs_assigned_issue_even_when_another_issue_arrives() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        state["create_interleave"] = json!(true);
+    }));
+    fs::write(fixture.dir.join("task.md"), CREATE_BODY).expect("draft");
+    let preview = create_task(&fixture, None);
+    let output = preview.stdout();
+    let digest = of(&output, "taskalisk.create")[0]["approval"]
+        .as_str()
+        .expect("digest");
+    let applied = create_task(&fixture, Some(digest));
+    assert_eq!(applied.status(), 0, "{}", applied.explain());
+    let lines = applied.stdout();
+    let result = of(&lines, "taskalisk.create")[0];
+    assert_eq!(result["status"], "created");
+    let issue = result["issue"].as_str().expect("assigned issue");
+    let stored = parse_state(&fixture);
+    assert_eq!(stored["issues"][issue]["title"], "Add one task");
+    let expected = CREATE_BODY.replace(
+        ".dag: issue-dag/2",
+        &format!(".dag: issue-dag/2\n.id: {issue}"),
+    );
+    assert_eq!(stored["issues"][issue]["body"], expected);
+    let other = stored["issues"]
+        .as_object()
+        .expect("issues")
+        .values()
+        .find(|issue| issue["title"] == "Concurrent task")
+        .expect("other issue");
+    assert_eq!(other["body"], "somebody else's body");
+    assert_valid(&lines);
+}
+
+fn parse_state(fixture: &Fixture) -> Value {
+    serde_json::from_slice(&fs::read(fixture.dir.join("state.json")).expect("fixture state"))
+        .expect("JSON state")
+}
+
+#[test]
+fn changed_approval_does_not_contact_github() {
+    let fixture = Fixture::new(RICH_STATE);
+    let body = fixture.dir.join("task.md");
+    fs::write(&body, CREATE_BODY).expect("draft");
+    let preview = create_task(&fixture, None);
+    let output = preview.stdout();
+    let digest = of(&output, "taskalisk.create")[0]["approval"]
+        .as_str()
+        .expect("digest");
+    fs::write(body, CREATE_BODY.replace("A new task", "A different task")).expect("edited draft");
+    let applied = create_task(&fixture, Some(digest));
+    assert_eq!(applied.status(), 2, "{}", applied.explain());
+    assert_eq!(applied.stderr()[0]["code"], "create.approval_mismatch");
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
+        ""
+    );
+}
+
+#[test]
+fn a_failed_completion_names_the_created_issue_and_preserves_the_draft() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        state["patch_fail"] = json!(true);
+    }));
+    fs::write(fixture.dir.join("task.md"), CREATE_BODY).expect("draft");
+    let preview = create_task(&fixture, None);
+    let output = preview.stdout();
+    let digest = of(&output, "taskalisk.create")[0]["approval"]
+        .as_str()
+        .expect("digest");
+    let applied = create_task(&fixture, Some(digest));
+    assert_eq!(applied.status(), 2, "{}", applied.explain());
+    let errors = applied.stderr();
+    assert_eq!(errors[0]["code"], "create.incomplete");
+    assert_eq!(errors[0]["retryable"], false);
+    let id = errors[0]["detail"]["issue"]
+        .as_str()
+        .expect("created issue");
+    assert_eq!(parse_state(&fixture)["issues"][id]["body"], CREATE_BODY);
+    assert_valid(&errors);
+}
+
+#[test]
+fn a_writer_without_repository_access_cannot_apply_the_approval() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        state["writer"] = json!({"login": "stranger", "type": "User"});
+    }));
+    fs::write(fixture.dir.join("task.md"), CREATE_BODY).expect("draft");
+    let preview = create_task(&fixture, None);
+    let output = preview.stdout();
+    let digest = of(&output, "taskalisk.create")[0]["approval"]
+        .as_str()
+        .expect("digest");
+    let applied = create_task(&fixture, Some(digest));
+    assert_eq!(applied.status(), 2, "{}", applied.explain());
+    assert_eq!(applied.stderr()[0]["code"], "create.writer_unverified");
+    let requests = fs::read_to_string(fixture.dir.join("log")).expect("GitHub log");
+    assert!(!requests.contains("POST"), "{requests}");
+}
+
+#[test]
+fn creation_does_not_overwrite_an_intervening_edit_on_the_new_issue() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        state["edit_on_get"] = json!({
+            "issue": "flyingrobots/geordi#111", "read": 1, "set": {"body": "Newer edits"}
+        });
+    }));
+    fs::write(fixture.dir.join("task.md"), CREATE_BODY).expect("draft");
+    let preview = create_task(&fixture, None);
+    let output = preview.stdout();
+    let digest = of(&output, "taskalisk.create")[0]["approval"]
+        .as_str()
+        .expect("digest");
+    let applied = create_task(&fixture, Some(digest));
+    assert_eq!(applied.status(), 2, "{}", applied.explain());
+    let errors = applied.stderr();
+    assert_eq!(errors[0]["code"], "create.incomplete");
+    assert_eq!(errors[0]["detail"]["issue"], "flyingrobots/geordi#111");
+    assert_eq!(
+        parse_state(&fixture)["issues"]["flyingrobots/geordi#111"]["body"],
+        "Newer edits"
+    );
+    let requests = fs::read_to_string(fixture.dir.join("log")).expect("GitHub log");
+    assert!(!requests.contains("PATCH"), "{requests}");
 }

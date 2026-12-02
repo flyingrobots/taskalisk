@@ -243,6 +243,31 @@ def main(argv):
         if state.get("writer_fail"):
             fail("gh: Resource not accessible by integration (HTTP 403)")
         print(json.dumps(writer_of(state))); return
+    creation = re.fullmatch(r"repos/([^/]+/[^/]+)/issues", path)
+    if creation and method == "POST":
+        repo = creation.group(1)
+        if repo not in repositories(state) or is_private(state, repo):
+            fail("gh: Not Found (HTTP 404)")
+        payload = json.load(sys.stdin)
+        numbers = [int(key.rsplit("#", 1)[-1]) for key in state["issues"]
+                   if key.startswith(repo + "#")]
+        number = max(numbers, default=0) + 1
+        key = f"{repo}#{number}"
+        writer = writer_of(state)
+        state["issues"][key] = {
+            "id": 10000 + number, "state": "open", "title": payload["title"],
+            "body": payload["body"], "author": writer["login"],
+            "author_type": writer.get("type", "User"),
+        }
+        if state.get("create_interleave"):
+            state["issues"][f"{repo}#{number + 1}"] = {
+                "id": 10001 + number, "state": "open", "title": "Concurrent task",
+                "body": "somebody else's body",
+            }
+        save(state)
+        if state.get("create_lost"):
+            fail("gh: connection reset after the request was sent (fake)")
+        print(json.dumps(issue_obj(state, key))); return
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/issues\?state=open&per_page=\d+", path)
     if m:
         # The REST list: open issues of that repository, pull requests included, like GitHub.
