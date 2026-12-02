@@ -16,6 +16,7 @@ pub mod cli;
 mod compare;
 mod doctor;
 mod edit;
+mod explain;
 mod human;
 mod not_found;
 pub mod parley;
