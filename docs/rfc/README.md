@@ -26,7 +26,7 @@ Use the RFC status to determine whether a proposal has been accepted.
 Use the same sections for each proposal. Keep design decisions and implementation details distinct so reviewers can agree on the behavior before reviewing the mechanism.
 
 1. **Summary.** State who needs the change and what they should be able to do.
-2. **Design proposal.** Specify observable behavior, authority, and alternatives where the trade-off matters.
+2. **Design proposal.** Specify observable behavior and authority. Identify the affected contracts and meaningful alternatives if the proposal changes an existing decision.
 3. **Technical design.** Describe data, interfaces, failure behavior, and compatibility.
 4. **Verification and rollout.** Give cases that can be reproduced and a path to adoption.
 5. **Open decisions.** Name what still needs agreement, or omit the section when everything is settled.

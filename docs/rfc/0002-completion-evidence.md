@@ -26,11 +26,17 @@ Associate each machine result with the repository, task, requirement ID, check i
 
 Use distinct outcomes for verified, failed and unavailable evidence. A failed check clears the machine-derived checkmark. An unavailable result warns that the completion claim cannot currently be verified and follows a documented freshness policy. Editing a requirement invalidates evidence for its earlier revision. Checkboxes are projections or attestations according to their evidence mode. The issue state is a published result of the agreed policy rather than sufficient evidence by itself.
 
+### Claim scope and validity
+
+Report tracker state, evidence state and acceptance under the active policy separately. Give each claim an explicit subject. An artifact attestation covers the artifact digest the reviewer examined. A continuing environment check covers the named target and a defined observation window. Changing the associated criterion, subject, or applicable policy can make the claim stale. Unrelated changes outside the recorded scope leave it intact.
+
+An outage makes a new observation unavailable. A previous result retains its original subject and time. Apply the policy’s freshness rule before using it for a current claim, and keep an unavailable observation distinct from a verified failure. Publication views can link to source evidence. Their displayed state and change logs carry no independent authority.
+
 Begin with read-only evaluation and report discrepancies between eligible completion and GitHub state. Add authorized rendering and closure only after the authority and recovery rules are exercised. Where Taskalisk updates an existing managed checklist, keep its machine-owned updates separate from human assertions and append an edit record. A dedicated completion result may carry that projection while the issue body remains human-editable.
 
 ## Verification and rollout
 
-Exercise tasks with machine-only, human-only and mixed requirements. Test successful, failing, stale and unavailable results. Cover a changed requirement, a reopened task, acknowledged cancellation and missing evidence. Compare each observed task state with the expected planner result and show why the evaluator reached it.
+Exercise tasks with machine-only, human-only and mixed requirements. Change a reviewed artifact without changing its requirement text, then compare that case with an unrelated README edit. Test successful, failing, stale and unavailable results. Cover a changed requirement, a reopened task, acknowledged cancellation and missing evidence. Compare each observed task state with the expected planner result and show why the evaluator reached it.
 
 Use the lifecycle audit as prior work for reporting the consequences of a finding. The proof system has to establish what was verified before assigning a completion consequence. [Lifecycle audit issue #33](https://github.com/flyingrobots/taskalisk/issues/33)
 
