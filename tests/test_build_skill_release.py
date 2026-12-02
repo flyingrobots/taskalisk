@@ -56,8 +56,15 @@ def make_repo(base, files, links=(), ignore=""):
     return repo
 
 
-BASIC = {"skills/taskalisk/SKILL.md": "See [model](references/model.md).\n", "docs/model.md": "the model\n",
-         "skills/taskalisk-execute/SKILL.md": "Compile with [taskalisk](../taskalisk/SKILL.md).\n"}
+BASIC = {
+    "docs/model.md": "the model\n",
+    "skills/taskalisk/SKILL.md": "See [model](references/model.md).\n",
+    "skills/taskalisk/LICENSE": "fixture license\n",
+    "skills/taskalisk/NOTICE": "fixture notice\n",
+    "skills/taskalisk-execute/SKILL.md": "Compile with [taskalisk](../taskalisk/SKILL.md).\n",
+    "skills/taskalisk-execute/LICENSE": "fixture license\n",
+    "skills/taskalisk-execute/NOTICE": "fixture notice\n",
+}
 MODEL_LINK = ("skills/taskalisk/references/model.md", "../../../docs/model.md")
 
 
@@ -154,6 +161,20 @@ class BuildSkillReleaseTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, f"skills/{skill}/SKILL.md is not tracked"):
                     builder.build(repo, base / "a", "1.0.0")
                 self.assertFalse((base / "a").exists())
+
+    def test_a_revision_missing_a_license_or_notice_is_refused(self):
+        for skill in ("taskalisk", "taskalisk-execute"):
+            for name in ("LICENSE", "NOTICE"):
+                with self.subTest(skill=skill, name=name):
+                    base = self.out / f"{skill}-{name}"
+                    base.mkdir()
+                    missing = f"skills/{skill}/{name}"
+                    files = {path: text for path, text in BASIC.items() if path != missing}
+                    repo = make_repo(base, files, [MODEL_LINK])
+                    destination = base / "release"
+                    with self.assertRaisesRegex(ValueError, f"{missing} is not tracked"):
+                        builder.build(repo, destination, "1.0.0")
+                    self.assertFalse(destination.exists())
 
     def test_a_link_in_the_second_skill_is_resolved_and_bounded_like_the_first(self):
         repo = make_repo(self.out, BASIC, [MODEL_LINK, ("skills/taskalisk-execute/model.md", "../../docs/model.md")])
