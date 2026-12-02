@@ -729,7 +729,11 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
     let mut capacities = arguments.capacities.clone();
     capacities.sort();
     let mut options = json!({"emit": arguments.emit.map(View::format), "compare_relationships": false, "since_last": false, "sem_capacity": capacities});
-    if arguments.profile == PlanningProfile::WeightedCriticalPath {
+    let live_repository_pulls = arguments.profile == PlanningProfile::CrossRepositoryPullRequests
+        && arguments.command == "plan"
+        && arguments.replay.is_none()
+        && !arguments.offline();
+    if live_repository_pulls || arguments.profile == PlanningProfile::WeightedCriticalPath {
         options["planning_profile"] = json!(arguments.profile.id());
     }
     if let Some(reference) = &arguments.explain {

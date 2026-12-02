@@ -126,7 +126,7 @@ drawn from. Everything after it is detail for audit and rendering, which most ca
 
 Use `taskalisk compare-plans --from-bundle FILE --before issue-dag-planning/2 --after taskalisk/unconditional-hold-preview/1` to evaluate the same captured observations with both named profiles. This command identifies the input by SHA-256 and records the evaluator version, the profile names and whether each plan compiled. It reads neither GitHub nor git.
 
-The preview gives `.status: blocked` precedence over linked PR status. The hold preview is available through `compare-plans`. The published profile remains the default for a new plan.
+The preview gives `.status: blocked` precedence over linked PR status. The hold preview is available through `compare-plans`. The default live plan keeps the published status precedence.
 
 `newly_ready` and `newly_blocked` show changes in eligibility for dispatch. A task with all its prerequisites complete can still be held from dispatch. `rank_changes` shows positions and scores before and after. `resource_conflict_changes` compares skips caused by holds or full semaphores. These four fields are null if either plan is invalid. `finding_consequence_changes` compares which findings cause rejection or remain advisory. A successful comparison is finite evidence about the supplied bundle. A comparison of two evaluable outcomes exits 0, including outcomes with invalid graphs. An unreadable bundle or a required missing observation reports a Parley error and exits 2.
 
@@ -141,7 +141,7 @@ A comparison that names this preview on either side emits schema 1.1.0.
 Its `closed_prerequisite_changes` lists edges that become newly unsatisfied
 or newly satisfied, including edges into a task that was already blocked by
 another prerequisite. The field is null if either plan is invalid. Ordinary
-planning continues to use the published profile.
+planning continues to use the published closed-prerequisite rule.
 
 ### Cumulative merge budgets
 
@@ -184,7 +184,7 @@ plan**. `source` (github mode) holds the repository, the roots and the trust in 
 
 ### A frontier node's score
 
-The default profile computes `priority_score` as in 1.x. Both profiles
+The default live profile uses the 1.x scoring formula. The plan schemas
 use the following weights and report the result in `score.terms`.
 
 | Term | Value | Weight |
