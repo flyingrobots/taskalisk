@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use issue_dag_core::{
     Edge, Graph, Issue, IssueRef, IssueState, MeterClaim, NodeStatus, Parameters, PlanningProfile,
-    Skip, keys_conflict, rank_with_profile, select,
+    Skip, Status, keys_conflict, rank_with_profile, select,
 };
 use serde_json::{Value, json};
 
@@ -36,7 +36,9 @@ pub fn line(
         }
         Some(_) if selected => "selected",
         Some(node) if node.status == Some(NodeStatus::Blocked) => {
-            fields["dispatch_hold"] = json!("status_blocked");
+            if node.declared_status == Some(Status::Blocked) {
+                fields["dispatch_hold"] = json!("status_blocked");
+            }
             "not_dispatchable"
         }
         Some(node) => match batch.skipped.iter().find(|(id, _)| id == subject) {

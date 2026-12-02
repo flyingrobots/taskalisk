@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::carrier::{Parse, Slot, Value};
 use crate::reference::IssueRef;
 
 /// The version every record of this format carries.
@@ -159,6 +160,13 @@ pub enum FormatVersion {
 }
 
 impl FormatVersion {
+    pub(crate) fn declares_v3(parsed: &Parse) -> bool {
+        let Parse::Block(block) = parsed else {
+            return false;
+        };
+        matches!(block.slot(".dag"), Slot::One(Value::String(text)) if text == Self::V3.as_str())
+    }
+
     /// The exact version declared in a document.
     #[must_use]
     pub const fn as_str(self) -> &'static str {

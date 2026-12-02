@@ -23,6 +23,20 @@ fn address() -> IssueRef {
     IssueRef::parse(ADDRESS).expect("the address is a reference")
 }
 
+#[test]
+fn the_public_unknown_key_finding_matches_the_declared_format() {
+    let body = "```yaml\n.dag: issue-dag/2\n.id: o/r#1\n.kind: task\n.type: task\n.blocked_by: []\n.bogus: x\n```\n";
+    let v2 = findings(body, &address());
+    let v3 = findings(&body.replace("issue-dag/2", "issue-dag/3"), &address());
+    assert_eq!(v2[0].code().as_str(), "format.V2");
+    assert_eq!(v3[0].code().as_str(), "format.V2");
+    assert_eq!(v2[0].message, "a format key is not a key of issue-dag/2");
+    assert_eq!(
+        v3[0].message,
+        "a key is not defined by the declared frontmatter format"
+    );
+}
+
 /// A body whose frontmatter block holds `lines`.
 fn body(lines: &[&str]) -> String {
     format!(

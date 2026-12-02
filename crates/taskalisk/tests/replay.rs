@@ -548,6 +548,39 @@ fn explanation_uses_the_version_three_batch_order() {
 }
 
 #[test]
+fn explanation_does_not_attribute_a_deferral_to_an_absent_status() {
+    let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
+    state["issues"]["flyingrobots/echo#5"]["state"] = json!("closed");
+    let body = &mut state["issues"]["flyingrobots/geordi#1"]["body"];
+    *body = json!(
+        body.as_str()
+            .expect("task body")
+            .replace(".dag: issue-dag/2", ".dag: issue-dag/3\n.deferred: Waiting",)
+    );
+    let fixture = Fixture::new(&state.to_string());
+    let run = fixture.live(
+        "v3-deferred-explanation",
+        &[
+            "--profile",
+            "issue-dag-planning/3",
+            "--explain",
+            "flyingrobots/geordi#1",
+        ],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let subject = lines
+        .iter()
+        .find(|row| schema(row) == "taskalisk.explanation")
+        .expect("explanation");
+    assert_eq!(subject["status"], "not_dispatchable");
+    assert_eq!(subject["on_frontier"], true);
+    assert_eq!(subject["in_batch"], false);
+    assert!(subject.get("dispatch_hold").is_none(), "{subject}");
+    validate(&lines);
+}
+
+#[test]
 fn weighted_live_plan_preserves_both_paths_through_bundle_and_record_replay() {
     let profile = "taskalisk/weighted-critical-path/1";
     let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");

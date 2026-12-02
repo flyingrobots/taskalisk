@@ -248,9 +248,7 @@ back to `frontier_blockers`. Each edge names its `.blocked_by` evidence.
 A ready task skipped for a resource lists the conflicting keys and earlier
 batch members, or the full semaphore, its capacity, the requested slots,
 and the earlier holders. A selected task and issues that do not represent
-dispatchable work receive a status and the frontier and batch booleans. An
-effective `.status: blocked` on a ready task sets `dispatch_hold` to
-`status_blocked`.
+dispatchable work receive a status and the frontier and batch booleans. When an explicit `.status: blocked` holds a ready task from dispatch, `dispatch_hold` is `status_blocked`. A ready task held only by `.deferred` has `status: not_dispatchable` and omits `dispatch_hold`.
 
 An issue outside the compiled graph can be identified as closed from a
 metadata lookup within the plan’s existing read scope. A transferred

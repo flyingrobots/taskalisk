@@ -64,6 +64,8 @@ pub struct Node {
     pub untrusted: bool,
     /// Its status (rule S2); `None` for a complete node.
     pub status: Option<NodeStatus>,
+    /// The `.status` declared by an admitted open node, before planning applies precedence.
+    pub declared_status: Option<Status>,
     /// Its `.holds` keys; empty for an opaque node (rule T2).
     pub holds: BTreeSet<String>,
     /// Its `.meters` claims; empty for an opaque node.
@@ -480,7 +482,7 @@ impl Reading {
         };
         Self {
             kind,
-            declares_v3: matches!(one(".dag"), Some(Value::String(version)) if version == FormatVersion::V3.as_str()),
+            declares_v3: FormatVersion::declares_v3(parsed),
             blocked_by: if kind == Some(Kind::Task) {
                 refs(".blocked_by")
             } else {
@@ -991,6 +993,7 @@ impl<'c> Assembly<'c> {
                 opaque: false,
                 untrusted: false,
                 status: None,
+                declared_status: None,
                 holds: reading.holds.clone(),
                 meters: reading.meters.clone(),
                 task_type: reading.task_type,
@@ -1113,6 +1116,7 @@ impl<'c> Assembly<'c> {
             node.pull_requests = pulls;
             let reading = self.readings.get(id);
             let declared = reading.and_then(|r| r.status);
+            node.declared_status = declared;
             let held = match profile {
                 PlanningProfile::V3 => {
                     is_task

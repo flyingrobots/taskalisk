@@ -19,7 +19,7 @@ use crate::plan_warning::PLAN_CODES;
 use crate::reference::IssueRef;
 use crate::shape::SHAPE_CODES;
 use crate::trust::TRUST_CODES;
-use crate::{FormatVersion, Judgement, admit};
+use crate::{FormatVersion, Judgement, judge_through, parse};
 
 /// Every label a document judgement can carry, once each, in the order of
 /// its text. Declared with [`Label`] itself, so no label can be missing.
@@ -688,10 +688,16 @@ const fn message(label: Label) -> &'static str {
 /// warning label, and every violation's label is an error.
 #[must_use]
 pub fn findings(body: &str, address: &IssueRef) -> Vec<Finding> {
-    match admit(body, Some(address)) {
+    let parsed = parse(body);
+    let format = if FormatVersion::declares_v3(&parsed) {
+        FormatVersion::V3
+    } else {
+        FormatVersion::V2
+    };
+    match judge_through(&parsed, Some(address), FormatVersion::V3) {
         Judgement::NoDocument => Vec::new(),
-        Judgement::Valid { warnings, .. } => from_labels(address, &warnings),
-        Judgement::Invalid(validation) => from_labels(address, &validation.violations),
+        Judgement::Valid { warnings, .. } => from_labels(address, &warnings, format),
+        Judgement::Invalid(validation) => from_labels(address, &validation.violations, format),
     }
 }
 
@@ -699,10 +705,11 @@ pub fn findings(body: &str, address: &IssueRef) -> Vec<Finding> {
 fn from_labels<'a>(
     subject: &IssueRef,
     labels: impl IntoIterator<Item = &'a Label>,
+    format: FormatVersion,
 ) -> Vec<Finding> {
     let mut found: Vec<Finding> = labels
         .into_iter()
-        .map(|&label| Finding::new(subject.clone(), Rule::Document(label), None))
+        .map(|&label| Finding::document(subject.clone(), label, format, false))
         .collect();
     found.sort();
     found
@@ -713,9 +720,9 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::{Finding, PROFILE_RULES, Rule, Severity, from_labels};
-    use crate::LABELS;
     use crate::label::Label;
     use crate::reference::IssueRef;
+    use crate::{FormatVersion, LABELS};
 
     /// F5: a finding is its subject, its rule and the reference it concerns.
     /// Wording and severity are not part of its identity.
@@ -750,7 +757,7 @@ mod tests {
     #[test]
     fn findings_come_out_in_code_text_order() {
         let subject = IssueRef::parse("o/r#1").expect("a reference");
-        let found = from_labels(&subject, &[Label::P3, Label::V1]);
+        let found = from_labels(&subject, &[Label::P3, Label::V1], FormatVersion::V2);
         let codes: Vec<&str> = found.iter().map(|f| f.code.as_str()).collect();
         assert_eq!(codes, ["format.V1", "version.P3"]);
     }
