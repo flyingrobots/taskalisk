@@ -1,0 +1,33 @@
+---
+title: Taskalisk RFCs
+summary: Design proposals for changes to Taskalisk and the template for new proposals.
+type: reference
+visibility: public
+created: 2026-12-02T00:01:09-08:00
+---
+
+# Taskalisk RFCs
+
+RFCs describe proposed behavior and how it would be built and verified. The [documentation index](../README.md) links to the current references and prior decisions.
+
+| RFC | Status | Scope |
+| --- | --- | --- |
+| [0001. Native milestones](0001-native-milestones.md) | Draft | Membership, completion gates, generated views and authorized commands |
+| [0002. Completion evidence](0002-completion-evidence.md) | Draft for discussion | Machine checks, human review and evidence-driven issue state |
+| [0003. Issue sources](0003-issue-sources.md) | Draft for discussion | Provider-neutral planning and a second read-only adapter |
+
+_Table 1. Proposed changes. Completion evidence and issue sources are independent of the milestone rollout._
+
+Use the RFC status to determine whether a proposal has been accepted.
+
+## Template
+
+Use the same sections for each proposal. Keep design decisions and implementation details distinct so reviewers can agree on the behavior before reviewing the mechanism.
+
+1. **Summary.** State who needs the change and what they should be able to do.
+2. **Design proposal.** Specify observable behavior, authority, and alternatives where the trade-off matters.
+3. **Technical design.** Describe data, interfaces, failure behavior, and compatibility.
+4. **Verification and rollout.** Give cases that can be reproduced and a path to adoption.
+5. **Open decisions.** Name what still needs agreement, or omit the section when everything is settled.
+
+Add the house YAML frontmatter with a title, summary, type, status, creation date and related references. Keep the first implementation narrow enough that each remaining question can be answered on its own.

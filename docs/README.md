@@ -3,6 +3,8 @@
 | Page | Job |
 | --- | --- |
 | [frontmatter-model.md](frontmatter-model.md) | Reference: the `issue-dag/2` frontmatter format |
+| [rfc/README.md](rfc/README.md) | Design proposals and an RFC template |
+| [Glossary](../GLOSSARY.md) | Taskalisk planning, milestone, and completion vocabulary |
 | [threat-model.md](threat-model.md) | The threat model and the binding security policy |
 | [topics/output/README.md](topics/output/README.md) | Reference: every line the compiler writes, its schemas, errors and exit statuses |
 | [topics/output/test-plan.md](topics/output/test-plan.md) | The output contract's requirements and the tests that implement them |
