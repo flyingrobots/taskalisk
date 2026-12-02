@@ -715,6 +715,21 @@ fn doctor_uses_an_explicit_repository_and_root_seeds() {
 }
 
 #[test]
+fn doctor_explains_how_to_diagnose_a_root_from_another_owner() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let run = fixture.run_in("repo", &["doctor", "--root", "unrelated/repository#1"]);
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    let stderr = run.stderr();
+    let errors = of(&stderr, "parley.error");
+    assert_eq!(errors.len(), 1, "{}", run.explain());
+    assert_eq!(errors[0]["code"], "root.out_of_scope");
+    assert_eq!(
+        errors[0]["remedy"],
+        "choose roots owned by the selected repository owner, or run doctor separately with --repo OWNER/NAME for the other repository"
+    );
+}
+
+#[test]
 fn doctor_exits_2_if_gh_cannot_start() {
     let fixture = Fixture::new(PLAN_STATE);
     let directory = fixture.repo();
