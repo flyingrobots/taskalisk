@@ -1393,3 +1393,62 @@ fn compare_with_receipt_pruning(input: InputPath) {
         "retention still prunes an older receipt"
     );
 }
+
+#[test]
+fn completed_prerequisite_preview_blocks_every_other_close_reason() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let original = root()
+        .join("tests/fixtures/issue-dag/corpus/cases/graph/g2-not-planned-satisfies/bundle.json");
+    let original: Value =
+        serde_json::from_slice(&fs::read(original).expect("fixture bundle")).expect("JSON bundle");
+    for (case, reason) in [
+        ("completed", Some("completed")),
+        ("not-planned", Some("not_planned")),
+        ("duplicate", Some("duplicate")),
+        ("unknown", None),
+    ] {
+        let mut bundle = original.clone();
+        bundle["observations"]["issues"]["o/r#2"]["value"]["state_reason"] = json!(reason);
+        let path = fixture.dir.join(format!("{case}.json"));
+        fs::write(&path, bundle.to_string()).expect("comparison bundle");
+        let run = fixture.run(
+            "noread",
+            case,
+            &[
+                "compare-plans",
+                "--from-bundle",
+                path.to_str().expect("bundle path"),
+                "--before",
+                "issue-dag-planning/2",
+                "--after",
+                "taskalisk/completed-prerequisites-preview/1",
+            ],
+            &[],
+        );
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let lines = run.stdout();
+        let report = lines
+            .iter()
+            .find(|line| schema(line) == "taskalisk.plan_comparison")
+            .expect("comparison report");
+        assert_eq!(report["_schema"]["version"], "1.1.0");
+        assert_eq!(report["newly_ready"], json!([]));
+        let changes = &report["closed_prerequisite_changes"];
+        assert_eq!(changes["newly_satisfied"], json!([]));
+        if case == "completed" {
+            assert_eq!(report["newly_blocked"], json!([]));
+            assert_eq!(changes["newly_unsatisfied"], json!([]));
+        } else {
+            assert_eq!(
+                report["newly_blocked"],
+                json!(["o/r#1"]),
+                "{case}: {report}"
+            );
+            assert_eq!(
+                changes["newly_unsatisfied"],
+                json!([{"blocker": "o/r#2", "task": "o/r#1"}])
+            );
+        }
+        validate(&lines);
+    }
+}
