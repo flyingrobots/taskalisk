@@ -449,6 +449,39 @@ fn weighted_live_plan_preserves_both_paths_through_bundle_and_record_replay() {
 }
 
 #[test]
+fn tools_consume_the_observations_captured_by_a_weighted_plan() {
+    let profile = "taskalisk/weighted-critical-path/1";
+    let fixture = Fixture::new(PLAN_STATE);
+    let captured = fixture.live("weighted", &["--capture-bundle", "--profile", profile]);
+    assert_eq!(captured.status(), 0, "{}", captured.explain());
+    let path = captured.captured("bundle");
+    let path = path.to_str().expect("bundle path");
+    let compare = fixture.run(
+        "noread",
+        "compare",
+        &[
+            "compare-plans",
+            "--from-bundle",
+            path,
+            "--before",
+            "issue-dag-planning/2",
+            "--after",
+            profile,
+        ],
+        &[],
+    );
+    assert_eq!(compare.status(), 0, "{}", compare.explain());
+    let doctor = fixture.run("noread", "doctor", &["doctor", "--bundle", path], &[]);
+    assert_eq!(doctor.status(), 0, "{}", doctor.explain());
+    assert!(
+        doctor
+            .stdout()
+            .iter()
+            .any(|row| schema(row) == "taskalisk.doctor")
+    );
+}
+
+#[test]
 fn weighted_replay_refuses_profile_overrides_and_disagreeing_retained_identities() {
     let profile = "taskalisk/weighted-critical-path/1";
     let fixture = Fixture::new(PLAN_STATE);
