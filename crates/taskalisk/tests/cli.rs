@@ -1427,3 +1427,183 @@ fn a_reference_gh_cannot_find_is_issue_not_found_with_the_reference() {
         );
     }
 }
+
+#[test]
+fn explain_traces_open_blockers_and_their_frontmatter_evidence() {
+    let fixture = Fixture::new(RICH_STATE);
+    let run = fixture.plan(&["--explain", "flyingrobots/geordi#4"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let explained = of(&lines, "taskalisk.explanation")[0];
+    assert_eq!(explained["status"], "blocked");
+    assert_eq!(explained["on_frontier"], false);
+    assert_eq!(explained["in_batch"], false);
+    assert_eq!(
+        explained["frontier_blockers"],
+        json!(["flyingrobots/echo#5"])
+    );
+    let edges = explained["blocker_edges"]
+        .as_array()
+        .expect("blocker edges");
+    assert!(
+        edges
+            .iter()
+            .any(|edge| edge["from"] == "flyingrobots/echo#5"
+                && edge["to"] == "flyingrobots/geordi#1"
+                && edge["evidence"]
+                    == "frontmatter: flyingrobots/geordi#1 .blocked_by flyingrobots/echo#5")
+    );
+    assert!(
+        edges
+            .iter()
+            .any(|edge| edge["to"] == "flyingrobots/geordi#4")
+    );
+    assert_valid(&lines);
+}
+
+#[test]
+fn explain_names_the_batch_member_and_hierarchical_hold_that_prevented_selection() {
+    let fixture = Fixture::new(RICH_STATE);
+    let blocked = fixture.plan(&["--explain", "flyingrobots/echo#5"]);
+    assert_eq!(blocked.status(), 0, "{}", blocked.explain());
+    let lines = blocked.stdout();
+    let explained = of(&lines, "taskalisk.explanation")[0];
+    assert_eq!(explained["status"], "holds_conflict");
+    assert_eq!(explained["on_frontier"], true);
+    assert_eq!(explained["in_batch"], false);
+    assert_eq!(
+        explained["hold_conflicts"],
+        json!([{
+            "key": "docs/", "held_key": "docs/plans/", "holder": "flyingrobots/geordi#3"
+        }])
+    );
+    assert_valid(&lines);
+
+    let selected = fixture.plan(&["--explain", "flyingrobots/geordi#3"]);
+    assert_eq!(selected.status(), 0, "{}", selected.explain());
+    let lines = selected.stdout();
+    let explained = of(&lines, "taskalisk.explanation")[0];
+    assert_eq!(explained["status"], "selected");
+    assert_eq!(explained["on_frontier"], true);
+    assert_eq!(explained["in_batch"], true);
+    assert_valid(&lines);
+}
+
+#[test]
+fn explain_classifies_other_issue_kinds_and_an_unknown_reference() {
+    let fixture = Fixture::new(RICH_STATE);
+    for (reference, status, exit) in [
+        ("flyingrobots/geordi#9", "container", 0),
+        ("flyingrobots/bunny#110", "opaque", 0),
+        ("flyingrobots/bunny#7", "closed", 0),
+        ("flyingrobots/geordi#40", "unmodeled", 0),
+        ("flyingrobots/geordi#10000", "unknown", 1),
+    ] {
+        let run = fixture.plan(&["--explain", reference]);
+        assert_eq!(run.status(), exit, "{}", run.explain());
+        let lines = run.stdout();
+        let explained = of(&lines, "taskalisk.explanation")[0];
+        assert_eq!(explained["issue"], reference);
+        assert_eq!(explained["status"], status);
+        assert_valid(&lines);
+    }
+}
+
+#[test]
+fn explain_reports_semaphore_capacity_and_the_selected_claimant() {
+    let state = changed_state(RICH_STATE, |state| {
+        let issue = &mut state["issues"]["flyingrobots/echo#5"]["body"];
+        *issue = json!(
+            issue
+                .as_str()
+                .expect("body")
+                .replace(".holds: [docs/]", ".holds: [other/]")
+        );
+    });
+    let fixture = Fixture::new(&state);
+    let run = fixture.plan(&[
+        "--explain",
+        "flyingrobots/echo#5",
+        "--sem-capacity",
+        "gpu=1",
+    ]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let explained = of(&lines, "taskalisk.explanation")[0];
+    assert_eq!(explained["status"], "semaphore_full");
+    assert_eq!(
+        explained["semaphore_conflicts"],
+        json!([{
+            "name": "gpu", "capacity": 1, "requested": 1,
+            "holders": [{"issue": "flyingrobots/geordi#3", "slots": 1}]
+        }])
+    );
+    assert_valid(&lines);
+}
+
+#[test]
+fn explain_sees_a_closed_issue_outside_the_graph_without_disclosing_its_body() {
+    let state = changed_state(RICH_STATE, |state| {
+        let issue = &mut state["issues"]["flyingrobots/geordi#40"];
+        issue["state"] = json!("closed");
+        issue["body"] = json!("private fixture body that must not reach the receipt");
+    });
+    let fixture = Fixture::new(&state);
+    let run = fixture.plan(&["--explain", "flyingrobots/geordi#40"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    assert_eq!(of(&lines, "taskalisk.explanation")[0]["status"], "closed");
+    assert!(
+        !run.receipt()
+            .iter()
+            .any(|entry| entry.to_string().contains("private fixture body"))
+    );
+    assert_valid(&lines);
+}
+
+#[test]
+fn explain_names_the_explicit_status_that_holds_a_ready_task_from_dispatch() {
+    let state = changed_state(RICH_STATE, |state| {
+        let issue = &mut state["issues"]["flyingrobots/echo#5"]["body"];
+        *issue = json!(
+            issue
+                .as_str()
+                .expect("body")
+                .replace(".holds: [docs/]", ".holds: [docs/]\n.status: blocked")
+        );
+    });
+    let fixture = Fixture::new(&state);
+    let run = fixture.plan(&["--explain", "flyingrobots/echo#5"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let explained = of(&lines, "taskalisk.explanation")[0];
+    assert_eq!(explained["status"], "not_dispatchable");
+    assert_eq!(explained["on_frontier"], true);
+    assert_eq!(explained["in_batch"], false);
+    assert_eq!(explained["dispatch_hold"], "status_blocked");
+    assert_valid(&lines);
+}
+
+#[test]
+fn explain_records_a_transferred_lookup_without_assigning_its_state_to_the_old_id() {
+    let state = changed_state(RICH_STATE, |state| {
+        state["moved"] = json!({"flyingrobots/geordi#10000": "flyingrobots/bunny#7"});
+    });
+    let fixture = Fixture::new(&state);
+    let subject = "flyingrobots/geordi#10000";
+    let run = fixture.plan(&["--explain", subject]);
+    assert_eq!(run.status(), 1, "{}", run.explain());
+    assert_eq!(
+        of(&run.stdout(), "taskalisk.explanation")[0]["status"],
+        "unknown"
+    );
+    let receipt = run.receipt();
+    let observed = receipt
+        .iter()
+        .filter_map(|entry| entry["detail"]["issues"].as_array())
+        .flatten()
+        .find(|issue| issue["id"] == subject)
+        .expect("recorded lookup");
+    assert_eq!(observed, &json!({"id": subject, "lookup": "transferred"}));
+    assert_valid(&receipt);
+}
