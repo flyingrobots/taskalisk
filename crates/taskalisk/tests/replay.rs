@@ -908,6 +908,58 @@ fn compare_plans_names_the_task_newly_blocked_by_an_unconditional_hold() {
 }
 
 #[test]
+fn compare_plans_applies_weighted_score_depth_without_changing_readiness() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let original = root().join(
+        "tests/fixtures/issue-dag/corpus/cases/graph/s2-pull-request-overrides-blocked/bundle.json",
+    );
+    let mut bundle: Value =
+        serde_json::from_str(&fs::read_to_string(original).expect("original bundle"))
+            .expect("JSON");
+    let body = &mut bundle["observations"]["issues"]["o/r#1"]["value"]["body"]["value"]["text"];
+    *body = json!(
+        body.as_str()
+            .expect("body")
+            .replace(".status: blocked\n", ".status: blocked\n.size_hours: 8\n",)
+    );
+    let path = fixture.dir.join("weighted-comparison.json");
+    fs::write(&path, bundle.to_string()).expect("write the comparison bundle");
+    let run = fixture.run(
+        "noread",
+        "weighted-compare",
+        &[
+            "compare-plans",
+            "--from-bundle",
+            path.to_str().expect("UTF-8"),
+            "--before",
+            "issue-dag-planning/2",
+            "--after",
+            "taskalisk/weighted-critical-path/1",
+        ],
+        &[],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let comparison = lines
+        .iter()
+        .find(|line| schema(line) == "taskalisk.plan_comparison")
+        .expect("one comparison");
+    assert_eq!(comparison["newly_blocked"], json!([]));
+    assert_eq!(comparison["newly_ready"], json!([]));
+    assert_eq!(comparison["resource_conflict_changes"], json!([]));
+    assert_eq!(
+        comparison["rank_changes"],
+        json!([{
+            "issue": "o/r#1",
+            "before": {"rank": 1, "score": 1010},
+            "after": {"rank": 1, "score": 1080}
+        }])
+    );
+    assert_eq!(fixture.reads(), "", "a comparison read gh or git");
+    validate(&lines);
+}
+
+#[test]
 fn compare_plans_reports_a_resource_skip_removed_by_the_hold() {
     let fixture = Fixture::new(PLAN_STATE);
     let original = root().join(
