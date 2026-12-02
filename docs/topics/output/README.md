@@ -228,7 +228,7 @@ replaces the script at the cutover (#32); `v` is the crate's version, so a recei
 ran. The envelope is a port of the vendored writer's, not a call to it, and keeps its rules:
 the bootstrap line, one sequence across the streams and the receipt, the receipt under
 `.parley/receipts/` of the working directory, `inv` over the declared input `github:issues`, the
-`gh` token variables redacted, sidecars past 65,536 bytes, retention of 50 receipts, `--human`. When a command reads an explicitly selected receipt sidecar, its own retention pass skips that receipt and prunes another eligible receipt.
+`gh` token variables redacted, sidecars past 65,536 bytes, retention of 50 receipts, `--human`. A command’s own retention pass preserves receipts needed to resolve its explicitly selected input, including symlink targets. It prunes other eligible receipts. If it cannot resolve the input path, it defers pruning.
 Every line is written with its keys in sorted order, the envelope's included.
 
 The CLI integration tests cover these behaviors:

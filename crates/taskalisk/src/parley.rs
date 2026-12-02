@@ -27,6 +27,8 @@ use serde_json::{Map, Value, json};
 
 use crate::sha256;
 
+mod input_path;
+
 /// The text a declared secret's value is replaced with.
 pub const REDACTED: &str = "[redacted]";
 /// A receipt line longer than this many bytes is stored beside the receipt.
@@ -853,13 +855,24 @@ impl<'w> Run<'w> {
         if total <= count {
             return;
         }
-        let protected = input.map_or_else(Vec::new, |path| input_receipts(path, &self.receipt_dir));
+        let protected = match input {
+            None => std::collections::BTreeSet::new(),
+            Some(path) => {
+                let Some(receipts) = input_path::receipts(path, &self.receipt_dir) else {
+                    self.step(
+                        "retention deferred",
+                        "this run could not determine which receipts its selected input path needs",
+                        None,
+                    );
+                    return;
+                };
+                receipts
+            }
+        };
         mine.retain(|(_, name)| {
             *name != own
-                && !protected.iter().any(|entry| {
-                    entry == std::ffi::OsStr::new(name)
-                        || entry == std::ffi::OsStr::new(name.trim_end_matches(".jsonl"))
-                })
+                && !protected.contains(std::ffi::OsStr::new(name))
+                && !protected.contains(std::ffi::OsStr::new(name.trim_end_matches(".jsonl")))
         });
         mine.sort();
         let now = SystemTime::now();
@@ -884,29 +897,6 @@ impl<'w> Run<'w> {
         );
         self.step(&decision, &because, Some(json!({"receipts": deleted})));
     }
-}
-
-/// Match both the named path and its target, so an alias inside a sidecar or
-/// a symlink to one remains usable through retention.
-fn input_receipts(input: &Path, dir: &Path) -> Vec<std::ffi::OsString> {
-    let physical_dir = dir.canonicalize().ok();
-    let target = input.canonicalize().ok();
-    std::iter::once(input)
-        .chain(target.as_deref())
-        .filter_map(|path| {
-            path.ancestors().find_map(|ancestor| {
-                let parent = ancestor.parent()?;
-                let in_receipts = parent == dir
-                    || physical_dir
-                        .as_ref()
-                        .is_some_and(|dir| parent.canonicalize().ok().as_ref() == Some(dir));
-                in_receipts
-                    .then(|| ancestor.file_name())
-                    .flatten()
-                    .map(std::ffi::OsStr::to_os_string)
-            })
-        })
-        .collect()
 }
 
 /// The `(id, version)` a line names in `_schema`.
