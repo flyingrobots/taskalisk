@@ -1,8 +1,15 @@
 //! Supervision for one process group started by the trusted sandbox adapter.
 
 use std::io;
+use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitStatus};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use rustix::io::Errno;
+use rustix::process::{Pid, Signal, kill_process_group};
+
+const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 #[derive(Debug, PartialEq, Eq)]
 enum Completion {
@@ -10,8 +17,40 @@ enum Completion {
     TimedOut,
 }
 
-fn supervise(command: &mut Command, _timeout: Duration) -> io::Result<Completion> {
-    command.status().map(Completion::Exited)
+fn supervise(command: &mut Command, timeout: Duration) -> io::Result<Completion> {
+    let start = Instant::now();
+    let mut child = command.process_group(0).spawn()?;
+    let group = Pid::from_child(&child);
+    let timed_out = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(Completion::Exited(status)),
+            Ok(None) => (),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
+            // There is no child left to pin this group ID.
+            Err(error) if error.raw_os_error() == Some(Errno::CHILD.raw_os_error()) => {
+                return Err(error);
+            }
+            Err(error) => break Err(error),
+        }
+        let remaining = timeout.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            break Ok(());
+        }
+        thread::sleep(remaining.min(POLL_INTERVAL));
+    };
+    // Signal before reaping so the leader still reserves the group ID. The
+    // sandbox adapter owns descendant cleanup on a normal exit.
+    let cleanup = kill_process_group(group, Signal::KILL);
+    if cleanup.is_err() {
+        child.kill()?;
+    }
+    child.wait()?;
+    match cleanup {
+        Ok(()) | Err(Errno::SRCH) => (),
+        Err(error) => return Err(error.into()),
+    }
+    timed_out?;
+    Ok(Completion::TimedOut)
 }
 
 #[cfg(test)]

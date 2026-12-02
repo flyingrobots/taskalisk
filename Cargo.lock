@@ -301,6 +301,7 @@ dependencies = [
  "issue-dag-core",
  "issue-dag-gh",
  "issue-dag-git",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
