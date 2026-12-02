@@ -40,15 +40,13 @@ use core::fmt;
 use std::collections::BTreeMap;
 
 use issue_dag_core::{
-    Missing, Observations, Observed, Outcome, Parameters, PlanningProfile, RecordedForge,
-    plan_with_profile,
+    FormatVersion, Missing, Observations, Observed, Outcome, Parameters, PlanningProfile,
+    RecordedForge, plan_with_profile,
 };
 use serde_json::{Value, json};
 
 use crate::result::outcome_for_ranking;
-use crate::{
-    BundleError, FORMAT, PROFILE, Read, exact, fail, list, load_for_ranking, slot, strict, text,
-};
+use crate::{BundleError, FORMAT, Read, exact, fail, list, load_for_ranking, slot, strict, text};
 
 /// The record version this crate writes and reads.
 pub const RECORD_VERSION: &str = "taskalisk-evaluation/1";
@@ -135,6 +133,9 @@ impl EvaluationRecord {
                 "weighted_critical_path_hours",
                 "default_size_hours",
             ]);
+        }
+        if r["profile"] == PlanningProfile::CrossRepositoryPullRequests.id() {
+            members.extend(["repository_untrusted_pull_requests"]);
         }
         let result = exact(&r["result"], "result", &["outcome"], &members)?;
         text(&result["outcome"], "result.outcome")?;
@@ -313,6 +314,18 @@ pub fn unretained_for_ranking(
     } else {
         PlanningProfile::V2
     };
+    unretained_for_profile(parameters, outcome, evaluator, profile, why)
+}
+
+/// Records a run without saved observations using its selected planning profile.
+#[must_use]
+pub fn unretained_for_profile(
+    parameters: &Parameters,
+    outcome: &Outcome,
+    evaluator: &Evaluator,
+    profile: PlanningProfile,
+    why: &str,
+) -> EvaluationRecord {
     write(
         parameters,
         outcome,
@@ -335,7 +348,7 @@ fn write(
     };
     let value = json!({
         "record": RECORD_VERSION,
-        "formats": [FORMAT],
+        "formats": formats_through(&json!(profile.latest_format().as_str())),
         "profile": profile.id(),
         "evaluator": {"name": evaluator.name, "version": evaluator.version},
         "discovery": discovery(parameters),
@@ -344,6 +357,14 @@ fn write(
         "result": Value::Object(outcome_for_ranking(outcome, &parameters.capacities, profile)),
     });
     EvaluationRecord { value }
+}
+
+fn formats_through(latest: &Value) -> Value {
+    if latest == FormatVersion::V3.as_str() {
+        json!([FORMAT, latest])
+    } else {
+        json!([latest])
+    }
 }
 
 /// The discovery scope of a run: where it starts and what it may read
@@ -390,6 +411,22 @@ fn not_observed(o: &Observations) -> Value {
             }
         }
         None => {}
+    }
+    for (repo, inventory) in &o.repository_open_pull_requests {
+        let path = format!(
+            "observations.repository_open_pull_requests[{:?}]",
+            repo.to_string()
+        );
+        match inventory {
+            Observed::Unavailable(why) => note(path, why),
+            Observed::Value(prs) => {
+                for (i, pr) in prs.iter().enumerate() {
+                    if let Observed::Unavailable(why) = &pr.draft {
+                        note(format!("{path}[{i}].draft"), why);
+                    }
+                }
+            }
+        }
     }
     for (r, issue) in &o.issues {
         if let Observed::Unavailable(why) = issue {
@@ -458,7 +495,7 @@ pub fn replay(record_text: &str, evaluator: &Evaluator) -> Read<Replay> {
         }
     };
     if let Some(format) = retained.get("format")
-        && *record.member("formats") != json!([format])
+        && *record.member("formats") != formats_through(format)
     {
         return fail("formats", "are not the format of the retained bundle");
     }
@@ -467,11 +504,19 @@ pub fn replay(record_text: &str, evaluator: &Evaluator) -> Read<Replay> {
     {
         return fail("profile", "is not the profile of the retained bundle");
     }
-    if *record.member("formats") != json!([FORMAT])
-        || ![PROFILE, PlanningProfile::WeightedCriticalPath.id()]
-            .iter()
-            .any(|id| record.member("profile") == *id)
-    {
+    let recorded_profile = record
+        .member("profile")
+        .as_str()
+        .and_then(PlanningProfile::named);
+    if !recorded_profile.is_some_and(|profile| {
+        matches!(
+            profile,
+            PlanningProfile::V2
+                | PlanningProfile::V3
+                | PlanningProfile::WeightedCriticalPath
+                | PlanningProfile::CrossRepositoryPullRequests
+        ) && *record.member("formats") == formats_through(&json!(profile.latest_format().as_str()))
+    }) {
         return Ok(Replay::Unavailable(format!(
             "this evaluator cannot plan the recorded format {} under profile {}",
             record.member("formats"),

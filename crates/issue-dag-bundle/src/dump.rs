@@ -13,7 +13,10 @@ use issue_dag_core::{
 };
 use serde_json::{Map, Value, json};
 
-use crate::{BUNDLE_VERSION, FORMAT, WEIGHTED_BUNDLE_VERSION};
+use crate::{
+    BUNDLE_VERSION, MIXED_FORMAT_BUNDLE_VERSION, REPOSITORY_PULLS_BUNDLE_VERSION, Read,
+    WEIGHTED_BUNDLE_VERSION, fail,
+};
 
 /// The bundle as compact JSON, members in ascending order.
 #[must_use]
@@ -32,14 +35,36 @@ pub fn dump_for_ranking(bundle: &Bundle, weighted: bool) -> String {
     } else {
         (BUNDLE_VERSION, PlanningProfile::V2)
     };
+    envelope(bundle, version, profile).to_string()
+}
+
+/// The observation envelope selected by the live profile.
+/// # Errors
+/// Profiles without a capture envelope, including comparison-only previews.
+pub fn envelope_for_profile(bundle: &Bundle, profile: PlanningProfile) -> Read<Value> {
+    let version = match profile {
+        PlanningProfile::V2 => BUNDLE_VERSION,
+        PlanningProfile::V3 => MIXED_FORMAT_BUNDLE_VERSION,
+        PlanningProfile::WeightedCriticalPath => WEIGHTED_BUNDLE_VERSION,
+        PlanningProfile::CrossRepositoryPullRequests => REPOSITORY_PULLS_BUNDLE_VERSION,
+        _ => {
+            return fail(
+                "profile",
+                format!("{} cannot capture observations", profile.id()),
+            );
+        }
+    };
+    Ok(envelope(bundle, version, profile))
+}
+
+fn envelope(bundle: &Bundle, version: &str, profile: PlanningProfile) -> Value {
     json!({
         "bundle": version,
-        "format": FORMAT,
+        "format": profile.latest_format().as_str(),
         "profile": profile.id(),
         "parameters": parameters(&bundle.parameters),
-        "observations": observations(&bundle.observations),
+        "observations": observations(&bundle.observations, profile),
     })
-    .to_string()
 }
 
 fn parameters(p: &Parameters) -> Value {
@@ -72,7 +97,7 @@ fn slot<T>(observed: &Observed<T>, value: impl FnOnce(&T) -> Value) -> Value {
     }
 }
 
-fn observations(o: &Observations) -> Value {
+fn observations(o: &Observations, profile: PlanningProfile) -> Value {
     let mut out = Map::new();
     if let Some(listing) = &o.home_open_issues {
         out.insert(
@@ -86,6 +111,22 @@ fn observations(o: &Observations) -> Value {
         out.insert(
             "home_open_pull_requests".into(),
             slot(pulls, |pulls| pulls.iter().map(pull_request).collect()),
+        );
+    }
+    if profile == PlanningProfile::CrossRepositoryPullRequests {
+        let repositories: Map<String, Value> = o
+            .repository_open_pull_requests
+            .iter()
+            .map(|(repo, pulls)| {
+                (
+                    repo.to_string(),
+                    slot(pulls, |pulls| pulls.iter().map(pull_request).collect()),
+                )
+            })
+            .collect();
+        out.insert(
+            "repository_open_pull_requests".into(),
+            Value::Object(repositories),
         );
     }
     let issues: Map<String, Value> = o

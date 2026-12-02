@@ -112,6 +112,31 @@ fn a_freeing_task_enables_a_consumer_and_the_budget_flags_a_bad_order_and_batch(
 }
 
 #[test]
+fn budget_uses_the_version_three_batch_order() {
+    let mut bundle: Value = serde_json::from_str(BUNDLE).expect("fixture bundle");
+    bundle["bundle"] = json!("taskalisk-mixed-format-observations/1");
+    bundle["format"] = json!("issue-dag/3");
+    bundle["profile"] = json!("issue-dag-planning/3");
+    bundle["observations"]["home_open_issues"]["value"] = json!(["o/r#1", "o/r#2"]);
+    for (issue, status) in [("o/r#1", ""), ("o/r#2", ".status: active\n")] {
+        let body = &mut bundle["observations"]["issues"][issue]["value"]["body"]["value"]["text"];
+        *body = json!(body.as_str().expect("fixture body").replace(
+            ".size_hours: 1\n",
+            &format!(".size_hours: 1\n.holds: [shared]\n{status}"),
+        ));
+    }
+    let out = Inputs::new(&bundle.to_string()).run(&[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let plan = event(&out.stdout, "budget_plan");
+    assert_eq!(plan["batch"]["members"], json!(["o/r#1"]));
+    assert_eq!(plan["batch"]["fits"], false);
+}
+
+#[test]
 fn a_declaration_for_an_unknown_budget_gets_a_typed_error() {
     let bundle = BUNDLE.replace("package-bytes", "unknown-budget");
     let out = Inputs::new(&bundle).run(&[]);

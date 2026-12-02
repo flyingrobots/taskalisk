@@ -10,7 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use issue_dag_core::{
-    Edge, Graph, IssueRef, Outcome, PlanningProfile, Skip, rank, rank_with_profile, select,
+    Edge, Graph, IssueRef, Outcome, PlanningProfile, Skip, rank_with_profile, select,
 };
 use serde_json::{Map, Value, json};
 
@@ -36,7 +36,7 @@ fn pairs(edges: &BTreeSet<Edge>) -> Value {
     )
 }
 
-fn graph_json(graph: &Graph, out: &mut Map<String, Value>) {
+fn graph_json(graph: &Graph, out: &mut Map<String, Value>, profile: PlanningProfile) {
     let nodes = graph
         .nodes
         .iter()
@@ -49,6 +49,22 @@ fn graph_json(graph: &Graph, out: &mut Map<String, Value>) {
             });
             if let Some(status) = n.status {
                 node["status"] = json!(status.as_str());
+            }
+            if matches!(
+                profile,
+                PlanningProfile::V3 | PlanningProfile::CrossRepositoryPullRequests
+            ) && !n.pull_requests.is_empty()
+            {
+                node["linked_pull_requests"] = json!(
+                    n.pull_requests
+                        .iter()
+                        .map(|pull| json!({
+                            "repository": pull.repository.to_string(),
+                            "number": pull.number,
+                            "draft": pull.draft,
+                        }))
+                        .collect::<Vec<_>>()
+                );
             }
             node
         })
@@ -82,6 +98,11 @@ fn graph_json(graph: &Graph, out: &mut Map<String, Value>) {
         "untrusted_pull_requests".into(),
         json!(graph.untrusted_pull_requests),
     );
+    if profile == PlanningProfile::CrossRepositoryPullRequests {
+        out.insert("repository_untrusted_pull_requests".into(), sorted(graph.untrusted_pull_request_reasons.iter().map(|pull| {
+            json!({"repository": pull.repository.to_string(), "number": pull.number})
+        }).collect()));
+    }
     out.insert("edges".into(), sorted(edges));
     out.insert("redundant".into(), pairs(&graph.redundant));
     out.insert("not_planned".into(), pairs(&graph.not_planned));
@@ -98,10 +119,12 @@ fn ranking_json(
     let Some(ranking) = rank_with_profile(graph, profile) else {
         return;
     };
-    let dispatch_ranking = ranking
-        .weighted_critical_path
-        .as_ref()
-        .and_then(|_| rank(graph));
+    let dispatch_profile = profile.dispatch_ranking_profile();
+    let dispatch_ranking = if dispatch_profile == profile {
+        None
+    } else {
+        rank_with_profile(graph, dispatch_profile)
+    };
     let batch = select(
         graph,
         dispatch_ranking.as_ref().unwrap_or(&ranking),
@@ -181,7 +204,7 @@ pub fn outcome_for_ranking(
         out.insert("findings".into(), sorted(findings));
     }
     if let Some(graph) = graph {
-        graph_json(graph, &mut out);
+        graph_json(graph, &mut out, profile);
         ranking_json(graph, capacities, profile, &mut out);
     }
     out

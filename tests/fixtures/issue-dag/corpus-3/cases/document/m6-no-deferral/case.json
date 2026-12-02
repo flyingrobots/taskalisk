@@ -1,0 +1,11 @@
+{
+  "cites": [
+    "M5",
+    "M6"
+  ],
+  "id": "document/m6-no-deferral",
+  "kind": "normative",
+  "level": "document",
+  "source": "constructed from the rule text",
+  "title": "An absent deferral adds no record member"
+}

@@ -14,6 +14,7 @@
 mod budget_plan;
 pub mod cli;
 mod compare;
+mod create;
 mod doctor;
 mod edit;
 mod explain;

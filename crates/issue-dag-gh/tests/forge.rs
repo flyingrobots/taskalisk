@@ -192,6 +192,7 @@ fn recorded() -> Observations {
             ),
             pull(12, None, None, Observed::Value(true), &["o/r#2"]),
         ])),
+        repository_open_pull_requests: BTreeMap::new(),
         issues,
         // o/r#404: the owner and the repository were found, the number was
         // not (OB17, flyingrobots/taskalisk#51).
@@ -662,11 +663,181 @@ fn parameters(roots: &[&str]) -> Parameters {
 /// The edit-history queries the fake was asked, as the issue number each
 /// one names.
 fn edit_history_calls(fake: &Fake) -> Vec<String> {
+    edit_history_batches(fake).into_iter().flatten().collect()
+}
+
+fn edit_history_batches(fake: &Fake) -> Vec<Vec<String>> {
     fake.calls()
         .iter()
-        .filter(|c| c[..2] == ["api", "graphql"])
-        .filter_map(|c| c.iter().find(|a| a.starts_with("number=")).cloned())
+        .filter(|c| {
+            c[..2] == ["api", "graphql"] && c.iter().any(|a| a.contains("userContentEdits"))
+        })
+        .map(|c| {
+            c.iter()
+                .filter_map(|a| {
+                    let (variable, number) = a.split_once('=')?;
+                    variable
+                        .strip_prefix("number")
+                        .filter(|suffix| suffix.bytes().all(|byte| byte.is_ascii_digit()))
+                        .map(|_| format!("number={number}"))
+                })
+                .collect()
+        })
         .collect()
+}
+
+#[test]
+fn a_missing_or_wrong_batch_alias_cannot_produce_a_partial_plan() {
+    for fault in [
+        json!({"metadata_batch_fault": "omit"}),
+        json!({"metadata_batch_fault": "wrong-alias"}),
+        json!({"metadata_batch_fault": "nested"}),
+        json!({"history_batch_fault": "omit"}),
+        json!({"history_batch_fault": "wrong-identity"}),
+    ] {
+        let fake = Fake::new(&with(&fault));
+        let forge = fake.forge("o/r");
+        let outcome = plan(&parameters(&["o/r#1", "o/r#2"]), &forge).expect("all slots recorded");
+        assert!(
+            matches!(outcome, Outcome::Incomplete { .. }),
+            "{fault}: {outcome:?}"
+        );
+        assert!(
+            forge
+                .failures()
+                .iter()
+                .any(|error| error.code() == "gh.response_invalid"),
+            "{fault}: {:?}",
+            forge.failures(),
+        );
+    }
+}
+
+#[test]
+fn a_metadata_field_error_preserves_a_valid_sibling_and_its_body() {
+    let mut fixture = with(&json!({"metadata_batch_fault": "nested", "prs": []}));
+    fixture["issues"]["o/r#2"]["association"] = json!("COLLABORATOR");
+    fixture["issues"]["o/r#2"]["editors"] = json!(["Dev"]);
+    let fake = Fake::new(&fixture);
+    let forge = fake.forge("o/r");
+    let outcome = plan(&parameters(&["o/r#1", "o/r#2"]), &forge).expect("all slots recorded");
+    assert!(matches!(outcome, Outcome::Incomplete { .. }), "{outcome:?}");
+    let observations = forge.observations();
+    assert!(matches!(
+        observations.issues.get(&reference("o/r#1")),
+        Some(Observed::Unavailable(_))
+    ));
+    assert!(
+        matches!(
+            observations.bodies.get(&reference("o/r#2")),
+            Some(Observed::Value(body)) if body.text == "B2"
+        ),
+        "sibling body unavailable: {observations:?}"
+    );
+    assert!(
+        !fake
+            .calls()
+            .iter()
+            .any(|call| call == &["api", "repos/o/r/issues/1"])
+    );
+}
+
+#[test]
+fn batch_history_followups_read_only_issues_with_more_edit_pages() {
+    let mut fixture = with(&json!({"edits_page_size": 1, "prs": []}));
+    fixture["issues"]["o/r#2"]["association"] = json!("COLLABORATOR");
+    fixture["issues"]["o/r#2"]["editors"] = json!(["Dev", "Dev"]);
+    let fake = Fake::new(&fixture);
+    let forge = fake.forge("o/r");
+    let outcome = plan(&parameters(&["o/r#1", "o/r#2"]), &forge).expect("all slots recorded");
+    assert!(matches!(outcome, Outcome::Planned { .. }), "{outcome:?}");
+    assert_eq!(
+        edit_history_batches(&fake),
+        [vec!["number=1", "number=2"], vec!["number=2"]]
+    );
+    let bodies = forge.observations().bodies;
+    let Some(Observed::Value(body)) = bodies.get(&reference("o/r#2")) else {
+        panic!("the complete body was not retained: {bodies:?}");
+    };
+    assert_eq!(body.editors.len(), 2);
+}
+
+#[test]
+fn a_failed_followup_batch_keeps_completed_history_observations() {
+    let mut fixture = with(&json!({
+        "edits_page_size": 1,
+        "prs": [],
+        "edit_on_read": {"issue": "o/r#2", "read": 2, "fail": true},
+    }));
+    fixture["issues"]["o/r#2"]["association"] = json!("COLLABORATOR");
+    fixture["issues"]["o/r#2"]["editors"] = json!(["Dev", "Dev"]);
+    let fake = Fake::new(&fixture);
+    let forge = fake.forge("o/r");
+    let outcome = plan(&parameters(&["o/r#1", "o/r#2"]), &forge).expect("all slots recorded");
+    assert!(matches!(outcome, Outcome::Incomplete { .. }), "{outcome:?}");
+    let bodies = forge.observations().bodies;
+    assert!(
+        matches!(bodies.get(&reference("o/r#1")), Some(Observed::Value(body)) if body.text == "B1"),
+        "finished sibling history was lost: {bodies:?}"
+    );
+    assert!(matches!(
+        bodies.get(&reference("o/r#2")),
+        Some(Observed::Unavailable(_))
+    ));
+    assert_eq!(forge.failures().len(), 1);
+}
+
+#[test]
+fn a_graphql_history_alias_error_preserves_the_successful_sibling_page() {
+    let mut fixture = with(&json!({
+        "edits_page_size": 1,
+        "prs": [],
+        "history_alias_error": "o/r#2",
+    }));
+    fixture["issues"]["o/r#1"]["editors"] = json!(["o", "o"]);
+    fixture["issues"]["o/r#2"]["association"] = json!("COLLABORATOR");
+    fixture["issues"]["o/r#2"]["editors"] = json!(["Dev", "Dev"]);
+    let fake = Fake::new(&fixture);
+    let forge = fake.forge("o/r");
+    let outcome = plan(&parameters(&["o/r#1", "o/r#2"]), &forge).expect("all slots recorded");
+    assert!(matches!(outcome, Outcome::Incomplete { .. }), "{outcome:?}");
+    let bodies = forge.observations().bodies;
+    assert!(
+        matches!(bodies.get(&reference("o/r#1")), Some(Observed::Value(body))
+            if body.text == "B1" && body.editors.len() == 2),
+        "valid history from a sibling alias was lost: {bodies:?}"
+    );
+    assert!(matches!(
+        bodies.get(&reference("o/r#2")),
+        Some(Observed::Unavailable(_))
+    ));
+}
+
+#[test]
+fn a_body_change_during_history_pagination_is_unavailable() {
+    for batch in [false, true] {
+        let mut fixture = with(&json!({
+            "edits_page_size": 1,
+            "prs": [],
+            "edit_on_read": {"issue": "o/r#1", "read": 2, "body": "new body"},
+        }));
+        let issue = fixture["issues"]["o/r#1"]
+            .as_object_mut()
+            .expect("issue row");
+        issue.remove("graphql_body");
+        issue.insert("editors".to_owned(), json!(["o", "o"]));
+        let fake = Fake::new(&fixture);
+        let forge = fake.forge("o/r");
+        let issue = reference("o/r#1");
+        if batch {
+            forge.prepare_bodies(std::slice::from_ref(&issue));
+        }
+        assert!(
+            matches!(forge.body(&issue), Ok(Observed::Unavailable(reason))
+                if reason.contains("body changed during edit history pagination")),
+            "a mixed body and editor observation was admitted (batch={batch})"
+        );
+    }
 }
 
 #[test]
@@ -1071,6 +1242,13 @@ fn d12_a_private_repository_the_token_cannot_see_is_recorded_as_not_found() {
     assert_eq!(found, Some(NotFound::Repository));
     assert_eq!(made, ["users/o", "repos/o/secret"]);
     assert_eq!(failures, Vec::new());
+
+    let issue = reference("o/secret#1");
+    let fake = Fake::new(&private);
+    let forge = fake.forge("o/r");
+    forge.prepare_issues(std::slice::from_ref(&issue));
+    assert!(matches!(forge.issue(&issue), Ok(Observed::Unavailable(_))));
+    assert_eq!(forge.not_found(&issue), Some(NotFound::Repository));
 }
 
 /// Fail closed: a follow-up lookup that fails other than with a 404 leaves

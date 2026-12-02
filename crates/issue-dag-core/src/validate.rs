@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use crate::carrier::{Block, Slot, Value};
 use crate::label::Label;
-use crate::record::{Kind, MeterClaim, Record, Status, TaskType, VERSION};
+use crate::record::{FormatVersion, Kind, MeterClaim, Record, Status, TaskType, VERSION};
 use crate::reference::{IssueRef, MAX_NUMBER, parse_number};
 
 /// The format keys of `issue-dag/2` (rule M2).
@@ -46,7 +46,16 @@ pub fn validate(block: &Block, address: Option<&IssueRef>) -> Validation {
 /// Validates a block and, when `.id` and `.kind` have values of the right
 /// form, decodes the record. The record is meaningful only when the
 /// validation has no violations.
+#[must_use]
 pub fn decode(block: &Block, address: Option<&IssueRef>) -> (Validation, Option<Record>) {
+    decode_through(block, address, FormatVersion::V3)
+}
+
+pub fn decode_through(
+    block: &Block,
+    address: Option<&IssueRef>,
+    latest: FormatVersion,
+) -> (Validation, Option<Record>) {
     let mut v = Validation {
         violations: block.violations().clone(),
         warnings: BTreeSet::new(),
@@ -61,7 +70,7 @@ pub fn decode(block: &Block, address: Option<&IssueRef>) -> (Validation, Option<
             None,
         );
     }
-    if names_another_version(block, &mut v) {
+    let Some(format) = declared_format(block, latest, &mut v) else {
         // Judged under the version policy, not by this format: P3 alone.
         return (
             Validation {
@@ -70,10 +79,11 @@ pub fn decode(block: &Block, address: Option<&IssueRef>) -> (Validation, Option<
             },
             None,
         );
-    }
+    };
     if block.entries().iter().any(|e| {
         e.key.starts_with('.')
             && !FORMAT_KEYS.contains(&e.key.as_str())
+            && !(format == FormatVersion::V3 && e.key == ".deferred")
             && block.slot(&e.key) != Slot::Repeated
     }) {
         v.fail(Label::V2);
@@ -101,8 +111,21 @@ pub fn decode(block: &Block, address: Option<&IssueRef>) -> (Validation, Option<
     let holds = holds(block, &mut v);
     let meters = meters(block, &mut v);
     let status = status(block, &mut v);
+    let deferred = if format == FormatVersion::V3 {
+        block.value(".deferred").and_then(|value| {
+            one_of(
+                value,
+                |reason| (!reason.trim().is_empty()).then(|| reason.to_owned()),
+                Label::V13,
+                &mut v,
+            )
+        })
+    } else {
+        None
+    };
     let record = match (id, kind) {
         (Some(id), Some(kind)) => Some(Record {
+            format,
             id,
             kind,
             task_type,
@@ -112,6 +135,7 @@ pub fn decode(block: &Block, address: Option<&IssueRef>) -> (Validation, Option<
             holds,
             meters,
             status,
+            deferred,
         }),
         _ => None,
     };
@@ -122,17 +146,25 @@ pub fn decode(block: &Block, address: Option<&IssueRef>) -> (Validation, Option<
     (v, record)
 }
 
-/// V1 and P3. Returns whether `.dag` names a format version other than this
-/// one.
-fn names_another_version(block: &Block, v: &mut Validation) -> bool {
+/// V1 and P3. A malformed declaration retains version-two diagnostics.
+fn declared_format(
+    block: &Block,
+    latest: FormatVersion,
+    v: &mut Validation,
+) -> Option<FormatVersion> {
     match block.slot(".dag") {
-        Slot::One(Value::String(version)) if version == VERSION => false,
-        Slot::One(Value::String(version)) if is_format_name(version) => true,
-        // A repeated `.dag` stops judging in `decode` before this point.
-        Slot::Repeated => false,
+        Slot::One(Value::String(version)) if version == VERSION => Some(FormatVersion::V2),
+        Slot::One(Value::String(version))
+            if version == FormatVersion::V3.as_str() && latest == FormatVersion::V3 =>
+        {
+            Some(FormatVersion::V3)
+        }
+        Slot::One(Value::String(version)) if is_format_name(version) => None,
+        // A repeated declaration stops judging before this point.
+        Slot::Repeated => None,
         Slot::One(_) | Slot::Absent => {
             v.fail(Label::V1);
-            false
+            Some(FormatVersion::V2)
         }
     }
 }
@@ -314,6 +346,34 @@ mod tests {
     use crate::label::Label::{self, C4, C7, C8, V5};
     use crate::reference::IssueRef;
     use crate::{Judgement, admit};
+
+    #[test]
+    fn version_three_accepts_an_optional_deferral_and_preserves_version_two() {
+        let v3 = body(&[".dag: issue-dag/3", ".deferred: Waiting for review"]);
+        let Judgement::Valid { record, .. } = admit(&v3, None) else {
+            panic!("version-three task with a reason should decode");
+        };
+        assert_eq!(record.version(), "issue-dag/3");
+        assert_eq!(record.deferred.as_deref(), Some("Waiting for review"));
+        assert_eq!(violations(&[".deferred: Waiting for review"]), [Label::V2]);
+    }
+
+    #[test]
+    fn version_three_rejects_a_blank_or_non_string_deferral() {
+        let cases = [r#".deferred: "  ""#, ".deferred: [waiting]"];
+        for reason in cases {
+            let Judgement::Invalid(result) = admit(&body(&[".dag: issue-dag/3", reason]), None)
+            else {
+                panic!("invalid deferral must be refused: {reason}");
+            };
+            let labels: Vec<&str> = result
+                .violations
+                .iter()
+                .map(|label| label.as_str())
+                .collect();
+            assert_eq!(labels, ["V13"], "{reason}");
+        }
+    }
 
     const TASK: [&str; 5] = [
         ".dag: issue-dag/2",

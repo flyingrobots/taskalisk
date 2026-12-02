@@ -21,21 +21,24 @@ maintainers have reviewed.
 | --- | --- | --- | --- | --- |
 | `issue-dag/1` | none recorded | Retired | Not specified here | Its references could be repository-relative (`#N`), and a transferred issue then makes a reference name another issue. Migration: write every reference as `owner/repo#N` and set `.dag: issue-dag/2`. |
 | `issue-dag/2` | `issue-dag@2` | Accepted | [formats/issue-dag-2.md](formats/issue-dag-2.md) | |
+| `issue-dag/3` | `issue-dag@3` | Accepted | [formats/issue-dag-3.md](formats/issue-dag-3.md) | |
 
 ### Planning profiles
 
 | Profile | Supports | Status | Definition |
 | --- | --- | --- | --- |
 | `issue-dag-planning/2` | `issue-dag/2` | Accepted | [profiles/issue-dag-planning-2.md](profiles/issue-dag-planning-2.md) |
+| `issue-dag-planning/3` | `issue-dag/2`, `issue-dag/3` | Accepted | [profiles/issue-dag-planning-3.md](profiles/issue-dag-planning-3.md) |
 
 ### Conformance corpus
 
 | Corpus | Evidence for | Digest |
 | --- | --- | --- |
 | [`corpus/`](corpus/README.md) | `issue-dag/2`, `issue-dag-planning/2` | `sha256:4f008167c292e543961fbdd3604bfc96267323e86ce52fa37c5ccccb22674ab3` |
+| [`corpus-3/`](corpus-3/README.md) | `issue-dag/3` document rules | `sha256:b53ae1ac40a05f9773671def9143dac4dd26ee3a06d9cd8fb1b4588c282e5a0a` |
 
-The digest is computed as [corpus rule CD1](corpus/README.md#digest) states
-and is also held in `corpus/DIGEST`. It is recorded beside the format and the
+Each digest is computed as [corpus rule CD1](corpus/README.md#digest) states
+and is also held in its corpus root. It is recorded beside the format or
 profile and is not part of their identity (N4).
 
 Identities (the digests of section 4) are not yet assigned; the manifest

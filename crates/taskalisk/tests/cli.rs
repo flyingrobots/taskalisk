@@ -369,6 +369,390 @@ fn a_backlog_with_no_stranger_gives_lines_that_all_validate() {
     assert_valid(&receipt);
 }
 
+fn review_pr(repo: &str, number: u64, draft: bool, issue: u64) -> Value {
+    json!({
+        "number": number,
+        "isDraft": draft,
+        "url": format!("https://github.com/flyingrobots/{repo}/pull/{number}"),
+        "author": {"login": "reviewer"},
+        "isCrossRepository": false,
+        "closingIssuesReferences": [{
+            "number": issue,
+            "repository": {"name": repo, "owner": {"login": "flyingrobots"}},
+        }],
+    })
+}
+
+#[test]
+fn a_live_plan_links_remote_draft_and_ready_prs_with_repository_identity() {
+    for (drafts, wanted_status) in [
+        (&[true][..], "wip"),
+        (&[false][..], "in-review"),
+        (&[true, false][..], "in-review"),
+    ] {
+        let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+            state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+            state["collaborators"]["flyingrobots/geordi"] = json!({"reviewer": "write"});
+            let mut home_issue = state["issues"]["flyingrobots/geordi#1"].clone();
+            home_issue["id"] = json!(105);
+            home_issue["body"] = json!(
+                home_issue["body"]
+                    .as_str()
+                    .expect("body")
+                    .replace("flyingrobots/geordi#1", "flyingrobots/geordi#5")
+                    .replace(".blocked_by: [flyingrobots/echo#5]", ".blocked_by: []")
+            );
+            state["issues"]["flyingrobots/geordi#5"] = home_issue;
+            state["prs"] = json!([review_pr("geordi", 8, true, 5)]);
+            state["prs_by_repo"]["flyingrobots/echo"] = json!(
+                drafts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, draft)| {
+                        review_pr(
+                            "echo",
+                            8 + u64::try_from(i).expect("fixture index"),
+                            *draft,
+                            5,
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            );
+        }));
+        assert!(
+            Command::new("git")
+                .args(["branch", "task/5-home-five"])
+                .current_dir(fixture.repo())
+                .status()
+                .expect("git runs")
+                .success()
+        );
+        let run = fixture.plan(&[]);
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let output = run.stdout();
+        let remote = output
+            .iter()
+            .find(|line| line["event"] == "frontier_node" && line["id"] == "flyingrobots/echo#5")
+            .expect("the remote frontier task");
+        assert_eq!(remote["status"], wanted_status, "{}", run.explain());
+        assert_eq!(remote["score"]["terms"]["in_flight"]["value"], 1);
+        assert_eq!(
+            remote["linked_open_prs"].as_array().expect("links").len(),
+            drafts.len()
+        );
+        assert_eq!(
+            remote["linked_open_prs"][0]["url"],
+            "https://github.com/flyingrobots/echo/pull/8"
+        );
+        assert_eq!(remote["recoverable_branches"], json!([]));
+        let home = output
+            .iter()
+            .find(|line| line["event"] == "frontier_node" && line["id"] == "flyingrobots/geordi#5")
+            .expect("the home task");
+        assert_eq!(
+            home["linked_open_prs"][0]["url"],
+            "https://github.com/flyingrobots/geordi/pull/8"
+        );
+        assert_eq!(home["recoverable_branches"], json!(["task/5-home-five"]));
+        assert_valid(&output);
+
+        let reads = fs::read_to_string(fixture.dir.join("log")).expect("the call log");
+        let inventories: Vec<String> = reads
+            .lines()
+            .map(|line| serde_json::from_str::<Vec<String>>(line).expect("a call"))
+            .filter(|args| args[0..2] == ["pr", "list"])
+            .map(|args| args[3].clone())
+            .collect();
+        assert_eq!(inventories, [HOME, "flyingrobots/echo"]);
+
+        if drafts.len() == 2 {
+            for (profile, expected) in [
+                ("issue-dag-planning/2", "open"),
+                ("taskalisk/cross-repository-pull-requests/1", "in-review"),
+            ] {
+                let explicit = fixture.plan(&["--profile", profile]);
+                assert_eq!(explicit.status(), 0, "{}", explicit.explain());
+                let lines = explicit.stdout();
+                let task = lines
+                    .iter()
+                    .find(|line| {
+                        line["event"] == "frontier_node" && line["id"] == "flyingrobots/echo#5"
+                    })
+                    .expect("the remote frontier task");
+                assert_eq!(task["status"], expected, "{}", explicit.explain());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_live_plan_rejects_remote_forks_and_uses_the_pull_requests_repository_for_trust() {
+    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+        state["collaborators"][HOME] = json!({"reviewer": "write"});
+
+        let mut home_fork = review_pr("geordi", 8, false, 2);
+        home_fork["isCrossRepository"] = json!(true);
+        state["prs"] = json!([home_fork]);
+        let mut fork = review_pr("echo", 9, false, 5);
+        fork["isCrossRepository"] = json!(true);
+        state["prs_by_repo"]["flyingrobots/echo"] = json!([review_pr("echo", 8, true, 5), fork]);
+    }));
+    let run = fixture.plan(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let output = run.stdout();
+    let task = output
+        .iter()
+        .find(|line| line["event"] == "frontier_node" && line["id"] == "flyingrobots/echo#5")
+        .expect("the remote task");
+    assert_eq!(task["status"], "open");
+    assert_eq!(task["linked_open_prs"], json!([]));
+    let rejected: Vec<_> = output
+        .iter()
+        .filter(|line| line["code"] == "pull_request.untrusted")
+        .collect();
+    assert_eq!(rejected.len(), 3, "{}", run.explain());
+    assert_eq!(rejected[0]["detail"]["number"], 8);
+    assert_eq!(rejected[1]["detail"]["number"], 8);
+    assert_eq!(rejected[1]["detail"]["repository"], "flyingrobots/echo");
+    assert_eq!(rejected[0]["_schema"]["version"], "1.0.0");
+    assert_eq!(rejected[1]["_schema"]["version"], "1.1.0");
+
+    assert_valid(&output);
+    let reads = fs::read_to_string(fixture.dir.join("log")).expect("the call log");
+    assert!(reads.contains("repos/flyingrobots/echo/collaborators/reviewer/permission"));
+    assert!(!reads.contains("repos/flyingrobots/geordi/collaborators/reviewer/permission"));
+}
+
+#[test]
+fn qualified_review_links_select_versioned_node_schemas() {
+    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+        state["collaborators"][HOME] = json!({"reviewer": "write"});
+        state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+        let mut home = review_pr("geordi", 8, false, 1);
+        home["closingIssuesReferences"]
+            .as_array_mut()
+            .expect("refs")
+            .push(json!({
+                "number": 5,
+                "repository": {"name": "echo", "owner": {"login": "flyingrobots"}},
+            }));
+        let mut remote = review_pr("echo", 8, true, 5);
+        remote["closingIssuesReferences"]
+            .as_array_mut()
+            .expect("refs")
+            .push(json!({
+                "number": 1,
+                "repository": {"name": "geordi", "owner": {"login": "flyingrobots"}},
+            }));
+        state["prs"] = json!([home]);
+        state["prs_by_repo"]["flyingrobots/echo"] = json!([remote]);
+    }));
+    let run = fixture.plan(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    for (event, id, pr_repository) in [
+        (
+            "frontier_node",
+            "flyingrobots/echo#5",
+            "flyingrobots/geordi",
+        ),
+        ("node", "flyingrobots/geordi#1", "flyingrobots/echo"),
+    ] {
+        let node = lines
+            .iter()
+            .find(|line| line["event"] == event && line["id"] == id)
+            .expect("task");
+        assert_eq!(
+            node["_schema"]["version"], "1.1.0",
+            "{event} carried a qualified PR link"
+        );
+        assert!(
+            node["linked_open_prs"]
+                .as_array()
+                .expect("links")
+                .iter()
+                .any(|link| link["repository"] == pr_repository)
+        );
+    }
+    assert_valid(&lines);
+    let help = fixture.run_in("help", &["plan", "--help"]);
+    assert_eq!(help.status(), 0, "{}", help.explain());
+    let descriptions = help.stdout();
+    for schema_id in [
+        "taskalisk.frontier_node",
+        "taskalisk.node",
+        "taskalisk.finding",
+    ] {
+        let versions: Vec<_> = descriptions
+            .iter()
+            .filter(|line| line["event"] == "schema" && line["id"] == schema_id)
+            .filter_map(|line| line["version"].as_str())
+            .collect();
+        let expected: &[&str] = if schema_id == "taskalisk.finding" {
+            &["1.0.0", "1.1.0", "1.2.0"]
+        } else {
+            &["1.0.0", "1.1.0"]
+        };
+        assert_eq!(versions, expected, "{schema_id}");
+    }
+}
+
+#[test]
+fn a_live_plan_keeps_a_home_opaque_issue_out_of_remote_review() {
+    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+        let issue = state["issues"]["flyingrobots/geordi#1"]["body"]
+            .as_str()
+            .expect("body");
+        state["issues"]["flyingrobots/geordi#1"]["body"] = json!(issue.replace(
+            ".blocked_by: [flyingrobots/echo#5]",
+            ".blocked_by: [flyingrobots/echo#5, flyingrobots/geordi#42]"
+        ));
+        state["issues"]["flyingrobots/geordi#42"] = json!({
+            "id": 142, "title": "Opaque prerequisite", "state": "open",
+            "labels": [], "body": "No Taskalisk document."
+        });
+        state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+        let mut pull = review_pr("echo", 8, false, 5);
+        pull["closingIssuesReferences"]
+            .as_array_mut()
+            .expect("refs")
+            .push(json!({
+                "number": 42,
+                "repository": {"name": "geordi", "owner": {"login": "flyingrobots"}},
+            }));
+        state["prs_by_repo"]["flyingrobots/echo"] = json!([pull]);
+    }));
+    let run = fixture.plan(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let opaque = lines
+        .iter()
+        .find(|line| {
+            matches!(line["event"].as_str(), Some("frontier_node" | "node"))
+                && line["id"] == "flyingrobots/geordi#42"
+        })
+        .expect("the opaque prerequisite");
+    assert_eq!(opaque["opaque"], true);
+    assert_eq!(
+        opaque["status"], "blocked",
+        "remote PR set the opaque issue's status"
+    );
+    assert_eq!(opaque["linked_open_prs"], json!([]));
+    let remote = lines
+        .iter()
+        .find(|line| line["event"] == "frontier_node" && line["id"] == "flyingrobots/echo#5")
+        .expect("the remote task");
+    assert_eq!(remote["status"], "in-review");
+}
+
+#[test]
+fn a_live_plan_refuses_an_incomplete_remote_pr_inventory() {
+    for (mode, code) in [
+        ("failed", "gh.command_failed"),
+        ("malformed", "gh.response_invalid"),
+        ("invalid-number", "gh.response_invalid"),
+        ("duplicate", "gh.response_invalid"),
+        ("limit", "gh.list_limit_reached"),
+    ] {
+        let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| match mode {
+            "failed" => state["pr_list_failures"]["flyingrobots/echo"] = json!("read failed"),
+            "malformed" => state["prs_by_repo"]["flyingrobots/echo"] = json!({}),
+            "invalid-number" => {
+                state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+                state["prs_by_repo"]["flyingrobots/echo"] = json!([review_pr("echo", 0, true, 5)]);
+            }
+
+            "duplicate" => {
+                state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+                state["prs_by_repo"]["flyingrobots/echo"] = json!([
+                    review_pr("echo", 8, true, 5),
+                    review_pr("echo", 8, false, 5),
+                ]);
+            }
+            "limit" => {
+                state["prs_by_repo"]["flyingrobots/echo"] = json!(
+                    (1..=500)
+                        .map(|n| review_pr("echo", n, true, 5))
+                        .collect::<Vec<_>>()
+                );
+            }
+            _ => unreachable!(),
+        }));
+        let run = fixture.plan(&[]);
+        assert_eq!(run.status(), 2, "{mode}: {}", run.explain());
+        assert!(
+            run.stderr().iter().any(|line| line["code"] == code),
+            "{}",
+            run.explain()
+        );
+        assert!(
+            !run.stdout()
+                .iter()
+                .any(|line| line["event"] == "plan" && line["outcome"] == "compiled")
+        );
+    }
+}
+
+#[test]
+fn live_pr_inventory_profile_changes_the_receipt_invocation() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let invocation = |args| {
+        let run = fixture.plan(args);
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let receipt = run.receipt();
+        of(&receipt, "parley.receipt.inputs")[0]["inv"]
+            .as_str()
+            .expect("invocation identity")
+            .to_owned()
+    };
+    let implicit = invocation(&[]);
+    let explicit = invocation(&["--profile", "taskalisk/cross-repository-pull-requests/1"]);
+    let legacy = invocation(&["--profile", "issue-dag-planning/2"]);
+    assert_eq!(implicit, explicit);
+    assert_ne!(
+        implicit, legacy,
+        "different live rules shared an invocation"
+    );
+}
+
+#[test]
+fn rooted_issue_discovery_fetches_trusted_bodies_in_waves() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let run = fixture.plan(&["--root", "flyingrobots/geordi#9"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    assert!(
+        lines.iter().any(|line| {
+            line["event"] == "frontier_node" && line["id"] == "flyingrobots/echo#5"
+        }),
+        "the discovered closure must include the cross-repository prerequisite"
+    );
+    let requests = fs::read_to_string(fixture.dir.join("log")).expect("the gh call log");
+    let body_requests: Vec<_> = requests
+        .lines()
+        .filter(|request| request.contains(r#""graphql""#) && request.contains("userContentEdits"))
+        .collect();
+    assert_eq!(
+        body_requests.len(),
+        3,
+        "the three discovery waves should require three trusted body reads, got {body_requests:#?}"
+    );
+    let metadata_requests = requests
+        .lines()
+        .filter(|request| request.contains("TaskaliskIssueMetadata"))
+        .count();
+    assert_eq!(
+        metadata_requests, 3,
+        "the three discovery waves should also batch metadata"
+    );
+    assert!(
+        !requests
+            .lines()
+            .any(|request| request.contains("repos/flyingrobots/echo/issues/5")),
+        "an ordinary GraphQL lookup should not need an individual REST issue read"
+    );
+}
+
 #[test]
 fn every_plan_records_its_evaluation_in_the_receipt() {
     let fixture = Fixture::new(RICH_STATE);
@@ -382,7 +766,10 @@ fn every_plan_records_its_evaluation_in_the_receipt() {
     assert_eq!(records.len(), 1, "one evaluation record per plan");
     let record = &records[0]["detail"]["record"];
     assert_eq!(record["formats"], json!(["issue-dag/2"]));
-    assert_eq!(record["profile"], "issue-dag-planning/2");
+    assert_eq!(
+        record["profile"],
+        "taskalisk/cross-repository-pull-requests/1"
+    );
     assert_eq!(record["evaluator"]["name"], "taskalisk");
     assert_eq!(record["discovery"]["home"], HOME);
     assert_eq!(record["result"]["outcome"], "planned");
@@ -415,6 +802,7 @@ fn a_plan_warns_about_bundled_task_bodies() {
                     .is_some_and(|code| code.starts_with("taskalisk."))
         })
         .map(|line| {
+            assert_eq!(line["_schema"]["version"], "1.2.0");
             assert_eq!(line["severity"], "warning");
             assert!(
                 !line["message"]
@@ -1862,4 +2250,328 @@ fn explain_records_a_transferred_lookup_without_assigning_its_state_to_the_old_i
         .expect("recorded lookup");
     assert_eq!(observed, &json!({"id": subject, "lookup": "transferred"}));
     assert_valid(&receipt);
+}
+
+const CREATE_BODY: &str = "```yaml\n.dag: issue-dag/2\n.kind: task\n.type: feature\n.blocked_by: []\n```\n\n## Outcome\n\nA new task.\n";
+
+fn create_task(fixture: &Fixture, approval: Option<&str>) -> Run {
+    let draft = fixture.dir.join("task.md");
+    let mut args = vec![
+        "create",
+        "--repo",
+        "flyingrobots/geordi",
+        "--title",
+        "Add one task",
+        "--body-file",
+        draft.to_str().expect("draft path"),
+    ];
+    if let Some(digest) = approval {
+        args.extend(["--approve", digest]);
+    }
+    fixture.run_in("create", &args)
+}
+
+#[test]
+fn create_previews_the_exact_task_before_making_any_github_request() {
+    let fixture = Fixture::new(RICH_STATE);
+    fs::write(fixture.dir.join("task.md"), CREATE_BODY).expect("draft");
+    let run = create_task(&fixture, None);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let stdout = run.stdout();
+    let preview = of(&stdout, "taskalisk.create")[0];
+    assert_eq!(preview["status"], "approval_required");
+    assert_eq!(preview["repository"], "flyingrobots/geordi");
+    assert_eq!(preview["title"], "Add one task");
+    assert_eq!(preview["body"], CREATE_BODY);
+    assert_eq!(preview["approval"].as_str().expect("approval").len(), 64);
+    assert!(
+        !run.receipt()
+            .iter()
+            .any(|line| line.to_string().contains("A new task")),
+        "draft prose reached the receipt"
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
+        ""
+    );
+    assert_valid(&stdout);
+}
+
+#[test]
+fn approved_creation_uses_githubs_assigned_issue_even_when_another_issue_arrives() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        state["create_interleave"] = json!(true);
+    }));
+    fs::write(fixture.dir.join("task.md"), CREATE_BODY).expect("draft");
+    let preview = create_task(&fixture, None);
+    let output = preview.stdout();
+    let digest = of(&output, "taskalisk.create")[0]["approval"]
+        .as_str()
+        .expect("digest");
+    let applied = create_task(&fixture, Some(digest));
+    assert_eq!(applied.status(), 0, "{}", applied.explain());
+    let lines = applied.stdout();
+    let result = of(&lines, "taskalisk.create")[0];
+    assert_eq!(result["status"], "created");
+    let issue = result["issue"].as_str().expect("assigned issue");
+    let stored = parse_state(&fixture);
+    assert_eq!(stored["issues"][issue]["title"], "Add one task");
+    let expected = CREATE_BODY.replace(
+        ".dag: issue-dag/2",
+        &format!(".dag: issue-dag/2\n.id: {issue}"),
+    );
+    assert_eq!(stored["issues"][issue]["body"], expected);
+    let other = stored["issues"]
+        .as_object()
+        .expect("issues")
+        .values()
+        .find(|issue| issue["title"] == "Concurrent task")
+        .expect("other issue");
+    assert_eq!(other["body"], "somebody else's body");
+    assert_valid(&lines);
+}
+
+fn parse_state(fixture: &Fixture) -> Value {
+    serde_json::from_slice(&fs::read(fixture.dir.join("state.json")).expect("fixture state"))
+        .expect("JSON state")
+}
+
+#[test]
+fn changed_approval_does_not_contact_github() {
+    let fixture = Fixture::new(RICH_STATE);
+    let body = fixture.dir.join("task.md");
+    fs::write(&body, CREATE_BODY).expect("draft");
+    let preview = create_task(&fixture, None);
+    let output = preview.stdout();
+    let digest = of(&output, "taskalisk.create")[0]["approval"]
+        .as_str()
+        .expect("digest");
+    fs::write(body, CREATE_BODY.replace("A new task", "A different task")).expect("edited draft");
+    let applied = create_task(&fixture, Some(digest));
+    assert_eq!(applied.status(), 2, "{}", applied.explain());
+    assert_eq!(applied.stderr()[0]["code"], "create.approval_mismatch");
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
+        ""
+    );
+}
+
+#[test]
+fn a_failed_completion_names_the_created_issue_and_preserves_the_draft() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        state["patch_fail"] = json!(true);
+    }));
+    fs::write(fixture.dir.join("task.md"), CREATE_BODY).expect("draft");
+    let preview = create_task(&fixture, None);
+    let output = preview.stdout();
+    let digest = of(&output, "taskalisk.create")[0]["approval"]
+        .as_str()
+        .expect("digest");
+    let applied = create_task(&fixture, Some(digest));
+    assert_eq!(applied.status(), 2, "{}", applied.explain());
+    let errors = applied.stderr();
+    assert_eq!(errors[0]["code"], "create.incomplete");
+    assert_eq!(errors[0]["retryable"], false);
+    let id = errors[0]["detail"]["issue"]
+        .as_str()
+        .expect("created issue");
+    assert_eq!(parse_state(&fixture)["issues"][id]["body"], CREATE_BODY);
+    assert_valid(&errors);
+}
+
+#[test]
+fn a_writer_without_repository_access_cannot_apply_the_approval() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        state["writer"] = json!({"login": "stranger", "type": "User"});
+    }));
+    fs::write(fixture.dir.join("task.md"), CREATE_BODY).expect("draft");
+    let preview = create_task(&fixture, None);
+    let output = preview.stdout();
+    let digest = of(&output, "taskalisk.create")[0]["approval"]
+        .as_str()
+        .expect("digest");
+    let applied = create_task(&fixture, Some(digest));
+    assert_eq!(applied.status(), 2, "{}", applied.explain());
+    assert_eq!(applied.stderr()[0]["code"], "create.writer_unverified");
+    let requests = fs::read_to_string(fixture.dir.join("log")).expect("GitHub log");
+    assert!(!requests.contains("POST"), "{requests}");
+}
+
+#[test]
+fn creation_does_not_overwrite_an_intervening_edit_on_the_new_issue() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        state["edit_on_get"] = json!({
+            "issue": "flyingrobots/geordi#111", "read": 1, "set": {"body": "Newer edits"}
+        });
+    }));
+    fs::write(fixture.dir.join("task.md"), CREATE_BODY).expect("draft");
+    let preview = create_task(&fixture, None);
+    let output = preview.stdout();
+    let digest = of(&output, "taskalisk.create")[0]["approval"]
+        .as_str()
+        .expect("digest");
+    let applied = create_task(&fixture, Some(digest));
+    assert_eq!(applied.status(), 2, "{}", applied.explain());
+    let errors = applied.stderr();
+    assert_eq!(errors[0]["code"], "create.incomplete");
+    assert_eq!(errors[0]["detail"]["issue"], "flyingrobots/geordi#111");
+    assert_eq!(
+        parse_state(&fixture)["issues"]["flyingrobots/geordi#111"]["body"],
+        "Newer edits"
+    );
+    let requests = fs::read_to_string(fixture.dir.join("log")).expect("GitHub log");
+    assert!(!requests.contains("PATCH"), "{requests}");
+}
+
+#[test]
+fn different_create_titles_produce_distinct_receipt_invocations() {
+    let fixture = Fixture::new(RICH_STATE);
+    let draft = fixture.dir.join("task.md");
+    fs::write(&draft, CREATE_BODY).expect("draft");
+    let invocation = |title| {
+        let run = fixture.run_in(
+            "title-approval",
+            &[
+                "create",
+                "--repo",
+                "flyingrobots/geordi",
+                "--title",
+                title,
+                "--body-file",
+                draft.to_str().expect("draft path"),
+            ],
+        );
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let receipt = run.receipt();
+        let inv = of(&receipt, "parley.receipt.inputs")[0]["inv"]
+            .as_str()
+            .expect("invocation identity");
+        inv.to_owned()
+    };
+    assert_ne!(
+        invocation("First task title"),
+        invocation("Second task title")
+    );
+}
+
+#[test]
+fn create_human_preview_distinguishes_control_characters_from_literal_escapes() {
+    let fixture = Fixture::new(RICH_STATE);
+    let draft = fixture.dir.join("task.md");
+    let review = |description| {
+        fs::write(&draft, CREATE_BODY.replace("A new task.", description)).expect("draft");
+        let run = fixture.run_in(
+            "human-preview",
+            &[
+                "create",
+                "--repo",
+                "flyingrobots/geordi",
+                "--title",
+                "A new task",
+                "--body-file",
+                draft.to_str().expect("draft path"),
+                "--human",
+            ],
+        );
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        run.text()
+            .lines()
+            .find(|line| line.contains("Review fixture"))
+            .expect("preview body")
+            .to_owned()
+    };
+    assert_ne!(
+        review("Review fixture.\tDone"),
+        review(r"Review fixture.\u0009Done")
+    );
+}
+
+#[test]
+fn create_refuses_a_secret_in_the_canonical_draft_path_before_writing_a_receipt() {
+    let fixture = Fixture::new(RICH_STATE);
+    let secret = "synthetic-gh-secret-only-in-the-symlink-target";
+    let target = fixture.dir.join(secret);
+    let draft = fixture.dir.join("task.md");
+    fs::write(&target, CREATE_BODY).expect("draft");
+    std::os::unix::fs::symlink(&target, &draft).expect("draft symlink");
+    let cwd = fixture.dir.join("secret-path");
+    fs::create_dir(&cwd).expect("workspace");
+    let output = fixture
+        .command(Path::new(env!("CARGO_BIN_EXE_taskalisk")), &cwd)
+        .env("GH_TOKEN", secret)
+        .args([
+            "create",
+            "--repo",
+            "flyingrobots/geordi",
+            "--title",
+            "A new task",
+            "--body-file",
+            draft.to_str().expect("draft path"),
+        ])
+        .output()
+        .expect("taskalisk");
+    let run = Run { output, cwd };
+    assert_eq!(run.status(), 3, "{}", run.explain());
+    assert_eq!(run.stderr()[0]["code"], "startup.secret_in_path");
+    assert_eq!(run.receipts().len(), 0);
+    assert!(!run.explain().contains(secret));
+}
+
+#[test]
+fn create_help_describes_the_actual_result_and_error_schemas() {
+    let fixture = Fixture::new(RICH_STATE);
+    let run = fixture.run_in("creation-help", &["create", "--help"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let output = run.stdout();
+    let help = output
+        .iter()
+        .find(|line| line["event"] == "command")
+        .expect("command help");
+    for (id, version) in [
+        ("taskalisk.create", "1.0.0"),
+        ("parley.error", "2.0.0"),
+        ("parley.startup.failed", "1.0.0"),
+    ] {
+        assert!(
+            help["emits"]
+                .as_array()
+                .expect("emits")
+                .contains(&json!({"id": id, "version": version}))
+        );
+        assert!(output.iter().any(|line| line["event"] == "schema"
+            && line["id"] == id
+            && line["version"] == version));
+    }
+    assert_valid(&output);
+}
+
+#[test]
+fn create_receipts_do_not_retain_draft_text_echoed_by_a_failed_request() {
+    const MARKER: &str = "confidential draft fragment for this test";
+    for (path, expected) in [
+        ("repos/flyingrobots/geordi/issues", "create.unconfirmed"),
+        ("repos/flyingrobots/geordi/issues/111", "create.incomplete"),
+    ] {
+        let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+            state["fail_paths"] =
+                json!({(path): format!("gh: rejected the draft containing {MARKER}")});
+        }));
+        let body = CREATE_BODY.replace("A new task.", MARKER);
+        fs::write(fixture.dir.join("task.md"), body).expect("draft");
+        let preview = create_task(&fixture, None);
+        let output = preview.stdout();
+        let digest = of(&output, "taskalisk.create")[0]["approval"]
+            .as_str()
+            .expect("digest");
+        let applied = create_task(&fixture, Some(digest));
+        assert_eq!(applied.status(), 2, "{}", applied.explain());
+        assert_eq!(applied.stderr()[0]["code"], expected);
+        assert!(!applied.explain().contains(MARKER));
+        assert!(
+            !applied
+                .receipt()
+                .iter()
+                .any(|line| line.to_string().contains(MARKER))
+        );
+    }
 }

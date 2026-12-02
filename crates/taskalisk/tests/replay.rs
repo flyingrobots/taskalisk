@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use issue_dag_bundle::{Evaluator, evaluate, load};
+use issue_dag_bundle::{Evaluator, evaluate, load_for_ranking};
 use serde_json::{Value, json};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -275,7 +275,7 @@ fn decided(lines: &[Value]) -> Vec<Value> {
     }
     lines
         .iter()
-        .filter(|l| schema(l).starts_with("taskalisk."))
+        .filter(|l| schema(l).starts_with("taskalisk.") && schema(l) != "taskalisk.rendering")
         .map(|l| {
             let mut l = l.clone();
             let object = l.as_object_mut().expect("an object");
@@ -353,7 +353,7 @@ fn a_capture_writes_the_bundle_the_plan_was_made_from() {
     );
     // The bundle loader reads it, and it holds every slot the run reads
     // (OB14): an offline plan from it is not missing anything.
-    let bundle = load(&text).expect("a bundle");
+    let (bundle, _) = load_for_ranking(&text).expect("a bundle");
     assert_eq!(bundle.parameters.home.to_string(), "flyingrobots/geordi");
     let record = evaluate(&text, &evaluator()).expect("every slot the run reads");
     assert_eq!(record.result()["outcome"], "planned");
@@ -378,6 +378,235 @@ fn a_capture_writes_the_bundle_the_plan_was_made_from() {
     let stranger = &value["observations"]["issues"]["flyingrobots/geordi#77"]["value"];
     assert_eq!(stranger["author_association"], "NONE", "{stranger}");
     assert!(stranger.get("body").is_none(), "{stranger}");
+}
+
+#[test]
+fn version_three_live_plan_replays_a_held_task_in_a_mixed_graph() {
+    let profile = "issue-dag-planning/3";
+    let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
+    state["issues"]["flyingrobots/echo#5"]["state"] = json!("closed");
+    let body = &mut state["issues"]["flyingrobots/geordi#1"]["body"];
+    *body = json!(body.as_str().expect("task body").replace(
+        ".dag: issue-dag/2",
+        ".dag: issue-dag/3\n.deferred: waiting for an operator",
+    ));
+    let fixture = Fixture::new(&state.to_string());
+    let live = fixture.live(
+        "v3-live",
+        &["--capture-bundle", "--profile", profile, "--emit-roadmap"],
+    );
+    assert_eq!(live.status(), 0, "{}", live.explain());
+    let lines = live.stdout();
+    let plan = lines
+        .iter()
+        .find(|row| schema(row) == "taskalisk.plan")
+        .expect("plan");
+    assert_eq!(plan["ok"], true);
+    assert_eq!(plan["_schema"]["version"], "1.2.0");
+    assert_eq!(plan["planning_profile"], profile);
+    assert_eq!(plan["source"]["schema"], "issue-dag/3");
+    assert_eq!(
+        plan["source"]["formats"],
+        json!(["issue-dag/2", "issue-dag/3"])
+    );
+    assert!(
+        plan["frontier"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("flyingrobots/geordi#1"))
+    );
+    assert!(
+        !plan["batch"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("flyingrobots/geordi#1"))
+    );
+    validate(&lines);
+
+    let assert_roadmap = |output: &[Value]| {
+        let roadmap = output
+            .iter()
+            .find(|row| row["format"] == "roadmap")
+            .expect("roadmap rendering")["text"]
+            .as_str()
+            .expect("roadmap text");
+        assert!(roadmap.contains(&format!("Planning profile `{profile}`")));
+        assert!(roadmap.contains(&format!(
+            "`taskalisk plan [--root <ref>] --profile {profile} --emit-roadmap`"
+        )));
+        assert!(!roadmap.contains("Estimated critical path"));
+    };
+    assert_roadmap(&lines);
+
+    let record: Value = serde_json::from_str(
+        &fs::read_to_string(live.captured("evaluation")).expect("saved evaluation"),
+    )
+    .expect("record JSON");
+    assert_eq!(record["profile"], profile);
+    assert_eq!(record["formats"], json!(["issue-dag/2", "issue-dag/3"]));
+    assert_eq!(
+        record["observations"]["value"]["bundle"],
+        "taskalisk-mixed-format-observations/1"
+    );
+    for (name, flag) in [("bundle", "--from-bundle"), ("evaluation", "--from-record")] {
+        let path = live.captured(name);
+        let offline = fixture.replay(
+            name,
+            &[flag, path.to_str().expect("input path"), "--emit-roadmap"],
+        );
+        assert_eq!(offline.status(), 0, "{}", offline.explain());
+        assert_eq!(fixture.reads(), "", "replay called gh or git");
+        let offline = offline.stdout();
+        assert_same_plan(&offline, &lines);
+        assert_roadmap(&offline);
+        validate(&offline);
+    }
+}
+
+#[test]
+fn the_legacy_profile_reports_how_to_plan_a_version_three_issue() {
+    let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
+    let body = &mut state["issues"]["flyingrobots/geordi#1"]["body"];
+    *body = json!(body.as_str().expect("task body").replace(
+        ".dag: issue-dag/2",
+        ".dag: issue-dag/3\n.deferred: waiting for an operator",
+    ));
+    let fixture = Fixture::new(&state.to_string());
+    let legacy = fixture.live("legacy-plan", &[]);
+    assert_eq!(legacy.status(), 2, "{}", legacy.explain());
+    let lines = legacy.stdout();
+    let finding = lines
+        .iter()
+        .find(|row| {
+            row["code"] == "frontmatter.violation" && row["subject"] == "flyingrobots/geordi#1"
+        })
+        .expect("version finding");
+    assert_eq!(
+        finding["message"],
+        "the selected profile does not admit issue-dag/3. Use issue-dag-planning/3 to plan this document"
+    );
+}
+
+#[test]
+fn doctor_describes_a_version_three_format_error_from_a_bundle() {
+    let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
+    let body = &mut state["issues"]["flyingrobots/geordi#1"]["body"];
+    *body = json!(body.as_str().expect("task body").replace(
+        ".dag: issue-dag/2",
+        ".dag: issue-dag/3\n.deferred: []\n.invalid: true",
+    ));
+    let fixture = Fixture::new(&state.to_string());
+    let live = fixture.live(
+        "format-error",
+        &["--capture-bundle", "--profile", "issue-dag-planning/3"],
+    );
+    let bundle = live.captured("bundle");
+    let doctor = fixture.run(
+        "noread",
+        "doctor-v3",
+        &["doctor", "--bundle", bundle.to_str().expect("bundle path")],
+        &[],
+    );
+    assert_eq!(doctor.status(), 1, "{}", doctor.explain());
+    let lines = doctor.stdout();
+    let subject = lines
+        .iter()
+        .find(|row| {
+            row["subject"] == "flyingrobots/geordi#1" && schema(row) == "taskalisk.doctor.issue"
+        })
+        .expect("format error by issue");
+    assert_eq!(subject["_schema"]["version"], "1.2.0");
+    assert!(
+        subject["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|finding| finding["code"] == "format.V13")
+    );
+    let unknown_key = subject["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|finding| finding["code"] == "format.V2")
+        .expect("unknown format key");
+    assert_eq!(
+        unknown_key["message"],
+        "a key is not defined by the declared frontmatter format"
+    );
+    validate(&lines);
+}
+
+#[test]
+fn explanation_uses_the_version_three_batch_order() {
+    let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
+    for (number, status) in [(1, ""), (2, ".status: active\n")] {
+        let issue = format!("flyingrobots/geordi#{number}");
+        state["issues"][issue.as_str()]["body"] = json!(format!(
+            "```yaml\n.dag: issue-dag/2\n.id: {issue}\n.kind: task\n.type: task\n.blocked_by: []\n.holds: [shared]\n{status}```\n"
+        ));
+    }
+    let fixture = Fixture::new(&state.to_string());
+    let flags = [
+        "--profile",
+        "issue-dag-planning/3",
+        "--root",
+        "flyingrobots/geordi#1",
+        "--root",
+        "flyingrobots/geordi#2",
+    ];
+    let live = fixture.live("v3-order", &flags);
+    assert_eq!(live.status(), 0, "{}", live.explain());
+    let lines = live.stdout();
+    let plan = lines
+        .iter()
+        .find(|row| schema(row) == "taskalisk.plan")
+        .expect("plan");
+    assert_eq!(plan["batch"], json!(["flyingrobots/geordi#1"]));
+
+    let explanation = fixture.live(
+        "v3-explain",
+        &[&flags[..], &["--explain", "flyingrobots/geordi#1"]].concat(),
+    );
+    assert_eq!(explanation.status(), 0, "{}", explanation.explain());
+    let lines = explanation.stdout();
+    let subject = lines
+        .iter()
+        .find(|row| schema(row) == "taskalisk.explanation")
+        .expect("explanation");
+    assert_eq!(subject["in_batch"], true);
+}
+
+#[test]
+fn explanation_does_not_attribute_a_deferral_to_an_absent_status() {
+    let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
+    state["issues"]["flyingrobots/echo#5"]["state"] = json!("closed");
+    let body = &mut state["issues"]["flyingrobots/geordi#1"]["body"];
+    *body = json!(
+        body.as_str()
+            .expect("task body")
+            .replace(".dag: issue-dag/2", ".dag: issue-dag/3\n.deferred: Waiting",)
+    );
+    let fixture = Fixture::new(&state.to_string());
+    let run = fixture.live(
+        "v3-deferred-explanation",
+        &[
+            "--profile",
+            "issue-dag-planning/3",
+            "--explain",
+            "flyingrobots/geordi#1",
+        ],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let subject = lines
+        .iter()
+        .find(|row| schema(row) == "taskalisk.explanation")
+        .expect("explanation");
+    assert_eq!(subject["status"], "not_dispatchable");
+    assert_eq!(subject["on_frontier"], true);
+    assert_eq!(subject["in_batch"], false);
+    assert!(subject.get("dispatch_hold").is_none(), "{subject}");
+    validate(&lines);
 }
 
 #[test]
@@ -522,7 +751,7 @@ fn weighted_roadmap_records_profile_depth_units_and_regeneration() {
 }
 
 #[test]
-fn replay_discovery_names_both_possible_plan_schema_versions() {
+fn replay_discovery_names_each_supported_plan_schema_version() {
     let fixture = Fixture::new(PLAN_STATE);
     let help = fixture.replay("replay-help", &["--from-bundle", "unused.json", "--help"]);
     assert_eq!(help.status(), 0, "{}", help.explain());
@@ -532,7 +761,7 @@ fn replay_discovery_names_both_possible_plan_schema_versions() {
         .filter(|line| schema(line) == "parley.schema" && line["id"] == "taskalisk.plan")
         .map(|line| line["version"].as_str().expect("schema version"))
         .collect();
-    assert_eq!(versions, ["1.0.0", "1.1.0"]);
+    assert_eq!(versions, ["1.0.0", "1.1.0", "1.2.0"]);
     assert_eq!(fixture.reads(), "");
     validate(&lines);
 }
@@ -657,6 +886,129 @@ fn a_replay_with_reads_disabled_gives_the_captured_plan_after_live_state_changed
     let plan = &replay.stdout()[1];
     assert_eq!(schema(plan), "taskalisk.plan");
     assert_eq!(plan["frontier"], captured.stdout()[1]["frontier"]);
+}
+
+fn remote_review_fixture() -> Fixture {
+    let fixture = Fixture::new(PLAN_STATE);
+    fixture.change(|state| {
+        state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+        state["collaborators"]["flyingrobots/geordi"] = json!({"reviewer": "write"});
+        state["prs"] = json!([{
+            "number": 8,
+            "isDraft": true,
+            "author": {"login": "reviewer"},
+            "isCrossRepository": false,
+            "closingIssuesReferences": [{
+                "number": 1,
+                "repository": {"name": "geordi", "owner": {"login": "flyingrobots"}},
+            }],
+        }]);
+        state["prs_by_repo"]["flyingrobots/echo"] = json!([{
+            "number": 8,
+            "isDraft": false,
+            "author": {"login": "reviewer"},
+            "isCrossRepository": false,
+            "closingIssuesReferences": [{
+                "number": 5,
+                "repository": {"name": "echo", "owner": {"login": "flyingrobots"}},
+            }, {
+                "number": 1,
+                "repository": {"name": "geordi", "owner": {"login": "flyingrobots"}},
+            }],
+        }]);
+    });
+    fixture
+}
+
+#[test]
+fn recorded_remote_pr_inventory_replays_and_missing_inventory_fails_closed() {
+    let fixture = remote_review_fixture();
+    let captured = fixture.live("cross-repo", &["--capture-bundle"]);
+    assert_eq!(captured.status(), 0, "{}", captured.explain());
+    let bundle = captured.captured("bundle");
+    let record = captured.captured("evaluation");
+    let mut obs: Value = serde_json::from_slice(&fs::read(&bundle).expect("bundle")).expect("JSON");
+    assert_eq!(obs["bundle"], "taskalisk-repository-pulls-observations/1");
+    assert_eq!(obs["profile"], "taskalisk/cross-repository-pull-requests/1");
+    assert_eq!(
+        obs["observations"]["repository_open_pull_requests"]["flyingrobots/echo"]["value"][0]["repository"],
+        "flyingrobots/echo",
+    );
+    for (i, flag, path) in [(0, "--from-bundle", &bundle), (1, "--from-record", &record)] {
+        let replay = fixture.replay(
+            &format!("remote-replay-{i}"),
+            &[flag, path.to_str().expect("UTF-8")],
+        );
+        assert_eq!(replay.status(), 0, "{}", replay.explain());
+        assert_eq!(fixture.reads(), "");
+        let lines = replay.stdout();
+        assert_same_plan(&lines, &captured.stdout());
+        let home = lines
+            .iter()
+            .find(|line| line["event"] == "node" && line["id"] == "flyingrobots/geordi#1")
+            .expect("home task");
+        assert_eq!(home["_schema"]["version"], "1.1.0");
+        assert_eq!(
+            home["linked_open_prs"],
+            json!([
+                {"number": 8, "isDraft": true},
+                {"number": 8, "isDraft": false, "repository": "flyingrobots/echo"},
+            ])
+        );
+    }
+    obs["observations"]["repository_open_pull_requests"]
+        .as_object_mut()
+        .expect("inventories")
+        .remove("flyingrobots/echo");
+    let missing = fixture.dir.join("missing-remote.json");
+    fs::write(&missing, obs.to_string()).expect("tampered bundle");
+    let replay = fixture.replay(
+        "missing-remote",
+        &["--from-bundle", missing.to_str().expect("UTF-8")],
+    );
+    assert_eq!(replay.status(), 2, "{}", replay.explain());
+    assert_eq!(fixture.reads(), "");
+    assert!(
+        replay.errors().iter().any(|line| {
+            line["code"] == "bundle.incomplete"
+                && line["detail"]["missing"]
+                    == json!(["repository_open_pull_requests", "flyingrobots/echo"])
+        }),
+        "{}",
+        replay.explain()
+    );
+}
+
+#[test]
+fn a_recorded_remote_pr_inventory_rejects_duplicate_identities() {
+    let fixture = remote_review_fixture();
+    let mut duplicate = captured_bundle(&fixture);
+    let pulls =
+        duplicate["observations"]["repository_open_pull_requests"]["flyingrobots/echo"]["value"]
+            .as_array_mut()
+            .expect("the remote inventory");
+    let mut conflicting = pulls[0].clone();
+    conflicting["draft"] = json!(true);
+    pulls.push(conflicting);
+    let duplicate_path = fixture.dir.join("duplicate-remote.json");
+    fs::write(&duplicate_path, duplicate.to_string()).expect("tampered bundle");
+    let replay = fixture.replay(
+        "duplicate-remote",
+        &["--from-bundle", duplicate_path.to_str().expect("UTF-8")],
+    );
+    assert_eq!(
+        replay.status(),
+        2,
+        "accepted duplicate PR identities: {}",
+        replay.explain()
+    );
+    assert!(
+        replay
+            .errors()
+            .iter()
+            .any(|line| line["code"] == "bundle.invalid")
+    );
+    assert_eq!(fixture.reads(), "");
 }
 
 #[test]
@@ -943,7 +1295,7 @@ fn a_planted_token_never_reaches_a_bundle() {
     );
     // The redacted bundle is still a bundle.
     let text = fs::read_to_string(run.captured("bundle")).expect("the bundle");
-    load(&text).expect("a bundle");
+    load_for_ranking(&text).expect("a bundle");
 }
 
 /// The `taskalisk.rendering` lines of a run.
@@ -1392,4 +1744,180 @@ fn compare_with_receipt_pruning(input: InputPath) {
         !receipts.join("ZZ00.jsonl").exists(),
         "retention still prunes an older receipt"
     );
+}
+
+#[test]
+fn completed_prerequisite_preview_blocks_every_other_close_reason() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let original = root()
+        .join("tests/fixtures/issue-dag/corpus/cases/graph/g2-not-planned-satisfies/bundle.json");
+    let original: Value =
+        serde_json::from_slice(&fs::read(original).expect("fixture bundle")).expect("JSON bundle");
+    for (case, reason) in [
+        ("completed", Some("completed")),
+        ("not-planned", Some("not_planned")),
+        ("duplicate", Some("duplicate")),
+        ("unknown", None),
+    ] {
+        let mut bundle = original.clone();
+        bundle["observations"]["issues"]["o/r#2"]["value"]["state_reason"] = json!(reason);
+        let path = fixture.dir.join(format!("{case}.json"));
+        fs::write(&path, bundle.to_string()).expect("comparison bundle");
+        let run = fixture.run(
+            "noread",
+            case,
+            &[
+                "compare-plans",
+                "--from-bundle",
+                path.to_str().expect("bundle path"),
+                "--before",
+                "issue-dag-planning/2",
+                "--after",
+                "taskalisk/completed-prerequisites-preview/1",
+            ],
+            &[],
+        );
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let lines = run.stdout();
+        let report = lines
+            .iter()
+            .find(|line| schema(line) == "taskalisk.plan_comparison")
+            .expect("comparison report");
+        assert_eq!(report["_schema"]["version"], "1.1.0");
+        assert_eq!(report["newly_ready"], json!([]));
+        let changes = &report["closed_prerequisite_changes"];
+        assert_eq!(changes["newly_satisfied"], json!([]));
+        if case == "completed" {
+            assert_eq!(report["newly_blocked"], json!([]));
+            assert_eq!(changes["newly_unsatisfied"], json!([]));
+        } else {
+            assert_eq!(
+                report["newly_blocked"],
+                json!(["o/r#1"]),
+                "{case}: {report}"
+            );
+            assert_eq!(
+                changes["newly_unsatisfied"],
+                json!([{"blocker": "o/r#2", "task": "o/r#1"}])
+            );
+        }
+        validate(&lines);
+    }
+}
+
+#[test]
+fn repository_holds_preview_removes_local_conflicts_but_keeps_host_conflicts() {
+    let fixture = Fixture::new(RICH_STATE);
+    for (case, host) in [("ordinary", false), ("host", true)] {
+        if host {
+            fixture.change(|state| {
+                for issue in ["flyingrobots/echo#5", "flyingrobots/geordi#3"] {
+                    let body = &mut state["issues"][issue]["body"];
+                    *body = json!(
+                        body.as_str()
+                            .expect("body")
+                            .replace(".holds: [", ".holds: [host/")
+                    );
+                }
+            });
+        }
+        let captured = fixture.live(case, &["--sem-capacity", "gpu=2", "--capture-bundle"]);
+        assert_eq!(captured.status(), 0, "{}", captured.explain());
+        let bundle = captured.captured("bundle");
+        let run = fixture.run(
+            "noread",
+            &format!("compare-{case}"),
+            &[
+                "compare-plans",
+                "--from-bundle",
+                bundle.to_str().expect("bundle"),
+                "--before",
+                "issue-dag-planning/2",
+                "--after",
+                "taskalisk/repository-holds-preview/1",
+            ],
+            &[],
+        );
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let lines = run.stdout();
+        let comparison = lines
+            .iter()
+            .find(|line| schema(line) == "taskalisk.plan_comparison")
+            .expect("comparison");
+        assert_eq!(comparison["newly_ready"], json!([]));
+        assert_eq!(comparison["newly_blocked"], json!([]));
+        let changes = &comparison["hold_conflict_changes"];
+        assert_eq!(changes["added"], json!([]));
+        if host {
+            assert_eq!(changes["removed"], json!([]));
+            assert_eq!(comparison["resource_conflict_changes"], json!([]));
+        } else {
+            assert_eq!(
+                changes["removed"],
+                json!([{
+                    "first": "flyingrobots/echo#5",
+                    "first_key": "docs/",
+                    "second": "flyingrobots/geordi#3",
+                    "second_key": "docs/plans/"
+                }])
+            );
+            assert_eq!(
+                comparison["resource_conflict_changes"],
+                json!([{
+                    "issue": "flyingrobots/echo#5",
+                    "before": {"reason": "holds conflict", "semaphores": null},
+                    "after": null
+                }])
+            );
+        }
+        validate(&lines);
+    }
+}
+
+#[test]
+fn compare_plans_reports_both_preview_deltas_in_a_single_result() {
+    let fixture = Fixture::new(RICH_STATE);
+    let live = fixture.live("capture-both", &["--capture-bundle"]);
+    assert_eq!(live.status(), 0, "{}", live.explain());
+    let path = live.captured("bundle");
+    let args = [
+        "compare-plans",
+        "--from-bundle",
+        path.to_str().expect("UTF-8"),
+        "--before",
+        "taskalisk/repository-holds-preview/1",
+        "--after",
+        "taskalisk/completed-prerequisites-preview/1",
+    ];
+    fs::write(fixture.dir.join("log"), "").expect("the gh log");
+    fs::write(fixture.dir.join("git.log"), "").expect("the git log");
+    let machine = fixture.run("noread", "both-previews", &args, &[]);
+    assert_eq!(machine.status(), 0, "{}", machine.explain());
+    assert_eq!(fixture.reads(), "");
+    let lines = machine.stdout();
+    let report = lines
+        .iter()
+        .find(|line| schema(line) == "taskalisk.plan_comparison")
+        .expect("comparison");
+    assert_eq!(report["_schema"]["version"], "1.2.0");
+    assert_eq!(
+        report["closed_prerequisite_changes"]["newly_unsatisfied"],
+        json!([{"blocker": "flyingrobots/echo#99", "task": "flyingrobots/geordi#1"}]),
+    );
+    assert_eq!(
+        report["hold_conflict_changes"]["added"],
+        json!([{
+            "first": "flyingrobots/echo#5", "first_key": "docs/",
+            "second": "flyingrobots/geordi#3", "second_key": "docs/plans/"
+        }]),
+    );
+    validate(&lines);
+
+    let mut args = args.to_vec();
+    args.push("--human");
+    let prose = fixture.run("noread", "both-human", &args, &[]);
+    assert_eq!(prose.status(), 0, "{}", prose.explain());
+    let stdout = String::from_utf8_lossy(&prose.output.stdout);
+    assert!(stdout.contains("Closed prerequisite changes:"), "{stdout}");
+    assert!(stdout.contains("Hold conflict changes:"), "{stdout}");
 }
