@@ -1,0 +1,10 @@
+{
+  "cites": [
+    "V13"
+  ],
+  "id": "document/v13-blank-reason",
+  "kind": "normative",
+  "level": "document",
+  "source": "constructed from the rule text",
+  "title": "A whitespace-only deferral is invalid"
+}

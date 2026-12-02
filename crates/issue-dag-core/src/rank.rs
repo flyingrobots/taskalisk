@@ -164,13 +164,14 @@ pub fn rank_with_profile(graph: &Graph, profile: PlanningProfile) -> Option<Rank
         }
     }
 
-    // K3 to K5.
+    // K3 to K5, with the version-three K9 ranking inputs.
+    let declared_bonuses = profile != PlanningProfile::V3;
     let terms: Vec<Terms> = (0..n)
         .map(|u| {
             let status = graph.nodes.get(&ids[u]).and_then(|node| node.status);
             Terms {
-                in_flight: u64::from(in_flight(status)),
-                parked: u64::from(status == Some(NodeStatus::Parked)),
+                in_flight: u64::from(in_flight(status, declared_bonuses)),
+                parked: u64::from(declared_bonuses && status == Some(NodeStatus::Parked)),
                 descendants: below[u].iter().map(|w| u64::from(w.count_ones())).sum(),
                 critical_path_depth: depth[u],
                 out_degree: children[u].len() as u64,
@@ -278,11 +279,9 @@ fn trace_path<K: Ord>(
 }
 
 /// K4: whether a status is in flight.
-const fn in_flight(status: Option<NodeStatus>) -> bool {
-    matches!(
-        status,
-        Some(NodeStatus::InProgress | NodeStatus::Wip | NodeStatus::InReview)
-    )
+const fn in_flight(status: Option<NodeStatus>, declared_bonuses: bool) -> bool {
+    matches!(status, Some(NodeStatus::Wip | NodeStatus::InReview))
+        || (declared_bonuses && matches!(status, Some(NodeStatus::InProgress)))
 }
 
 #[cfg(test)]

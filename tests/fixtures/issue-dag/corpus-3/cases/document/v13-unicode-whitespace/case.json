@@ -1,0 +1,10 @@
+{
+  "cites": [
+    "V13"
+  ],
+  "id": "document/v13-unicode-whitespace",
+  "kind": "normative",
+  "level": "document",
+  "source": "constructed from the rule text",
+  "title": "A deferral containing only a non-breaking space is invalid"
+}
