@@ -1,0 +1,11 @@
+{
+  "schema": "taskalisk-budget-catalog/1",
+  "budgets": {
+    "package-bytes": {
+      "capacity": 100,
+      "used": 95,
+      "basis": "Unpacked package bytes at the release baseline",
+      "measured_at": "2026-12-02"
+    }
+  }
+}

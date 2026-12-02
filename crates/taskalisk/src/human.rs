@@ -38,6 +38,7 @@ pub fn render(line: &Value) -> Option<String> {
     match line["event"].as_str()? {
         "plan" => Some(plan(line)),
         "plan_comparison" => Some(comparison(line)),
+        "budget_plan" => Some(budget_plan(line)),
         "frontier_node" => Some(format!(
             "{:>4} {:>6}  {:<32} {:<12} {}",
             line["rank"].to_string(),
@@ -129,6 +130,83 @@ pub fn render(line: &Value) -> Option<String> {
         )),
         _ => None,
     }
+}
+
+fn budget_plan(line: &Value) -> String {
+    let order: Vec<_> = line["recommended"]["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|step| hs(&step["issue"]))
+        .collect();
+    let mut lines = vec![format!(
+        "Recommended merge order: {}",
+        if order.is_empty() {
+            "(empty)".to_owned()
+        } else {
+            order.join(" → ")
+        },
+    )];
+    for step in line["recommended"]["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        lines.push(format!(
+            "  {} headroom {}",
+            hs(&step["issue"]),
+            hs(&step["headroom"])
+        ));
+    }
+    if line["recommended"]["complete"] == false {
+        lines.push("Recommendation is a feasible prefix. Some tasks remain.".to_owned());
+    }
+    for (key, limit) in line["catalog"].as_object().into_iter().flatten() {
+        lines.push(format!(
+            "Budget {key} starts at {} of {}, measured {} from {}",
+            hs(&limit["used"]),
+            hs(&limit["capacity"]),
+            hs(&limit["measured_at"]),
+            hs(&limit["basis"]),
+        ));
+    }
+    let batch = &line["batch"];
+    let members = texts(&batch["members"]);
+    if members.is_empty() {
+        lines.push("Proposed dispatch batch: (empty)".to_owned());
+    } else {
+        lines.push(format!("Proposed dispatch batch: {}", members.join(", ")));
+    }
+    if batch["fits"] == false {
+        lines.push(format!(
+            "Batch can exceed budget bounds: {}",
+            hs(&batch["violations"])
+        ));
+    } else {
+        lines.push("Every order of the proposed batch fits the budget.".to_owned());
+    }
+    let excluded = texts(&line["ignored_untrusted"]);
+    if !excluded.is_empty() {
+        lines.push(format!(
+            "Excluded untrusted issues: {}",
+            excluded.join(", ")
+        ));
+    }
+    let requested = &line["requested_order"];
+    if requested["fits"] == true {
+        lines.push("Requested order fits.".to_owned());
+    } else if requested["fits"] == false {
+        let failure = &requested["first_failure"];
+        let budget = failure["budget"]
+            .as_str()
+            .map_or_else(String::new, |key| format!(" in {key}"));
+        lines.push(format!(
+            "Requested order first fails at {}: {}{budget}",
+            hs(&failure["issue"]),
+            hs(&failure["reason"]),
+        ));
+    }
+    lines.join("\n")
 }
 
 fn comparison(line: &Value) -> String {

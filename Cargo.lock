@@ -212,6 +212,7 @@ dependencies = [
  "issue-dag-core",
  "issue-dag-gh",
  "issue-dag-git",
+ "pulldown-cmark",
  "serde_json",
  "sha2",
 ]

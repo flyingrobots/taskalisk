@@ -16,6 +16,7 @@ tests are indexed in the [test plan](test-plan.md).
 | `doctor` | GitHub observations for the home repository or `--repo OWNER/NAME` | nothing |
 | `doctor --bundle FILE` | a saved observation bundle | nothing |
 | `compare-plans --from-bundle FILE --before PROFILE --after PROFILE` | one saved observation bundle | nothing |
+| `budget-plan --from-bundle FILE --catalog FILE [--order ISSUE,ISSUE]` | one saved observation bundle and one budget catalog | nothing |
 
 Name the command before its flags. The legacy `--from-github`, `--add-edge`
 and `--remove-edge` forms still select a command. Use a command's `--help`
@@ -63,6 +64,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
 | `taskalisk.doctor.issue` | 1.0.0 | `doctor.issue` | Rust `doctor` subject, with its findings |
 | `taskalisk.plan_comparison` | 1.0.0 | `plan_comparison` | comparison of two profiles on one bundle |
+| `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 
 Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning` lines on stderr;
 discovery is `parley.command` and `parley.schema`; a usage error is `parley.startup.failed`.
@@ -86,6 +88,36 @@ Use `taskalisk compare-plans --from-bundle FILE --before issue-dag-planning/2 --
 The preview gives `.status: blocked` precedence over linked PR status. The hold preview is available through `compare-plans`. The published profile remains the default for a new plan.
 
 `newly_ready` and `newly_blocked` show changes in eligibility for dispatch. A task with all its prerequisites complete can still be held from dispatch. `rank_changes` shows positions and scores before and after. `resource_conflict_changes` compares skips caused by holds or full semaphores. These four fields are null if either plan is invalid. `finding_consequence_changes` compares which findings cause rejection or remain advisory. A successful comparison is finite evidence about the supplied bundle. A comparison of two evaluable outcomes exits 0, including outcomes with invalid graphs. An unreadable bundle or a required missing observation reports a Parley error and exits 2.
+
+### Cumulative merge budgets
+
+Capture an observation bundle with `taskalisk plan --capture-bundle`.
+Run the offline budget evaluator with a catalog containing capacity,
+current usage, measurement basis, and a date for every budget.
+
+```bash
+taskalisk budget-plan --from-bundle bundle.json --catalog budget-catalog.json \
+  --order 'owner/repo#1,owner/repo#2'
+```
+
+Place a single top-level `taskalisk-budget` fenced JSON block after the
+issue-dag block of an issue. Each integer is an estimated change in usage.
+Use `0` for zero and JSON integer tokens for other estimates, usage, and
+capacity. Taskalisk rejects fraction and exponent syntax even when a JSON
+Schema validator accepts the numeric value. If a budget name or an estimate key contains a declared
+secret, the command refuses the report with `budget.secret_in_key`.
+
+```taskalisk-budget
+{"schema":"taskalisk-budget/1","deltas":{"package-bytes":-1024}}
+```
+
+The result lists the admitted estimates, reports headroom after each
+recommended merge, and identifies unscheduled tasks and advisory edges. The optional order can
+describe a prefix and reports its first failure. `batch.fits` means no
+prefix in any order of the existing dispatch batch can leave the valid
+usage range. The result includes bounds and budget names when a batch is
+unsafe. A flagged order or batch is a successful analysis. Invalid
+inputs or a failed plan exit 2. [Budget catalog](taskalisk-budget-catalog.schema.json) · [Design](../../rfc/0005-cumulative-merge-budgets.md)
 
 ### The plan line
 
