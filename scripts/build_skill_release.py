@@ -62,8 +62,9 @@ def passes_through_link(resolved, entries):
 def payload(entries, root, ref, name):
     """Map each of one skill's files, relative to its folder, to (bytes, executable)."""
     source = f"skills/{name}/"
-    if source + "SKILL.md" not in entries:
-        raise ValueError(f"{source}SKILL.md is not tracked at {ref}")
+    for required in ("SKILL.md", "LICENSE", "NOTICE"):
+        if source + required not in entries:
+            raise ValueError(f"{source}{required} is not tracked at {ref}")
     files = {}
     for path in sorted(p for p in entries if p.startswith(source)):
         relative = path[len(source):]

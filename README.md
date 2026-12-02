@@ -47,22 +47,26 @@ and `taskalisk-execute/`. Each folder includes its own `LICENSE`, `NOTICE`
 and per-file `SHA256SUMS`. For Rust releases, build and install the binary
 from the same source revision as the ZIP so `taskalisk` is on PATH.
 
+Run the checks in an empty staging directory:
+
 ```sh
-gh release download "$version" --repo flyingrobots/taskalisk --pattern "taskalisk-${version}.zip" --pattern SHA256SUMS
-shasum -a 256 -c SHA256SUMS
-unzip "taskalisk-${version}.zip" -d ~/.agents/skills
-(cd ~/.agents/skills/taskalisk && shasum -a 256 -c SHA256SUMS)
-(cd ~/.agents/skills/taskalisk-execute && shasum -a 256 -c SHA256SUMS)
+(
+  set -eu
+  gh release download "$version" --repo flyingrobots/taskalisk --pattern "taskalisk-${version}.zip" --pattern SHA256SUMS
+  shasum -a 256 -c SHA256SUMS
+  unzip "taskalisk-${version}.zip" -d verified-skills
+  (cd verified-skills/taskalisk && shasum -a 256 -c SHA256SUMS)
+  (cd verified-skills/taskalisk-execute && shasum -a 256 -c SHA256SUMS)
+)
 ```
 
-Use your agent host's skills folder in place of `~/.agents/skills`. Move the
-existing `taskalisk/` and `taskalisk-execute/` folders aside before installing
-a newer release. Published ZIPs through v2.1.2 contain only `taskalisk/`.
-For those archives, verify only that folder.
+After the checks pass, move the verified folders into your agent host's
+skills directory. Move any existing copies aside first. With agent-hub,
+pass each verified skill directory separately to `sync-agents --skill`.
+For an existing canonical copy, save local edits and use `--force-skill`.
 
-With agent-hub, extract the ZIP into a staging directory and pass each
-skill directory to `sync-agents --skill` separately. Use `--force-skill`
-to replace an existing canonical copy after saving any local edits.
+Published ZIPs through v2.1.2 contain only `taskalisk/`. For those ZIPs,
+verify and install that folder.
 
 ## Build a release
 
@@ -72,15 +76,18 @@ From the source checkout, build a local archive for verification:
 python3 scripts/build_skill_release.py --version 0.0.0-local --out .runs/release-local
 ```
 
-For a published release, pass its version without the leading `v` and
-use `--ref` to select its source commit or tag.
+For a new published release, pass its version without the leading `v` and
+use `--ref` to select its source commit or tag. To reproduce an existing
+release, use the builder from that release's tag.
 
 The builder packages the files tracked under `skills/taskalisk/` and
 `skills/taskalisk-execute/` at the committed revision `--ref` (default
-`HEAD`), read from Git rather than the working folder. A revision that lacks
-either skill's `SKILL.md` is refused, which includes the tag v1.0.0: rebuild
-that release with the builder at that tag. Untracked, ignored and uncommitted files never enter a
-release, and a checkout without symlink support builds the same archive.
+`HEAD`). Each skill must have a tracked `SKILL.md`, `LICENSE`, and `NOTICE`.
+The builder refuses revisions that lack any of these files, including
+published tags through v2.1.2. Untracked, ignored and uncommitted files
+never enter a release. A checkout without symlink support produces the
+same archive.
+
 Each link in a skill's folder is replaced by the tracked file it names, such
 as a document in `docs/`. A link that leaves the repository, names an
 untracked file or names another link is refused. An existing output
