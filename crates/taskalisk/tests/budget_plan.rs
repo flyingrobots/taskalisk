@@ -367,3 +367,32 @@ fn declared_secrets_cannot_be_written_as_report_object_keys() {
         }
     }
 }
+
+#[test]
+fn a_selected_path_with_a_declared_secret_is_refused_before_receipt_creation() {
+    let inputs = Inputs::new(BUNDLE);
+    let secret = "fixture-path-secret";
+    let catalog = "catalog-fixture-path-secret.json";
+    fs::rename(inputs.0.join("catalog.json"), inputs.0.join(catalog)).expect("fixture alias");
+    let out = Command::new(env!("CARGO_BIN_EXE_taskalisk"))
+        .args([
+            "budget-plan",
+            "--from-bundle",
+            "bundle.json",
+            "--catalog",
+            catalog,
+        ])
+        .current_dir(&inputs.0)
+        .env("PATH", inputs.0.join("no-tools"))
+        .env("GH_TOKEN", secret)
+        .output()
+        .expect("budget command");
+    assert_eq!(out.status.code(), Some(3));
+    assert_eq!(
+        event(&out.stderr, "startup.failed")["code"],
+        "startup.secret_in_path"
+    );
+    assert!(!String::from_utf8_lossy(&out.stderr).contains(secret));
+    assert_eq!(out.stdout, Vec::<u8>::new());
+    assert!(!inputs.0.join(".parley/receipts").exists());
+}

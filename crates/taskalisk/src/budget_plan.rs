@@ -150,6 +150,24 @@ pub fn main(
     let paths = files
         .as_ref()
         .map(|(bundle, catalog)| (cli::relative(bundle, cwd), cli::relative(catalog, cwd)));
+    if paths.as_ref().is_some_and(|(bundle, catalog)| {
+        secrets
+            .iter()
+            .any(|secret| bundle.contains(secret) || catalog.contains(secret))
+    }) {
+        return parley::startup_failed(
+            TOOL,
+            VERSION,
+            &StartupFailure {
+                code: "startup.secret_in_path",
+                problem: "a selected budget input path contains a declared secret".to_owned(),
+                remedy: "use input names without credentials".to_owned(),
+            },
+            human_asked,
+            secrets,
+            stderr,
+        );
+    }
     let start = Start {
         tool: TOOL,
         v: VERSION,
