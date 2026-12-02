@@ -155,8 +155,9 @@ the scope, an untrusted child) is a command error with a receipt.
 
 The Rust writer creates a receipt under `.parley/receipts/` and keeps the
 newest 50. A receipt carries the redacted question, input digests, steps,
-results, and the final status. A captured observation bundle can contain
-trusted issue bodies and lives alongside the receipt.
+results, and the final status. The copied results can contain titles of
+trusted issues. Issue bodies are omitted from receipts. A captured observation
+bundle can contain trusted issue bodies and lives alongside the receipt.
 
 `artifact_hash` on the plan line is the SHA-256 of the canonical result document (keys sorted,
 compact separators, a trailing newline), computed exactly as 1.x computed `meta.artifact_hash`; the
@@ -202,18 +203,11 @@ error schemas.
 `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN`, every token
 variable `gh help environment` names, are declared secrets: their values are
 replaced by `[redacted]` in every line and in the receipt, and the receipt head names which were
-set. A credential inside a URL in `gh` or `git` output is replaced by `[redacted]` before it is
-recorded: userinfo (`scheme://user:secret@host`), and the value of a query or fragment parameter
-named `token`, `access_token`, `key`, `secret`, `password`, `sig`, `signature`, `auth` or `code`,
-in any case and any position. A value runs to the next `&`, `#` or white space, past any `;`
-inside it, so a parameter that follows a `;` in the same value is redacted with it. Other
-parameters, and the quotes, brackets or full stop around a URL, are kept. The names are a
-heuristic: a secret in a parameter not on that list, under a percent-encoded name, or outside a
-URL, is not found; nor is a URL whose scheme is longer than 32 characters, a bound that keeps the
-scan linear. Closing punctuation (`. , : ! ? ' " ) > ]`) at the very end of a value is shown, as
-the text around the URL. The home directory is shown as `~` in worktree paths and command
-output, as in 1.x. The bootstrap line's receipt path is absolute because the protocol requires
-it.
+set. The GitHub adapter also scrubs credential-bearing URL userinfo and
+common secret parameters in `gh` diagnostics. For example, it redacts
+values for `token`, `key`, and `password` where it recognizes them.
+Command diagnostics and local paths replace the home directory with `~`.
+The bootstrap line's receipt path is absolute.
 
 ## Implementation details
 

@@ -10,6 +10,8 @@ The current compiler tests are in the Rust workspace. Run them with
 | Captures, replay and disabled network reads | `crates/taskalisk/tests/replay.rs` |
 | Recorded observations and batch diagnosis | `crates/taskalisk/tests/doctor.rs` |
 | Python compatibility snapshots and view output | `crates/taskalisk/tests/parity.rs` and `views.rs` |
+| Saved Rust payload schemas | `tests/test_binary_schemas.py` |
+| Ranked-frontier recipe, four GitHub token variables, and receipt contents | `crates/taskalisk/tests/cli.rs` |
 
 ## Historical ledger
 

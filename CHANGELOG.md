@@ -22,14 +22,14 @@ schema version under `Unreleased` is a draft and may change in place.
   results for a plan that is `ok`, live or replayed; `--emit-mermaid` writes the coloured
   diagram, with the legend in the line's new optional `legend` field. The binary writes the
   line at a new schema version, `taskalisk.rendering` 1.1.0
-  (`skills/taskalisk/schemas/binary/taskalisk.rendering.schema.json`): `legend` is new, and
+  (`skills/taskalisk/schemas/taskalisk.rendering.v1.1.0.schema.json`): `legend` is new, and
   `format: "mermaid"` now means the coloured diagram. The 1.0.0 schema that release 2.0.0
-  shipped, which the Python still writes, is unchanged, and `tests/test_binary_schemas.py`
+  shipped is unchanged, and `tests/test_binary_schemas.py`
   now holds the digest of each schema that release named (decision 0002: a change after the
   first release is a new version, never an edit in place). `edit` refuses both flags (exit
   3): a view belongs to `plan`, and `edit --help` does not list the message. The block and
   the plain flowchart match the Python byte for byte on all 144 captured fixtures whose plan is
-  `ok` (`tests/capture_render_parity.py` now also captures the Python's views), and the block
+  `ok` in `tests/fixtures/render/views/python/`, and the block
   matches on the fake backlog of the binary's tests, but for three differences. The block names
   the Rust artifact hash where the two hashes differ. A Mermaid label also turns `{` and `}`
   into parentheses and drops control and bidirectional characters, so no title opens a Mermaid

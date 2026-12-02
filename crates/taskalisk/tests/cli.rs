@@ -254,7 +254,14 @@ fn payload(line: &Value, drop: &[&str]) -> Map<String, Value> {
 
 #[test]
 fn a_live_plan_writes_lines_that_validate_and_a_receipt() {
-    let fixture = Fixture::new(RICH_STATE);
+    const BODY_MARKER: &str = "RECEIPT_MUST_OMIT_ISSUE_BODY";
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        let body = &mut state["issues"]["flyingrobots/geordi#3"]["body"];
+        *body = json!(format!(
+            "{}\n{BODY_MARKER}",
+            body.as_str().expect("issue body")
+        ));
+    }));
     let run = fixture.plan(&["--sem-capacity", "gpu=1"]);
     assert_eq!(run.status(), 0, "{}", run.explain());
     let out = run.stdout();
@@ -262,6 +269,15 @@ fn a_live_plan_writes_lines_that_validate_and_a_receipt() {
     assert!(run.stderr().is_empty(), "{}", run.explain());
     assert_valid(&out);
     assert_valid(&receipt);
+    let receipt_text = fs::read_to_string(&run.receipts()[0]).expect("receipt text");
+    assert!(
+        receipt_text.contains("Home three"),
+        "the receipt omits a trusted title"
+    );
+    assert!(
+        !receipt_text.contains(BODY_MARKER),
+        "the receipt holds an issue body"
+    );
 
     // The bootstrap line first, the plan next, the end last.
     assert_eq!(schema(&out[0]), "parley.run.bootstrap");
@@ -854,34 +870,107 @@ fn help_describes_the_plan_command_and_its_schemas() {
 }
 
 #[test]
-fn a_secret_in_the_environment_never_reaches_a_line() {
-    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
-        state["issues_list_fail_message"] = json!("bad credentials {GH_TOKEN}");
+fn the_skill_recipe_outputs_only_a_complete_successful_frontier() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        state["issues"]["flyingrobots/geordi#3"]["title"] = json!("Home three\nSecond line");
     }));
-    let cwd = fixture.dir.join("secret");
-    fs::create_dir_all(&cwd).expect("a directory");
-    let output = fixture
-        .command(Path::new(env!("CARGO_BIN_EXE_taskalisk")), &cwd)
-        .env("GH_TOKEN", "s3cr3t-t0k3n")
-        .args(["plan", "--repo", fixture.repo().to_str().expect("UTF-8")])
-        .output()
-        .expect("the binary runs");
-    let run = Run { output, cwd };
-    assert_eq!(run.status(), 2, "{}", run.explain());
-    let receipt = fs::read_to_string(&run.receipts()[0]).expect("the receipt");
-    for text in [
-        run.text(),
-        String::from_utf8_lossy(&run.output.stderr).into_owned(),
-        receipt,
-    ] {
-        assert!(
-            !text.contains("s3cr3t-t0k3n"),
-            "a secret reached a line: {text}"
-        );
+    let run = fixture.plan(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let plan = of(&lines, "taskalisk.plan")[0];
+    let instructions = include_str!("../../../skills/taskalisk/SKILL.md");
+    let recipe = instructions
+        .split_once("<!-- recipe: ranked-frontier-jq -->\n```bash\n")
+        .and_then(|(_, rest)| rest.split_once("\n```"))
+        .expect("ranked-frontier shell recipe")
+        .0;
+    let stream = fixture.dir.join("recipe-stream.jsonl");
+    let run_recipe = |lines: &[Value], status: i32| {
+        let text = lines
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        fs::write(&stream, text).expect("recipe input");
+        fixture
+            .command(Path::new("sh"), &fixture.dir)
+            .env("RECIPE_STREAM", &stream)
+            .env("RECIPE_STATUS", status.to_string())
+            .args([
+                "-c",
+                &format!(
+                    "taskalisk() {{ cat \"$RECIPE_STREAM\"; return \"$RECIPE_STATUS\"; }}\n{recipe}"
+                ),
+            ])
+            .output()
+            .expect("run skill shell recipe with jq on PATH")
+    };
+    let rendered = run_recipe(&lines, 0);
+    assert!(rendered.status.success(), "{rendered:?}");
+    let text = String::from_utf8(rendered.stdout).expect("UTF-8 frontier");
+    let ids: Vec<&str> = text
+        .lines()
+        .map(|line| line.split_whitespace().nth(1).expect("ranked issue ID"))
+        .collect();
+    assert_eq!(json!(ids), plan["frontier"]);
+    assert!(text.contains(r#""Home three\nSecond line""#), "{text}");
+
+    let no_plan: Vec<_> = lines
+        .iter()
+        .filter(|line| schema(line) != "taskalisk.plan")
+        .cloned()
+        .collect();
+    let mut not_ok = lines.clone();
+    let summary = not_ok
+        .iter_mut()
+        .find(|line| schema(line) == "taskalisk.plan")
+        .expect("plan summary");
+    summary["ok"] = json!(false);
+    summary["error_codes"] = json!(["frontmatter.invalid"]);
+    for invalid in [&no_plan[..], &not_ok, &lines[..lines.len() - 1]] {
+        let rejected = run_recipe(invalid, 0);
+        assert!(!rejected.status.success(), "{rejected:?}");
+        assert!(rejected.stdout.is_empty(), "{rejected:?}");
     }
-    assert!(String::from_utf8_lossy(&run.output.stderr).contains("[redacted]"));
-    let head = &run.receipt()[0];
-    assert_eq!(head["redacted"]["env"], json!(["GH_TOKEN"]));
+
+    let failed = run_recipe(&lines, 4);
+    assert_eq!(failed.status.code(), Some(4));
+    assert!(failed.stdout.is_empty(), "{failed:?}");
+}
+
+#[test]
+fn each_gh_token_is_redacted_from_streams_and_receipts() {
+    for name in [
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+    ] {
+        let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+            state["issues_list_fail_message"] = json!(["bad credentials {$", name, "}"].concat());
+        }));
+        let cwd = fixture.dir.join("secret");
+        fs::create_dir_all(&cwd).expect("a directory");
+        let token = format!("tok_{name}_7d1e");
+        let output = fixture
+            .command(Path::new(env!("CARGO_BIN_EXE_taskalisk")), &cwd)
+            .env(name, &token)
+            .args(["plan", "--repo", fixture.repo().to_str().expect("UTF-8")])
+            .output()
+            .expect("the binary runs");
+        let run = Run { output, cwd };
+        assert_eq!(run.status(), 2, "{name}: {}", run.explain());
+        let receipt = fs::read_to_string(&run.receipts()[0]).expect("the receipt");
+        for text in [
+            run.text(),
+            String::from_utf8_lossy(&run.output.stderr).into_owned(),
+            receipt,
+        ] {
+            assert!(!text.contains(&token), "{name} reached a stream or receipt");
+        }
+        assert!(String::from_utf8_lossy(&run.output.stderr).contains("[redacted]"));
+        assert_eq!(run.receipt()[0]["redacted"]["env"], json!([name]));
+    }
 }
 
 /// A token value the gh adapter never sees, so only the writer's redaction

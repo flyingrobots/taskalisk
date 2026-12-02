@@ -90,7 +90,8 @@ python3 -m unittest discover -s tests
 
 The Rust tests use the pinned issue-dag conformance corpus and saved
 compatibility fixtures. CLI integration tests use `git` 2.36 or later
-and `python3` for the fake `gh` and the independent Parley validator.
+and `python3` for the fake `gh` and the independent Parley validator. The
+skill's ranked-frontier integration test also uses `jq`.
 The Python suite checks repository tooling, schemas and fixture provenance.
 
 Run the opt-in, read-only live check with an authenticated `gh`:

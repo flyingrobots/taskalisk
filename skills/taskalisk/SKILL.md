@@ -142,9 +142,9 @@ exists, and pass the body with `--body-file`.
      dependencies have not been recorded yet, not that the work is independent.
    - **Fail closed.** Any `gh`/`git` failure, unparseable JSON, or a list
      result that fills its query limit is a `parley.error` on stderr whose
-     code starts `gh.` or `git.` (`retryable: true` except
-     `gh.list_limit_reached` and `gh.response_invalid`, which a rerun does
-     not fix).
+     code starts `gh.` or `git.`. Use the error's `retryable` field.
+     When `gh.mutation_failed` reports an unknown write outcome, read the
+     issue before attempting another edit.
      Invalid frontmatter in the closure, an unknown reference, or a cycle is
      a `parley.error` coded `frontmatter.invalid`, `graph.unresolved_prerequisites`
      or `graph.cycle`. Both exit `2`; the code tells them apart (1.x exited `1`
@@ -229,13 +229,18 @@ exists, and pass the body with `--body-file`.
 
 Every line the binary writes, on stdout and on stderr, is one JSON object
 under the [Parley](https://github.com/flyingrobots/parley) protocol: it names
-its schema in `_schema` (`{id, version}`), and the schemas ship inside this
-skill in `schemas/` (one `<id>.schema.json` each). Parse lines, never prose. The first line of
+its schema in `_schema` (`{id, version}`). Match both fields when choosing
+a schema. This skill bundles Taskalisk's result schemas under `schemas/`.
+For example, `taskalisk.rendering` 1.1.0 uses
+`schemas/taskalisk.rendering.v1.1.0.schema.json`. The
+[Parley 0.2.1 schema catalog](https://github.com/flyingrobots/parley-vous/blob/a2e902472f588416624717afcb4ef1e93b9857fd/schemas/README.md)
+defines the envelope schemas. Parse lines, never prose. The first line of
 stdout is the run's bootstrap (`parley.run.bootstrap`, with the receipt path);
 the last is `parley.end`, whose `status` is the exit status. Errors are
 `parley.error` lines on stderr with a stable `code`, a `problem`, a `remedy`
-and `detail`. Exit `0` success, `2` a reported error, `3` a usage error (one
-`parley.startup.failed` line on stderr, nothing else), `4` an output failure.
+and `detail`. Exit `0` means success, `2` a reported error, `3` a usage error
+(one `parley.startup.failed` line on stderr), and `4` an output failure.
+`doctor` exits `1` on an error finding or on a warning with `--strict`.
 `--human` prints a compact ranked table and the findings. Run `taskalisk plan --help`,
 `taskalisk edit --help` or `taskalisk doctor --help` for the command's output schemas.
 

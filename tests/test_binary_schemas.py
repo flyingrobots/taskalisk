@@ -69,6 +69,24 @@ class BinarySchemas(unittest.TestCase):
             self.assertEqual((COPIES / name).read_text(encoding="utf-8"), pe._SCHEMA_TEXT[name], name)
 
 
+class RustRecordings(unittest.TestCase):
+    def test_each_rust_rendering_record_validates(self):
+        folder = ROOT / "tests/fixtures/render"
+        rust = sorted((folder / "rust").glob("*.jsonl"))
+        python = sorted((folder / "python").glob("*.jsonl"))
+        self.assertEqual([path.name for path in rust], [path.name for path in python])
+        checked = 0
+        for path in rust:
+            lines = pl.parse(path.read_text(encoding="utf-8"), path.name)
+            for sequence, line in enumerate(lines, 1):
+                self.assertTrue({"t", "seq", "run"}.isdisjoint(line), (path.name, sequence))
+                full = dict(line, t=0, seq=sequence, run="parity")
+                result = pe.validate_line(full, pl.ALL_SCHEMAS)
+                self.assertTrue(result.ok, (path.name, sequence, result.errors, result.unsupported))
+                checked += 1
+        self.assertGreater(checked, 1000)
+
+
 class HistoricalReceipts(unittest.TestCase):
     def test_pre_cutover_captures_still_validate_against_their_schemas(self):
         runs = sorted(path for path in (ROOT / "tests/fixtures/doctor").iterdir() if path.is_dir())
