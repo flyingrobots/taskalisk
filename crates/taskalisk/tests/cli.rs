@@ -391,6 +391,53 @@ fn every_plan_records_its_evaluation_in_the_receipt() {
 }
 
 #[test]
+fn a_plan_warns_about_bundled_task_bodies() {
+    let state = changed_state(RICH_STATE, |state| {
+        let issue = &mut state["issues"]["flyingrobots/geordi#1"];
+        let old = issue["body"].as_str().expect("fixture body");
+        let end = old.rfind("```").expect("frontmatter end") + 3;
+        issue["body"] = json!(format!(
+            "{}\n\n## Outcome\n\n- Build the SECRET outcome.\n- Check it.\n\n## Scope\n\n- A fixture.",
+            &old[..end]
+        ));
+        issue["title"] = json!("Build and check the SECRET outcome");
+    });
+    let fixture = Fixture::new(&state);
+    let run = fixture.plan(&["--sem-capacity", "gpu=1"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let codes: Vec<_> = of(&lines, "taskalisk.finding")
+        .into_iter()
+        .filter(|line| {
+            line["subject"] == "flyingrobots/geordi#1"
+                && line["code"]
+                    .as_str()
+                    .is_some_and(|code| code.starts_with("taskalisk."))
+        })
+        .map(|line| {
+            assert_eq!(line["severity"], "warning");
+            assert!(
+                !line["message"]
+                    .as_str()
+                    .expect("message")
+                    .contains("SECRET"),
+                "{line}"
+            );
+            line["code"].as_str().expect("code")
+        })
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            "taskalisk.acceptance-missing",
+            "taskalisk.outcome-items",
+            "taskalisk.title-joins"
+        ]
+    );
+    assert_valid(&lines);
+}
+
+#[test]
 fn the_plan_matches_the_recorded_python_results() {
     let fixture = Fixture::new(RICH_STATE);
     let rust = fixture.plan(&["--sem-capacity", "gpu=1"]);
