@@ -125,7 +125,7 @@ const REFUSED: [&str; 7] = [
 
 /// The message schemas `plan --help` describes: the result lines it writes
 /// and the errors it can report.
-const DESCRIBED: [(&str, &str); 12] = [
+const DESCRIBED: [(&str, &str); 11] = [
     (
         "taskalisk.explanation",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.explanation.schema.json"),
@@ -157,10 +157,6 @@ const DESCRIBED: [(&str, &str); 12] = [
     (
         "taskalisk.finding",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.finding.schema.json"),
-    ),
-    (
-        "taskalisk.finding",
-        include_str!("../../../skills/taskalisk/schemas/taskalisk.finding.v1.1.0.schema.json"),
     ),
     (
         "taskalisk.rendering",
@@ -752,7 +748,12 @@ fn help(run: &mut Run<'_>, command: &str) {
             .copied()
             .collect()
     } else {
-        DESCRIBED.to_vec()
+        let mut plan_schemas = DESCRIBED.to_vec();
+        plan_schemas.push((
+            "taskalisk.finding",
+            include_str!("../../../skills/taskalisk/schemas/taskalisk.finding.v1.1.0.schema.json"),
+        ));
+        plan_schemas
     };
     let emits: Vec<Value> = described
         .iter()
