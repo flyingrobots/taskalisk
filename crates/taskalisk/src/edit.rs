@@ -492,7 +492,7 @@ fn document(run: &mut Run<'_>, request: &Request, refusal: &Refusal) {
             "edge.child_frontmatter_invalid",
             format!("{child} has invalid task frontmatter"),
             if labels.contains(&Label::P3) {
-                "select an edit profile that admits the declaration. Use --profile issue-dag-planning/3 for an issue-dag/3 document"
+                "for issue-dag/3 use --profile issue-dag-planning/3. For other versions, check the version policy before editing the document"
             } else {
                 "fix the child's frontmatter first; a plan's frontmatter.violation findings say how"
             },
