@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use crate::carrier::{Block, Slot, Value};
 use crate::label::Label;
-use crate::record::{FormatVersion, Kind, MeterClaim, Record, Status, TaskType, VERSION};
+use crate::record::{FormatVersion, Kind, MeterClaim, Record, Status, TaskType};
 use crate::reference::{IssueRef, MAX_NUMBER, parse_number};
 
 /// The format keys of `issue-dag/2` (rule M2).
@@ -48,7 +48,7 @@ pub fn validate(block: &Block, address: Option<&IssueRef>) -> Validation {
 /// validation has no violations.
 #[must_use]
 pub fn decode(block: &Block, address: Option<&IssueRef>) -> (Validation, Option<Record>) {
-    decode_through(block, address, FormatVersion::V3)
+    decode_through(block, address, FormatVersion::V4)
 }
 
 pub fn decode_through(
@@ -83,7 +83,7 @@ pub fn decode_through(
     if block.entries().iter().any(|e| {
         e.key.starts_with('.')
             && !FORMAT_KEYS.contains(&e.key.as_str())
-            && !(format == FormatVersion::V3 && e.key == ".deferred")
+            && !(format >= FormatVersion::V3 && e.key == ".deferred")
             && block.slot(&e.key) != Slot::Repeated
     }) {
         v.fail(Label::V2);
@@ -108,10 +108,10 @@ pub fn decode_through(
         v.fail(Label::V7);
     }
     let size_hours = size_hours(block, &mut v);
-    let holds = holds(block, &mut v);
+    let holds = holds(block, format, &mut v);
     let meters = meters(block, &mut v);
     let status = status(block, &mut v);
-    let deferred = if format == FormatVersion::V3 {
+    let deferred = if format >= FormatVersion::V3 {
         block.value(".deferred").and_then(|value| {
             one_of(
                 value,
@@ -153,13 +153,9 @@ fn declared_format(
     v: &mut Validation,
 ) -> Option<FormatVersion> {
     match block.slot(".dag") {
-        Slot::One(Value::String(version)) if version == VERSION => Some(FormatVersion::V2),
-        Slot::One(Value::String(version))
-            if version == FormatVersion::V3.as_str() && latest == FormatVersion::V3 =>
-        {
-            Some(FormatVersion::V3)
+        Slot::One(Value::String(version)) if is_format_name(version) => {
+            FormatVersion::named(version).filter(|declared| *declared <= latest)
         }
-        Slot::One(Value::String(version)) if is_format_name(version) => None,
         // A repeated declaration stops judging before this point.
         Slot::Repeated => None,
         Slot::One(_) | Slot::Absent => {
@@ -271,13 +267,16 @@ fn size_hours(block: &Block, v: &mut Validation) -> Option<u32> {
     hours
 }
 
-/// V8 and L2 for `.holds`.
-fn holds(block: &Block, v: &mut Validation) -> BTreeSet<String> {
+/// V8, L2 and (from version four) L5 for `.holds`.
+fn holds(block: &Block, format: FormatVersion, v: &mut Validation) -> BTreeSet<String> {
     match block.value(".holds") {
         None => BTreeSet::new(),
         Some(Value::List(items)) => {
             if items.iter().any(String::is_empty) {
                 v.fail(Label::L2);
+            }
+            if format >= FormatVersion::V4 && items.iter().any(|key| key.contains('`')) {
+                v.fail(Label::L5);
             }
             items.iter().filter(|i| !i.is_empty()).cloned().collect()
         }

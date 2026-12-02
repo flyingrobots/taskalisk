@@ -938,7 +938,7 @@ fn edit_help_describes_the_edge_edit_result() {
         .filter(|row| row["event"] == "schema" && row["id"] == "taskalisk.plan")
         .filter_map(|row| row["version"].as_str())
         .collect();
-    assert_eq!(plan_versions, ["1.0.0", "1.2.0"]);
+    assert_eq!(plan_versions, ["1.0.0", "1.2.0", "1.3.0"]);
     // `edit` refuses both view flags, so it never writes a rendering.
     let named: Vec<&Value> = stdout
         .iter()

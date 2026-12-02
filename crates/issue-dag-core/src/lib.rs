@@ -96,7 +96,7 @@ pub enum Judgement {
 /// `.id` is also judged under profile rule X1.
 #[must_use]
 pub fn admit(body: &str, address: Option<&IssueRef>) -> Judgement {
-    admit_through(body, address, FormatVersion::V3)
+    admit_through(body, address, FormatVersion::V4)
 }
 
 /// Judge a document using accepted formats through `latest`.

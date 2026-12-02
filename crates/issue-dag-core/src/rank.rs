@@ -165,7 +165,7 @@ pub fn rank_with_profile(graph: &Graph, profile: PlanningProfile) -> Option<Rank
     }
 
     // K3 to K5, with the version-three K9 ranking inputs.
-    let declared_bonuses = profile != PlanningProfile::V3;
+    let declared_bonuses = !matches!(profile, PlanningProfile::V3 | PlanningProfile::V4);
     let terms: Vec<Terms> = (0..n)
         .map(|u| {
             let status = graph.nodes.get(&ids[u]).and_then(|node| node.status);

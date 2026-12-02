@@ -44,7 +44,7 @@ pub fn dump_for_ranking(bundle: &Bundle, weighted: bool) -> String {
 pub fn envelope_for_profile(bundle: &Bundle, profile: PlanningProfile) -> Read<Value> {
     let version = match profile {
         PlanningProfile::V2 => BUNDLE_VERSION,
-        PlanningProfile::V3 => MIXED_FORMAT_BUNDLE_VERSION,
+        PlanningProfile::V3 | PlanningProfile::V4 => MIXED_FORMAT_BUNDLE_VERSION,
         PlanningProfile::WeightedCriticalPath => WEIGHTED_BUNDLE_VERSION,
         PlanningProfile::CrossRepositoryPullRequests => REPOSITORY_PULLS_BUNDLE_VERSION,
         _ => {

@@ -30,7 +30,7 @@ const GITHUB_INPUT: &str = "github:issues";
 const RELATIONSHIPS_INPUT: &str = "github:relationships";
 
 /// The message schemas `doctor --help` describes.
-const DESCRIBED: [(&str, &str); 6] = [
+const DESCRIBED: [(&str, &str); 7] = [
     (
         "taskalisk.doctor",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.schema.json"),
@@ -48,6 +48,10 @@ const DESCRIBED: [(&str, &str); 6] = [
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.issue.v1.2.0.schema.json"),
     ),
     (
+        "taskalisk.doctor.issue",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.issue.v1.3.0.schema.json"),
+    ),
+    (
         "parley.error",
         include_str!("../schemas/parley.error.schema.json"),
     ),
@@ -63,6 +67,7 @@ const SUMMARY: (&str, &str) = ("taskalisk.doctor", "1.0.0");
 const ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.0.0");
 const AUDITED_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.1.0");
 const DEFERRAL_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.2.0");
+const RESOURCE_KEY_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.3.0");
 
 /// The doctor's arguments, checked.
 #[derive(Debug, Default)]
@@ -287,10 +292,10 @@ fn help(run: &mut Run<'_>) {
 }
 
 /// The doctor's part of `taskalisk --help`, which names no command: the
-/// command and the schemas of its two results. The errors' schemas are
+/// command and the schemas of its results. The errors' schemas are
 /// `plan`'s too, and that help has described them.
 pub fn list(run: &mut Run<'_>) {
-    describe(run, &DESCRIBED[..4]);
+    describe(run, &DESCRIBED[..5]);
 }
 
 /// The command, then each of `described`.
@@ -482,7 +487,9 @@ fn diagnose_outcome(
         "_schema": parley::schema_ref(SUMMARY),
     }));
     for (key, group) in &groups {
-        let schema = if group.iter().any(|entry| entry.code == "format.V13") {
+        let schema = if group.iter().any(|entry| entry.code == "format.L5") {
+            RESOURCE_KEY_ISSUE
+        } else if group.iter().any(|entry| entry.code == "format.V13") {
             DEFERRAL_ISSUE
         } else {
             issue_schema
@@ -798,7 +805,7 @@ fn prose(line: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DESCRIBED, parse, prose};
+    use super::{DESCRIBED, RESOURCE_KEY_ISSUE, parse, prose};
     use issue_dag_core::{CODES, Severity};
     use serde_json::{Value, json};
 
@@ -811,7 +818,10 @@ mod tests {
     /// lists them.
     #[test]
     fn the_schema_lists_the_catalogue_codes_in_order() {
-        let (_, text) = DESCRIBED[3];
+        let (_, text) = DESCRIBED
+            .iter()
+            .rfind(|(id, _)| *id == RESOURCE_KEY_ISSUE.0)
+            .expect("the current issue schema");
         let schema: Value = serde_json::from_str(text).expect("JSON");
         let listed: Vec<&str> =
             schema["properties"]["findings"]["items"]["properties"]["code"]["enum"]

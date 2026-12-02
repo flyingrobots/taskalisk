@@ -1,0 +1,10 @@
+{
+  "cites": [
+    "L5"
+  ],
+  "id": "document/l5-subtree-backtick",
+  "kind": "normative",
+  "level": "document",
+  "source": "constructed from the rule text",
+  "title": "A backtick beside a subtree separator violates L5"
+}

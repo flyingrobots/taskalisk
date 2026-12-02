@@ -464,6 +464,104 @@ fn version_three_live_plan_replays_a_held_task_in_a_mixed_graph() {
 }
 
 #[test]
+fn version_four_live_plan_replays_with_both_earlier_formats() {
+    let profile = "issue-dag-planning/4";
+    let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
+    state["issues"]["flyingrobots/echo#5"]["state"] = json!("closed");
+    for (issue, declaration) in [
+        (
+            "flyingrobots/geordi#1",
+            ".dag: issue-dag/4\n.holds: [inventory/readers]\n.deferred: waiting for an operator",
+        ),
+        ("flyingrobots/geordi#2", ".dag: issue-dag/3"),
+    ] {
+        let body = &mut state["issues"][issue]["body"];
+        *body = json!(
+            body.as_str()
+                .expect("task body")
+                .replace(".dag: issue-dag/2", declaration)
+        );
+    }
+    let fixture = Fixture::new(&state.to_string());
+    let live = fixture.live("live", &["--capture-bundle", "--profile", profile]);
+    assert_eq!(live.status(), 0, "{}", live.explain());
+    let lines = live.stdout();
+    let plan = lines
+        .iter()
+        .find(|row| schema(row) == "taskalisk.plan")
+        .expect("plan");
+    let formats = json!(["issue-dag/2", "issue-dag/3", "issue-dag/4"]);
+    assert_eq!(plan["_schema"]["version"], "1.3.0");
+    assert_eq!(plan["planning_profile"], profile);
+    assert_eq!(plan["source"]["formats"], formats);
+    assert_eq!(plan["source"]["schema"], "issue-dag/4");
+    let held = json!("flyingrobots/geordi#1");
+    assert!(
+        plan["frontier"]
+            .as_array()
+            .expect("frontier")
+            .contains(&held)
+    );
+    assert!(!plan["batch"].as_array().expect("batch").contains(&held));
+    validate(&lines);
+
+    let record: Value =
+        serde_json::from_slice(&fs::read(live.captured("evaluation")).expect("saved evaluation"))
+            .expect("record JSON");
+    assert_eq!(record["profile"], profile);
+    assert_eq!(record["formats"], formats);
+    for (artifact, flag) in [("bundle", "--from-bundle"), ("evaluation", "--from-record")] {
+        let path = live.captured(artifact);
+        let replay = fixture.replay(artifact, &[flag, path.to_str().expect("input path")]);
+        assert_eq!(replay.status(), 0, "{}", replay.explain());
+        assert_eq!(fixture.reads(), "", "replay called gh or git");
+        let replayed = replay.stdout();
+        assert_same_plan(&replayed, &lines);
+        validate(&replayed);
+    }
+}
+
+#[test]
+fn doctor_reports_a_version_four_resource_key_violation() {
+    let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
+    let body = &mut state["issues"]["flyingrobots/geordi#1"]["body"];
+    *body = json!(body.as_str().expect("task body").replace(
+        ".dag: issue-dag/2",
+        ".dag: issue-dag/4\n.holds: [inventory/`readers]",
+    ));
+    let fixture = Fixture::new(&state.to_string());
+    let live = fixture.live(
+        "bad-resources",
+        &["--capture-bundle", "--profile", "issue-dag-planning/4"],
+    );
+    assert_eq!(live.status(), 2, "{}", live.explain());
+    let bundle = live.captured("bundle");
+    let doctor = fixture.run(
+        "noread",
+        "doctor-v4",
+        &["doctor", "--bundle", bundle.to_str().expect("bundle path")],
+        &[],
+    );
+    assert_eq!(doctor.status(), 1, "{}", doctor.explain());
+    let lines = doctor.stdout();
+    let subject = lines
+        .iter()
+        .find(|row| {
+            row["subject"] == "flyingrobots/geordi#1" && schema(row) == "taskalisk.doctor.issue"
+        })
+        .expect("format error by issue");
+    assert_eq!(subject["_schema"]["version"], "1.3.0");
+    assert!(
+        subject["findings"]
+            .as_array()
+            .expect("findings")
+            .iter()
+            .any(|finding| { finding["code"] == "format.L5" && finding["severity"] == "error" })
+    );
+    validate(&lines);
+}
+
+#[test]
 fn the_legacy_profile_reports_how_to_plan_a_version_three_issue() {
     let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
     let body = &mut state["issues"]["flyingrobots/geordi#1"]["body"];
@@ -761,7 +859,7 @@ fn replay_discovery_names_each_supported_plan_schema_version() {
         .filter(|line| schema(line) == "parley.schema" && line["id"] == "taskalisk.plan")
         .map(|line| line["version"].as_str().expect("schema version"))
         .collect();
-    assert_eq!(versions, ["1.0.0", "1.1.0", "1.2.0"]);
+    assert_eq!(versions, ["1.0.0", "1.1.0", "1.2.0", "1.3.0"]);
     assert_eq!(fixture.reads(), "");
     validate(&lines);
 }

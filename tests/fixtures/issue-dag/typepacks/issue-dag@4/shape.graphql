@@ -1,0 +1,33 @@
+# Shape of the typepack issue-dag@4.
+#
+# Validated with Wesley 0.3.0-alpha.1 (commit 280d3d7b1abbaf40dbf5663ab3c5c1d6e58abbed);
+# see WESLEY.json and scripts/check_typepack.py. It is not normative:
+# formats/issue-dag-4.md governs where they differ.
+#
+# Dialect (versions.md, rule A6): input types, custom scalars, enums, lists
+# and nullability only; no default values; no directives on fields.
+# The key binding maps the carrier key ".<field>" to the field <field>.
+# The order of types and fields is part of the identity; do not reorder.
+
+scalar IssueRef     # owner/repo#N (format rule L1)
+scalar ResourceKey  # non-empty string without U+0060 (format rules L2 and L5)
+scalar MeterClaim   # name or name*N (format rule L3)
+scalar PositiveInt  # 1 to 2147483647 (format rule L4)
+
+enum Kind { task container }
+enum TaskType { feature bug decision research investigation spike task }
+enum Status { active parked blocked }
+
+input Frontmatter {
+  dag: String!
+  id: IssueRef!
+  kind: Kind!
+  type: TaskType
+  blocked_by: [IssueRef!]
+  children: [IssueRef!]
+  size_hours: PositiveInt
+  holds: [ResourceKey!]
+  meters: [MeterClaim!]
+  status: Status
+  deferred: String
+}
