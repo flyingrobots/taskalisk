@@ -136,3 +136,78 @@ fn file_source_and_github_produce_the_same_precedence_and_rank() {
     assert_eq!(actual.ready, baseline.ready);
     assert_eq!(rank(&actual), rank(&baseline));
 }
+
+#[test]
+fn both_sources_report_the_same_cycle() {
+    let parameters = parameters();
+    let mut github_input: Value = serde_json::from_str(GITHUB).expect("GitHub fixture");
+    let body = github_input["issues"]["o/a#1"]["body"]
+        .as_str()
+        .expect("GitHub issue body")
+        .replace("[o/b#2]", "[o/b#2, o/a#4]");
+    github_input["issues"]["o/a#1"]["body"] = Value::String(body);
+    let github = Fake::new(&github_input);
+    let github_outcome = plan(&parameters, &github.forge("o/a")).expect("GitHub cycle");
+
+    let mut file: Value = serde_json::from_str(LOCAL).expect("local fixture");
+    file["issues"][0]["needs"] = serde_json::json!(["ln-2", "lc-4"]);
+    let observations = local_observations(&file);
+    let actual = plan(&parameters, &RecordedForge::new(&observations)).expect("local cycle");
+
+    let Outcome::Invalid {
+        findings: baseline,
+        graph: None,
+        ..
+    } = github_outcome
+    else {
+        panic!("GitHub must refuse the cycle: {github_outcome:?}");
+    };
+    let Outcome::Invalid {
+        findings,
+        graph: None,
+        ..
+    } = actual
+    else {
+        panic!("file must refuse the cycle: {actual:?}");
+    };
+    assert!(
+        findings
+            .iter()
+            .any(|finding| finding.code().as_str() == "profile.G4")
+    );
+    assert_eq!(findings, baseline);
+}
+
+#[test]
+fn a_required_history_observation_can_be_unavailable_in_both_sources() {
+    let parameters = parameters();
+    let mut github_input: Value = serde_json::from_str(GITHUB).expect("GitHub fixture");
+    github_input["fail_graphql_for"] = serde_json::json!(["o/a#1"]);
+    let github = Fake::new(&github_input);
+    let baseline = plan(&parameters, &github.forge("o/a")).expect("GitHub observations");
+    assert!(matches!(baseline, Outcome::Incomplete { cause: None, .. }));
+
+    let mut file: Value = serde_json::from_str(LOCAL).expect("local fixture");
+    file["issues"][0]["history"] = serde_json::json!("unavailable");
+    let observations = local_observations(&file);
+    let actual = plan(&parameters, &RecordedForge::new(&observations)).expect("local observations");
+    assert_eq!(
+        actual,
+        Outcome::Incomplete {
+            unavailable: "history unavailable for lc-1".to_owned(),
+            cause: None,
+        },
+    );
+}
+
+#[test]
+fn a_missing_review_observation_is_not_an_observed_empty_list() {
+    let mut file: Value = serde_json::from_str(LOCAL).expect("local fixture");
+    file.as_object_mut()
+        .expect("fixture object")
+        .remove("review_links");
+    let observations = local_observations(&file);
+    let result = plan(&parameters(), &RecordedForge::new(&observations));
+    let missing = result.expect_err("the current profile needs observed reviews");
+    assert_eq!(missing.path, ["home_open_pull_requests"]);
+}
