@@ -20,9 +20,10 @@ tests are indexed in the [test plan](test-plan.md).
 
 Name the command before its flags. The legacy `--from-github`, `--add-edge`
 and `--remove-edge` forms still select a command. Use a command's `--help`
-to see its result and error schemas. Inventory, hand-written DAG verification,
-relationship drift and receipt comparisons belonged to the previous compiler.
-Their released schema files remain available for readers of old receipts.
+to see its result and error schemas. Use `doctor --relationships` for live
+relationship drift. Inventory, hand-written DAG verification, and receipt
+comparisons belonged to the previous compiler. Its released schema files
+remain available for readers of old receipts.
 
 ## Messages
 
@@ -151,7 +152,7 @@ a `frontmatter.violation` (the plan is not `ok`), and its line carries null; the
 | --- | --- | --- |
 | `gh.command_failed` | a `gh` call failed, a trust lookup included | true |
 | `gh.list_limit_reached` | a list filled its limit and may be truncated | false |
-| `gh.response_invalid` | a `gh` answer had the wrong shape (no `isDraft`, no edit-history connection, unparseable JSON), or an edit history repeated a cursor or ran past 1,000 pages | false |
+| `gh.response_invalid` | a `gh` answer had the wrong shape (no `isDraft`, no edit-history connection, unparseable JSON), an edit history repeated a cursor or ran past 1,000 pages, or a native relationship appeared twice across pages | true only for repeated native relationships |
 | `gh.mutation_failed` | the `PATCH` of a child's body failed. The Rust binary reports it with `retryable` false: the write may have been applied (`detail.write_outcome` is `unknown`), and it is never retried or undone (E9) | false |
 | `git.command_failed` | a `git` call failed | true |
 | `root.invalid_reference` | never from the command line: there a `--root` that is not `owner/repo#N` is a startup failure (`startup.arguments_invalid`, exit 3, no `retryable`, no receipt). The code remains for discovery called without that check | false |
@@ -439,7 +440,8 @@ uses the file as its `observations` input. Supply either `--bundle FILE` or live
 Both modes accept `--strict`, `--json`, `--human`, and `--help`. JSON lines are the default and
 `--json` conflicts with `--human`.
 
-Its two result schemas are version 1.0.0 and live under
+The summary uses schema 1.0.0. The subject lines use schema 1.0.0 by default
+and 1.1.0 with `--relationships`. Both schemas live under
 `skills/taskalisk/schemas/`.
 
 | `_schema.id` | `event` | One line per |
@@ -449,10 +451,10 @@ Its two result schemas are version 1.0.0 and live under
 
 A finding carries its `code`, an entry of `issue-dag-core`'s catalogue `CODES`
 (`docs/topics/findings/README.md`, which the schema's enum equals), the catalogue's `severity`, its
-`family`, the fixed `message`, `concerns` when its rule has one, and a `detail` of what its check
+`family`, the diagnostic `message`, `concerns` when its rule has one, and a `detail` of what its check
 measured. The families are `document` and `profile` (the run's own findings), `cause` (the part of
 a reference that resolves to nothing, D11 to D13, for an incomplete run; its detail holds the
-reason the bundle records), `body` (body warnings of each open issue the run admitted), `shape`, `plan` and `trust`. Title checks are outside the coverage of both doctor modes. An untrusted issue's body
+reason the bundle records), `body` (body warnings of each open issue the run admitted), `shape`, `plan` and `trust`. The native audit also uses the `relationship` family. Title checks are outside the coverage of both doctor modes. An untrusted issue's body
 is never judged. Nor is a closed issue's, a pull request's, or the body recorded under a
 transferred reference, which the run did not admit. No line carries a title or a line of a body.
 
@@ -497,6 +499,7 @@ contribute to the normal summary and `--strict` exit status.
 The flag performs live reads only and cannot be combined with `--bundle`.
 Both native lists must be read successfully. A failed read, malformed page
 or duplicate result across pages exits 2 before emitting a diagnosis.
+When a result appears twice while paginating, the error is retryable.
 The receipt identifies the comparison input separately from the ordinary
 issue observations. `doctor.issue` uses schema 1.1.0 for this mode. Ordinary
 diagnostics use 1.0.0 and make no relationship requests.

@@ -342,6 +342,30 @@ pub fn issue(runner: &Runner, reference: &IssueRef) -> Result<Observed<(Issue, L
     rest_issue(&source, item).map(|issue| Observed::Value((issue, label(item))))
 }
 
+/// Accept the GitHub REST repository URL shape, including the Enterprise API prefix.
+fn relationship_repository(url: &str) -> Option<Repo> {
+    let (authority, path) = url.strip_prefix("https://")?.split_once('/')?;
+    let host = match authority.split_once(':') {
+        Some((host, port)) if port.parse::<u16>().is_ok() => host,
+        Some(_) => return None,
+        None => authority,
+    };
+    if !host.split('.').all(|label| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    }) {
+        return None;
+    }
+    let repo = path
+        .strip_prefix("repos/")
+        .or_else(|| path.strip_prefix("api/v3/repos/"))?;
+    Repo::parse(repo)
+}
+
 /// One paginated native relationship list. Read only issue identities.
 pub fn issue_relationships(
     runner: &Runner,
@@ -380,16 +404,17 @@ pub fn issue_relationships(
             let repo = item
                 .get("repository_url")
                 .and_then(Value::as_str)
-                .and_then(repository_of)
+                .and_then(relationship_repository)
                 .ok_or_else(|| {
                     GhError::invalid(&source, "related issue has no valid repository URL")
                 })?;
             let related = reference(&source, &repo, item)?;
             if !linked.insert(related) {
-                return Err(GhError::invalid(
-                    &source,
-                    "a related issue was listed twice; the pages may have shifted",
-                ));
+                return Err(GhError::RelationshipPagesChanged {
+                    source,
+                    detail: "a related issue was listed twice; the pages may have shifted"
+                        .to_owned(),
+                });
             }
         }
     }

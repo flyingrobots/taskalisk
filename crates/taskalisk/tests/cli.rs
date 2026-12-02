@@ -1544,7 +1544,9 @@ fn doctor_relationships_rejects_partial_native_lists_without_drift_claims() {
     assert!(run.stderr().iter().any(|line| {
         line["code"] == "gh.response_invalid"
             && line["retryable"] == true
-            && line["remedy"].as_str().is_some_and(|message| message.contains("rerun"))
+            && line["remedy"]
+                .as_str()
+                .is_some_and(|message| message.contains("rerun"))
             && line["problem"]
                 .as_str()
                 .is_some_and(|message| message.contains("listed twice"))
@@ -1560,9 +1562,10 @@ fn doctor_relationships_rejects_partial_native_lists_without_drift_claims() {
 #[test]
 fn doctor_relationships_rejects_a_relative_repository_url() {
     let state = changed_state(&relationship_state(), |state| {
-        state["relationship_pages"] = json!({"blocked_by": {"flyingrobots/geordi#1": [[
-            {"number": 3, "repository_url": "repos/flyingrobots/geordi"}
-        ]]}});
+        state["relationship_pages"] = json!({"blocked_by": {"flyingrobots/geordi#1": [
+            ["flyingrobots/geordi#3"],
+            [{"number": 2, "repository_url": "repos/flyingrobots/geordi"}]
+        ]}});
     });
     let fixture = Fixture::new(&state);
     let run = fixture.run_in(
@@ -1570,11 +1573,18 @@ fn doctor_relationships_rejects_a_relative_repository_url() {
         &["doctor", "--repo", "flyingrobots/geordi", "--relationships"],
     );
     assert_eq!(run.status(), 2, "{}", run.explain());
-    assert!(of(&run.stdout(), "taskalisk.doctor").is_empty());
-    assert!(of(&run.stdout(), "taskalisk.doctor.issue").is_empty());
-    assert!(run.stderr().iter().any(|line| {
-        line["code"] == "gh.response_invalid" && line["retryable"] == false
-    }));
+    let lines = run.stdout();
+    assert_eq!(of(&lines, "taskalisk.doctor"), [] as [&Value; 0]);
+    assert_eq!(of(&lines, "taskalisk.doctor.issue"), [] as [&Value; 0]);
+    let receipt = run.receipt();
+    let inputs = of(&receipt, "parley.receipt.inputs")[0];
+    assert_eq!(inputs["inputs"][1]["error"], "input.unreadable");
+    assert!(inputs.get("inv").is_none());
+    assert!(
+        run.stderr()
+            .iter()
+            .any(|line| { line["code"] == "gh.response_invalid" && line["retryable"] == false })
+    );
 }
 
 #[test]
