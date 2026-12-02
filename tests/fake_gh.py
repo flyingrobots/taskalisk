@@ -215,7 +215,7 @@ def main(argv):
         if skip:
             skip = False
             continue
-        if a in ("--paginate", "--silent"):
+        if a in ("--paginate", "--slurp", "--silent"):
             continue
         if a == "-H":
             skip = True
@@ -227,6 +227,19 @@ def main(argv):
     path = args[0]
     if path in state.get("fail_paths", {}):
         fail(state["fail_paths"][path])
+    if "main_ci" in state and path == f"repos/{state['home']}/branches/main":
+        print(json.dumps({"commit": {"sha": "a" * 40}}))
+        return
+    check_path = f"repos/{state['home']}/commits/{'a' * 40}/check-runs?per_page=100&filter=latest"
+    if "main_ci" in state and path == check_path:
+        check = state["main_ci"]
+        checks = [] if check == "empty" else [{
+            "head_sha": "a" * 40, "id": 1,
+            "status": "in_progress" if check == "in_progress" else "completed",
+            "conclusion": None if check == "in_progress" else check,
+        }]
+        print(json.dumps([{"total_count": len(checks), "check_runs": checks}]))
+        return
     m = re.fullmatch(r"users/([^/]+)", path)
     if m:
         # An account: any owner the state names, or one it lists in "accounts".

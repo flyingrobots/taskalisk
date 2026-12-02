@@ -19,6 +19,7 @@ tests are indexed in the [test plan](test-plan.md).
 | `doctor --bundle FILE` | a saved observation bundle | nothing |
 | `compare-plans --from-bundle FILE --before PROFILE --after PROFILE` | one saved observation bundle | nothing |
 | `budget-plan --from-bundle FILE --catalog FILE [--order ISSUE,ISSUE]` | one saved observation bundle and one budget catalog | nothing |
+| `execute --dry-run --config-dir DIR` | a live plan, current main check runs, git-locks inventory and operator settings | nothing |
 
 Name the command before its flags. The legacy `--from-github`, `--add-edge`
 and `--remove-edge` forms still select a command. Use a command's `--help`
@@ -26,6 +27,14 @@ to see its result and error schemas. Use `doctor --relationships` for live
 relationship drift. Inventory, hand-written DAG verification, and receipt
 comparisons belonged to the previous compiler. Its released schema files
 remain available for readers of old receipts.
+
+### Executor preflight
+
+`taskalisk execute --dry-run --config-dir DIR` reports which tasks from the live plan could start and the configured agent it would use. `--repo DIR` points at a local checkout and `--config-dir DIR` points at an operator directory outside that checkout. The command checks the GitHub main tip and its check runs, consults the git-locks inventory in the checkout’s common Git directory, and writes a receipt.
+
+After reading an issue, pass `--approve OWNER/REPO#N` to approve the body observed by this run. The result binds the approval to the SHA-256 of that body with LF line endings. A subsequent run can use `--approved-body OWNER/REPO#N=SHA256` to check that approval against the current body. A mismatch requires a new approval. Use `--ack-unmodeled OWNER/REPO#N` for an open home issue deliberately kept outside the graph.
+
+The `taskalisk.preflight` result carries the normal plan's artifact hash, its planning profile, the observed main commit, the candidate tasks, and the reason for each exclusion. A trusted draft with a live task lease is in flight. A trusted draft whose lease has expired or is absent is stalled. Fork pull requests are excluded from both decisions. The dry run performs no GitHub writes and launches no agents.
 
 ### Pull requests across repositories
 

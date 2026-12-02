@@ -21,6 +21,7 @@ mod explain;
 mod human;
 mod not_found;
 pub mod parley;
+mod preflight;
 pub mod render;
 mod replay;
 pub mod runner;

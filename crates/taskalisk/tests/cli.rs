@@ -710,10 +710,12 @@ fn live_pr_inventory_profile_changes_the_receipt_invocation() {
     );
 }
 
-#[test]
-fn executor_dry_run_reports_the_plan_agent_and_approval_without_writes() {
+const EXECUTOR_ISSUE: &str = "flyingrobots/echo#5";
+
+fn executor_fixture(change: impl FnOnce(&mut Value), lease: Option<Value>) -> Fixture {
     let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
         state["main_ci"] = json!("success");
+        change(state);
     }));
     let config = fixture.dir.join("operator");
     fs::create_dir(&config).expect("operator settings directory");
@@ -722,24 +724,54 @@ fn executor_dry_run_reports_the_plan_agent_and_approval_without_writes() {
         "[[agent]]\nname = \"fixture-agent\"\nargv = [\"never-start-this-agent\"]\n",
     )
     .expect("operator settings");
+    let agent = fixture.dir.join("bin/never-start-this-agent");
+    fs::write(&agent, "#!/bin/sh\ntouch agent-was-started\n").expect("agent execution witness");
+    fs::set_permissions(agent, fs::Permissions::from_mode(0o755))
+        .expect("executable agent witness");
     let git_locks = fixture.dir.join("bin/git-locks");
-    fs::write(&git_locks, "#!/bin/sh\n[ \"$1\" = list ] || exit 2\n")
-        .expect("read-only fake lease inventory");
+    let mut command =
+        "#!/bin/sh\n[ \"$1\" = list ] && [ \"$GIT_LOCKS_STORE\" = self ] || exit 2\n".to_owned();
+    if let Some(lease) = lease {
+        use std::fmt::Write as _;
+        writeln!(command, "printf '%s\\n' '{lease}'").expect("append the lease");
+    }
+    fs::write(&git_locks, command).expect("read-only fake lease inventory");
     fs::set_permissions(git_locks, fs::Permissions::from_mode(0o755)).expect("stable fake command");
-    let repo = fixture.repo();
-    let run = fixture.run_in(
-        "repo",
-        &[
-            "execute",
-            "--dry-run",
-            "--repo",
-            repo.to_str().expect("repository path"),
-            "--config-dir",
-            config.to_str().expect("operator settings path"),
-            "--approve",
-            "flyingrobots/echo#5",
-        ],
-    );
+    fixture
+}
+
+fn executor_preflight(fixture: &Fixture, flags: &[&str]) -> Run {
+    let mut args = vec!["execute", "--dry-run", "--config-dir", "../operator"];
+    args.extend_from_slice(flags);
+    let run = fixture.run_in("repo", &args);
+    assert!(!fixture.repo().join("agent-was-started").exists());
+    assert_valid(&run.stdout());
+    let errors = run.stderr();
+    if !errors.is_empty() {
+        assert_valid(&errors);
+    }
+    let reads = fs::read_to_string(fixture.dir.join("log")).unwrap_or_default();
+    for call in reads.lines() {
+        let invocation: Vec<String> = serde_json::from_str(call).expect("GitHub call");
+        assert!(
+            invocation.iter().all(|arg| !matches!(
+                arg.as_str(),
+                "PATCH" | "POST" | "PUT" | "DELETE"
+            ) && !arg
+                .strip_prefix("query=")
+                .unwrap_or(arg)
+                .trim_start()
+                .starts_with("mutation")),
+            "dry-run GitHub write: {invocation:?}"
+        );
+    }
+    run
+}
+
+#[test]
+fn executor_dry_run_reports_the_plan_agent_and_approval_without_writes() {
+    let fixture = executor_fixture(|_| {}, None);
+    let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
     assert_eq!(run.status(), 0, "{}", run.explain());
     let lines = run.stdout();
     let result = of(&lines, "taskalisk.preflight")[0];
@@ -752,18 +784,199 @@ fn executor_dry_run_reports_the_plan_agent_and_approval_without_writes() {
         result["selected"].as_array().expect("selected tasks").len(),
         1
     );
-    assert_eq!(result["selected"][0]["issue"], "flyingrobots/echo#5");
+    assert_eq!(result["selected"][0]["issue"], EXECUTOR_ISSUE);
     assert_eq!(result["selected"][0]["agent"], "fixture-agent");
-    assert!(
-        result["selected"][0]["body_sha256"]
-            .as_str()
-            .is_some_and(|hash| hash.len() == 64)
+    let plan = fixture.plan(&[]);
+    assert_eq!(plan.status(), 0, "{}", plan.explain());
+    let lines = plan.stdout();
+    assert_eq!(
+        result["artifact_hash"],
+        of(&lines, "taskalisk.plan")[0]["artifact_hash"]
     );
-    assert_valid(&lines);
-    let reads = fs::read_to_string(fixture.dir.join("log")).expect("the read log");
+
+    assert_eq!(
+        result["selected"][0]["body_sha256"],
+        "13e5b265ac44df29c58389df2fb2065f7c483cfaee95e820242eb56e765fd273"
+    );
+}
+
+fn executor_exclusion(run: &Run, expected: &str) {
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let result = of(&lines, "taskalisk.preflight")[0];
+    assert_eq!(result["selected"], json!([]), "{}", run.explain());
     assert!(
-        !reads.contains("PATCH") && !reads.contains("POST") && !reads.contains("DELETE"),
-        "{reads}"
+        result["excluded"]
+            .as_array()
+            .expect("excluded tasks")
+            .contains(&json!({"issue": EXECUTOR_ISSUE, "reason": expected})),
+        "{}",
+        run.explain()
+    );
+}
+
+#[test]
+fn executor_dry_run_refuses_bad_plans_and_main_without_green_checks() {
+    for (mode, code) in [
+        ("invalid", "preflight.plan"),
+        ("cycle", "preflight.plan"),
+        ("unavailable", "preflight.plan"),
+        ("unmodeled", "preflight.unmodeled"),
+        ("failure", "preflight.main"),
+        ("in_progress", "preflight.main"),
+        ("empty", "preflight.main"),
+    ] {
+        let fixture = executor_fixture(
+            |state| match mode {
+                "invalid" => {
+                    let body = state["issues"][EXECUTOR_ISSUE]["body"]
+                        .as_str()
+                        .expect("body");
+                    state["issues"][EXECUTOR_ISSUE]["body"] =
+                        json!(body.replace(".type:", ".unknown:"));
+                }
+                "cycle" => {
+                    let body = state["issues"][EXECUTOR_ISSUE]["body"]
+                        .as_str()
+                        .expect("body");
+                    state["issues"][EXECUTOR_ISSUE]["body"] =
+                        json!(body.replace("flyingrobots/bunny#7", "flyingrobots/echo#6"));
+                }
+                "unavailable" => state["fail_graphql_for"] = json!([EXECUTOR_ISSUE]),
+                "unmodeled" => {
+                    state["issues"]["flyingrobots/geordi#110"]["body"] = json!("unmodeled");
+                }
+                _ => state["main_ci"] = json!(mode),
+            },
+            None,
+        );
+        let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
+        assert_ne!(run.status(), 0, "{mode}: {}", run.explain());
+        assert!(
+            of(&run.stdout(), "taskalisk.preflight").is_empty(),
+            "{}",
+            run.explain()
+        );
+        assert!(
+            run.stderr().iter().any(|line| line["code"] == code),
+            "{mode}: {}",
+            run.explain()
+        );
+        if mode == "unmodeled" {
+            let allowed = executor_preflight(
+                &fixture,
+                &[
+                    "--approve",
+                    EXECUTOR_ISSUE,
+                    "--ack-unmodeled",
+                    "flyingrobots/geordi#110",
+                ],
+            );
+            assert_eq!(allowed.status(), 0, "{}", allowed.explain());
+        }
+    }
+}
+
+#[test]
+fn executor_dry_run_excludes_an_untrusted_author_or_editor() {
+    for change in ["author", "editor"] {
+        let fixture = executor_fixture(
+            |state| {
+                if change == "author" {
+                    state["issues"][EXECUTOR_ISSUE]["author"] = json!("stranger");
+                    state["issues"][EXECUTOR_ISSUE]["association"] = json!("NONE");
+                } else {
+                    state["issues"][EXECUTOR_ISSUE]["editors"] =
+                        json!(["flyingrobots", "stranger"]);
+                }
+            },
+            None,
+        );
+        executor_exclusion(
+            &executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]),
+            "untrusted",
+        );
+    }
+}
+
+#[test]
+fn executor_dry_run_distinguishes_leased_drafts_from_stalled_drafts() {
+    for (state, reason) in [("live", "in-flight"), ("expired", "stalled")] {
+        let fixture = executor_fixture(
+            |state| {
+                state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+                state["prs_by_repo"]["flyingrobots/echo"] = json!([review_pr("echo", 8, true, 5)]);
+            },
+            Some(json!({"state": state, "paths": [format!("task/{EXECUTOR_ISSUE}")]})),
+        );
+        executor_exclusion(
+            &executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]),
+            reason,
+        );
+    }
+}
+
+#[test]
+fn executor_dry_run_never_adopts_a_fork_draft() {
+    let fixture = executor_fixture(
+        |state| {
+            let mut fork = review_pr("echo", 8, true, 5);
+            fork["isCrossRepository"] = json!(true);
+            state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+            state["prs_by_repo"]["flyingrobots/echo"] = json!([fork]);
+        },
+        None,
+    );
+    let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let result = of(&lines, "taskalisk.preflight")[0];
+    assert_eq!(
+        result["selected"][0]["issue"],
+        EXECUTOR_ISSUE,
+        "{}",
+        run.explain()
+    );
+    assert_eq!(
+        result["rejected_pull_requests"],
+        json!([{"repository": "flyingrobots/echo", "number": 8}])
+    );
+}
+
+#[test]
+fn executor_refuses_execution_and_any_operator_sandbox_override() {
+    let fixture = executor_fixture(|_| {}, None);
+    let run = fixture.run_in("repo", &["execute", "--config-dir", "../operator"]);
+    assert_ne!(run.status(), 0, "{}", run.explain());
+    assert_valid(&run.stderr());
+    fs::write(
+        fixture.dir.join("operator/settings.toml"),
+        "sandbox = false\n[[agent]]\nname = 'fixture-agent'\nargv = ['never-start-this-agent']\n",
+    )
+    .expect("unsafe settings fixture");
+    let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
+    assert_ne!(run.status(), 0, "{}", run.explain());
+    assert!(
+        run.stderr()
+            .iter()
+            .any(|line| line["code"] == "preflight.settings"),
+        "{}",
+        run.explain()
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
+        ""
+    );
+}
+
+#[test]
+fn executor_dry_run_distinguishes_missing_and_changed_approvals() {
+    let fixture = executor_fixture(|_| {}, None);
+    executor_exclusion(&executor_preflight(&fixture, &[]), "approval-required");
+    let stale = format!("{EXECUTOR_ISSUE}={}", "0".repeat(64));
+    executor_exclusion(
+        &executor_preflight(&fixture, &["--approved-body", &stale]),
+        "needs-reapproval",
     );
 }
 

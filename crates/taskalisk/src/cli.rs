@@ -535,6 +535,9 @@ fn capacities(items: &[String]) -> Option<BTreeMap<String, u64>> {
     Some(out)
 }
 
+type Standalone =
+    fn(&[String], &Path, &[String], Vec<String>, &mut dyn Write, &mut dyn Write) -> u8;
+
 /// Runs the command line and returns the exit status.
 pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut dyn Write) -> u8 {
     let raw: Vec<String> = args
@@ -557,17 +560,16 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
         let failure = usage("an argument is not UTF-8");
         return parley::startup_failed(TOOL, VERSION, &failure, human_asked, &secrets, stderr);
     }
-    if raw.first().is_some_and(|c| c == "create") {
-        return crate::create::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
-    }
-    if raw.first().is_some_and(|c| c == "doctor") {
-        return crate::doctor::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
-    }
-    if raw.first().is_some_and(|c| c == "compare-plans") {
-        return crate::compare::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
-    }
-    if raw.first().is_some_and(|c| c == "budget-plan") {
-        return crate::budget_plan::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
+    let standalone_command: Option<Standalone> = match raw.first().map(String::as_str) {
+        Some("create") => Some(crate::create::main),
+        Some("doctor") => Some(crate::doctor::main),
+        Some("compare-plans") => Some(crate::compare::main),
+        Some("budget-plan") => Some(crate::budget_plan::main),
+        Some("execute") => Some(crate::preflight::main),
+        _ => None,
+    };
+    if let Some(command) = standalone_command {
+        return command(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
     }
     let arguments = match parse(&raw) {
         Ok(arguments) => arguments,
@@ -644,6 +646,7 @@ fn list_subcommands(run: &mut Run<'_>) {
     crate::compare::describe(run, false);
     crate::budget_plan::describe(run, false);
     crate::create::describe(run, false);
+    crate::preflight::describe(run, false);
 }
 
 /// The command of a started run that is not `--help`: a replay of the

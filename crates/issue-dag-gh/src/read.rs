@@ -112,6 +112,77 @@ pub fn repository(runner: &Runner) -> Result<Repo, GhError> {
         .ok_or_else(|| GhError::invalid(source, "the answer is not a repository owner/name"))
 }
 
+/// Read a stable main tip with a complete, successful check-run inventory.
+pub fn green_main(runner: &Runner, repo: &Repo) -> Result<Option<String>, GhError> {
+    let head = main_head(runner, repo)?;
+    let path = format!("repos/{repo}/commits/{head}/check-runs?per_page=100&filter=latest");
+    let source = format!("gh api {path}");
+    let bytes = runner.run_strict(&source, &args(&["api", "--paginate", "--slurp", &path]))?;
+    let response = json(&source, &bytes)?;
+    let pages = response
+        .as_array()
+        .filter(|pages| !pages.is_empty())
+        .ok_or_else(|| GhError::invalid(&source, "expected paginated commit checks"))?;
+    let mut total = None;
+    let mut seen = BTreeSet::new();
+    let mut green = true;
+    for page in pages {
+        let count = page
+            .get("total_count")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| GhError::invalid(&source, "check-run page has no total count"))?;
+        if total
+            .replace(count)
+            .is_some_and(|previous| previous != count)
+        {
+            return Err(GhError::invalid(
+                &source,
+                "check-run total changed during pagination",
+            ));
+        }
+        let checks = page
+            .get("check_runs")
+            .and_then(Value::as_array)
+            .ok_or_else(|| GhError::invalid(&source, "check-run page has no array"));
+        for check in checks? {
+            let id = check
+                .get("id")
+                .and_then(Value::as_u64)
+                .filter(|id| *id > 0)
+                .ok_or_else(|| GhError::invalid(&source, "invalid check-run identity"))?;
+            if !seen.insert(id) || check["head_sha"] != head {
+                return Err(GhError::invalid(
+                    &source,
+                    "a duplicate or mismatched check run was returned",
+                ));
+            }
+            green &= check["status"] == "completed" && check["conclusion"] == "success";
+        }
+    }
+    if u64::try_from(seen.len()).ok() != total {
+        return Err(GhError::invalid(&source, "incomplete check-run inventory"));
+    }
+    Ok((green && !seen.is_empty() && main_head(runner, repo)? == head).then_some(head))
+}
+
+fn main_head(runner: &Runner, repo: &Repo) -> Result<String, GhError> {
+    let path = format!("repos/{repo}/branches/main");
+    let source = format!("gh api {path}");
+    let bytes = runner.run_strict(&source, &args(&["api", &path]))?;
+    let value = json(&source, &bytes)?;
+    value
+        .pointer("/commit/sha")
+        .and_then(Value::as_str)
+        .filter(|sha| {
+            sha.len() == 40
+                && sha
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+        .map(str::to_owned)
+        .ok_or_else(|| GhError::invalid(&source, "main has no readable commit SHA"))
+}
+
 /// The open issues of `home` that are not pull requests (bundle rule OB6),
 /// each with the issue its listed object reads to, as the Python compiler
 /// fills a seed from the listing: a listed issue needs no query of its own
