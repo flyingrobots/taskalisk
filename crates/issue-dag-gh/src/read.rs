@@ -346,7 +346,11 @@ pub fn issue(runner: &Runner, reference: &IssueRef) -> Result<Observed<(Issue, L
 fn relationship_repository(url: &str) -> Option<Repo> {
     let (authority, path) = url.strip_prefix("https://")?.split_once('/')?;
     let host = match authority.split_once(':') {
-        Some((host, port)) if port.parse::<u16>().is_ok() => host,
+        Some((host, port))
+            if port.bytes().all(|byte| byte.is_ascii_digit()) && port.parse::<u16>().is_ok() =>
+        {
+            host
+        }
         Some(_) => return None,
         None => authority,
     };
@@ -363,6 +367,10 @@ fn relationship_repository(url: &str) -> Option<Repo> {
     let repo = path
         .strip_prefix("repos/")
         .or_else(|| path.strip_prefix("api/v3/repos/"))?;
+    let (owner, name) = repo.split_once('/')?;
+    if matches!(owner, "." | "..") || matches!(name, "." | "..") {
+        return None;
+    }
     Repo::parse(repo)
 }
 

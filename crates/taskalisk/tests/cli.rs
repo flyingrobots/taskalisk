@@ -1602,9 +1602,9 @@ fn doctor_relationships_rejects_malformed_repository_urls() {
 #[test]
 fn doctor_relationships_preserves_cross_repository_targets_and_strict_warning_status() {
     let state = changed_state(&relationship_state(), |state| {
-        let other = state["issues"]["flyingrobots/geordi#3"].clone();
-        state["issues"]["another/other#3"] = other;
-        state["blocked_by"]["flyingrobots/geordi#1"] = json!(["another/other#3"]);
+        state["relationship_pages"] = json!({"blocked_by": {"flyingrobots/geordi#1": [[
+            {"number": 3, "repository_url": "https://github.example.com:8443/api/v3/repos/another/other"}
+        ]]}});
     });
     let fixture = Fixture::new(&state);
     let run = fixture.run_in(
