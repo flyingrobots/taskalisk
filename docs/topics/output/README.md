@@ -98,14 +98,15 @@ plan**. `source` (github mode) holds the repository, the roots and the trust in 
 
 ### A frontier node's score
 
-`priority_score` is unchanged from 1.x. `score.terms` states it:
+The default profile computes `priority_score` as in 1.x. Both profiles
+use the following weights and report the result in `score.terms`.
 
 | Term | Value | Weight |
 | --- | --- | --- |
 | `in_flight` | 1 when the status is `wip`, `in-review`, `in-progress`, `active` or `ready-to-merge` | 1000 |
 | `parked` | 1 when the status is `parked` | 500 |
 | `descendants` | open nodes this one transitively unblocks | 100 |
-| `critical_path_depth` | the longest remaining chain from this node, counting itself | 10 |
+| `critical_path_depth` | the longest remaining chain starting here, including this task, measured in nodes by default or estimated hours under the weighted profile | 10 |
 | `out_degree` | nodes it directly unlocks in the reduced graph | 1 |
 
 Each term is `{value, weight, points}` with `points = value * weight`; `score.total` is their sum
@@ -254,10 +255,11 @@ Every line is written with its keys in sorted order, the envelope's included.
 
 The CLI integration tests cover these behaviors:
 
-- **Commands and flags.** Only `plan`, `edit` and `doctor` (`doctor` is described below). `--repo`, `--root`, `--sem-capacity`, `--trust`,
+- **Commands and flags.** The command table above lists each command and its inputs. `--repo`, `--root`, `--sem-capacity`, `--trust`,
   `--trust-owner`, `--trust-repo`, `--trust-codeowners`, `--from-github`, `--human` and `--help`
   are accepted, with the binary's own `--capture-bundle`, `--from-bundle`, `--from-record` and
-  `--offline` for `plan` (see *Capture and replay*), for `plan` also `--emit-roadmap` and
+  `--offline` for `plan` (see *Capture and replay*). A live `plan` accepts `--profile`
+  (see *Estimated critical path*). Plans also accept `--emit-roadmap` and
   `--emit-mermaid` (see *Views* below; `edit` refuses them), and for `edit` only `--add-edge`,
   `--remove-edge` and `--reason`; every other flag and command (`--dry-run` and
   `--compare-relationships` included) is `startup.arguments_invalid`, exit 3, never ignored. A
@@ -423,8 +425,8 @@ of its two results. `taskalisk doctor --help` describes it alone.
 repository. Use `--repo OWNER/NAME` to select another repository and repeat `--root OWNER/REPO#N`
 to seed discovery from specific issues. Live roots must belong to the selected repository owner. For roots from another owner, run `doctor` separately with `--repo OWNER/NAME`. A failed GitHub read ends the run with status 2 and no diagnostic summary.
 
-`taskalisk doctor --bundle FILE` evaluates a recorded `issue-dag-observations/1` bundle through a
-recorded forge. This mode runs without `gh` or `git`, declares `effects.network` as false, and
+`taskalisk doctor --bundle FILE` reads a recorded observation bundle through a recorded
+forge. It accepts `issue-dag-observations/1` and `taskalisk-weighted-observations/1`. This mode runs without `gh` or `git`, declares `effects.network` as false, and
 uses the file as its `observations` input. Supply either `--bundle FILE` or live discovery options.
 Both modes accept `--strict`, `--json`, `--human`, and `--help`. JSON lines are the default and
 `--json` conflicts with `--human`.
