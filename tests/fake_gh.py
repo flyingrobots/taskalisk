@@ -21,7 +21,7 @@ State shape:
    "fail_graphql_for": ["owner/repo#N", ...],         # GraphQL fails for these issues only
    "graphql_no_cursor": bool,                         # hasNextPage true without endCursor
    "graphql_repeat_cursor": bool,                     # every page returns the same endCursor, with hasNextPage true
-   "edits_page_size": int,
+   "edits_page_size": int,                            # narrower cap on the page size requested in the query
    "patch_fail": bool,                                # every PATCH of an issue body fails (HTTP 502)
    "patch_fail_after": int,                           # that many PATCHes succeed, then every later one fails
    "patch_lost": bool,                                # a PATCH applies, then gh fails as if the answer was lost
@@ -121,6 +121,31 @@ def graphql(state, args):
     if it is None:
         print(json.dumps({"data": {"repository": {"issue": None}}, "errors": [{"message": "Could not resolve to an Issue"}]}))
         sys.exit(1)
+    connection = re.search(r"\buserContentEdits\s*\(([^()]*)\)", variables.get("query", ""))
+    first = re.search(r"\bfirst\s*:\s*(-?[0-9]+)(?=[\s,]|$)", connection[1]) if connection else None
+    if first is None:
+        fail("fake gh: expected an integer first argument on userContentEdits")
+    requested = int(first[1])
+    if requested < 0 or requested > 100:
+        if requested < 0:
+            kind = "INVALID_PAGINATION"
+            message = "`first` on the `userContentEdits` connection cannot be less than zero."
+        else:
+            kind = "EXCESSIVE_PAGINATION"
+            message = (
+                f"Requesting {requested} records on the `userContentEdits` connection "
+                "exceeds the `first` limit of 100 records."
+            )
+        body = it.get("graphql_body", it.get("body", ""))
+        print(json.dumps({
+            "data": {"repository": {"issue": {"body": body, "userContentEdits": None}}},
+            "errors": [{
+                "type": kind,
+                "path": ["repository", "issue", "userContentEdits"],
+                "message": message,
+            }],
+        }))
+        fail(f"gh: {message}")
     change = state.get("edit_on_read") or {}
     if change.get("issue") == key:
         reads = state.setdefault("edit_history_reads", {})
@@ -135,16 +160,19 @@ def graphql(state, args):
     author = author_of(state, it)
     # The creation edit is by the author actor, with the author's own type.
     editors = it.get("editors", [{"login": author, "type": it.get("author_type", "User")}])
-    page = int(state.get("edits_page_size", 1000))
+    page = min(requested, int(state.get("edits_page_size", 100)))
     start = int(variables.get("after") or 0)
     chunk = editors[start:start + page]
-    has_next = start + page < len(editors) or bool(state.get("graphql_repeat_cursor"))
+    end = start + len(chunk)
+    repeat = state.get("graphql_repeat_cursor")
+    has_next = end < len(editors) or bool(repeat)
+    cursor = "0" if repeat else (str(end) if chunk else None)
     def node(e):
         if isinstance(e, dict):
             return {"editor": {"login": e.get("login"), "__typename": e.get("type", "User")}}
         return {"editor": {"login": e, "__typename": "User"} if e else None}
     edits = None if state.get("graphql_null_edits") else {
-        "pageInfo": {"hasNextPage": has_next, "endCursor": None if state.get("graphql_no_cursor") else ("0" if state.get("graphql_repeat_cursor") else str(start + page))},
+        "pageInfo": {"hasNextPage": has_next, "endCursor": None if state.get("graphql_no_cursor") else cursor},
         "nodes": [node(e) for e in chunk]}
     if edits is not None and "graphql_page_info" in state:
         edits["pageInfo"] = state["graphql_page_info"]
