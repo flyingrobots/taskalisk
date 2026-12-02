@@ -342,6 +342,102 @@ pub fn issue(runner: &Runner, reference: &IssueRef) -> Result<Observed<(Issue, L
     rest_issue(&source, item).map(|issue| Observed::Value((issue, label(item))))
 }
 
+/// Accept the GitHub REST repository URL shape, including the Enterprise API prefix.
+fn relationship_repository(url: &str) -> Option<Repo> {
+    let (authority, path) = url.strip_prefix("https://")?.split_once('/')?;
+    let host = match authority.split_once(':') {
+        Some((host, port))
+            if port.bytes().all(|byte| byte.is_ascii_digit()) && port.parse::<u16>().is_ok() =>
+        {
+            host
+        }
+        Some(_) => return None,
+        None => authority,
+    };
+    if !host.split('.').all(|label| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    }) {
+        return None;
+    }
+    let repo = path
+        .strip_prefix("repos/")
+        .or_else(|| path.strip_prefix("api/v3/repos/"))?;
+    let (owner, name) = repo.split_once('/')?;
+    if matches!(owner, "." | "..") || matches!(name, "." | "..") {
+        return None;
+    }
+    Repo::parse(repo)
+}
+
+/// One paginated native relationship list. Read only issue identities.
+pub fn issue_relationships(
+    runner: &Runner,
+    subject: &IssueRef,
+    endpoint: &str,
+    limits: Limits,
+) -> Result<BTreeSet<IssueRef>, GhError> {
+    let path = format!(
+        "repos/{}/{}/issues/{}/{endpoint}?per_page=100",
+        subject.owner(),
+        subject.repo(),
+        subject.number()
+    );
+    let source = format!("gh api {path}");
+    let out = runner.run_strict(&source, &args(&["api", "--paginate", &path]))?;
+    let mut pages = 0;
+    let mut linked = BTreeSet::new();
+    for page in serde_json::Deserializer::from_slice(&out).into_iter::<Value>() {
+        let page =
+            page.map_err(|error| GhError::invalid(&source, format!("unparseable JSON: {error}")))?;
+        let items = page
+            .as_array()
+            .ok_or_else(|| GhError::invalid(&source, "expected a JSON array page"))?;
+        pages += 1;
+        for item in items {
+            let item = object(&source, item, "a related issue")?;
+            if item
+                .get("pull_request")
+                .is_some_and(|value| !value.is_null())
+            {
+                return Err(GhError::invalid(
+                    &source,
+                    "a relationship points to a pull request",
+                ));
+            }
+            let repo = item
+                .get("repository_url")
+                .and_then(Value::as_str)
+                .and_then(relationship_repository)
+                .ok_or_else(|| {
+                    GhError::invalid(&source, "related issue has no valid repository URL")
+                })?;
+            let related = reference(&source, &repo, item)?;
+            if !linked.insert(related) {
+                return Err(GhError::RelationshipPagesChanged {
+                    source,
+                    detail: "a related issue was listed twice; the pages may have shifted"
+                        .to_owned(),
+                });
+            }
+        }
+    }
+    if pages == 0 {
+        return Err(GhError::invalid(&source, "no page was returned"));
+    }
+    if linked.len() >= limits.issues {
+        return Err(GhError::ListLimitReached {
+            source,
+            limit: limits.issues,
+        });
+    }
+    Ok(linked)
+}
+
 /// Whether the account `owner` exists (`gh api users/<owner>`): `false`
 /// when GitHub answers HTTP 404. A follow-up of an issue lookup that
 /// answered 404 (profile rule D11).

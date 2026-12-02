@@ -270,6 +270,7 @@ fn codes_catalogue_registers_every_finding_family() {
         .chain(SHAPE_WARNINGS.iter().map(|w| (w.code(), Severity::Warning)))
         .chain(PLAN_WARNINGS.iter().map(|c| (*c, Severity::Warning)))
         .chain(TRUST_WARNINGS.iter().map(|c| (*c, Severity::Warning)))
+        .chain([(issue_dag_core::RELATIONSHIP_DRIFT, Severity::Warning)])
         .collect();
     assert_eq!(CODES, expected.as_slice());
     let mut distinct: Vec<&str> = CODES.iter().map(|(c, _)| *c).collect();

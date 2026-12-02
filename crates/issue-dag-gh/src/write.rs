@@ -95,7 +95,8 @@ impl ForgeWrite for GhForge {
                 source,
                 detail: match error {
                     GhError::CommandFailed { detail, .. }
-                    | GhError::ResponseInvalid { detail, .. } => detail.trim().to_owned(),
+                    | GhError::ResponseInvalid { detail, .. }
+                    | GhError::RelationshipPagesChanged { detail, .. } => detail.trim().to_owned(),
                     GhError::ListLimitReached { .. } => error.to_string(),
                 },
             }),
