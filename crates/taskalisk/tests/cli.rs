@@ -698,8 +698,29 @@ fn doctor_declares_its_live_github_read_effects() {
         "github:issues and their body edit history",
         "github:pull-requests",
         "github:collaborator-permissions",
+        "github:issue owner and repository lookups (when a reference cannot be found)",
     ]);
     assert_eq!(header["effects"]["reads"], reads);
+    let missing = fixture.run_in(
+        "repo",
+        &[
+            "doctor",
+            "--repo",
+            HOME,
+            "--root",
+            "flyingrobots/geordi#9999",
+        ],
+    );
+    assert_eq!(missing.status(), 2, "{}", missing.explain());
+    let receipt = missing.receipt();
+    let header = receipt
+        .iter()
+        .find(|line| line["event"] == "receipt.head")
+        .expect("receipt header");
+    assert_eq!(
+        header["effects"]["reads"],
+        Value::Array(reads.as_array().expect("read effects")[1..].to_vec())
+    );
     let help = fixture.run_in("repo", &["doctor", "--help"]);
     let output = help.stdout();
     let command = of(&output, "parley.command");
@@ -710,6 +731,7 @@ fn doctor_declares_its_live_github_read_effects() {
             "github:issues and their body edit history",
             "github:pull-requests",
             "github:collaborator-permissions",
+            "github:issue owner and repository lookups (when a reference cannot be found)",
             "<bundle> (with --bundle)",
         ])
     );
