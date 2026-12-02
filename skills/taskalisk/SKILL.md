@@ -416,9 +416,9 @@ every batch. If the user declines the edge, ask whether the dependency is
 real, and keep the task held until they answer.
 
 **Doctor checks.** Run `taskalisk doctor` before each live plan and after each
-approved issue write. For the post-write check, use `taskalisk doctor --repo
-OWNER/REPO` when the write targets another repository. Read the findings before
-continuing. [Finding-code reference](https://github.com/flyingrobots/taskalisk/blob/main/docs/topics/findings/README.md)
+approved issue write. Check the repository the plan covers or the write changes.
+If it differs from the current repository, pass `--repo OWNER/REPO` to `doctor`.
+Read the findings before continuing. [Finding-code reference](https://github.com/flyingrobots/taskalisk/blob/main/docs/topics/findings/README.md)
 
 ### Step 1: Gather Full-Spectrum Inventory
 Run `taskalisk plan`. Read open and recently closed issues and open and prototype
