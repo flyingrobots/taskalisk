@@ -38,8 +38,8 @@ include `weighted_critical_path`, `weighted_critical_path_hours`, and
 `taskalisk-weighted-observations/1` envelope. Replay either captured file
 with `plan --from-record` or `plan --from-bundle`. A published
 `issue-dag-observations/1` bundle continues to replay under
-`issue-dag-planning/2`. Compare either ranking against a published bundle
-with `compare-plans`. To inspect the weighted plan schema, run
+`issue-dag-planning/2`. Use either envelope with `doctor --bundle` or
+`compare-plans`. To inspect the weighted plan schema, run
 `taskalisk plan --profile taskalisk/weighted-critical-path/1 --help`.
 
 ## Messages
@@ -150,7 +150,7 @@ a `frontmatter.violation` (the plan is not `ok`), and its line carries null; the
 | `frontmatter.invalid` | an issue in the closure has invalid frontmatter | false |
 | `issue.not_found` | a reference resolves to nothing, for the cause the core recorded; `detail.rule` is `D11`, `D12` or `D13` | false |
 | `bundle.capture_failed` | `--capture-bundle` could not write the bundle or its record | false |
-| `bundle.unreadable`, `bundle.invalid` | the `--from-bundle` file cannot be read or is over 64 MiB, or is not an `issue-dag-observations/1` bundle (`detail.at`, `detail.problem`) | false |
+| `bundle.unreadable`, `bundle.invalid` | the `--from-bundle` file cannot be read or is over 64 MiB, or is not a supported observation bundle (`detail.at`, `detail.problem`) | false |
 | `bundle.incomplete` | the bundle lacks a slot the run reads (bundle rule OB5); `detail.missing` is its path | false |
 | `observation.unavailable` | a replayed bundle records a slot the run needs as unavailable (OB4); `detail.unavailable` is the recorded reason | false |
 | `evaluation.unreadable`, `evaluation.invalid`, `evaluation.unavailable`, `evaluation.differs` | the `--from-record` file cannot be read, is not a `taskalisk-evaluation/1` record, does not retain a bundle this binary can plan, or plans to another result than it records | false |

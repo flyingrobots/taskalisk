@@ -29,7 +29,7 @@ use std::io::Read as _;
 use std::path::Path;
 
 use issue_dag_bundle::{
-    Evaluator, Evaluators, Replay, dump_for_ranking, evaluate, load, load_for_ranking,
+    Evaluator, Evaluators, Replay, dump_for_ranking, evaluate, load_for_ranking,
     replay as replay_record,
 };
 use issue_dag_core::{
@@ -186,7 +186,7 @@ pub fn replay(run: &mut Run<'_>, source: Source, path: &Path, emit: Option<View>
             None => return,
         },
     };
-    let Some((bundle, profile)) = report_bundle(run, load_for_ranking(&bundle_text)) else {
+    let Some((bundle, profile)) = load_profiled_bundle(run, &bundle_text) else {
         return;
     };
     let Some(outcome) = plan_bundle(run, source.flag(), &bundle, profile) else {
@@ -234,8 +234,8 @@ pub fn read(run: &mut Run<'_>, flag: &str, kind: &str, path: &Path) -> Option<St
 /// why the text is not a usable bundle (`bundle.invalid`,
 /// `bundle.incomplete`).
 pub fn planned(run: &mut Run<'_>, flag: &str, text: &str) -> Option<(Bundle, Outcome)> {
-    let bundle = load_bundle(run, text)?;
-    let outcome = plan_bundle(run, flag, &bundle, PlanningProfile::V2)?;
+    let (bundle, profile) = load_profiled_bundle(run, text)?;
+    let outcome = plan_bundle(run, flag, &bundle, profile)?;
     Some((bundle, outcome))
 }
 
@@ -279,20 +279,17 @@ pub fn missing_observation(run: &mut Run<'_>, missing: &Missing) {
 
 /// Loads the retained input, reporting an invalid bundle consistently for each reader.
 pub fn load_bundle(run: &mut Run<'_>, text: &str) -> Option<Bundle> {
-    report_bundle(run, load(text))
+    load_profiled_bundle(run, text).map(|(bundle, _)| bundle)
 }
 
-fn report_bundle<T>(
-    run: &mut Run<'_>,
-    result: Result<T, issue_dag_bundle::BundleError>,
-) -> Option<T> {
-    match result {
+fn load_profiled_bundle(run: &mut Run<'_>, text: &str) -> Option<(Bundle, PlanningProfile)> {
+    match load_for_ranking(text) {
         Ok(bundle) => Some(bundle),
         Err(e) => {
             run.error(
                 "bundle.invalid",
-                &cli::one_sentence(&format!("not an issue-dag-observations/1 bundle: {e}")),
-                Some("give a bundle that plan --capture-bundle wrote, or that the bundle rules OB1 to OB17 accept"),
+                &cli::one_sentence(&format!("not a supported observation bundle: {e}")),
+                Some("give a valid issue-dag-observations/1 or taskalisk-weighted-observations/1 bundle"),
                 Some(false),
                 Some(json!({"at": e.at, "problem": e.problem, "phase": "replay"})),
             );
