@@ -19,8 +19,9 @@
 //! # Escaping (threat model T08, C5)
 //!
 //! Titles are display text from GitHub. A Mermaid label is
-//! `"<id>: <title>"`: the title is cut to 48 characters, every run of
-//! whitespace (line breaks included) becomes one space, `"` becomes `'`,
+//! `"<id>: <title>"`: every run of whitespace (line breaks included)
+//! becomes one space and `"` becomes `'`. Only the plain flowchart clips
+//! titles to 48 characters. In both Mermaid views,
 //! `<`, `>`, `[`, `]`, `{`, `}` become parentheses, and control and
 //! bidirectional characters are dropped. The label starts with the id, so
 //! it is never a Markdown string. A Markdown cell of the ROADMAP block is
@@ -32,7 +33,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use issue_dag_core::{Outcome, Parameters};
+use issue_dag_core::{IssueRef, Outcome, Parameters};
 use serde_json::Value;
 
 use crate::render::{Display, NotRendered, message_at, result_document};
@@ -79,9 +80,10 @@ pub const ROADMAP_END: &str = "<!-- END GENERATED ISSUE DAG -->";
 /// The legend of [`View::StatusMermaid`]: one Markdown line to post with
 /// the diagram.
 pub const LEGEND: &str = "**Legend:** light dashed = done, grey = blocked, \
-     green = open and unclaimed, blue = active (draft pull request), purple = in review.";
+     green = open and unclaimed, blue = draft pull request, teal = active, \
+     purple = in review, yellow = parked.";
 
-/// The longest title a Mermaid label shows; a longer one is cut to 45
+/// The longest title a plain Mermaid label shows; a longer one is cut to 45
 /// characters and `...`.
 const MERMAID_TITLE_MAX: usize = 48;
 
@@ -89,7 +91,7 @@ const MERMAID_TITLE_MAX: usize = 48;
 /// light and the text dark, so a node reads on GitHub's light and dark
 /// themes alike (a `classDef` does not follow the theme); the strokes are
 /// mid-tones, which show on both backgrounds.
-const CLASSES: [(&str, &str); 5] = [
+const CLASSES: [(&str, &str); 7] = [
     (
         "done",
         "fill:#f6f8fa,stroke:#8c959f,stroke-width:1px,stroke-dasharray:4 3,color:#57606a",
@@ -103,12 +105,20 @@ const CLASSES: [(&str, &str); 5] = [
         "fill:#aceebb,stroke:#1a7f37,stroke-width:2px,color:#0f2e17",
     ),
     (
-        "active",
+        "wip",
         "fill:#b6e3ff,stroke:#0969da,stroke-width:2px,color:#0a2540",
+    ),
+    (
+        "active",
+        "fill:#a2f2ef,stroke:#1b7c83,stroke-width:2px,color:#07383c",
     ),
     (
         "review",
         "fill:#e2d4ff,stroke:#8250df,stroke-width:2px,color:#2e1065",
+    ),
+    (
+        "parked",
+        "fill:#fff8c5,stroke:#9a6700,stroke-width:2px,color:#3b2300",
     ),
 ];
 
@@ -230,8 +240,7 @@ const fn line_break(c: char) -> bool {
     )
 }
 
-/// A node's label: `<id>: <title>`, made safe (see the module's
-/// documentation).
+/// A plain-view label, cut to the legacy title limit.
 fn label(id: &str, title: &str) -> String {
     let title: String = if title.chars().count() > MERMAID_TITLE_MAX {
         title
@@ -242,6 +251,11 @@ fn label(id: &str, title: &str) -> String {
     } else {
         title.to_owned()
     };
+    safe_label(id, &title)
+}
+
+/// A node's label with its title folded and escaped for Mermaid.
+fn safe_label(id: &str, title: &str) -> String {
     let text = format!("{id}: {title}");
     let folded = text
         .split(python_space)
@@ -330,13 +344,14 @@ fn flowchart(document: &Value) -> String {
     lines.join("\n")
 }
 
-/// A node's class: in review, active (a draft pull request or
-/// `.status: active`), blocked (it waits, or `.status: blocked`, or
-/// opaque), or open (Wave 0, unclaimed; a parked node there too).
+/// The node's state class. Waiting prerequisites also make an unclaimed
+/// node blocked. Parked and in-flight nodes keep their own classes.
 fn class(node: &Value) -> &'static str {
     match (str_of(&node["status"]), str_of(&node["derived_status"])) {
         ("in-review", _) => "review",
-        ("wip" | "in-progress", _) => "active",
+        ("wip", _) => "wip",
+        ("in-progress", _) => "active",
+        ("parked", _) => "parked",
         ("blocked", _) | (_, "blocked") => "blocked",
         _ => "open",
     }
@@ -352,20 +367,22 @@ fn id_order(id: &str) -> (String, u64) {
 }
 
 /// The status-coloured flowchart: the plain one's waves and edges, each
-/// node with its class, the completed prerequisites as `done` nodes with a
-/// dotted edge to each node that names them, and the classes.
+/// node with its class and canonical issue link, the completed prerequisites
+/// as `done` nodes with dotted edges, and the class definitions.
 fn status_flowchart(document: &Value) -> String {
     let (mut lines, edges) = flowchart_with(document, node_key, |item, key| {
         format!(
             "    {key}[\"{}\"]:::{}",
-            label(str_of(&item["id"]), title(item)),
+            safe_label(str_of(&item["id"]), title(item)),
             class(item)
         )
     });
     let mut done: Vec<&str> = Vec::new();
     let mut dotted = Vec::new();
+    let mut issue_links = Vec::new();
     for (_, items) in waves(document) {
         for item in items {
+            issue_links.extend(mermaid_issue_link(str_of(&item["id"])));
             for parent in list(&item["completed_parents"]) {
                 let parent = str_of(parent);
                 if !done.contains(&parent) {
@@ -384,15 +401,30 @@ fn status_flowchart(document: &Value) -> String {
         lines.push(format!(
             "  {}[\"{}\"]:::done",
             node_key(id),
-            label(id, "done")
+            safe_label(id, "done")
         ));
+        issue_links.extend(mermaid_issue_link(id));
     }
     lines.extend(edges);
     lines.extend(dotted);
+    lines.extend(issue_links);
     for (name, style) in CLASSES {
         lines.push(format!("  classDef {name} {style}"));
     }
     lines.join("\n")
+}
+
+/// Builds the link from a validated issue reference. Display metadata is
+/// never used as a Mermaid link destination.
+fn mermaid_issue_link(id: &str) -> Option<String> {
+    let issue = IssueRef::parse(id)?;
+    Some(format!(
+        "  click {} \"https://github.com/{}/{}/issues/{}\"",
+        node_key(id),
+        issue.owner(),
+        issue.repo(),
+        issue.number()
+    ))
 }
 
 /// Whether the Python's `[a-z]` under `IGNORECASE` matches: the ASCII

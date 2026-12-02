@@ -529,12 +529,14 @@ fn emit_mermaid_writes_the_status_coloured_diagram_and_its_legend() {
     assert_eq!(line["_schema"]["version"], "1.1.0");
     let text = line["text"].as_str().expect("text");
     assert!(text.starts_with("flowchart TD\n"), "{text}");
-    // geordi#3 has a draft pull request by a trusted author: active.
+    // geordi#3 has a draft pull request by a trusted author.
     assert!(
-        text.contains(r#"["flyingrobots/geordi#3: Home three"]:::active"#),
+        text.contains(r#"["flyingrobots/geordi#3: Home three"]:::wip"#),
         "{text}"
     );
-    for class in ["done", "blocked", "open", "active", "review"] {
+    for class in [
+        "done", "blocked", "open", "wip", "active", "review", "parked",
+    ] {
         assert!(
             text.contains(&format!("\n  classDef {class} ")),
             "{class}: {text}"
