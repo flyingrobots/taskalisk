@@ -1,23 +1,40 @@
 //! Admission slots shared by concurrent invocations of one runner.
 
 use std::num::NonZeroUsize;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Bounds concurrent invocations within one runner.
-pub struct AgentSlots;
+pub struct AgentSlots {
+    available: AtomicUsize,
+}
 
 /// An admitted invocation occupies a slot for the lifetime of this value.
 #[must_use = "dropping the slot ends the admission"]
-pub struct AgentSlot<'runner>(std::marker::PhantomData<&'runner AgentSlots>);
+pub struct AgentSlot<'runner>(&'runner AgentSlots);
 
 impl AgentSlots {
     /// Creates an admission limit for the runner.
     #[must_use]
-    pub fn new(_limit: NonZeroUsize) -> Self {
-        Self
+    pub const fn new(limit: NonZeroUsize) -> Self {
+        Self {
+            available: AtomicUsize::new(limit.get()),
+        }
     }
 
     /// Returns a slot if another invocation can start immediately.
     pub fn try_acquire(&self) -> Option<AgentSlot<'_>> {
-        Some(AgentSlot(std::marker::PhantomData))
+        // The counter controls admission. It does not publish any task state.
+        self.available
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |available| {
+                available.checked_sub(1)
+            })
+            .ok()
+            .map(|_| AgentSlot(self))
+    }
+}
+
+impl Drop for AgentSlot<'_> {
+    fn drop(&mut self) {
+        self.0.available.fetch_add(1, Ordering::Relaxed);
     }
 }
