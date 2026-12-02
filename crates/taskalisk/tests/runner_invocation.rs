@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::num::NonZeroUsize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -24,6 +24,18 @@ struct FixtureSandbox {
 }
 
 impl AgentSandbox for FixtureSandbox {
+    fn verify(&self, worktree: &Path, issue: &IssueRef) -> io::Result<()> {
+        assert_eq!(worktree, worktree.canonicalize()?);
+        assert_eq!(issue.to_string(), "flyingrobots/taskalisk#13");
+        if self.deny_verification {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "fixture policy refused",
+            ));
+        }
+        Ok(())
+    }
+
     fn prepare(&self, operation: SandboxOperation<'_>) -> io::Result<SandboxCommand> {
         let command = match operation {
             SandboxOperation::Probe { executable, .. } => {
@@ -127,7 +139,6 @@ fn a_sandbox_verification_refusal_prevents_any_agent_probe() {
         deny_verification: true,
         ..FixtureSandbox::default()
     };
-    assert!(sandbox.deny_verification);
     let runner = AgentRunner::new(settings(), Some(&sandbox));
     let worktree = tempfile::tempdir().expect("fixture worktree");
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
@@ -140,6 +151,22 @@ fn a_sandbox_verification_refusal_prevents_any_agent_probe() {
         matches!(result, Err(RunError::Io(ref error)) if error.kind() == io::ErrorKind::PermissionDenied),
         "{result:?}"
     );
+    assert!(
+        sandbox
+            .operations
+            .lock()
+            .expect("fixture operations")
+            .is_empty()
+    );
+}
+
+#[test]
+fn sandbox_verification_alone_never_prepares_an_agent_process() {
+    let sandbox = FixtureSandbox::default();
+    let runner = AgentRunner::new(settings(), Some(&sandbox));
+    let worktree = tempfile::tempdir().expect("fixture worktree");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
+    assert!(runner.verify_sandbox(worktree.path(), &issue).is_ok());
     assert!(
         sandbox
             .operations

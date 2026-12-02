@@ -60,9 +60,17 @@ pub struct SandboxCommand {
 /// limits in the Taskalisk threat model. Configuration and issue data cannot
 /// provide an implementation of this trait.
 pub trait AgentSandbox: Sync {
+    /// Check the effective runtime policy for this repository and worktree.
+    /// This check is read-only and launches neither an agent nor its probe.
+    ///
+    /// # Errors
+    /// Refuses missing, unavailable, or insufficient isolation evidence.
+    fn verify(&self, worktree: &Path, issue: &IssueRef) -> io::Result<()>;
+
     /// Prepares a supervision command for this operation. An error refuses the
-    /// run. A successful probe command exits zero exactly when it finds a
-    /// usable executable inside the sandbox.
+    /// run. The prepared command must enforce the policy when it runs.
+    /// A successful probe exits zero exactly when it finds a usable
+    /// executable inside that boundary.
     ///
     /// # Errors
     /// Returns an error when the adapter cannot enforce its isolation policy.
@@ -112,14 +120,33 @@ impl<'a> AgentRunner<'a> {
         }
     }
 
+    /// Verify sandbox readiness without probing or invoking an agent.
+    ///
+    /// # Errors
+    /// Returns an error when the adapter, target, or effective policy
+    /// cannot be verified.
+    pub fn verify_sandbox(&self, worktree: &Path, issue: &IssueRef) -> Result<(), RunError> {
+        self.verified_worktree(worktree, issue).map(|_| ())
+    }
+
+    fn verified_worktree(
+        &self,
+        worktree: &Path,
+        issue: &IssueRef,
+    ) -> Result<(&dyn AgentSandbox, PathBuf), RunError> {
+        let sandbox = self.sandbox.ok_or(RunError::SandboxRequired)?;
+        let worktree = worktree.canonicalize().map_err(RunError::Io)?;
+        sandbox.verify(&worktree, issue).map_err(RunError::Io)?;
+        Ok((sandbox, worktree))
+    }
+
     /// Selects the first agent that passes its probe and attempts one run.
     ///
     /// # Errors
     /// Returns an error when the runner cannot admit or supervise the run.
     pub fn run(&self, request: &AgentRun<'_>) -> Result<AgentOutcome, RunError> {
-        let sandbox = self.sandbox.ok_or(RunError::SandboxRequired)?;
+        let (sandbox, worktree) = self.verified_worktree(request.worktree, request.issue)?;
         let _slot = self.slots.try_acquire().ok_or(RunError::AtCapacity)?;
-        let worktree = request.worktree.canonicalize().map_err(RunError::Io)?;
         for agent in &self.settings.agents {
             let executable = agent
                 .argv
