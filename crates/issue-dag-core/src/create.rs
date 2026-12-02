@@ -1,9 +1,9 @@
 //! Issue creation using the reference assigned by the forge.
 
 use crate::carrier::{Parse, Value, parse};
-use crate::record::Kind;
-use crate::validate::validate;
-use crate::{IssueRef, Judgement, Label, Repo, admit};
+use crate::record::{FormatVersion, Kind};
+use crate::validate::decode_through;
+use crate::{IssueRef, Judgement, Label, Repo, admit_through};
 
 /// The writes needed to create a task with a self ID.
 pub trait ForgeCreate {
@@ -74,7 +74,8 @@ impl<'a> TaskDraft<'a> {
         {
             return Err("the draft must have .kind: task");
         }
-        if !validate(&block, None)
+        if !decode_through(&block, None, FormatVersion::V2)
+            .0
             .violations
             .into_iter()
             .eq([Label::V3])
@@ -112,7 +113,10 @@ impl<'a> TaskDraft<'a> {
         };
         let body = format!("{prefix}{newline}.id: {issue}{suffix}");
         if Repo::of(&issue) != *self.repo
-            || !matches!(admit(&body, Some(&issue)), Judgement::Valid { .. })
+            || !matches!(
+                admit_through(&body, Some(&issue), FormatVersion::V2),
+                Judgement::Valid { .. }
+            )
         {
             return Err(CreateFailure::InvalidAssigned(issue));
         }
@@ -132,6 +136,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+    use crate::admit;
 
     struct Memory {
         issues: RefCell<BTreeMap<IssueRef, String>>,
@@ -173,6 +178,13 @@ mod tests {
     }
 
     const BODY: &str = "```yaml\r\n.dag: issue-dag/2\r\n.kind: task\r\n.type: feature\r\n.blocked_by: []\r\n```\r\n";
+
+    #[test]
+    fn creation_keeps_the_version_two_draft_contract() {
+        let repo = Repo::parse("example/tasks").expect("repo");
+        let draft = BODY.replace("issue-dag/2", "issue-dag/3");
+        assert!(TaskDraft::new(&repo, "New task", &draft).is_err());
+    }
 
     #[test]
     fn an_assigned_issue_gets_a_valid_document_with_its_own_reference() {

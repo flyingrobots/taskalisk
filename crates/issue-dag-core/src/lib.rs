@@ -47,8 +47,8 @@ pub use body::{BODY_WARNINGS, BodyWarning, body_warnings};
 pub use carrier::{Block, Entry, Integer, Parse, Slot, Value, parse, trim};
 pub use create::{CreateFailure, ForgeCreate, TaskDraft};
 pub use edit::{
-    Checked, Conflict, EditRefusal, ForgeWrite, Proposed, check_edit, recheck, writer_admitted,
-    writer_admitted_in,
+    Checked, Conflict, EditRefusal, ForgeWrite, Proposed, check_edit, check_edit_with_profile,
+    recheck, writer_admitted, writer_admitted_in,
 };
 pub use finding::{
     CODES, Code, Finding, LABELS, PROFILE_RULES, RELATIONSHIP_DRIFT, Rule, Severity, code, findings,

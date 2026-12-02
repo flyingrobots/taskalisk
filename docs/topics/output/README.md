@@ -55,6 +55,8 @@ Run `taskalisk plan --profile issue-dag-planning/3 --capture-bundle` to plan ove
 
 The capture uses the `taskalisk-mixed-format-observations/1` envelope. Its `format` identifies the newest document format that the profile can read. The evaluation record lists both admitted formats. Replay the capture with `plan --from-bundle` or `plan --from-record` to reuse the recorded profile offline.
 
+Use `--profile issue-dag-planning/3` with `taskalisk edit` for a version-three issue. The edit applies the same profile to its checks and the resulting plan. The default version-two edit refuses a version-three child before making a GitHub write.
+
 ### Estimated critical path
 
 Run `taskalisk plan --profile taskalisk/weighted-critical-path/1` to rank
@@ -387,9 +389,8 @@ The CLI integration tests cover these behaviors:
   `--offline` for `plan` (see *Capture and replay*). A live plan accepts `--profile`
   (see *Estimated critical path*) and `--explain OWNER/REPO#N`. Plan also accepts
   `--emit-roadmap` and `--emit-mermaid` (see *Views* below). The `edit` command
-  accepts `--add-edge`,
-  `--remove-edge` and `--reason`; every other flag and command (`--dry-run` and
-  `--compare-relationships` included) is `startup.arguments_invalid`, exit 3, never ignored. A
+  accepts `--add-edge`, `--remove-edge`, `--profile` (version two or three) and `--reason`.
+  Unsupported options such as `--dry-run` and `--compare-relationships` produce `startup.arguments_invalid` and exit 3. A
   flag's value may follow `=`. `--help` describes `plan` with the schemas of the lines
   it writes and of `parley.error` and `parley.startup.failed` (copies of the writer's, held equal
   by `tests/test_binary_schemas.py`).
