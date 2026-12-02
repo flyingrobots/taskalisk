@@ -161,19 +161,49 @@ fn budget_plan(line: &Value) -> String {
     if line["recommended"]["complete"] == false {
         lines.push("Recommendation is a feasible prefix. Some tasks remain.".to_owned());
     }
-    if line["batch"]["fits"] == false {
-        let violations = &line["batch"]["violations"];
+    for (key, limit) in line["catalog"].as_object().into_iter().flatten() {
         lines.push(format!(
-            "Batch can exceed budget bounds: {}",
-            hs(violations)
+            "Budget {key} starts at {} of {}, measured {} from {}",
+            hs(&limit["used"]),
+            hs(&limit["capacity"]),
+            hs(&limit["measured_at"]),
+            hs(&limit["basis"]),
         ));
     }
-    if line["requested_order"]["fits"] == false {
-        let failure = &line["requested_order"]["first_failure"];
+    let batch = &line["batch"];
+    let members = texts(&batch["members"]);
+    if members.is_empty() {
+        lines.push("Proposed dispatch batch: (empty)".to_owned());
+    } else {
+        lines.push(format!("Proposed dispatch batch: {}", members.join(", ")));
+    }
+    if batch["fits"] == false {
         lines.push(format!(
-            "Requested order first fails at {}: {}",
+            "Batch can exceed budget bounds: {}",
+            hs(&batch["violations"])
+        ));
+    } else {
+        lines.push("Every order of the proposed batch fits the budget.".to_owned());
+    }
+    let excluded = texts(&line["ignored_untrusted"]);
+    if !excluded.is_empty() {
+        lines.push(format!(
+            "Excluded untrusted issues: {}",
+            excluded.join(", ")
+        ));
+    }
+    let requested = &line["requested_order"];
+    if requested["fits"] == true {
+        lines.push("Requested order fits.".to_owned());
+    } else if requested["fits"] == false {
+        let failure = &requested["first_failure"];
+        let budget = failure["budget"]
+            .as_str()
+            .map_or_else(String::new, |key| format!(" in {key}"));
+        lines.push(format!(
+            "Requested order first fails at {}: {}{budget}",
             hs(&failure["issue"]),
-            hs(&failure["reason"])
+            hs(&failure["reason"]),
         ));
     }
     lines.join("\n")

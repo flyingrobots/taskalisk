@@ -21,7 +21,8 @@
       "additionalProperties": {
         "type": "integer",
         "minimum": -9223372036854775808,
-        "maximum": 9223372036854775807
+        "maximum": 9223372036854775807,
+        "description": "Use a signed 64-bit JSON integer token. Taskalisk rejects fraction and exponent syntax."
       }
     }
   },

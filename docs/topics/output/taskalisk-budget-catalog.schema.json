@@ -29,16 +29,19 @@
           "capacity": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 18446744073709551615
+            "maximum": 18446744073709551615,
+            "description": "Use a nonnegative 64-bit JSON integer token. Taskalisk rejects fraction and exponent syntax."
           },
           "used": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 18446744073709551615
+            "maximum": 18446744073709551615,
+            "description": "Use a nonnegative 64-bit JSON integer token. Taskalisk rejects fraction and exponent syntax."
           },
           "basis": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "pattern": "\\S"
           },
           "measured_at": {
             "type": "string",

@@ -207,14 +207,10 @@ fn evaluate(
     catalog_path: &Path,
     requested: Option<&[IssueRef]>,
 ) {
-    let Some(bundle_text) =
-        replay::read_input(run, "--from-bundle", "bundle", bundle_path, Some(0))
-    else {
-        return;
-    };
-    let Some(catalog_text) =
-        replay::read_input(run, "--catalog", "budget.catalog", catalog_path, Some(1))
-    else {
+    let bundle_text = replay::read_input(run, "--from-bundle", "bundle", bundle_path, Some(0));
+    let catalog_text =
+        replay::read_input(run, "--catalog", "budget.catalog", catalog_path, Some(1));
+    let (Some(bundle_text), Some(catalog_text)) = (bundle_text, catalog_text) else {
         return;
     };
     let Some((bundle, outcome)) = replay::planned(run, "--from-bundle", &bundle_text) else {

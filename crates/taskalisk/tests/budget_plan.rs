@@ -272,3 +272,43 @@ fn retention_protects_both_budget_input_paths() {
             <= 50
     );
 }
+
+#[test]
+fn human_output_discloses_budget_basis_batch_members_and_trust_exclusions() {
+    let out = Inputs::new(BUNDLE).run(&["--human", "--order", "o/r#2,o/r#1,o/r#4,o/r#3"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let human = String::from_utf8_lossy(&out.stdout);
+    assert!(human.contains("2026-12-02"), "{human}");
+    assert!(
+        human.contains("Proposed dispatch batch: o/r#1, o/r#2, o/r#3"),
+        "{human}"
+    );
+    assert!(
+        human.contains("Excluded untrusted issues: o/r#5"),
+        "{human}"
+    );
+    assert!(human.contains("Requested order fits"), "{human}");
+}
+
+#[test]
+fn an_unreadable_input_does_not_erase_the_other_inputs_evidence() {
+    let ok = Inputs::new(BUNDLE).run(&[]);
+    assert!(ok.status.success());
+    let result = event(&ok.stdout, "budget_plan");
+    for (index, file, digest) in [
+        (0, "bundle.json", "catalog_sha256"),
+        (1, "catalog.json", "bundle_sha256"),
+    ] {
+        let inputs = Inputs::new(BUNDLE);
+        fs::remove_file(inputs.0.join(file)).expect("remove only the tested input");
+        let out = inputs.run(&[]);
+        assert_eq!(out.status.code(), Some(2));
+        let receipt = event(&receipt(&out), "receipt.inputs");
+        assert_eq!(receipt["inputs"][index]["error"], "input.unreadable");
+        assert_eq!(receipt["inputs"][1 - index]["sha256"], result[digest]);
+    }
+}
