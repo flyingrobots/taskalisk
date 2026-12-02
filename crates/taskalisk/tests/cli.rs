@@ -1508,3 +1508,55 @@ fn explain_classifies_other_issue_kinds_and_an_unknown_reference() {
         assert_valid(&lines);
     }
 }
+
+#[test]
+fn explain_reports_semaphore_capacity_and_the_selected_claimant() {
+    let state = changed_state(RICH_STATE, |state| {
+        let issue = &mut state["issues"]["flyingrobots/echo#5"]["body"];
+        *issue = json!(
+            issue
+                .as_str()
+                .expect("body")
+                .replace(".holds: [docs/]", ".holds: [other/]")
+        );
+    });
+    let fixture = Fixture::new(&state);
+    let run = fixture.plan(&[
+        "--explain",
+        "flyingrobots/echo#5",
+        "--sem-capacity",
+        "gpu=1",
+    ]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let explained = of(&lines, "taskalisk.explanation")[0];
+    assert_eq!(explained["status"], "semaphore_full");
+    assert_eq!(
+        explained["semaphore_conflicts"],
+        json!([{
+            "name": "gpu", "capacity": 1, "requested": 1,
+            "holders": [{"issue": "flyingrobots/geordi#3", "slots": 1}]
+        }])
+    );
+    assert_valid(&lines);
+}
+
+#[test]
+fn explain_sees_a_closed_issue_outside_the_graph_without_disclosing_its_body() {
+    let state = changed_state(RICH_STATE, |state| {
+        let issue = &mut state["issues"]["flyingrobots/geordi#40"];
+        issue["state"] = json!("closed");
+        issue["body"] = json!("private fixture body that must not reach the receipt");
+    });
+    let fixture = Fixture::new(&state);
+    let run = fixture.plan(&["--explain", "flyingrobots/geordi#40"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    assert_eq!(of(&lines, "taskalisk.explanation")[0]["status"], "closed");
+    assert!(
+        !run.receipt()
+            .iter()
+            .any(|entry| entry.to_string().contains("private fixture body"))
+    );
+    assert_valid(&lines);
+}

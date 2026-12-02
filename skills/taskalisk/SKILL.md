@@ -246,6 +246,11 @@ and `detail`. Exit `0` means success, `2` a reported error, `3` a usage error
 
 ### Reading a plan
 
+Use `taskalisk plan --explain OWNER/REPO#N --human` to see what keeps
+one issue from the frontier or the dispatch batch. Without `--human`, the
+result is `taskalisk.explanation`. This reads the live plan and makes no
+issue changes.
+
 A plan's stdout is, in this order (the smallest answer first):
 
 | Line (`_schema.id`) | Carries |

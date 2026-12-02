@@ -45,6 +45,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.doctor.issue` | 1.0.0 | `doctor.issue` | Rust `doctor` subject, with its findings |
 | `taskalisk.plan_comparison` | 1.0.0 | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
+| `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
 
 Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning` lines on stderr;
 discovery is `parley.command` and `parley.schema`; a usage error is `parley.startup.failed`.
@@ -144,6 +145,26 @@ it can carry is a trusted issue's frontmatter line in a `frontmatter.violation`.
 A node line's `size_hours` is an integer or null. An issue whose `.size_hours` is not an integer is
 a `frontmatter.violation` (the plan is not `ok`), and its line carries null; the plan's
 `artifact_hash` is computed over the 1.x document, which keeps the value as written.
+
+### Explain one issue
+
+Run `taskalisk plan --explain OWNER/REPO#N` to inspect an issue against the
+live plan. This form reports one `explanation` result instead of the plan’s
+ordinary result lines. It makes no tracker writes.
+
+For a blocked task, `blocker_edges` lists the reduced open prerequisites
+back to `frontier_blockers`. Each edge names its `.blocked_by` evidence.
+A ready task skipped for a resource lists the conflicting keys and earlier
+batch members, or the full semaphore, its capacity, the requested slots,
+and the earlier holders. A selected task and issues that do not represent
+dispatchable work receive a status and the frontier and batch booleans.
+
+An issue outside the compiled graph can be identified as closed from a
+metadata lookup within the plan’s existing read scope. Repositories outside that
+scope are never queried. An unknown issue returns an explanation and exits
+1. A failed read or an invalid plan produces the normal plan diagnostics.
+Use `--human` for prose. The `--explain` form takes live planning options and
+cannot be combined with offline replay or either view flag.
 
 ## Errors and exit status
 
