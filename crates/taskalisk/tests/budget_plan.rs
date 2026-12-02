@@ -183,6 +183,8 @@ fn repeated_json_members_and_impossible_dates_are_errors() {
     for malformed in [
         CATALOG.replace("\"capacity\": 100", "\"capacity\": 100, \"capacity\": 1000"),
         CATALOG.replace("2026-12-02", "2026-02-29"),
+        CATALOG.replace("\"capacity\": 100", "\"capacity\": 100.0"),
+        CATALOG.replace("Unpacked package bytes at the release baseline", "\u{0085}"),
     ] {
         let out = Inputs::with_catalog(BUNDLE, &malformed).run(&[]);
         assert_eq!(out.status.code(), Some(2));
@@ -284,6 +286,10 @@ fn human_output_discloses_budget_basis_batch_members_and_trust_exclusions() {
     let human = String::from_utf8_lossy(&out.stdout);
     assert!(human.contains("2026-12-02"), "{human}");
     assert!(
+        human.contains("Unpacked package bytes at the release baseline"),
+        "{human}"
+    );
+    assert!(
         human.contains("Proposed dispatch batch: o/r#1, o/r#2, o/r#3"),
         "{human}"
     );
@@ -310,5 +316,22 @@ fn an_unreadable_input_does_not_erase_the_other_inputs_evidence() {
         let receipt = event(&receipt(&out), "receipt.inputs");
         assert_eq!(receipt["inputs"][index]["error"], "input.unreadable");
         assert_eq!(receipt["inputs"][1 - index]["sha256"], result[digest]);
+    }
+}
+
+#[test]
+fn fractional_and_exponent_spellings_of_declared_amounts_are_rejected() {
+    for amount in ["8.0", "8e0"] {
+        let bundle = BUNDLE.replace(
+            "package-bytes\\\": 8",
+            &format!("package-bytes\\\": {amount}"),
+        );
+        assert_ne!(bundle, BUNDLE);
+        let out = Inputs::new(&bundle).run(&[]);
+        assert_eq!(out.status.code(), Some(2));
+        assert_eq!(
+            event(&out.stderr, "error")["code"],
+            "budget.declaration_invalid"
+        );
     }
 }
