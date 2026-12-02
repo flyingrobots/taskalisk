@@ -68,6 +68,20 @@ class BinarySchemas(unittest.TestCase):
         for name in names:
             self.assertEqual((COPIES / name).read_text(encoding="utf-8"), pe._SCHEMA_TEXT[name], name)
 
+    def test_task_writing_warning_schema_rejects_other_findings(self):
+        warning = {
+            "event": "finding", "t": 0, "seq": 1, "run": "r",
+            "code": "taskalisk.scope-missing", "message": "Scope is missing",
+            "subject": "owner/repo#1", "severity": "warning",
+            "_schema": {"id": "taskalisk.finding", "version": "1.2.0"},
+        }
+        self.assertTrue(pe.validate_line(warning, pl.ALL_SCHEMAS).ok)
+        for field in ("subject", "severity"):
+            incomplete = {key: value for key, value in warning.items() if key != field}
+            self.assertFalse(pe.validate_line(incomplete, pl.ALL_SCHEMAS).ok, field)
+        legacy_code = dict(warning, code="pull_request.untrusted", detail={})
+        self.assertFalse(pe.validate_line(legacy_code, pl.ALL_SCHEMAS).ok)
+
 
 class RustRecordings(unittest.TestCase):
     def test_each_rust_rendering_record_validates(self):

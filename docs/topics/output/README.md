@@ -109,7 +109,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.node` | 1.0.0, 1.1.0 with qualified PR identities | `node` | node in Wave 1 or later |
 | `taskalisk.wave` | 1.0.0 | `wave` | wave, with its ids in rank order |
 | `taskalisk.edge` | 1.0.0 | `edge` | edge of the reduced graph, with its evidence |
-| `taskalisk.finding` | 1.0.0, 1.1.0 with qualified PR identities | `finding` | thing a reader must see (codes below) |
+| `taskalisk.finding` | 1.0.0, 1.1.0 with qualified PR identities, 1.2.0 for task-writing warnings | `finding` | thing a reader must see (codes below) |
 | `taskalisk.create` | 1.0.0 | `create` | exact draft and approval digest, or the completed issue reference |
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 1.0.0 | `edge_edit` | edit (first among an edit's results) |
@@ -236,6 +236,13 @@ and equals `priority_score`.
 
 A finding's `message` is built from ids, states, logins and the rule broken; the only issue text
 it can carry is a trusted issue's frontmatter line in a `frontmatter.violation`.
+
+Plan also reports task-writing warnings under the issue's `subject`. These
+findings use schema 1.2.0 and carry `severity: warning`. The checks look for
+missing Outcome, Scope or Acceptance headings, multiple Outcome sentences or
+items, and title conjunctions. Replay checks the retained body. Its bundle
+contains no title. The warnings leave dependency edges, rank, dispatch batch,
+the plan artifact hash and exit status unchanged.
 
 A node line's `size_hours` is an integer or null. An issue whose `.size_hours` is not an integer is
 a `frontmatter.violation` (the plan is not `ok`), and its line carries null; the plan's

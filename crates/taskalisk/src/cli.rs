@@ -837,6 +837,12 @@ fn help(run: &mut Run<'_>, command: &str) {
                     "../../../skills/taskalisk/schemas/taskalisk.finding.v1.1.0.schema.json"
                 ),
             ),
+            (
+                "taskalisk.finding",
+                include_str!(
+                    "../../../skills/taskalisk/schemas/taskalisk.finding.v1.2.0.schema.json"
+                ),
+            ),
         ]);
     }
     let emits: Vec<Value> = described
@@ -1281,6 +1287,8 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
         run.result(line);
         return status;
     }
+    display.body_findings =
+        crate::task_body::for_plan(&observations, outcome, Some(&display.titles));
     conclude(
         run,
         &parameters,
