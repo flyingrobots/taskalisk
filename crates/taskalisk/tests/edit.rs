@@ -892,4 +892,13 @@ fn edit_help_describes_the_edge_edit_result() {
         .collect();
     assert!(named.contains(&&json!("taskalisk.plan")), "{named:?}");
     assert!(!named.contains(&&json!("taskalisk.rendering")), "{named:?}");
+    for metadata in stdout
+        .iter()
+        .filter(|l| l["event"] == "schema")
+        .chain(command["emits"].as_array().expect("emits"))
+    {
+        if metadata["id"] == "taskalisk.finding" {
+            assert_eq!(metadata["version"], "1.0.0", "{metadata}");
+        }
+    }
 }
