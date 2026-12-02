@@ -81,6 +81,7 @@ dependencies = [
 name = "issue-dag-gh"
 version = "0.1.0"
 dependencies = [
+ "issue-dag-bundle",
  "issue-dag-core",
  "serde_json",
 ]

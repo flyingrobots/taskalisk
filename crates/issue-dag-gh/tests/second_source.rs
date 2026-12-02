@@ -6,8 +6,9 @@ mod fake;
 use std::collections::BTreeMap;
 
 use fake::Fake;
+use issue_dag_bundle::{Evaluator, Replay, dump, evaluate, replay};
 use issue_dag_core::{
-    Actor, Body, Issue, IssueRef, IssueState, Observations, Observed, Outcome, Parameters,
+    Actor, Body, Bundle, Issue, IssueRef, IssueState, Observations, Observed, Outcome, Parameters,
     ReadScope, RecordedForge, Repo, TRUST_POLICY, TrustParameters, plan, rank,
 };
 use serde_json::Value;
@@ -32,7 +33,25 @@ fn parameters() -> Parameters {
     }
 }
 
-fn local_observations(input: &Value) -> Observations {
+#[derive(Debug, PartialEq, Eq)]
+enum FixtureRefusal {
+    AmbiguousIssueAuthority,
+    UnverifiedReviewLink,
+}
+
+fn local_observations(input: &Value) -> Result<Observations, FixtureRefusal> {
+    let authorities = input["issue_authorities"]
+        .as_array()
+        .expect("issue authority");
+    if authorities.len() != 1 {
+        return Err(FixtureRefusal::AmbiguousIssueAuthority);
+    }
+    let review_links = input
+        .get("review_links")
+        .map(|links| links.as_array().expect("review links"));
+    if review_links.is_some_and(|links| !links.is_empty()) {
+        return Err(FixtureRefusal::UnverifiedReviewLink);
+    }
     // Explicit projection for the experiment. The planner accepts only
     // owner/repository#number, so the file's immutable IDs need aliases.
     let aliases = BTreeMap::from([
@@ -53,7 +72,8 @@ fn local_observations(input: &Value) -> Observations {
     let mut observations = Observations::default();
     let mut home_issues = Vec::new();
     for issue in input["issues"].as_array().expect("issue records") {
-        let id = aliases[issue["uid"].as_str().expect("native identity")];
+        let native_id = issue["uid"].as_str().expect("native identity");
+        let id = aliases[native_id];
         let address = IssueRef::parse(id).expect("projected identity");
         let (state, state_reason) = match issue["state"].as_str().expect("native state") {
             "queued" => (IssueState::Open, None),
@@ -77,9 +97,12 @@ fn local_observations(input: &Value) -> Observations {
             text,
             editors: vec![Some(actor.clone())],
         };
-        observations
-            .bodies
-            .insert(address.clone(), Observed::Value(body));
+        let history = if issue["history"] == "unavailable" {
+            Observed::Unavailable(format!("history unavailable for {native_id}"))
+        } else {
+            Observed::Value(body)
+        };
+        observations.bodies.insert(address.clone(), history);
         let item = Issue {
             address: address.clone(),
             pull_request: false,
@@ -97,11 +120,8 @@ fn local_observations(input: &Value) -> Observations {
     }
     home_issues.sort();
     observations.home_open_issues = Some(Observed::Value(home_issues));
-    observations.home_open_pull_requests = input.get("review_links").map(|links| {
-        assert!(links.as_array().is_some_and(Vec::is_empty));
-        Observed::Value(Vec::new())
-    });
-    observations
+    observations.home_open_pull_requests = review_links.map(|_| Observed::Value(Vec::new()));
+    Ok(observations)
 }
 
 #[test]
@@ -125,7 +145,7 @@ fn file_source_and_github_produce_the_same_precedence_and_rank() {
         "the GitHub adapter resolved the dependency in the second namespace"
     );
     let file = serde_json::from_str(LOCAL).expect("local fixture");
-    let observations = local_observations(&file);
+    let observations = local_observations(&file).expect("configured fixture source");
     let actual = plan(&parameters, &RecordedForge::new(&observations)).expect("local observations");
     let Outcome::Planned { graph: actual, .. } = actual else {
         panic!("file fixture must plan: {actual:?}");
@@ -134,7 +154,18 @@ fn file_source_and_github_produce_the_same_precedence_and_rank() {
     assert_eq!(actual.edges, baseline.edges);
     assert_eq!(actual.satisfied, baseline.satisfied);
     assert_eq!(actual.ready, baseline.ready);
-    assert_eq!(rank(&actual), rank(&baseline));
+    let actual_rank = rank(&actual).expect("acyclic plan");
+    assert_eq!(Some(&actual_rank), rank(&baseline).as_ref());
+    let ranked: Vec<_> = actual_rank.ready.iter().map(ToString::to_string).collect();
+    assert_eq!(ranked, ["o/a#1", "o/b#1", "o/a#3"]);
+    let native_ones: Vec<_> = file["issues"]
+        .as_array()
+        .expect("native issues")
+        .iter()
+        .filter(|issue| issue["display"] == "1")
+        .map(|issue| issue["project"].as_str().expect("namespace"))
+        .collect();
+    assert_eq!(native_ones, ["client", "inventory"]);
 }
 
 #[test]
@@ -151,7 +182,7 @@ fn both_sources_report_the_same_cycle() {
 
     let mut file: Value = serde_json::from_str(LOCAL).expect("local fixture");
     file["issues"][0]["needs"] = serde_json::json!(["ln-2", "lc-4"]);
-    let observations = local_observations(&file);
+    let observations = local_observations(&file).expect("configured fixture source");
     let actual = plan(&parameters, &RecordedForge::new(&observations)).expect("local cycle");
 
     let Outcome::Invalid {
@@ -189,7 +220,7 @@ fn a_required_history_observation_can_be_unavailable_in_both_sources() {
 
     let mut file: Value = serde_json::from_str(LOCAL).expect("local fixture");
     file["issues"][0]["history"] = serde_json::json!("unavailable");
-    let observations = local_observations(&file);
+    let observations = local_observations(&file).expect("configured fixture source");
     let actual = plan(&parameters, &RecordedForge::new(&observations)).expect("local observations");
     assert_eq!(
         actual,
@@ -206,8 +237,46 @@ fn a_missing_review_observation_is_not_an_observed_empty_list() {
     file.as_object_mut()
         .expect("fixture object")
         .remove("review_links");
-    let observations = local_observations(&file);
+    let observations = local_observations(&file).expect("configured fixture source");
     let result = plan(&parameters(), &RecordedForge::new(&observations));
     let missing = result.expect_err("the current profile needs observed reviews");
     assert_eq!(missing.path, ["home_open_pull_requests"]);
+}
+
+#[test]
+fn a_duplicate_authority_or_unverified_review_link_is_refused_before_planning() {
+    let mut file: Value = serde_json::from_str(LOCAL).expect("local fixture");
+    file["issue_authorities"] = serde_json::json!(["local-file", "other-issues"]);
+    assert_eq!(
+        local_observations(&file),
+        Err(FixtureRefusal::AmbiguousIssueAuthority)
+    );
+
+    let mut file: Value = serde_json::from_str(LOCAL).expect("local fixture");
+    file["review_links"] = serde_json::json!([{"issue": "lc-1", "review": "github/o/a#77"}]);
+    assert_eq!(
+        local_observations(&file),
+        Err(FixtureRefusal::UnverifiedReviewLink)
+    );
+}
+
+#[test]
+fn the_projected_file_plan_replays_offline() {
+    let file = serde_json::from_str(LOCAL).expect("local fixture");
+    let bundle = Bundle {
+        parameters: parameters(),
+        observations: local_observations(&file).expect("configured fixture source"),
+    };
+    let evaluator = Evaluator {
+        name: "taskalisk".to_owned(),
+        version: "second-source-probe".to_owned(),
+    };
+    let record = evaluate(&dump(&bundle), &evaluator).expect("retained file observations");
+    let Replay::Reproduced { result, .. } =
+        replay(&record.to_json(), &evaluator).expect("replay from the saved record")
+    else {
+        panic!("the file result must reproduce offline");
+    };
+    let result: Value = serde_json::from_str(&result).expect("reproduced JSON plan");
+    assert_eq!(&result, record.result());
 }

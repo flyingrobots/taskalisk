@@ -1,6 +1,7 @@
 {
   "home": "client",
   "actor": "o",
+  "issue_authorities": ["local-file"],
   "review_links": [],
   "issues": [
     {"uid":"lc-1","project":"client","display":"1","title":"Prepare inputs","state":"queued","needs":["ln-2"]},
