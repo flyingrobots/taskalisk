@@ -684,6 +684,38 @@ fn doctor_without_a_bundle_reports_the_live_home() {
 }
 
 #[test]
+fn doctor_declares_its_live_github_read_effects() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let live = fixture.run_in("repo", &["doctor"]);
+    assert_eq!(live.status(), 0, "{}", live.explain());
+    let receipt = live.receipt();
+    let header = receipt
+        .iter()
+        .find(|line| line["event"] == "receipt.head")
+        .expect("receipt header");
+    let reads = json!([
+        "github:repository (when --repo is omitted)",
+        "github:issues and their body edit history",
+        "github:pull-requests",
+        "github:collaborator-permissions",
+    ]);
+    assert_eq!(header["effects"]["reads"], reads);
+    let help = fixture.run_in("repo", &["doctor", "--help"]);
+    let output = help.stdout();
+    let command = of(&output, "parley.command");
+    assert_eq!(
+        command[0]["effects"]["reads"],
+        json!([
+            "github:repository (when --repo is omitted)",
+            "github:issues and their body edit history",
+            "github:pull-requests",
+            "github:collaborator-permissions",
+            "<bundle> (with --bundle)",
+        ])
+    );
+}
+
+#[test]
 fn doctor_uses_an_explicit_repository_and_root_seeds() {
     let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
         state["home"] = json!("flyingrobots/echo");
