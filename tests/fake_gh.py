@@ -150,17 +150,25 @@ def graphql(state, args):
         fail(f"gh: {message}")
     if query.startswith("query TaskaliskEditHistories("):
         rows = {}
+        errors = []
         for index in re.findall(r"\br([0-9]+):repository\(", query):
             owner, name, number = (variables[f"{key}{index}"] for key in ("owner", "name", "number"))
-            issue = graphql_history_page(
-                state, f"{owner}/{name}#{number}", requested, variables.get(f"after{index}"),
-            )
-            rows[f"r{index}"] = {"issue": issue}
+            key = f"{owner}/{name}#{number}"
+            after = variables.get(f"after{index}")
+            issue = graphql_history_page(state, key, requested, after)
+            alias = f"r{index}"
+            if after and key == state.get("history_alias_error"):
+                issue["userContentEdits"] = None
+                errors.append({"type": "FORBIDDEN", "path": [alias, "issue", "userContentEdits"]})
+            rows[alias] = {"issue": issue}
         fault = state.get("history_batch_fault")
         if fault == "omit":
             rows.pop(next(reversed(rows)))
         elif fault == "wrong-identity":
             rows[next(iter(rows))]["issue"]["number"] += 1
+        if errors:
+            print(json.dumps({"data": rows, "errors": errors}))
+            fail("gh: GraphQL history alias unavailable (fake)")
         print(json.dumps({"data": rows}))
         return
     key = f"{variables['owner']}/{variables['name']}#{variables['number']}"

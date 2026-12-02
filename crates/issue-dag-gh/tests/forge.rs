@@ -753,6 +753,55 @@ fn a_failed_followup_batch_keeps_completed_history_observations() {
 }
 
 #[test]
+fn a_graphql_history_alias_error_preserves_the_successful_sibling_page() {
+    let mut fixture = with(&json!({
+        "edits_page_size": 1,
+        "prs": [],
+        "history_alias_error": "o/r#2",
+    }));
+    fixture["issues"]["o/r#1"]["editors"] = json!(["o", "o"]);
+    fixture["issues"]["o/r#2"]["association"] = json!("COLLABORATOR");
+    fixture["issues"]["o/r#2"]["editors"] = json!(["Dev", "Dev"]);
+    let fake = Fake::new(&fixture);
+    let forge = fake.forge("o/r");
+    let outcome = plan(&parameters(&["o/r#1", "o/r#2"]), &forge).expect("all slots recorded");
+    assert!(matches!(outcome, Outcome::Incomplete { .. }), "{outcome:?}");
+    let bodies = forge.observations().bodies;
+    assert!(
+        matches!(bodies.get(&reference("o/r#1")), Some(Observed::Value(body))
+            if body.text == "B1" && body.editors.len() == 2),
+        "valid history from a sibling alias was lost: {bodies:?}"
+    );
+    assert!(matches!(
+        bodies.get(&reference("o/r#2")),
+        Some(Observed::Unavailable(_))
+    ));
+}
+
+#[test]
+fn a_body_change_during_history_pagination_is_unavailable() {
+    for batch in [false, true] {
+        let mut fixture = with(&json!({
+            "edits_page_size": 1,
+            "prs": [],
+            "edit_on_read": {"issue": "o/r#1", "read": 2, "body": "new body"},
+        }));
+        fixture["issues"]["o/r#1"]["editors"] = json!(["o", "o"]);
+        let fake = Fake::new(&fixture);
+        let forge = fake.forge("o/r");
+        let issue = reference("o/r#1");
+        if batch {
+            forge.prepare_bodies(std::slice::from_ref(&issue));
+        }
+        assert!(
+            matches!(forge.body(&issue), Ok(Observed::Unavailable(reason))
+                if reason.contains("body changed during edit history pagination")),
+            "a mixed body and editor observation was admitted (batch={batch})"
+        );
+    }
+}
+
+#[test]
 fn c15_an_issue_read_costs_no_edit_history_query() {
     let fake = Fake::new(&state());
     let forge = fake.forge("o/r");
