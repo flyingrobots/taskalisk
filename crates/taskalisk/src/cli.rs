@@ -12,7 +12,7 @@
 //! `plan`, as in 1.x), `--emit-roadmap` and `--emit-mermaid` (a view of the
 //! plan, [`crate::views`]; `--emit-mermaid` is the status-coloured diagram
 //! with its legend, flyingrobots/taskalisk#68), `edit`'s `--add-edge`,
-//! `--remove-edge` and `--reason`, and the writer's `--human` and `--help`.
+//! `--remove-edge`, and the writer's `--human` and `--help`.
 //! Other legacy flags and unsupported commands are refused before the run
 //! starts (exit 3). The binary's own `doctor` command, named
 //! first, is handed to its own module (flyingrobots/taskalisk#49).
@@ -81,7 +81,7 @@ const READS: [&str; 5] = [
 ];
 const COMMANDS: [&str; 4] = ["plan", "edit", "verify", "inventory"];
 /// The Python's flags that take a value.
-const VALUE_FLAGS: [&str; 14] = [
+const VALUE_FLAGS: [&str; 13] = [
     "--profile",
     "--explain",
     "--repo",
@@ -92,7 +92,6 @@ const VALUE_FLAGS: [&str; 14] = [
     "--min-confidence",
     "--add-edge",
     "--remove-edge",
-    "--reason",
     "--trust",
     "--trust-owner",
     "--trust-repo",
@@ -204,8 +203,6 @@ pub(crate) struct Arguments {
     trust_codeowners: bool,
     /// `edit`: the edge to add or remove (`--add-edge`, `--remove-edge`).
     pub(crate) edge: Option<edit::Request>,
-    /// `--reason`, recorded with an edit.
-    pub(crate) reason: Option<String>,
     /// `--from-bundle` or `--from-record`, and its file.
     replay: Option<(Source, String)>,
     profile: PlanningProfile,
@@ -406,7 +403,6 @@ fn value_flag(
         "--trust" => parsed.trust.push(value),
         "--trust-owner" => parsed.trust_owners.push(value),
         "--add-edge" | "--remove-edge" => edges.push((flag == "--add-edge", value)),
-        "--reason" => parsed.reason = Some(value),
         "--from-bundle" => parsed.replay = Some((Source::Bundle, value)),
         "--from-record" => parsed.replay = Some((Source::Record, value)),
         _ => parsed.trust_repos.push(value),
@@ -437,12 +433,12 @@ fn switch(
     Ok(true)
 }
 
-/// `--add-edge`, `--remove-edge` and `--reason`: only `edit` takes them, and
+/// Only `edit` takes `--add-edge` or `--remove-edge`, and
 /// it needs exactly one edge (checked unless `--help` is given).
 fn edge_arguments(parsed: &mut Arguments, edges: &[(bool, String)]) -> Result<(), StartupFailure> {
-    if parsed.command != "edit" && (!edges.is_empty() || parsed.reason.is_some()) {
+    if parsed.command != "edit" && !edges.is_empty() {
         return Err(usage(
-            "--add-edge, --remove-edge and --reason belong to the edit command",
+            "--add-edge and --remove-edge belong to the edit command",
         ));
     }
     if parsed.command == "edit" && !parsed.writer.help {
@@ -740,7 +736,7 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
         options["explain"] = json!(reference.to_string());
     }
     if let Some(request) = &arguments.edge {
-        options["edge"] = request.resolved(arguments.reason.as_deref());
+        options["edge"] = request.resolved();
     }
     json!({
         "command": arguments.command,

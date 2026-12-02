@@ -102,7 +102,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.finding` | 1.0.0, 1.1.0 with qualified PR identities | `finding` | thing a reader must see (codes below) |
 | `taskalisk.create` | 1.0.0 | `create` | exact draft and approval digest, or the completed issue reference |
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
-| `taskalisk.edge_edit` | 1.0.0 | `edge_edit` | edit (first among an edit's results) |
+| `taskalisk.edge_edit` | 2.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
 | `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships) | `doctor.issue` | Rust `doctor` subject, with its findings |
 | `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes, 1.2.0 with hold conflict changes | `plan_comparison` | comparison of two profiles on one bundle |
@@ -113,6 +113,8 @@ Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning`
 discovery is `parley.command` and `parley.schema`; a usage error is `parley.startup.failed`.
 
 ### Line order, and why
+
+Edge-edit results use version 2.0.0 and omit the former `reason` field. The [1.0.0 schema](../../../skills/taskalisk/schemas/taskalisk.edge_edit.schema.json) remains available for saved receipts. The result still records the operation, task references and whether the dependency changed.
 
 A plan's stdout is: the bootstrap line; `edge_edit` (an edit only); `plan`; every
 `frontier_node` in rank order; `batch`; then `node`, `wave`, `edge`,
@@ -383,8 +385,8 @@ The CLI integration tests cover these behaviors:
   `--offline` for `plan` (see *Capture and replay*). A live plan accepts `--profile`
   (see *Estimated critical path*) and `--explain OWNER/REPO#N`. Plan also accepts
   `--emit-roadmap` and `--emit-mermaid` (see *Views* below). The `edit` command
-  accepts `--add-edge`,
-  `--remove-edge` and `--reason`; every other flag and command (`--dry-run` and
+  accepts `--add-edge` or `--remove-edge`. The former `--reason` option is removed.
+  An unsupported flag or command (`--dry-run` and
   `--compare-relationships` included) is `startup.arguments_invalid`, exit 3, never ignored. A
   flag's value may follow `=`. `--help` describes `plan` with the schemas of the lines
   it writes and of `parley.error` and `parley.startup.failed` (copies of the writer's, held equal

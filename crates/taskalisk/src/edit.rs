@@ -34,11 +34,8 @@ pub const INTENT: &str = "Apply one prerequisite edit after checking the candida
 /// The result schema `edit --help` describes besides the plan's.
 pub const DESCRIBED: [(&str, &str); 1] = [(
     "taskalisk.edge_edit",
-    include_str!("../../../skills/taskalisk/schemas/taskalisk.edge_edit.schema.json"),
+    include_str!("../../../skills/taskalisk/schemas/taskalisk.edge_edit.v2.0.0.schema.json"),
 )];
-
-/// The `--reason` of an edit that gives none, as in 1.x.
-const DEFAULT_REASON: &str = "taskalisk edge update";
 
 /// The phase of every error of an edit, before or at the write.
 const PHASE: &str = "edge_edit";
@@ -117,11 +114,10 @@ impl Request {
     }
 
     /// The edit, as the resolved question's `options.edge` records it.
-    pub fn resolved(&self, reason: Option<&str>) -> Value {
+    pub fn resolved(&self) -> Value {
         json!({
             "op": if self.add { "add" } else { "remove" },
             "edge": self.text,
-            "reason": reason.unwrap_or(DEFAULT_REASON),
         })
     }
 
@@ -215,12 +211,11 @@ pub fn edit_live(
     }
     run.result(json!({
         "event": "edge_edit",
-        "_schema": {"id": "taskalisk.edge_edit", "version": "1.0.0"},
+        "_schema": {"id": "taskalisk.edge_edit", "version": "2.0.0"},
         "type": if request.add { "add_blocked_by" } else { "remove_blocked_by" },
         "parent": request.parent.to_string(),
         "child": request.child.to_string(),
         "changed": checked.rewrite.changed,
-        "reason": arguments.reason.as_deref().unwrap_or(DEFAULT_REASON),
         "recorded_in": format!("frontmatter of {} (the issue edit history is the ledger)", request.child),
     }));
     // The plan of the run's own roots, over the proposal that was checked
@@ -503,6 +498,8 @@ fn document(run: &mut Run<'_>, request: &Request, refusal: &Refusal) {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::Request;
 
     fn parse(edges: &[(bool, &str)]) -> Result<Request, String> {
@@ -515,7 +512,10 @@ mod tests {
         let request = parse(&[(true, "O/R#1->o/r#5")]).expect("an edge");
         assert_eq!(request.parent.to_string(), "o/r#1");
         assert_eq!(request.child.to_string(), "o/r#5");
-        assert_eq!(request.resolved(None)["reason"], "taskalisk edge update");
+        assert_eq!(
+            request.resolved(),
+            json!({"op": "add", "edge": "O/R#1->o/r#5"})
+        );
         assert!(parse(&[]).is_err());
         assert!(parse(&[(true, "o/r#1->o/r#5"), (false, "o/r#1->o/r#5")]).is_err());
         assert!(parse(&[(true, "1->5")]).is_err());
