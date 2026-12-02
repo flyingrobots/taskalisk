@@ -293,7 +293,8 @@ def main(argv):
         if pages is None:
             pages = [state.get(name, {}).get(key, [])]
         for page in pages:
-            print(json.dumps([issue_obj(state, target) for target in page]))
+            print(json.dumps([issue_obj(state, target) if isinstance(target, str) else target
+                              for target in page]))
         return
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/issues/(\d+)(/dependencies/blocked_by(?:/(\d+))?)?", path)
     if not m:
