@@ -1,8 +1,7 @@
 //! The `taskalisk` binary's `plan` against the fake `gh` (`tests/fake_gh.py`,
 //! found as `gh` on `PATH`, as `issue-dag-gh`'s own tests find it) and a
-//! temporary git repository. Each fake GitHub is a state of
-//! `tests/golden_scenarios.py`, the one the Python's captured runs use, so
-//! the two implementations plan the same backlog.
+//! temporary git repository. The saved GitHub responses and the Python's
+//! reference output live in `tests/fixtures/live/`.
 #![cfg(unix)]
 
 use std::fs;
@@ -14,6 +13,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use serde_json::{Map, Value, json};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+const PLAN_STATE: &str = include_str!("../../../tests/fixtures/live/plan.json");
+const RICH_STATE: &str = include_str!("../../../tests/fixtures/live/rich.json");
+const FAILED_STATE: &str = include_str!("../../../tests/fixtures/live/gh-failure.json");
+const REFERENCE: &str = include_str!("../../../tests/fixtures/live/rich-python.jsonl");
+
+fn changed_state(state: &str, change: impl FnOnce(&mut Value)) -> String {
+    let mut state = serde_json::from_str(state).expect("fixture JSON");
+    change(&mut state);
+    state.to_string()
+}
 
 const HOME: &str = "flyingrobots/geordi";
 
@@ -31,8 +41,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    /// A fixture whose GitHub is `state`, a Python expression over
-    /// `golden_scenarios` and `test_taskalisk` (such as `rich_state()`).
+    /// A fixture whose GitHub responds from the supplied JSON state.
     fn new(state: &str) -> Self {
         let dir = std::env::temp_dir().join(format!(
             "taskalisk-cli-{}-{}",
@@ -52,7 +61,7 @@ impl Fixture {
         )
         .expect("the gh wrapper");
         fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).expect("an executable gh");
-        fs::write(dir.join("state.json"), python_state(state)).expect("the state");
+        fs::write(dir.join("state.json"), state).expect("the state");
         fs::write(dir.join("log"), "").expect("the log");
         let repo = dir.join("repo");
         fs::create_dir_all(&repo).expect("the repository");
@@ -131,47 +140,12 @@ impl Fixture {
         all.extend_from_slice(args);
         self.run_in("rust", &all)
     }
-
-    /// The Python compiler planning the same repository with `args`.
-    fn python(&self, args: &[&str]) -> Run {
-        let cwd = self.dir.join("python");
-        fs::create_dir_all(&cwd).expect("the working directory");
-        let output = self
-            .command(Path::new("python3"), &cwd)
-            .arg(root().join("skills/taskalisk/scripts/taskalisk.py"))
-            .args(["plan", "--repo"])
-            .arg(self.repo())
-            .args(args)
-            .output()
-            .expect("python3 runs");
-        Run { output, cwd }
-    }
 }
 
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.dir);
     }
-}
-
-/// The JSON of a fake GitHub state built by `tests/golden_scenarios.py`.
-fn python_state(expression: &str) -> String {
-    let out = Command::new("python3")
-        .current_dir(root().join("tests"))
-        .args([
-            "-c",
-            &format!(
-                "import json\nfrom golden_scenarios import *\nfrom test_taskalisk import *\nprint(json.dumps({expression}))"
-            ),
-        ])
-        .output()
-        .expect("python3 runs");
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout).expect("UTF-8")
 }
 
 struct Run {
@@ -280,7 +254,14 @@ fn payload(line: &Value, drop: &[&str]) -> Map<String, Value> {
 
 #[test]
 fn a_live_plan_writes_lines_that_validate_and_a_receipt() {
-    let fixture = Fixture::new("rich_state()");
+    const BODY_MARKER: &str = "RECEIPT_MUST_OMIT_ISSUE_BODY";
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        let body = &mut state["issues"]["flyingrobots/geordi#3"]["body"];
+        *body = json!(format!(
+            "{}\n{BODY_MARKER}",
+            body.as_str().expect("issue body")
+        ));
+    }));
     let run = fixture.plan(&["--sem-capacity", "gpu=1"]);
     assert_eq!(run.status(), 0, "{}", run.explain());
     let out = run.stdout();
@@ -288,6 +269,15 @@ fn a_live_plan_writes_lines_that_validate_and_a_receipt() {
     assert!(run.stderr().is_empty(), "{}", run.explain());
     assert_valid(&out);
     assert_valid(&receipt);
+    let receipt_text = fs::read_to_string(&run.receipts()[0]).expect("receipt text");
+    assert!(
+        receipt_text.contains("Home three"),
+        "the receipt omits a trusted title"
+    );
+    assert!(
+        !receipt_text.contains(BODY_MARKER),
+        "the receipt holds an issue body"
+    );
 
     // The bootstrap line first, the plan next, the end last.
     assert_eq!(schema(&out[0]), "parley.run.bootstrap");
@@ -367,7 +357,7 @@ fn a_live_plan_writes_lines_that_validate_and_a_receipt() {
 
 #[test]
 fn a_backlog_with_no_stranger_gives_lines_that_all_validate() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let run = fixture.plan(&["--root", "flyingrobots/geordi#9"]);
     assert_eq!(run.status(), 0, "{}", run.explain());
     let (out, receipt) = (run.stdout(), run.receipt());
@@ -381,7 +371,7 @@ fn a_backlog_with_no_stranger_gives_lines_that_all_validate() {
 
 #[test]
 fn every_plan_records_its_evaluation_in_the_receipt() {
-    let fixture = Fixture::new("rich_state()");
+    let fixture = Fixture::new(RICH_STATE);
     let run = fixture.plan(&[]);
     assert_eq!(run.status(), 0, "{}", run.explain());
     let receipt = run.receipt();
@@ -401,12 +391,12 @@ fn every_plan_records_its_evaluation_in_the_receipt() {
 }
 
 #[test]
-fn the_plan_matches_the_python_on_the_same_backlog() {
-    let fixture = Fixture::new("rich_state()");
+fn the_plan_matches_the_recorded_python_results() {
+    let fixture = Fixture::new(RICH_STATE);
     let rust = fixture.plan(&["--sem-capacity", "gpu=1"]);
-    let python = fixture.python(&["--sem-capacity", "gpu=1"]);
+    let python = parse(REFERENCE.as_bytes());
+    let output = rust.stdout();
     assert_eq!(rust.status(), 0, "{}", rust.explain());
-    assert_eq!(python.status(), 0, "{}", python.explain());
     // A linked pull request carries its URL, from `gh pr list`.
     let linked = rust
         .stdout()
@@ -419,8 +409,8 @@ fn the_plan_matches_the_python_on_the_same_backlog() {
         "https://github.com/flyingrobots/geordi/pull/8"
     );
     let strip = |line: &Value| payload(line, &["artifact_hash"]);
-    let results = |run: &Run| -> Vec<Map<String, Value>> {
-        run.stdout()
+    let results = |lines: &[Value]| -> Vec<Map<String, Value>> {
+        lines
             .iter()
             .filter(|l| {
                 matches!(
@@ -436,13 +426,13 @@ fn the_plan_matches_the_python_on_the_same_backlog() {
             .map(strip)
             .collect()
     };
-    assert_eq!(results(&rust), results(&python));
+    assert_eq!(results(&output), results(&python));
     // Findings: the same codes and subjects. The frontmatter messages (the
     // core's fixed text) are the renderer's documented difference; an
     // untrusted issue or pull request is the Python's line, its reasons
     // included (flyingrobots/taskalisk#46).
-    let untrusted = |run: &Run| -> Vec<Map<String, Value>> {
-        run.stdout()
+    let untrusted = |lines: &[Value]| -> Vec<Map<String, Value>> {
+        lines
             .iter()
             .filter(|l| {
                 matches!(
@@ -453,16 +443,19 @@ fn the_plan_matches_the_python_on_the_same_backlog() {
             .map(|l| payload(l, &[]))
             .collect()
     };
-    assert!(!untrusted(&rust).is_empty(), "the backlog holds a stranger");
-    assert_eq!(untrusted(&rust), untrusted(&python));
-    let findings = |run: &Run| -> Vec<(Value, Value)> {
-        run.stdout()
+    assert!(
+        !untrusted(&output).is_empty(),
+        "the backlog holds a stranger"
+    );
+    assert_eq!(untrusted(&output), untrusted(&python));
+    let findings = |lines: &[Value]| -> Vec<(Value, Value)> {
+        lines
             .iter()
             .filter(|l| schema(l) == "taskalisk.finding")
             .map(|l| (l["code"].clone(), l["subject"].clone()))
             .collect()
     };
-    assert_eq!(findings(&rust), findings(&python));
+    assert_eq!(findings(&output), findings(&python));
 }
 
 /// The one `taskalisk.rendering` line of a run, which follows every other
@@ -493,14 +486,13 @@ fn without_hash(block: &str) -> String {
 }
 
 #[test]
-fn emit_roadmap_writes_the_pythons_block_on_the_same_backlog() {
-    let fixture = Fixture::new("rich_state()");
+fn emit_roadmap_matches_the_recorded_roadmap() {
+    let fixture = Fixture::new(RICH_STATE);
     let rust = fixture.plan(&["--sem-capacity", "gpu=1", "--emit-roadmap"]);
-    let python = fixture.python(&["--sem-capacity", "gpu=1", "--emit-roadmap"]);
     assert_eq!(rust.status(), 0, "{}", rust.explain());
-    assert_eq!(python.status(), 0, "{}", python.explain());
     let ours = rendering(&rust);
-    let theirs = rendering(&python);
+    let reference = parse(REFERENCE.as_bytes());
+    let theirs = of(&reference, "taskalisk.rendering")[0];
     assert_valid(std::slice::from_ref(&ours));
     assert_eq!(ours["format"], "roadmap");
     assert!(ours.get("legend").is_none(), "a block has no legend");
@@ -514,7 +506,10 @@ fn emit_roadmap_writes_the_pythons_block_on_the_same_backlog() {
     assert!(text.contains("Home three"), "{text}");
     assert_eq!(
         without_hash(text),
-        without_hash(theirs["text"].as_str().expect("text"))
+        without_hash(theirs["text"].as_str().expect("text")).replace(
+            "Regenerate with `taskalisk.py --from-github [--root <ref>] --emit-roadmap`.",
+            "Regenerate with `taskalisk plan [--root <ref>] --emit-roadmap`.",
+        )
     );
     // The receipt records what was asked, and keeps a copy of the line.
     let receipt = rust.receipt();
@@ -524,7 +519,7 @@ fn emit_roadmap_writes_the_pythons_block_on_the_same_backlog() {
 
 #[test]
 fn emit_mermaid_writes_the_status_coloured_diagram_and_its_legend() {
-    let fixture = Fixture::new("rich_state()");
+    let fixture = Fixture::new(RICH_STATE);
     let run = fixture.plan(&["--sem-capacity", "gpu=1", "--emit-mermaid"]);
     assert_eq!(run.status(), 0, "{}", run.explain());
     let line = rendering(&run);
@@ -550,7 +545,7 @@ fn emit_mermaid_writes_the_status_coloured_diagram_and_its_legend() {
 
 #[test]
 fn without_emit_a_plan_writes_no_rendering() {
-    let fixture = Fixture::new("rich_state()");
+    let fixture = Fixture::new(RICH_STATE);
     let run = fixture.plan(&["--sem-capacity", "gpu=1"]);
     assert_eq!(run.status(), 0, "{}", run.explain());
     assert_eq!(
@@ -562,7 +557,7 @@ fn without_emit_a_plan_writes_no_rendering() {
 
 #[test]
 fn human_prints_the_diagram_and_the_legend() {
-    let fixture = Fixture::new("rich_state()");
+    let fixture = Fixture::new(RICH_STATE);
     let run = fixture.plan(&["--sem-capacity", "gpu=1", "--emit-mermaid", "--human"]);
     assert_eq!(run.status(), 0, "{}", run.explain());
     let text = run.text();
@@ -574,18 +569,16 @@ fn human_prints_the_diagram_and_the_legend() {
     assert!(!text.contains("{\""), "no JSON on stdout under --human");
 }
 
-/// `rich_state()` with the stranger's issue (flyingrobots/geordi#77, title
-/// "Stranger seed") named as a prerequisite of flyingrobots/geordi#2, so
-/// that it is a node of the plan and of every view.
-const STRANGER_IS_A_NODE: &str = "(lambda s: s['issues']['flyingrobots/geordi#2'].update(\
-    body=fm('flyingrobots/geordi#2', blocked_by=['flyingrobots/geordi#1', 'flyingrobots/geordi#77'])) \
-    or s)(rich_state())";
-
 /// No view shows the title of an untrusted issue: its node carries the
 /// fixed text 1.x gives it (threat model C3).
 #[test]
 fn no_view_shows_the_title_of_an_untrusted_issue() {
-    let fixture = Fixture::new(STRANGER_IS_A_NODE);
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        state["issues"]["flyingrobots/geordi#2"]["body"] = json!(concat!(
+            "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/geordi#2\n.kind: task\n.type: feature\n",
+            ".blocked_by: [flyingrobots/geordi#1, flyingrobots/geordi#77]\n```\n"
+        ));
+    }));
     for flags in [
         &["--emit-roadmap"][..],
         &["--emit-mermaid"],
@@ -613,9 +606,9 @@ fn no_view_shows_the_title_of_an_untrusted_issue() {
 
 #[test]
 fn equal_inputs_give_identical_output_but_for_the_run() {
-    let fixture = Fixture::new("rich_state()");
-    let normal = |run: &Run| -> Vec<Map<String, Value>> {
-        run.stdout()
+    let fixture = Fixture::new(RICH_STATE);
+    let normal = |lines: &[Value]| -> Vec<Map<String, Value>> {
+        lines
             .iter()
             .map(|line| {
                 let mut p = payload(line, &["receipt"]);
@@ -629,7 +622,7 @@ fn equal_inputs_give_identical_output_but_for_the_run() {
     let second = fixture.plan(&["--sem-capacity", "gpu=1"]);
     assert_eq!(first.status(), 0, "{}", first.explain());
     assert_ne!(first.stdout()[0]["run"], second.stdout()[0]["run"]);
-    assert_eq!(normal(&first), normal(&second));
+    assert_eq!(normal(&first.stdout()), normal(&second.stdout()));
     // The result lines themselves are the same bytes.
     let results = |run: &Run| -> Vec<String> {
         run.text()
@@ -646,7 +639,7 @@ fn equal_inputs_give_identical_output_but_for_the_run() {
 
 #[test]
 fn a_failed_gh_read_exits_2_with_an_error_and_no_plan() {
-    let fixture = Fixture::new("gh_failure_state()");
+    let fixture = Fixture::new(FAILED_STATE);
     let run = fixture.plan(&[]);
     assert_eq!(run.status(), 2, "{}", run.explain());
     let (out, err) = (run.stdout(), run.stderr());
@@ -679,7 +672,7 @@ fn a_failed_gh_read_exits_2_with_an_error_and_no_plan() {
 
 #[test]
 fn a_repository_git_cannot_read_exits_2() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let elsewhere = fixture.dir.join("not-a-repository");
     fs::create_dir_all(&elsewhere).expect("a directory");
     let run = fixture.run_in(
@@ -697,9 +690,12 @@ fn a_repository_git_cannot_read_exits_2() {
 
 #[test]
 fn a_graph_that_cannot_be_ranked_is_a_reported_error() {
-    let fixture = Fixture::new(
-        "(lambda s: (s['issues'][f'{ECHO}#5'].update(body=fm(f'{ECHO}#5', blocked_by=[f'{HOME}#2'])), s)[1])(plan_state())",
-    );
+    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+        state["issues"]["flyingrobots/echo#5"]["body"] = json!(concat!(
+            "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/echo#5\n.kind: task\n.type: feature\n",
+            ".blocked_by: [flyingrobots/geordi#2]\n```\n"
+        ));
+    }));
     let run = fixture.plan(&["--root", "flyingrobots/geordi#9"]);
     assert_eq!(run.status(), 2, "{}", run.explain());
     let (out, err) = (run.stdout(), run.stderr());
@@ -731,7 +727,7 @@ fn a_graph_that_cannot_be_ranked_is_a_reported_error() {
 
 #[test]
 fn a_root_outside_the_scope_is_a_command_error_with_a_receipt() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let run = fixture.plan(&["--root", "strangers/elsewhere#1"]);
     assert_eq!(run.status(), 2, "{}", run.explain());
     let err = run.stderr();
@@ -742,7 +738,7 @@ fn a_root_outside_the_scope_is_a_command_error_with_a_receipt() {
 
 #[test]
 fn a_usage_error_exits_3_with_one_startup_line_and_no_receipt() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let repo = fixture.repo();
     let repo = repo.to_str().expect("UTF-8");
     let cases: &[&[&str]] = &[
@@ -781,6 +777,12 @@ fn a_usage_error_exits_3_with_one_startup_line_and_no_receipt() {
         assert_eq!(err.len(), 1, "{args:?}: {}", run.explain());
         assert_eq!(schema(&err[0]), "parley.startup.failed");
         assert_eq!(err[0]["seq"], 0);
+        if args[0] == "inventory" {
+            assert_eq!(
+                err[0]["remedy"],
+                "run taskalisk --help to see the supported commands"
+            );
+        }
         assert_valid(&err);
         assert!(
             run.receipts().is_empty(),
@@ -791,7 +793,7 @@ fn a_usage_error_exits_3_with_one_startup_line_and_no_receipt() {
 
 #[test]
 fn the_1x_mode_flag_and_an_equals_sign_select_the_same_plan() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let repo = format!("--repo={}", fixture.repo().display());
     let named = fixture.run_in("named", &["plan", &repo]);
     let inferred = fixture.run_in("inferred", &[&repo, "--from-github"]);
@@ -805,7 +807,7 @@ fn the_1x_mode_flag_and_an_equals_sign_select_the_same_plan() {
 
 #[test]
 fn human_prints_prose_and_keeps_the_receipt() {
-    let fixture = Fixture::new("rich_state()");
+    let fixture = Fixture::new(RICH_STATE);
     let run = fixture.plan(&["--sem-capacity", "gpu=1", "--human"]);
     assert_eq!(run.status(), 0, "{}", run.explain());
     let text = run.text();
@@ -833,7 +835,7 @@ fn human_prints_prose_and_keeps_the_receipt() {
 
 #[test]
 fn help_describes_the_plan_command_and_its_schemas() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let run = fixture.run_in("help", &["plan", "--help"]);
     assert_eq!(run.status(), 0, "{}", run.explain());
     let out = run.stdout();
@@ -868,34 +870,107 @@ fn help_describes_the_plan_command_and_its_schemas() {
 }
 
 #[test]
-fn a_secret_in_the_environment_never_reaches_a_line() {
-    let fixture = Fixture::new(
-        "(lambda s: (s.update(issues_list_fail_message='bad credentials {GH_TOKEN}'), s)[1])(plan_state())",
-    );
-    let cwd = fixture.dir.join("secret");
-    fs::create_dir_all(&cwd).expect("a directory");
-    let output = fixture
-        .command(Path::new(env!("CARGO_BIN_EXE_taskalisk")), &cwd)
-        .env("GH_TOKEN", "s3cr3t-t0k3n")
-        .args(["plan", "--repo", fixture.repo().to_str().expect("UTF-8")])
-        .output()
-        .expect("the binary runs");
-    let run = Run { output, cwd };
-    assert_eq!(run.status(), 2, "{}", run.explain());
-    let receipt = fs::read_to_string(&run.receipts()[0]).expect("the receipt");
-    for text in [
-        run.text(),
-        String::from_utf8_lossy(&run.output.stderr).into_owned(),
-        receipt,
-    ] {
-        assert!(
-            !text.contains("s3cr3t-t0k3n"),
-            "a secret reached a line: {text}"
-        );
+fn the_skill_recipe_outputs_only_a_complete_successful_frontier() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        state["issues"]["flyingrobots/geordi#3"]["title"] = json!("Home three\nSecond line");
+    }));
+    let run = fixture.plan(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let plan = of(&lines, "taskalisk.plan")[0];
+    let instructions = include_str!("../../../skills/taskalisk/SKILL.md");
+    let recipe = instructions
+        .split_once("<!-- recipe: ranked-frontier-jq -->\n```bash\n")
+        .and_then(|(_, rest)| rest.split_once("\n```"))
+        .expect("ranked-frontier shell recipe")
+        .0;
+    let stream = fixture.dir.join("recipe-stream.jsonl");
+    let run_recipe = |lines: &[Value], status: i32| {
+        let text = lines
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        fs::write(&stream, text).expect("recipe input");
+        fixture
+            .command(Path::new("sh"), &fixture.dir)
+            .env("RECIPE_STREAM", &stream)
+            .env("RECIPE_STATUS", status.to_string())
+            .args([
+                "-c",
+                &format!(
+                    "taskalisk() {{ cat \"$RECIPE_STREAM\"; return \"$RECIPE_STATUS\"; }}\n{recipe}"
+                ),
+            ])
+            .output()
+            .expect("run skill shell recipe with jq on PATH")
+    };
+    let rendered = run_recipe(&lines, 0);
+    assert!(rendered.status.success(), "{rendered:?}");
+    let text = String::from_utf8(rendered.stdout).expect("UTF-8 frontier");
+    let ids: Vec<&str> = text
+        .lines()
+        .map(|line| line.split_whitespace().nth(1).expect("ranked issue ID"))
+        .collect();
+    assert_eq!(json!(ids), plan["frontier"]);
+    assert!(text.contains(r#""Home three\nSecond line""#), "{text}");
+
+    let no_plan: Vec<_> = lines
+        .iter()
+        .filter(|line| schema(line) != "taskalisk.plan")
+        .cloned()
+        .collect();
+    let mut not_ok = lines.clone();
+    let summary = not_ok
+        .iter_mut()
+        .find(|line| schema(line) == "taskalisk.plan")
+        .expect("plan summary");
+    summary["ok"] = json!(false);
+    summary["error_codes"] = json!(["frontmatter.invalid"]);
+    for invalid in [&no_plan[..], &not_ok, &lines[..lines.len() - 1]] {
+        let rejected = run_recipe(invalid, 0);
+        assert!(!rejected.status.success(), "{rejected:?}");
+        assert!(rejected.stdout.is_empty(), "{rejected:?}");
     }
-    assert!(String::from_utf8_lossy(&run.output.stderr).contains("[redacted]"));
-    let head = &run.receipt()[0];
-    assert_eq!(head["redacted"]["env"], json!(["GH_TOKEN"]));
+
+    let failed = run_recipe(&lines, 4);
+    assert_eq!(failed.status.code(), Some(4));
+    assert!(failed.stdout.is_empty(), "{failed:?}");
+}
+
+#[test]
+fn each_gh_token_is_redacted_from_streams_and_receipts() {
+    for name in [
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+    ] {
+        let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+            state["issues_list_fail_message"] = json!(["bad credentials {$", name, "}"].concat());
+        }));
+        let cwd = fixture.dir.join("secret");
+        fs::create_dir_all(&cwd).expect("a directory");
+        let token = format!("tok_{name}_7d1e");
+        let output = fixture
+            .command(Path::new(env!("CARGO_BIN_EXE_taskalisk")), &cwd)
+            .env(name, &token)
+            .args(["plan", "--repo", fixture.repo().to_str().expect("UTF-8")])
+            .output()
+            .expect("the binary runs");
+        let run = Run { output, cwd };
+        assert_eq!(run.status(), 2, "{name}: {}", run.explain());
+        let receipt = fs::read_to_string(&run.receipts()[0]).expect("the receipt");
+        for text in [
+            run.text(),
+            String::from_utf8_lossy(&run.output.stderr).into_owned(),
+            receipt,
+        ] {
+            assert!(!text.contains(&token), "{name} reached a stream or receipt");
+        }
+        assert!(String::from_utf8_lossy(&run.output.stderr).contains("[redacted]"));
+        assert_eq!(run.receipt()[0]["redacted"]["env"], json!([name]));
+    }
 }
 
 /// A token value the gh adapter never sees, so only the writer's redaction
@@ -946,7 +1021,7 @@ fn redacted_resolved(run: &Run) -> Vec<Value> {
 
 #[test]
 fn a_token_given_as_a_trusted_login_is_redacted_from_the_question() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let repo = fixture.repo();
     let run = with_token(
         &fixture,
@@ -972,7 +1047,7 @@ fn a_token_given_as_a_trusted_login_is_redacted_from_the_question() {
 
 #[test]
 fn a_token_inside_a_root_is_redacted_from_the_question_and_the_error() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let repo = fixture.repo();
     let root = format!("{TOKEN}/elsewhere#1");
     let run = with_token(
@@ -997,7 +1072,7 @@ fn a_token_inside_a_root_is_redacted_from_the_question_and_the_error() {
 
 #[test]
 fn a_token_inside_the_repository_path_is_redacted_from_the_question() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let repo = fixture.dir.join(format!("repo-{TOKEN}"));
     fs::create_dir_all(&repo).expect("a directory");
     for args in [
@@ -1037,7 +1112,7 @@ fn a_token_inside_the_repository_path_is_redacted_from_the_question() {
 
 #[test]
 fn a_token_in_the_working_directory_refuses_the_run() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let repo = fixture.repo();
     let run = with_token(
         &fixture,
@@ -1056,7 +1131,7 @@ fn a_token_in_the_working_directory_refuses_the_run() {
 
 #[test]
 fn a_parley_directory_git_would_stage_refuses_the_run() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let repo = fixture.repo();
     for (n, gitignore) in ["receipts/old.jsonl\n", "*\n!receipts/\n", ""]
         .iter()
@@ -1084,7 +1159,7 @@ fn a_parley_directory_git_would_stage_refuses_the_run() {
 
 #[test]
 fn a_closed_output_ends_the_run_with_4() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let cwd = fixture.dir.join("closed");
     fs::create_dir_all(&cwd).expect("a directory");
     let mut child = fixture
@@ -1104,7 +1179,7 @@ fn a_closed_output_ends_the_run_with_4() {
 
 #[test]
 fn a_gitignore_is_judged_as_the_python_writer_judges_it() {
-    let fixture = Fixture::new("plan_state()");
+    let fixture = Fixture::new(PLAN_STATE);
     let repo = fixture.repo();
     for (n, (gitignore, status)) in [("*\n!.gitignore\n", 0), ("*\nfoo\0bar\n", 3)]
         .iter()
@@ -1146,7 +1221,7 @@ fn a_reference_gh_cannot_find_is_issue_not_found_with_the_reference() {
             "D13",
         ),
     ] {
-        let fixture = Fixture::new("plan_state()");
+        let fixture = Fixture::new(PLAN_STATE);
         let run = fixture.plan(args);
         assert_eq!(run.status(), 2, "{}", run.explain());
         let (out, err) = (run.stdout(), run.stderr());

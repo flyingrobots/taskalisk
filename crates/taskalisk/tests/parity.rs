@@ -2,8 +2,7 @@
 //! vendored corpus where the Python and the specification agree.
 //!
 //! `tests/fixtures/render/python/<case>.jsonl` holds the result lines the
-//! Python writes for a case (captured by `tests/capture_render_parity.py`,
-//! kept current by `tests/test_render_parity.py`). For each, the case's
+//! Python wrote for a case. For each, the case's
 //! bundle is planned by `issue-dag-core` and rendered with a display input
 //! read from those lines (titles, URLs, branches, CODEOWNERS persons and
 //! teams: what the adapters will supply, flyingrobots/taskalisk#31), and:

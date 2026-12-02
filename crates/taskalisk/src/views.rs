@@ -67,7 +67,7 @@ impl View {
 ///
 /// The Python writes 1.0.0, released in 2.0.0 and never edited (decision
 /// 0002). 1.1.0 adds `legend`, and its `mermaid` is the status-coloured
-/// flowchart. Its schema is `skills/taskalisk/schemas/binary/`'s.
+/// flowchart. Its schema is `skills/taskalisk/schemas/`'s.
 pub const RENDERING_VERSION: &str = "1.1.0";
 
 /// The first line of the ROADMAP block.
@@ -614,7 +614,7 @@ fn health(document: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     out.push(format!(
         "Compiled from issue frontmatter (`{}`), home `{}`, roots `{roots}`. Artifact hash `{hash}`. \
-         Regenerate with `taskalisk.py --from-github [--root <ref>] --emit-roadmap`.",
+         Regenerate with `taskalisk plan [--root <ref>] --emit-roadmap`.",
         str_of(&src["schema"]),
         str_of(&src["repository"]),
     ));

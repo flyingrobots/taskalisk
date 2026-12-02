@@ -1,13 +1,22 @@
-# Output contract: test plan
+# Output contract test plan
 
-The contract ledger for [the output contract](README.md) (flyingrobots/taskalisk#70). Each row
-is a requirement with a stable ID, the case that exercises it, the oracle that decides it, and the
-test that implements it. Status is `planned` until a test exists, then `implemented`. Tests
-without a file name are in `tests/test_parley_output.py`.
+The current compiler tests are in the Rust workspace. Run them with
+`cargo test --workspace --locked`.
 
-The suite runs offline: `python3 -m unittest discover -s tests`. The Parley doctor is not
-available in CI; the doctor rows are checked locally on captured runs, and the captured runs are
-committed and re-validated offline (OUT-19).
+| Contract | Test target |
+| --- | --- |
+| Live discovery, ranked results, typed errors, receipt schemas and redaction | `crates/taskalisk/tests/cli.rs` |
+| Edge edits, failure before write and concurrent changes | `crates/taskalisk/tests/edit.rs` |
+| Captures, replay and disabled network reads | `crates/taskalisk/tests/replay.rs` |
+| Recorded observations and batch diagnosis | `crates/taskalisk/tests/doctor.rs` |
+| Python compatibility snapshots and view output | `crates/taskalisk/tests/parity.rs` and `views.rs` |
+| Saved Rust payload schemas | `tests/test_binary_schemas.py` |
+| Ranked-frontier recipe, four GitHub token variables, and receipt contents | `crates/taskalisk/tests/cli.rs` |
+
+## Historical ledger
+
+The rows below record the Python release tests. Their source is available
+in Git history before the cutover (#32).
 
 | ID | Requirement | Case | Oracle | Status | Test |
 | --- | --- | --- | --- | --- | --- |
