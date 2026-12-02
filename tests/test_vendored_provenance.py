@@ -1,7 +1,7 @@
 """The vendored Parley writer is the file flyingrobots/parley published at the pinned commit
 (flyingrobots/taskalisk#77).
 
-`Vendored.test_copy_matches_its_pin` (tests/test_parley_output.py) proves only that the copy has not
+`test_the_copy_matches_its_pin` proves only that the copy has not
 drifted from its pin; both live here, so a changed writer with a recomputed pin passes it. This module
 tests the check that proves provenance, `scripts/check_vendored_writer.py`, offline with an injected
 fetch, and runs it against GitHub only when TASKALISK_UPSTREAM_CHECK=1 (CI sets it). Offline, that one
@@ -15,7 +15,7 @@ import pathlib
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-SCRIPTS = ROOT / "skills" / "taskalisk" / "scripts"
+SCRIPTS = ROOT / "tests" / "vendor" / "parley"
 SPEC = importlib.util.spec_from_file_location("check_vendored_writer", ROOT / "scripts" / "check_vendored_writer.py")
 check = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(check)
@@ -30,6 +30,10 @@ class UpstreamProvenanceTest(unittest.TestCase):
     def setUp(self):
         self.pin = json.loads((SCRIPTS / "parley_emit.pin.json").read_text())
         self.copy = (SCRIPTS / "parley_emit.py").read_bytes()
+
+    def test_the_copy_matches_its_pin(self):
+        self.assertEqual(hashlib.sha256(self.copy).hexdigest(), self.pin["sha256"])
+        self.assertEqual(len(self.copy), self.pin["bytes"])
 
     def test_the_url_names_the_pinned_commit_and_path(self):
         self.assertEqual(check.upstream_url(self.pin),

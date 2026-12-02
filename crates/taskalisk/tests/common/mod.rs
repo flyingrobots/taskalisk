@@ -1,5 +1,5 @@
-//! What the renderer's tests share: the fixtures captured from the Python
-//! by `tests/capture_render_parity.py`, the bundles they plan, and the
+//! What the renderer's tests share: saved Python fixtures, the bundles
+//! they plan, and the
 //! display input read from the Python's lines.
 
 use std::collections::BTreeMap;
@@ -20,7 +20,7 @@ pub fn fixtures() -> PathBuf {
 }
 
 /// The bundle a fixture plans: a variant's, written by
-/// `tests/capture_render_parity.py` beside the fixtures, or a corpus
+/// the saved compatibility captures, or a corpus
 /// case's; `<case>--titles` is `<case>` with titles that hold what JSON
 /// must escape or what attacks a rendered view.
 pub fn bundle_text(case: &str) -> String {

@@ -1,27 +1,13 @@
-"""skills/taskalisk/templates/issue/: the canonical issue templates, checked against the compiler itself.
-
-Oracle: an issue filed from a template is what GitHub stores, which is the template with its
-`name/about/labels` header removed. That body must compile under the same parser and validator the
-compiler runs on live issues, once the filer replaces NEW with the number GitHub assigned.
-"""
-import importlib.util
+"""Structure and installation checks for the canonical issue templates."""
 import pathlib
 import re
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TEMPLATES = ROOT / "skills" / "taskalisk" / "templates" / "issue"
-SCRIPT = ROOT / "skills" / "taskalisk" / "scripts" / "taskalisk.py"
 # The seven task types the frontmatter model defines (docs/frontmatter-model.md, `.type`).
 TYPES = ["feature", "bug", "decision", "research", "investigation", "spike", "task"]
 SELF = ("example-owner/example-repo", 7)
-
-
-def compiler():
-    spec = importlib.util.spec_from_file_location("taskalisk_under_test", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def filed_body(name):
@@ -42,26 +28,6 @@ def template_names(folder):
 class IssueTemplatesTest(unittest.TestCase):
     def test_one_template_per_task_type(self):
         self.assertEqual(sorted(n[:-3] for n in template_names(TEMPLATES) if n.endswith(".md")), sorted(TYPES))
-
-    def test_filed_template_compiles_as_a_valid_task(self):
-        tk = compiler()
-        for name in TYPES:
-            with self.subTest(template=name):
-                fields, problems = tk.parse_frontmatter(filed_body(name))
-                self.assertIsNotNone(fields, f"{name}: no frontmatter block found")
-                self.assertEqual(problems, [], f"{name}: parse problems")
-                record, violations, _ = tk.validate_frontmatter(fields, SELF)
-                self.assertEqual(violations, [], f"{name}: validation violations")
-                self.assertEqual(record.get("type") or fields[".type"], name)
-
-    def test_unfilled_template_names_no_real_issue(self):
-        # A template filed without replacing NEW must fail, not compile as some other issue.
-        tk = compiler()
-        text = (TEMPLATES / "feature.md").read_text(encoding="utf-8")
-        body = text[re.match(r"---\n.*?\n---\n", text, re.S).end():]
-        fields, _ = tk.parse_frontmatter(body.lstrip("\n"))
-        _, violations, _ = tk.validate_frontmatter(fields, SELF)
-        self.assertNotEqual(violations, [])
 
     def test_templates_are_generic(self):
         # Deny by default: no project, owner, runtime or machine-local path may appear.
@@ -127,20 +93,6 @@ class InstalledTemplatesTest(unittest.TestCase):
                 expected = canonical.read_text(encoding="utf-8").replace("OWNER/REPO#NEW", f"{THIS_REPO[0]}#NEW")
                 self.assertEqual(installed.read_text(encoding="utf-8"), expected,
                                  f"{canonical.name} differs from its canonical template; reinstall it with the skill's snippet")
-
-    def test_an_issue_filed_from_each_installed_form_compiles_as_a_valid_node(self):
-        tk = compiler()
-        for name in TYPES:
-            with self.subTest(form=name):
-                text = (INSTALLED / f"{name}.md").read_text(encoding="utf-8")
-                match = re.match(r"---\n.*?\n---\n", text, re.S)
-                self.assertIsNotNone(match, f"{name}.md has no GitHub template header")
-                body = text[match.end():].lstrip("\n").replace(f"{THIS_REPO[0]}#NEW", f"{THIS_REPO[0]}#{THIS_REPO[1]}")
-                fields, problems = tk.parse_frontmatter(body)
-                self.assertEqual(problems, [], name)
-                record, violations, _ = tk.validate_frontmatter(fields, THIS_REPO)
-                self.assertEqual(violations, [], name)
-
 
 if __name__ == "__main__":
     unittest.main()

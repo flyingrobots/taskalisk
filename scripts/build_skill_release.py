@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a deterministic release ZIP of the Taskalisk skills and its SHA-256 checksums.
+"""Build a deterministic release ZIP of the Taskalisk skills and their SHA-256 checksums.
 
 The archive holds one folder per skill, `taskalisk/` and `taskalisk-execute/`:
 every file tracked under `skills/<name>/` at a committed revision (`--ref`,
@@ -10,7 +10,7 @@ uncommitted files are not included, and a checkout without symlink support
 builds the same archive. Identical revisions give identical archive bytes. The
 output directory must not exist; nothing is overwritten.
 
-Usage: python3 scripts/build_skill_release.py --version 2.1.2 --out .runs/release-v2.1.2 [--ref v2.1.2]
+Usage: python3 scripts/build_skill_release.py --version 0.0.0-local --out .runs/release-local
 """
 import argparse
 import hashlib

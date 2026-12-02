@@ -1,5 +1,5 @@
-//! The Parley writer envelope (spec 0.2.1), ported from the vendored Python
-//! writer `skills/taskalisk/scripts/parley_emit.py` for what `plan` needs.
+//! The Parley writer envelope (spec 0.2.1). The reference implementation
+//! in `tests/vendor/parley/` is used only to validate test output.
 //!
 //! A [`Run`] owns everything the protocol asks of a program beside its
 //! results: the bootstrap line, one sequence across stdout, stderr and the
@@ -1212,7 +1212,7 @@ mod tests {
     #[test]
     fn inv_is_the_python_writers_derivation() {
         // compute_inv("taskalisk", "2.0.0", "plan", {"a": 1}, [{"path": "p", "role": "r", "sha256": "d"}])
-        // in skills/taskalisk/scripts/parley_emit.py.
+        // in tests/vendor/parley/parley_emit.py.
         let resolved = json!({"a": 1});
         let inputs = [json!({"path": "p", "role": "r", "sha256": "d"})];
         assert_eq!(

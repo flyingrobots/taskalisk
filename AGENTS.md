@@ -12,10 +12,9 @@ Instructions for agents that work in this repository.
 - `skills/taskalisk/SKILL.md`: the skill. Doctrine 9 summarises the policy.
 - `docs/decisions/0001-rust-issue-dag-contract.md`: the decision to rebuild
   Taskalisk in Rust around a versioned issue-dag contract, and the order of
-  that work (#25 to #37). Do not add features to the Python compiler.
-- `docs/decisions/0002-parley-output-contract.md`: the one exception, the
-  output contract (flyingrobots/taskalisk#70), whose schemas the Rust binary
-  inherits.
+  that work (#25 to #37).
+- `docs/decisions/0002-parley-output-contract.md`: the versioned output
+  contract inherited by the Rust binary (flyingrobots/taskalisk#70).
 
 ## Taskalisk plans Taskalisk
 
@@ -29,7 +28,8 @@ canonical templates installed with its snippet; change a template only in
 Before you pick up work, compile the graph and take a frontier task:
 
 ```sh
-python3 skills/taskalisk/scripts/taskalisk.py --from-github
+cargo build --release --locked -p taskalisk
+target/release/taskalisk plan --repo .
 ```
 
 - Record a discovered prerequisite with `--add-edge`, never in prose only.
@@ -48,19 +48,17 @@ python3 skills/taskalisk/scripts/taskalisk.py --from-github
 
 ## Tests
 
-`python3 -m unittest discover -s tests` runs offline against
-`tests/fake_gh.py`. Every change to `skills/taskalisk/scripts/taskalisk.py`
-comes with a test. A security control without a test is not implemented.
+`cargo test --workspace --locked` runs the Rust suite offline. The CLI tests
+use `tests/fake_gh.py` and the pinned Parley validator. Python tooling tests
+run with `python3 -m unittest discover -s tests`. Every compiler change comes
+with a test. A security control without a test is not implemented.
 
-The suite also checks the issue-dag conformance corpus
-(`tests/test_corpus.py`), vendored in `tests/fixtures/issue-dag/` from the
-issue-dag repository and pinned by `CORPUS_DIGEST` in that test, which must
-equal the digest the issue-dag repository records. A change to what the
-compiler computes fails as drift there. The corpus is the issue-dag
-repository's: change it there with `scripts/corpus/generate.py <issue-dag
-checkout> --vendor tests/fixtures/issue-dag`, through a pull request to that
-repository, update `CORPUS_DIGEST` in the same change, and never edit an
-expected result by hand.
+Rust checks the vendored issue-dag conformance corpus in
+`tests/fixtures/issue-dag/`. The corpus belongs to the issue-dag repository.
+Change it there through a pull request, then copy the approved revision's
+specification and corpus into the fixture directory and update
+`CORPUS_DIGEST` in `tests/test_corpus.py` in the same change. Never edit a
+vendored expected result by hand.
 
 ## Git
 

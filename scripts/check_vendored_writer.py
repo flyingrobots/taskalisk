@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prove that the vendored Parley writer is the file flyingrobots/parley published at the pinned commit.
 
-`skills/taskalisk/scripts/parley_emit.pin.json` names the commit. This script fetches
+`tests/vendor/parley/parley_emit.pin.json` names the commit. This script fetches
 `packages/parley-emit-py/parley_emit.py` at that commit and requires its SHA-256 and size to equal
 the pin's and the local copy's. The offline test `Vendored.test_copy_matches_its_pin` proves only
 that the copy has not drifted from its pin; this check proves provenance, and needs the network.
@@ -16,7 +16,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ROOT / "skills" / "taskalisk" / "scripts"
+SCRIPTS = ROOT / "tests" / "vendor" / "parley"
 UPSTREAM = "https://raw.githubusercontent.com/flyingrobots/parley/{commit}/packages/parley-emit-py/parley_emit.py"
 TIMEOUT_SECONDS = 30
 

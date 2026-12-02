@@ -102,7 +102,7 @@ control and whether it exists.
 | T10 | The agent runs with the operator's primary token and no branch protection. | A manipulated agent can push to `main`, edit any issue, or act across every repository the token sees. | High | C14 policy |
 | T11 | Checkout of a branch the executor did not create. | Hook and script execution; attacker agent instructions. | Critical | C10, C11 planned (#15, #10) |
 | T12 | A `pr-review:<login>=APPROVED` predicate matched against any review; a `skill:` verdict produced by an agent that read attacker text. | Forged gate pass. | High | C12, C13 planned (#14) |
-| T13 | An edge edit publishes an invalid graph, writes as an untrusted account, or overwrites a concurrent edit of the child's body. (The Python `--add-edge` writes before checking for a cycle and restores the old body blindly.) | Lost concurrent edits; a cycle visible on GitHub for a window. | Medium | Rust `edit`: checks before the write, writer admission, final reread, no restore, tested (#1); the reread-to-`PATCH` race remains (section 9). Python: unchanged until the cutover (#32) |
+| T13 | An edge edit publishes an invalid graph, writes as an untrusted account, or overwrites a concurrent edit of the child's body. | Lost concurrent edits; a cycle visible on GitHub for a window. | Medium | Rust `edit`: checks before the write, writer admission, final reread, no restore, tested (#1); the reread-to-`PATCH` race remains (section 9). |
 | T14 | A flood of issues fills the list limit. | The compiler fails closed: planning stops. | Medium | C15 documented, not implemented |
 | T15 | The prompt file in a predictable temporary path. | Local symlink or read by another user. | Low | C16 planned (#13) |
 | T16 | TLS interception. | Forged issue data; also forged code. | Out of scope beyond fail-closed | `gh` refuses plain HTTP; never add a downgrade |
@@ -179,7 +179,7 @@ owners explicitly; the flags are the declaration.
   it is closed, is never dispatched, and contributes no edges, holds, meters
   or title. It is listed with the reason.
 
-In the compile (`plan`, `edit` and `verify`), nothing an untrusted author
+In the compile (`plan` and `edit`), nothing an untrusted author
 wrote reaches the graph, the batch, the ranking, any output line, the run's
 receipt, or any rendered output, including the `parent.not_planned`
 findings. Discovery's receipt step records each issue that was read by id,
@@ -194,13 +194,8 @@ the bodies of trusted issues, to a local file beside the receipt under
 body is never read (C15), so it is never in a bundle. Tested in
 `crates/taskalisk/tests/replay.rs`.
 
-Inventory applies no trust gate. It is the read-only listing an agent takes
-before choosing work (the skill's Workflow step 1), and it lists every open
-issue and pull request as GitHub returns it: titles, authors, and branch
-names of strangers and of fork pull requests included, in its lines and in
-its receipt. That text is data, JSON-escaped on every line and escaped under
-`--human`; it builds no graph, batch, ranking or rendering, and it is never
-an instruction. Tested by `InventoryScope` in `tests/test_parley_output.py`.
+Treat direct GitHub issue and pull-request listings as data. They can include
+titles, authors and branch names from strangers and forks.
 
 ### C4. Linked PRs count only when trusted — implemented
 
@@ -230,12 +225,7 @@ The Rust renderer (`crates/taskalisk/src/views.rs`, flyingrobots/taskalisk#68)
 also escapes a backtick in a Markdown cell, so no title can open, close or
 unbalance a code span: a resource key stays in its own
 (`no_title_takes_a_resource_key_out_of_its_code_span` in
-`crates/taskalisk/tests/views.rs`). The Python does not: in its ROADMAP
-block, one backtick in a title pairs with the fence of a resource key on the
-same line of the batch list, and the key is then rendered as Markdown and
-HTML. The Python is frozen (decision 0001), so this is fixed only in the Rust
-renderer, which replaces it at the cutover (#32). The Rust renderer
-also turns `{` and `}` into parentheses and drops every control and
+`crates/taskalisk/tests/views.rs`). The renderer also turns `{` and `}` into parentheses and drops every control and
 bidirectional character in a label, so no title can open a Mermaid
 directive (`%%{init: ...}%%`), which Mermaid reads anywhere in the text; a
 label always starts with its issue id, so it is never a Markdown string, and
@@ -490,8 +480,7 @@ the file. It never widens the scope (C2).
   documents no conditional update of an issue, so an edit made between the
   final reread and the `PATCH` can be lost, and an edit to another issue
   after the checks can make the graph cyclic or invalid. The next plan
-  reports that; nothing prevents it. The Python script still writes first
-  and restores on failure until the cutover (#32).
+  reports it.
 - **C15** needs a decision: which write-gated signal seeds discovery once a
   flood reaches the list limit.
 - **Repositories the operator cannot administer.** The permission endpoint
