@@ -480,6 +480,8 @@ Use this workflow when asked to audit task size or split a backlog. The review c
 
 For each proposed split, map every original requirement and acceptance check to one independently mergeable piece. State what stays in the original issue, the prerequisites each piece needs, and which piece each existing direct dependent actually requires. Read the declared `.blocked_by` lists to find direct dependents, including edges the reduced graph omits. Prepare each new task from its [canonical template](WRITING-TASKS.md#body-sections) and estimate each piece after mapping its scope.
 
+The home compile follows prerequisites and children. For incoming references, also inspect the issue bodies in each trusted repository that can depend on the original, using a compile from that repository or explicit roots as needed. Record what you inspected and which references would move. Leave the split pending if the reverse dependency check is incomplete. Both narrowing the original and converting it can break an unseen dependent.
+
 Keep the original issue as the first piece when it keeps the original prerequisites and every existing dependent needs only that piece. Add the other pieces to the original's container when it has one. Otherwise, propose converting the original to a container and moving each dependent to the pieces it needs. A container groups tasks through `.children` and cannot be used as a prerequisite.
 
 Show the exact new issue titles and bodies, edits, and edge commands with their reasons under *Propose, then apply*. Stop for the user's approval. When GitHub assigns a new issue number, show the edits that use the resolved reference before applying them if the exact text was unavailable at approval. Report any unapproved proposal as pending.
@@ -488,7 +490,7 @@ Show the exact new issue titles and bodies, edits, and edge commands with their 
 
 1. Create the approved tasks and bind each `.id` to the assigned reference. Verify their frontmatter before using them as prerequisites.
 2. Add the approved replacement edges with `taskalisk edit --add-edge`, one edge per run. Verify those edges before removing any original prerequisite. In the shortcut, preserve the existing dependents and update the original's scope as approved.
-3. Remove the superseded edges with `taskalisk edit --remove-edge`, one edge per run. Verify that no issue still names the original as a blocker before converting it to a container. Apply the approved `.children` and other membership edits last.
+3. Remove the superseded edges with `taskalisk edit --remove-edge`, one edge per run. Verify across the checked dependent scope that no issue still names the original as a blocker. When converting the original, replace `.blocked_by` with `.children` and apply the approved membership edits last.
 4. Recompile. Confirm the graph is valid, every dependent retains the prerequisites it needs, and the new task scopes still cover the original requirements. Report the applied changes and any proposed work left pending.
 
 If a write has an unknown outcome, reread the affected issues before continuing. If an approved write can no longer be applied as shown, stop that change and propose the revised text. Keep the original prerequisite in place until its replacement is verified.
