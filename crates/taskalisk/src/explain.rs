@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use issue_dag_core::{
-    Edge, Graph, Issue, IssueRef, IssueState, MeterClaim, Parameters, Skip, keys_conflict, rank,
-    select,
+    Edge, Graph, Issue, IssueRef, IssueState, MeterClaim, NodeStatus, Parameters, Skip,
+    keys_conflict, rank, select,
 };
 use serde_json::{Value, json};
 
@@ -33,6 +33,10 @@ pub fn line(
             "blocked"
         }
         Some(_) if selected => "selected",
+        Some(node) if node.status == Some(NodeStatus::Blocked) => {
+            fields["dispatch_hold"] = json!("status_blocked");
+            "not_dispatchable"
+        }
         Some(node) => match batch.skipped.iter().find(|(id, _)| id == subject) {
             Some((_, reason)) => {
                 let chosen: BTreeSet<_> = batch.selected.iter().collect();

@@ -157,7 +157,9 @@ back to `frontier_blockers`. Each edge names its `.blocked_by` evidence.
 A ready task skipped for a resource lists the conflicting keys and earlier
 batch members, or the full semaphore, its capacity, the requested slots,
 and the earlier holders. A selected task and issues that do not represent
-dispatchable work receive a status and the frontier and batch booleans.
+dispatchable work receive a status and the frontier and batch booleans. An
+effective `.status: blocked` on a ready task sets `dispatch_hold` to
+`status_blocked`.
 
 An issue outside the compiled graph can be identified as closed from a
 metadata lookup within the plan’s existing read scope. Repositories outside that
@@ -200,7 +202,7 @@ An error from a `gh` or `git` call carries `detail: {source, error, phase}`, whe
 | 2 | it failed and reported one or more `parley.error` lines |
 | 3 | a usage error before the run began, or a schema file of the declaration that cannot be read (`startup.declaration_unreadable`): one `parley.startup.failed` line on stderr, nothing on stdout, no receipt |
 | 4 | an output or receipt sink failed |
-| 1 | `doctor` produced an error finding, or a warning under `--strict` |
+| 1 | `doctor` produced an error finding or a strict warning, or `plan --explain` found no issue in scope |
 
 1.x used 1 for "the graph or frontmatter is invalid" and 2 for "GitHub could not be read". Both are
 now 2, because Parley reserves 2 for a reported error; the error code's namespace (`gh.`, `git.`
@@ -287,11 +289,12 @@ Every line is written with its keys in sorted order, the envelope's included.
 
 The CLI integration tests cover these behaviors:
 
-- **Commands and flags.** Only `plan`, `edit` and `doctor` (`doctor` is described below). `--repo`, `--root`, `--sem-capacity`, `--trust`,
+- **Commands and flags.** The command table above lists the supported commands. `--repo`, `--root`, `--sem-capacity`, `--trust`,
   `--trust-owner`, `--trust-repo`, `--trust-codeowners`, `--from-github`, `--human` and `--help`
   are accepted, with the binary's own `--capture-bundle`, `--from-bundle`, `--from-record` and
   `--offline` for `plan` (see *Capture and replay*), for `plan` also `--emit-roadmap` and
-  `--emit-mermaid` (see *Views* below; `edit` refuses them), and for `edit` only `--add-edge`,
+  `--emit-mermaid` (see *Views* below). A live plan also accepts `--explain OWNER/REPO#N`.
+  The `edit` command accepts `--add-edge`,
   `--remove-edge` and `--reason`; every other flag and command (`--dry-run` and
   `--compare-relationships` included) is `startup.arguments_invalid`, exit 3, never ignored. A
   flag's value may follow `=`. `--help` describes `plan` with the schemas of the lines

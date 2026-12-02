@@ -180,6 +180,10 @@
           }
         }
       }
+    },
+    "dispatch_hold": {
+      "const": "status_blocked",
+      "description": "A ready task has an effective blocked status under this plan."
     }
   },
   "allOf": [

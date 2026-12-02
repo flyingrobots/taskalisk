@@ -232,6 +232,9 @@ fn explanation(line: &Value) -> String {
         "selected" => "on the frontier and selected for the batch",
         "holds_conflict" => "on the frontier but skipped for a resource hold",
         "semaphore_full" => "on the frontier but skipped for semaphore capacity",
+        "not_dispatchable" if line["dispatch_hold"] == "status_blocked" => {
+            "on the frontier but `.status: blocked` holds it from dispatch"
+        }
         "not_dispatchable" => "on the frontier but held from dispatch",
         "container" => "a container groups work and has no frontier position",
         "opaque" => "an opaque issue cannot establish a dispatchable task",
