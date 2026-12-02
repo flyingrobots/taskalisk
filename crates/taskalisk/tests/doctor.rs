@@ -1026,12 +1026,14 @@ fn human_output_is_grouped_by_issue_and_escapes_github_text() {
 fn doctor_refuses_arguments_it_cannot_honour() {
     let fixture = Fixture::new();
     for args in [
-        &["doctor"][..],
-        &["doctor", "--bundle"],
+        &["doctor", "--bundle"][..],
         &["doctor", "--bundle", "a.json", "--bundle", "b.json"],
         &["doctor", "--bundle", "a.json", "--json", "--human"],
         &["doctor", "--bundle", "a.json", "--from-github"],
-        &["doctor", "--bundle", "a.json", "--repo", "."],
+        &["doctor", "--bundle", "a.json", "--repo", "owner/repo"],
+        &["doctor", "--bundle", "a.json", "--root", "owner/repo#1"],
+        &["doctor", "--repo", "."],
+        &["doctor", "--root", "1"],
         &["doctor", "--bundle", "a.json", "--strict=yes"],
         &["doctor", "--bundle", "a.json", "extra"],
     ] {

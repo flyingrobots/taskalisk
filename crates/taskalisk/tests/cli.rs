@@ -671,6 +671,84 @@ fn a_failed_gh_read_exits_2_with_an_error_and_no_plan() {
 }
 
 #[test]
+fn doctor_without_a_bundle_reports_the_live_home() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let run = fixture.run_in("repo", &["doctor"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let stdout = run.stdout();
+    assert_valid(&stdout);
+    let summary = of(&stdout, "taskalisk.doctor");
+    assert_eq!(summary.len(), 1, "{}", run.explain());
+    assert_eq!(summary[0]["home"], "flyingrobots/geordi");
+    assert_eq!(summary[0]["outcome"], "planned");
+}
+
+#[test]
+fn doctor_uses_an_explicit_repository_and_root_seeds() {
+    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+        state["home"] = json!("flyingrobots/echo");
+        state["issues"]["flyingrobots/geordi#1"]["body"] = json!("unrelated issue");
+    }));
+    let run = fixture.run_in(
+        "rust",
+        &[
+            "doctor",
+            "--repo",
+            "flyingrobots/geordi",
+            "--root",
+            "flyingrobots/geordi#110",
+        ],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let stdout = run.stdout();
+    assert_valid(&stdout);
+    let summary = of(&stdout, "taskalisk.doctor");
+    assert_eq!(summary.len(), 1, "{}", run.explain());
+    assert_eq!(summary[0]["home"], "flyingrobots/geordi");
+    assert!(
+        of(&stdout, "taskalisk.doctor.issue")
+            .iter()
+            .all(|group| group["subject"] != "flyingrobots/geordi#1"),
+        "{}",
+        run.explain()
+    );
+}
+
+#[test]
+fn doctor_exits_2_if_gh_cannot_start() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let directory = fixture.repo();
+    let output = fixture
+        .command(Path::new(env!("CARGO_BIN_EXE_taskalisk")), &directory)
+        .env("PATH", &directory)
+        .arg("doctor")
+        .output()
+        .expect("launch doctor");
+    let run = Run {
+        output,
+        cwd: directory,
+    };
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    assert!(of(&run.stdout(), "taskalisk.doctor").is_empty());
+    assert!(!of(&run.stderr(), "parley.error").is_empty());
+}
+
+#[test]
+fn doctor_exits_2_if_an_observation_fails() {
+    let fixture = Fixture::new(FAILED_STATE);
+    let run = fixture.run_in("repo", &["doctor"]);
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    assert!(of(&run.stdout(), "taskalisk.doctor").is_empty());
+    let stderr = run.stderr();
+    assert_valid(&stderr);
+    assert!(
+        of(&stderr, "parley.error")
+            .iter()
+            .any(|error| error["code"] == "gh.command_failed")
+    );
+}
+
+#[test]
 fn a_repository_git_cannot_read_exits_2() {
     let fixture = Fixture::new(PLAN_STATE);
     let elsewhere = fixture.dir.join("not-a-repository");
