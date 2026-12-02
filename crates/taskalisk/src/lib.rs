@@ -24,4 +24,5 @@ pub mod parley;
 pub mod render;
 mod replay;
 mod sha256;
+mod task_body;
 pub mod views;

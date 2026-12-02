@@ -9,9 +9,8 @@ use std::io::Write;
 use std::path::Path;
 
 use issue_dag_core::{
-    Bundle, Cause, Detail, Discovered, Finding, Graph, IssueRef, IssueState, LABELS, Observed,
-    Outcome, PlanDetail, Repo, Severity, body_warnings, code, plan, plan_warnings, shape_warnings,
-    trust_findings,
+    Bundle, Cause, Detail, Discovered, Finding, Graph, IssueRef, LABELS, Outcome, PlanDetail, Repo,
+    Severity, code, plan, plan_warnings, shape_warnings, trust_findings,
 };
 use issue_dag_gh::{GhForge, repository_of};
 use serde_json::{Value, json};
@@ -695,27 +694,15 @@ fn entries(
 /// recorded under a transferred reference (D5), where the planner stops
 /// before it admits anyone: that slot's address is not its reference.
 fn bodies(bundle: &Bundle, discovered: &Discovered) -> Vec<(Option<String>, Entry)> {
-    let observations = &bundle.observations;
-    let mut out = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
-    for reference in &discovered.visit_order {
-        if !seen.insert(reference) || discovered.untrusted_issue_reasons.contains_key(reference) {
-            continue;
-        }
-        let (Some(Observed::Value(issue)), Some(Observed::Value(body))) = (
-            observations.issues.get(reference),
-            observations.bodies.get(reference),
-        ) else {
-            continue;
-        };
-        if issue.address != *reference || issue.pull_request || issue.state != IssueState::Open {
-            continue;
-        }
-        for warning in body_warnings(&body.text, &issue.address, None) {
-            out.push(finding(&warning, "body", None));
-        }
-    }
-    out
+    crate::task_body::findings(
+        &bundle.observations,
+        &discovered.visit_order,
+        &discovered.untrusted_issue_reasons,
+        None,
+    )
+    .iter()
+    .map(|warning| finding(warning, "body", None))
+    .collect()
 }
 
 /// The cause of an incomplete run as a finding: its catalogued code, about
