@@ -1,0 +1,47 @@
+{
+  "bundle": "issue-dag-observations/1",
+  "format": "issue-dag/2",
+  "profile": "issue-dag-planning/2",
+  "parameters": {
+    "home": "trial/design",
+    "roots": [],
+    "capacities": {},
+    "read_scope": {
+      "owners": [
+        "trial"
+      ],
+      "repositories": []
+    },
+    "trust": {
+      "policy": "taskalisk/threat-model",
+      "logins": [],
+      "codeowners": false
+    }
+  },
+  "observations": {
+    "home_open_issues": {
+      "value": [
+        "trial/design#1",
+        "trial/design#2",
+        "trial/design#3",
+        "trial/design#4",
+        "trial/design#5",
+        "trial/design#6",
+        "trial/design#7"
+      ]
+    },
+    "home_open_pull_requests": {
+      "value": []
+    },
+    "issues": {
+      "trial/design#1": {"value": {"address": "trial/design#1", "author": {"login": "trial", "type": "User"}, "author_association": "OWNER", "pull_request": false, "state": "open", "state_reason": null, "body": {"value": {"editors": [{"login": "trial", "type": "User"}], "text": "```yaml\n.dag: issue-dag/2\n.id: trial/design#1\n.kind: container\n.children: [trial/design#2, trial/design#3, trial/design#4, trial/design#6, trial/design#7]\n```\n"}}}},
+      "trial/design#2": {"value": {"address": "trial/design#2", "author": {"login": "trial", "type": "User"}, "author_association": "OWNER", "pull_request": false, "state": "open", "state_reason": null, "body": {"value": {"editors": [{"login": "trial", "type": "User"}], "text": "```yaml\n.dag: issue-dag/2\n.id: trial/design#2\n.kind: task\n.type: task\n.blocked_by: []\n.size_hours: 2\n```\n"}}}},
+      "trial/design#3": {"value": {"address": "trial/design#3", "author": {"login": "trial", "type": "User"}, "author_association": "OWNER", "pull_request": false, "state": "open", "state_reason": null, "body": {"value": {"editors": [{"login": "trial", "type": "User"}], "text": "```yaml\n.dag: issue-dag/2\n.id: trial/design#3\n.kind: task\n.type: task\n.blocked_by: []\n.size_hours: 2\n```\n"}}}},
+      "trial/design#4": {"value": {"address": "trial/design#4", "author": {"login": "trial", "type": "User"}, "author_association": "OWNER", "pull_request": false, "state": "open", "state_reason": null, "body": {"value": {"editors": [{"login": "trial", "type": "User"}], "text": "```yaml\n.dag: issue-dag/2\n.id: trial/design#4\n.kind: task\n.type: task\n.blocked_by: [trial/design#3, trial/design#7]\n.size_hours: 2\n```\n"}}}},
+      "trial/design#5": {"value": {"address": "trial/design#5", "author": {"login": "trial", "type": "User"}, "author_association": "OWNER", "pull_request": false, "state": "open", "state_reason": null, "body": {"value": {"editors": [{"login": "trial", "type": "User"}], "text": "```yaml\n.dag: issue-dag/2\n.id: trial/design#5\n.kind: task\n.type: task\n.blocked_by: [trial/design#4]\n.size_hours: 2\n```\n"}}}},
+      "trial/design#6": {"value": {"address": "trial/design#6", "author": {"login": "trial", "type": "User"}, "author_association": "OWNER", "pull_request": false, "state": "open", "state_reason": null, "body": {"value": {"editors": [{"login": "trial", "type": "User"}], "text": "```yaml\n.dag: issue-dag/2\n.id: trial/design#6\n.kind: task\n.type: task\n.blocked_by: []\n.size_hours: 2\n```\n"}}}},
+      "trial/design#7": {"value": {"address": "trial/design#7", "author": {"login": "trial", "type": "User"}, "author_association": "OWNER", "pull_request": false, "state": "open", "state_reason": null, "body": {"value": {"editors": [{"login": "trial", "type": "User"}], "text": "```yaml\n.dag: issue-dag/2\n.id: trial/design#7\n.kind: task\n.type: task\n.blocked_by: [trial/design#2, trial/design#6]\n.size_hours: 2\n```\n"}}}}
+    },
+    "permissions": {}
+  }
+}
