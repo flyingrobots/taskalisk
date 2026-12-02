@@ -646,6 +646,7 @@ fn a_live_plan_refuses_an_incomplete_remote_pr_inventory() {
         ("failed", "gh.command_failed"),
         ("malformed", "gh.response_invalid"),
         ("invalid-number", "gh.response_invalid"),
+        ("duplicate", "gh.response_invalid"),
         ("limit", "gh.list_limit_reached"),
     ] {
         let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| match mode {
@@ -656,6 +657,13 @@ fn a_live_plan_refuses_an_incomplete_remote_pr_inventory() {
                 state["prs_by_repo"]["flyingrobots/echo"] = json!([review_pr("echo", 0, true, 5)]);
             }
 
+            "duplicate" => {
+                state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+                state["prs_by_repo"]["flyingrobots/echo"] = json!([
+                    review_pr("echo", 8, true, 5),
+                    review_pr("echo", 8, false, 5),
+                ]);
+            }
             "limit" => {
                 state["prs_by_repo"]["flyingrobots/echo"] = json!(
                     (1..=500)

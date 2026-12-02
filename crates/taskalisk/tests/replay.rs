@@ -722,6 +722,34 @@ fn recorded_remote_pr_inventory_replays_and_missing_inventory_fails_closed() {
             ])
         );
     }
+    let mut duplicate = obs.clone();
+    let pulls =
+        duplicate["observations"]["repository_open_pull_requests"]["flyingrobots/echo"]["value"]
+            .as_array_mut()
+            .expect("the remote inventory");
+    let mut conflicting = pulls[0].clone();
+    conflicting["draft"] = json!(true);
+    pulls.push(conflicting);
+    let duplicate_path = fixture.dir.join("duplicate-remote.json");
+    fs::write(&duplicate_path, duplicate.to_string()).expect("tampered bundle");
+    let replay = fixture.replay(
+        "duplicate-remote",
+        &["--from-bundle", duplicate_path.to_str().expect("UTF-8")],
+    );
+    assert_eq!(
+        replay.status(),
+        2,
+        "accepted duplicate PR identities: {}",
+        replay.explain()
+    );
+    assert!(
+        replay
+            .errors()
+            .iter()
+            .any(|line| line["code"] == "bundle.invalid")
+    );
+    assert_eq!(fixture.reads(), "");
+
     obs["observations"]["repository_open_pull_requests"]
         .as_object_mut()
         .expect("inventories")
