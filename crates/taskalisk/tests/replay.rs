@@ -381,6 +381,56 @@ fn a_capture_writes_the_bundle_the_plan_was_made_from() {
 }
 
 #[test]
+fn version_three_live_plan_replays_a_held_task_in_a_mixed_graph() {
+    let profile = "issue-dag-planning/3";
+    let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
+    let body = &mut state["issues"]["flyingrobots/geordi#1"]["body"];
+    *body = json!(body.as_str().expect("task body").replace(
+        ".dag: issue-dag/2",
+        ".dag: issue-dag/3\n.deferred: waiting for an operator",
+    ));
+    let fixture = Fixture::new(&state.to_string());
+    let live = fixture.live("v3-live", &["--capture-bundle", "--profile", profile]);
+    assert_eq!(live.status(), 0, "{}", live.explain());
+    let lines = live.stdout();
+    let plan = lines
+        .iter()
+        .find(|row| schema(row) == "taskalisk.plan")
+        .expect("plan");
+    assert_eq!(plan["ok"], true);
+    assert!(
+        plan["frontier"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("flyingrobots/geordi#1"))
+    );
+    assert!(
+        !plan["batch"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("flyingrobots/geordi#1"))
+    );
+
+    let record: Value = serde_json::from_str(
+        &fs::read_to_string(live.captured("evaluation")).expect("saved evaluation"),
+    )
+    .expect("record JSON");
+    assert_eq!(record["profile"], profile);
+    assert_eq!(record["formats"], json!(["issue-dag/2", "issue-dag/3"]));
+    assert_eq!(
+        record["observations"]["value"]["bundle"],
+        "taskalisk-mixed-format-observations/1"
+    );
+    for (name, flag) in [("bundle", "--from-bundle"), ("evaluation", "--from-record")] {
+        let path = live.captured(name);
+        let offline = fixture.replay(name, &[flag, path.to_str().expect("input path")]);
+        assert_eq!(offline.status(), 0, "{}", offline.explain());
+        assert_eq!(fixture.reads(), "", "replay called gh or git");
+        assert_same_plan(&offline.stdout(), &lines);
+    }
+}
+
+#[test]
 fn weighted_live_plan_preserves_both_paths_through_bundle_and_record_replay() {
     let profile = "taskalisk/weighted-critical-path/1";
     let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
