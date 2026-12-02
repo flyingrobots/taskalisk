@@ -309,7 +309,7 @@ The CLI integration tests cover these behaviors:
     status-coloured flowchart, not the plain one. A reader selects by `_schema.version`.
   - `--emit-roadmap` writes the Python's ROADMAP block. Its artifact hash is the Rust
     document's (see `artifact_hash` above).
-  - `--emit-mermaid` uses `review` for an open non-draft PR, `wip` for a draft PR, `active` for work declared active, `parked` for parked work, `blocked` for an explicitly blocked or waiting task, and `open` for an unclaimed ready task. Completed prerequisites use dashed nodes and dotted edges. Node keys encode the issue ID, and each node uses its full escaped title. Mermaid viewers that enable node interaction follow the canonical GitHub issue link. The `legend` field can be pasted below the diagram.
+  - `--emit-mermaid` shows trusted linked non-draft and draft PRs as `review` and `wip`. It shows declared active and parked work as `active` and `parked`. These four styles remain visible while a task has open prerequisites. `blocked` covers holds, opaque nodes and other waiting tasks. `open` is unclaimed ready work, and dashed `done` nodes with dotted edges represent completed prerequisites. Node keys encode the issue ID, and each node uses its full escaped title. Mermaid viewers that enable node interaction follow the canonical GitHub issue link. Paste the `legend` field below the diagram.
   - A Mermaid label also turns `{` and `}` into parentheses and drops control and
     bidirectional characters (threat model C5); the Python keeps them. A title in the ROADMAP
     block also has each backtick escaped (`` \` ``), so it cannot pair with the fence of a
