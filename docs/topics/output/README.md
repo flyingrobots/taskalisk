@@ -28,8 +28,8 @@ Their released schema files remain available for readers of old receipts.
 
 Run `taskalisk plan --profile taskalisk/weighted-critical-path/1` to rank
 open tasks using estimated hours in the `critical_path_depth` score term.
-The profile and its units apply to the whole run. The other score terms
-use the existing weights. The batch uses the published hop-based
+The hours apply to the plan’s weighted ranking, and the other score terms
+keep their existing weights. The batch uses the published hop-based
 dispatch ranking, and `taskalisk.batch.members[].priority_score` reports
 that dispatch score. The `frontier_node` lines report weighted scores.
 
