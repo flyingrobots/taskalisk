@@ -147,6 +147,10 @@ class BuildSkillReleaseTest(unittest.TestCase):
         self.assertEqual(name, "taskalisk-v1.0.0.zip")
         self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), expected)
 
+    def test_the_skill_bundle_has_no_python_runtime(self):
+        members = self.members(builder.build(ROOT, self.out / "a", "1.0.0", ref=REV))
+        self.assertEqual([name for name in members if name.endswith(".py")], [])
+
     def test_the_compiler_keeps_its_executable_bit(self):
         members = self.members(builder.build(ROOT, self.out / "a", "1.0.0", ref=REV))
         self.assertEqual(members["taskalisk/scripts/taskalisk.py"][1] & 0o777, 0o755)
