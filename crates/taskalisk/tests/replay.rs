@@ -384,6 +384,7 @@ fn a_capture_writes_the_bundle_the_plan_was_made_from() {
 fn version_three_live_plan_replays_a_held_task_in_a_mixed_graph() {
     let profile = "issue-dag-planning/3";
     let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
+    state["issues"]["flyingrobots/echo#5"]["state"] = json!("closed");
     let body = &mut state["issues"]["flyingrobots/geordi#1"]["body"];
     *body = json!(body.as_str().expect("task body").replace(
         ".dag: issue-dag/2",
@@ -410,6 +411,7 @@ fn version_three_live_plan_replays_a_held_task_in_a_mixed_graph() {
             .unwrap()
             .contains(&json!("flyingrobots/geordi#1"))
     );
+    validate(&lines);
 
     let record: Value = serde_json::from_str(
         &fs::read_to_string(live.captured("evaluation")).expect("saved evaluation"),
@@ -426,8 +428,50 @@ fn version_three_live_plan_replays_a_held_task_in_a_mixed_graph() {
         let offline = fixture.replay(name, &[flag, path.to_str().expect("input path")]);
         assert_eq!(offline.status(), 0, "{}", offline.explain());
         assert_eq!(fixture.reads(), "", "replay called gh or git");
-        assert_same_plan(&offline.stdout(), &lines);
+        let offline = offline.stdout();
+        assert_same_plan(&offline, &lines);
+        validate(&offline);
     }
+}
+
+#[test]
+fn doctor_describes_a_version_three_format_error_from_a_bundle() {
+    let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
+    let body = &mut state["issues"]["flyingrobots/geordi#1"]["body"];
+    *body = json!(
+        body.as_str()
+            .expect("task body")
+            .replace(".dag: issue-dag/2", ".dag: issue-dag/3\n.deferred: []",)
+    );
+    let fixture = Fixture::new(&state.to_string());
+    let live = fixture.live(
+        "format-error",
+        &["--capture-bundle", "--profile", "issue-dag-planning/3"],
+    );
+    let bundle = live.captured("bundle");
+    let doctor = fixture.run(
+        "noread",
+        "doctor-v3",
+        &["doctor", "--bundle", bundle.to_str().expect("bundle path")],
+        &[],
+    );
+    assert_eq!(doctor.status(), 1, "{}", doctor.explain());
+    let lines = doctor.stdout();
+    let subject = lines
+        .iter()
+        .find(|row| {
+            row["subject"] == "flyingrobots/geordi#1" && schema(row) == "taskalisk.doctor.issue"
+        })
+        .expect("format error by issue");
+    assert_eq!(subject["_schema"]["version"], "1.2.0");
+    assert!(
+        subject["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|finding| finding["code"] == "format.V13")
+    );
+    validate(&lines);
 }
 
 #[test]

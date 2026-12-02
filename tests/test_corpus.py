@@ -16,14 +16,18 @@ SPEC_COPY = pathlib.Path(__file__).resolve().parent / "fixtures" / "issue-dag"
 # The digest of the corpus this suite checks: the issue-dag repository's corpus/DIGEST and the
 # version table name the same value. A change to the corpus changes this constant in the same commit.
 CORPUS_DIGEST = "sha256:4f008167c292e543961fbdd3604bfc96267323e86ce52fa37c5ccccb22674ab3"
+CORPUS_3_DIGEST = "sha256:500e37b8ecf8de96664076e4efe424e2ffc473c768ab3126c8e568f440be02f5"
 
 
 class CorpusPin(unittest.TestCase):
-    def test_the_vendored_corpus_is_the_pinned_one(self):
-        corpus = SPEC_COPY / "corpus"
-        self.assertEqual(digest.corpus_digest(corpus), CORPUS_DIGEST)
-        self.assertEqual((corpus / digest.DIGEST_FILE).read_text().strip(), CORPUS_DIGEST)
-        self.assertIn(CORPUS_DIGEST, (SPEC_COPY / "versions.md").read_text())
+    def test_the_vendored_corpora_match_their_pins(self) -> None:
+        versions = (SPEC_COPY / "versions.md").read_text()
+        for name, expected in [("corpus", CORPUS_DIGEST), ("corpus-3", CORPUS_3_DIGEST)]:
+            with self.subTest(corpus=name):
+                corpus = SPEC_COPY / name
+                self.assertEqual(digest.corpus_digest(corpus), expected)
+                self.assertEqual((corpus / digest.DIGEST_FILE).read_text().strip(), expected)
+                self.assertIn(expected, versions)
 
 
 class Digest(unittest.TestCase):

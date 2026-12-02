@@ -308,6 +308,15 @@ pub enum PlanningProfile {
 }
 
 impl PlanningProfile {
+    /// The latest document format this profile admits.
+    #[must_use]
+    pub const fn latest_format(self) -> FormatVersion {
+        match self {
+            Self::V3 => FormatVersion::V3,
+            _ => FormatVersion::V2,
+        }
+    }
+
     /// The exact identity written by a comparison.
     #[must_use]
     pub const fn id(self) -> &'static str {
@@ -620,12 +629,7 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             &mut untrusted_pull_requests,
             &mut gaps,
         );
-        let latest = if profile == PlanningProfile::V3 {
-            FormatVersion::V3
-        } else {
-            FormatVersion::V2
-        };
-        let closure = self.closure(seeds, has_roots, &mut gaps, latest);
+        let closure = self.closure(seeds, has_roots, &mut gaps, profile.latest_format());
         if profile == PlanningProfile::CrossRepositoryPullRequests {
             for repo in closure
                 .open_task_repositories()

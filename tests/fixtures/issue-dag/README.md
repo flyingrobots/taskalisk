@@ -26,7 +26,9 @@ issues must be complete before it is correct.
 | Document | Read it to |
 | --- | --- |
 | [Format `issue-dag/2`](formats/issue-dag-2.md) | Decide whether an issue body is a valid document, and what it decodes to |
+| [Format `issue-dag/3`](formats/issue-dag-3.md) | Read the optional deferral reason and the deployment rules for declaring it |
 | [Planning profile `issue-dag-planning/2`](profiles/issue-dag-planning-2.md) | Compute the graph, the ready set, the ranking and the batch from a set of documents and their issues' state |
+| [Planning profile `issue-dag-planning/3`](profiles/issue-dag-planning-3.md) | Plan across both document formats and apply the deferral and ranking rules |
 | [Versions and compatibility](versions.md) | Find the accepted and retired versions, and the rules for adding a version or claiming two are compatible |
 | [Edge edit contract](contracts/edge-edit.md) | Change a `.blocked_by` list on GitHub without losing a concurrent edit unawares |
 | [Typepack `issue-dag@2`](typepacks/issue-dag@2/) | See the shape and laws as GraphQL SDL and weslaw, validated with a pinned Wesley ([`WESLEY.json`](typepacks/issue-dag@2/WESLEY.json)) |
@@ -37,11 +39,7 @@ issues must be complete before it is correct.
 
 ## Status
 
-`issue-dag/2` and `issue-dag-planning/2` are accepted. Their conformance
-corpus is in [`corpus/`](corpus/README.md), built by
-`flyingrobots/taskalisk#26`; its digest is recorded in the [version
-table](versions.md). Version 3 is planned in `flyingrobots/taskalisk#35` to
-`#37`.
+Versions 2 and 3 of the document format and planning profile are accepted. The [version table](versions.md) records the digests for the [version-two conformance corpus](corpus/README.md) and the [version-three document cases](corpus-3/README.md). Follow [release rule R1](versions.md#3-release-rules) before declaring version three in an issue.
 
 The decision to keep the specification here, apart from any tool, is
 recorded in `flyingrobots/taskalisk`,

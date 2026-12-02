@@ -389,6 +389,7 @@ fn value_flag(
                     matches!(
                         profile,
                         PlanningProfile::V2
+                            | PlanningProfile::V3
                             | PlanningProfile::WeightedCriticalPath
                             | PlanningProfile::CrossRepositoryPullRequests
                     )
@@ -733,7 +734,12 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
         && arguments.command == "plan"
         && arguments.replay.is_none()
         && !arguments.offline();
-    if live_repository_pulls || arguments.profile == PlanningProfile::WeightedCriticalPath {
+    if live_repository_pulls
+        || matches!(
+            arguments.profile,
+            PlanningProfile::V3 | PlanningProfile::WeightedCriticalPath
+        )
+    {
         options["planning_profile"] = json!(arguments.profile.id());
     }
     if let Some(reference) = &arguments.explain {

@@ -49,6 +49,12 @@ under the `taskalisk-repository-pulls-observations/1` envelope. The
 published and weighted profiles use the home inventory for PR status.
 Select the published rules with `--profile issue-dag-planning/2`.
 
+### Mixed-format planning
+
+Run `taskalisk plan --profile issue-dag-planning/3 --capture-bundle` to plan over both `issue-dag/2` and `issue-dag/3` issues. The profile uses the home repository’s pull request inventory. An open task with `.deferred: <reason>` or `.status: blocked` can still appear in the dependency-ready frontier, but it stays out of the dispatch batch. Its dependents still wait for it to close. Declared `active` and `parked` states do not add ranking bonuses under this profile.
+
+The capture uses the `taskalisk-mixed-format-observations/1` envelope. Its `format` identifies the newest document format that the profile can read. The evaluation record lists both admitted formats. Replay the capture with `plan --from-bundle` or `plan --from-record` to reuse the recorded profile offline.
+
 ### Estimated critical path
 
 Run `taskalisk plan --profile taskalisk/weighted-critical-path/1` to rank
@@ -104,7 +110,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 1.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
-| `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships) | `doctor.issue` | Rust `doctor` subject, with its findings |
+| `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships), 1.2.0 (`format.V13`) | `doctor.issue` | Rust `doctor` subject, with its findings |
 | `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes, 1.2.0 with hold conflict changes | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |

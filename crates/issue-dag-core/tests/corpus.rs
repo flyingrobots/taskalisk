@@ -93,6 +93,25 @@ fn normative_mismatch(expected: &Map<String, Value>, actual: &Value) -> Option<S
 }
 
 #[test]
+fn every_version_three_document_case_matches_the_upstream_result() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/issue-dag/corpus-3/cases/document");
+    let mut count = 0;
+    for case in fs::read_dir(root).expect("vendored version-three corpus") {
+        let path = case.expect("directory entry").path();
+        let manifest = read_json(&path.join("case.json"));
+        assert_eq!(manifest["kind"], "normative", "{}", path.display());
+        let input = read_json(&path.join("input.json"));
+        let actual = result_json(&input, FormatVersion::V3);
+        let expected = read_json(&path.join("expected.json"));
+        let mismatch = normative_mismatch(expected.as_object().expect("object"), &actual);
+        assert_eq!(mismatch, None, "{}", path.display());
+        count += 1;
+    }
+    assert!(count > 0, "no version-three document cases found");
+}
+
+#[test]
 fn every_document_case_of_the_corpus() {
     let mut names: Vec<String> = fs::read_dir(corpus_dir())
         .expect("the vendored corpus is present")
