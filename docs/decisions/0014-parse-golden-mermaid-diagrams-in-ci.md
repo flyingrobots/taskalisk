@@ -5,7 +5,9 @@ This records D21 from the Mermaid view work
 [#152](https://github.com/flyingrobots/taskalisk/issues/152)).
 Use the Mermaid CLI to render each committed `.mmd` fixture independently.
 A parser error can then name its original file. The SVG is temporary and
-serves only to verify that the CLI produced output.
+serves only to verify that the CLI produced output. The checker rejects
+source over Mermaid's 50,000 UTF-16 code unit default limit because the CLI
+can produce a fallback SVG without parsing the source.
 
 The [test workflow](../../.github/workflows/test.yml) pins the Mermaid CLI,
 the Mermaid grammar package and the Chrome for Testing headless shell

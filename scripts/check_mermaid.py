@@ -11,11 +11,19 @@ import tempfile
 from pathlib import Path
 
 DEFAULT_FIXTURES = Path(__file__).resolve().parents[1] / "tests/fixtures/render/views"
+# Beyond this default, Mermaid can render a fallback SVG without parsing the input.
+MAX_TEXT_UNITS = 50_000
 
 
 def renderer_error(renderer: str, fixture: Path, output: Path) -> str | None:
-    if not fixture.read_bytes().strip():
+    try:
+        source = fixture.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return "expected UTF-8 source"
+    if not source.strip():
         return "empty diagram"
+    if len(source.encode("utf-16-le")) // 2 > MAX_TEXT_UNITS:
+        return f"source exceeds Mermaid's {MAX_TEXT_UNITS:,} UTF-16 code units for parsing"
     with tempfile.TemporaryFile() as diagnostics:
         result = subprocess.run(
             [renderer, "-q", "-i", str(fixture.resolve()), "-o", str(output)],
