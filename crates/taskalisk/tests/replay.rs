@@ -381,6 +381,66 @@ fn a_capture_writes_the_bundle_the_plan_was_made_from() {
 }
 
 #[test]
+fn weighted_live_plan_preserves_both_paths_through_bundle_and_record_replay() {
+    let profile = "taskalisk/weighted-critical-path/1";
+    let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
+    let body = &mut state["issues"]["flyingrobots/geordi#2"]["body"];
+    *body = json!(body.as_str().expect("task body").replace(
+        "area: notes are free",
+        ".size_hours: 8\narea: notes are free",
+    ));
+    let fixture = Fixture::new(&state.to_string());
+    let old = fixture.live("old-plan", &[]);
+    assert_eq!(old.status(), 0, "{}", old.explain());
+    let old_lines = old.stdout();
+    let old_plan = old_lines
+        .iter()
+        .find(|row| schema(row) == "taskalisk.plan")
+        .expect("plan");
+
+    let live = fixture.live("weighted-plan", &["--capture-bundle", "--profile", profile]);
+    assert_eq!(live.status(), 0, "{}", live.explain());
+    let lines = live.stdout();
+    let plan = lines
+        .iter()
+        .find(|row| schema(row) == "taskalisk.plan")
+        .expect("plan");
+    assert_eq!(
+        plan["metrics"]["critical_path"],
+        old_plan["metrics"]["critical_path"]
+    );
+    assert_eq!(plan["metrics"]["critical_path_length"], 3);
+    assert_eq!(
+        plan["metrics"]["weighted_critical_path"],
+        json!([
+            "flyingrobots/echo#5",
+            "flyingrobots/geordi#1",
+            "flyingrobots/geordi#2",
+        ])
+    );
+    assert_eq!(plan["metrics"]["weighted_critical_path_hours"], 10);
+    assert_eq!(plan["metrics"]["default_size_hours"], 1);
+    assert_eq!(plan["batch"], old_plan["batch"]);
+    validate(&lines);
+
+    let record: Value = serde_json::from_str(
+        &fs::read_to_string(live.captured("evaluation")).expect("saved evaluation"),
+    )
+    .expect("record JSON");
+    assert_eq!(record["profile"], profile);
+    assert_eq!(record["result"]["weighted_critical_path_hours"], 10);
+    for (name, flag) in [("bundle", "--from-bundle"), ("evaluation", "--from-record")] {
+        let path = live.captured(name);
+        let offline = fixture.replay(name, &[flag, path.to_str().expect("input path")]);
+        assert_eq!(offline.status(), 0, "{}", offline.explain());
+        assert_eq!(fixture.reads(), "", "replay called gh or git");
+        let offline = offline.stdout();
+        assert_same_plan(&offline, &lines);
+        validate(&offline);
+    }
+}
+
+#[test]
 fn capture_is_off_by_default() {
     let fixture = Fixture::new(RICH_STATE);
     let run = fixture.live("live", &[]);
