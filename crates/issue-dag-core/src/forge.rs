@@ -39,6 +39,12 @@ pub trait Forge {
         Err(missing_pull_requests(repo))
     }
 
+    /// Prepare metadata for one discovery wave. Every reference is in the read scope.
+    fn prepare_issues(&self, _references: &[IssueRef]) {}
+
+    /// Prepare body and edit observations for one discovery wave after author admission.
+    fn prepare_bodies(&self, _references: &[IssueRef]) {}
+
     /// What a reference resolves to (bundle rule OB8). Unavailable when it
     /// resolves to nothing the planner can see (profile rule D10).
     ///
