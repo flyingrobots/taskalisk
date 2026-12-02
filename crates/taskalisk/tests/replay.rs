@@ -889,7 +889,87 @@ fn compare_plans_names_the_task_newly_blocked_by_an_unconditional_hold() {
     );
     assert_eq!(comparison["newly_blocked"], json!(["o/r#1"]));
     assert_eq!(comparison["newly_ready"], json!([]));
+    assert_eq!(
+        comparison["rank_changes"],
+        json!([{
+            "issue": "o/r#1",
+            "before": {"rank": 1, "score": 1010},
+            "after": {"rank": 1, "score": 10}
+        }])
+    );
+    assert_eq!(comparison["resource_conflict_changes"], json!([]));
+    assert_eq!(comparison["finding_consequence_changes"], json!([]));
     assert!(comparison["bundle_sha256"].is_string());
     assert_eq!(comparison["evaluator"]["name"], "taskalisk");
     assert_eq!(fixture.reads(), "", "a comparison read gh or git");
+    validate(&lines);
+}
+
+#[test]
+fn compare_plans_reports_a_resource_skip_removed_by_the_hold() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let original = root().join(
+        "tests/fixtures/issue-dag/corpus/cases/graph/s2-pull-request-overrides-blocked/bundle.json",
+    );
+    let mut bundle: Value =
+        serde_json::from_str(&fs::read_to_string(original).expect("original bundle"))
+            .expect("JSON");
+    let issues = &mut bundle["observations"]["issues"];
+    let body = &mut issues["o/r#1"]["value"]["body"]["value"]["text"];
+    *body = json!(
+        body.as_str()
+            .expect("body")
+            .replace(".status: blocked", ".status: blocked\n.holds: [shared]")
+    );
+    let mut competitor = issues["o/r#1"].clone();
+    competitor["value"]["address"] = json!("o/r#2");
+    let body = &mut competitor["value"]["body"]["value"]["text"];
+    *body = json!(
+        body.as_str()
+            .expect("body")
+            .replace("o/r#1", "o/r#2")
+            .replace(".status: blocked\n", "")
+    );
+    issues["o/r#2"] = competitor;
+    bundle["observations"]["home_open_issues"]["value"] = json!(["o/r#1", "o/r#2"]);
+    let path = fixture.dir.join("shared-resource.json");
+    fs::write(&path, bundle.to_string()).expect("write a comparison bundle");
+    let run = fixture.run(
+        "noread",
+        "compare",
+        &[
+            "compare-plans",
+            "--from-bundle",
+            path.to_str().expect("UTF-8"),
+            "--before",
+            "issue-dag-planning/2",
+            "--after",
+            "taskalisk/unconditional-hold-preview/1",
+        ],
+        &[],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let comparison = lines
+        .iter()
+        .find(|line| schema(line) == "taskalisk.plan_comparison")
+        .expect("one comparison");
+    assert_eq!(
+        comparison["rank_changes"],
+        json!([{
+            "issue": "o/r#1",
+            "before": {"rank": 1, "score": 1010},
+            "after": {"rank": 1, "score": 10}
+        }])
+    );
+    assert_eq!(
+        comparison["resource_conflict_changes"],
+        json!([{
+            "issue": "o/r#2",
+            "before": {"reason": "holds conflict", "semaphores": null},
+            "after": null
+        }])
+    );
+    assert_eq!(fixture.reads(), "");
+    validate(&lines);
 }

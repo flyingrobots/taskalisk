@@ -232,7 +232,7 @@ fn unsupported(what: &str) -> StartupFailure {
 }
 
 /// Splits `--flag=value`.
-fn split(arg: &str) -> (&str, Option<&str>) {
+pub(crate) fn split(arg: &str) -> (&str, Option<&str>) {
     match arg.split_once('=') {
         Some((flag, value)) if flag.starts_with("--") => (flag, Some(value)),
         _ => (arg, None),
@@ -496,6 +496,9 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
     if raw.first().is_some_and(|c| c == "doctor") {
         return crate::doctor::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
     }
+    if raw.first().is_some_and(|c| c == "compare-plans") {
+        return crate::compare::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
+    }
     let arguments = match parse(&raw) {
         Ok(arguments) => arguments,
         Err(failure) => {
@@ -551,6 +554,7 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
         help(&mut run, arguments.command);
         if arguments.unnamed {
             crate::doctor::list(&mut run);
+            crate::compare::describe(&mut run, false);
         }
     } else {
         execute(&mut run, &arguments, recorded, &repo_dir);

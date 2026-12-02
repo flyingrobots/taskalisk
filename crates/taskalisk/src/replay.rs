@@ -218,19 +218,7 @@ pub fn read(run: &mut Run<'_>, flag: &str, kind: &str, path: &Path) -> Option<St
 /// why the text is not a usable bundle (`bundle.invalid`,
 /// `bundle.incomplete`).
 pub fn planned(run: &mut Run<'_>, flag: &str, text: &str) -> Option<(Bundle, Outcome)> {
-    let bundle = match load(text) {
-        Ok(bundle) => bundle,
-        Err(e) => {
-            run.error(
-                "bundle.invalid",
-                &cli::one_sentence(&format!("not an issue-dag-observations/1 bundle: {e}")),
-                Some("give a bundle that plan --capture-bundle wrote, or that the bundle rules OB1 to OB17 accept"),
-                Some(false),
-                Some(json!({"at": e.at, "problem": e.problem, "phase": "replay"})),
-            );
-            return None;
-        }
-    };
+    let bundle = load_bundle(run, text)?;
     let outcome = match plan(
         &bundle.parameters,
         &RecordedForge::new(&bundle.observations),
@@ -255,6 +243,23 @@ pub fn planned(run: &mut Run<'_>, flag: &str, text: &str) -> Option<(Bundle, Out
         Some(json!({"source": flag, "home": bundle.parameters.home.to_string()})),
     );
     Some((bundle, outcome))
+}
+
+/// Loads the retained input, reporting an invalid bundle consistently for each reader.
+pub fn load_bundle(run: &mut Run<'_>, text: &str) -> Option<Bundle> {
+    match load(text) {
+        Ok(bundle) => Some(bundle),
+        Err(e) => {
+            run.error(
+                "bundle.invalid",
+                &cli::one_sentence(&format!("not an issue-dag-observations/1 bundle: {e}")),
+                Some("give a bundle that plan --capture-bundle wrote, or that the bundle rules OB1 to OB17 accept"),
+                Some(false),
+                Some(json!({"at": e.at, "problem": e.problem, "phase": "replay"})),
+            );
+            None
+        }
+    }
 }
 
 /// The error of an incomplete run whose bundle records no cause (OB4).

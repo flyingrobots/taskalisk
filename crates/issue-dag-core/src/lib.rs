@@ -54,8 +54,8 @@ pub use observation::{
     Parameters, PullRequest, ReadScope, Repo, TRUST_POLICY, TrustParameters,
 };
 pub use plan::{
-    Discovered, Edge, Graph, LinkedPullRequest, Node, NodeStatus, Outcome, Rejection,
-    UntrustedIssue, UntrustedPullRequest, plan,
+    Discovered, Edge, Graph, LinkedPullRequest, Node, NodeStatus, Outcome, PlanningProfile,
+    Rejection, UntrustedIssue, UntrustedPullRequest, plan, plan_with_profile,
 };
 pub use plan_warning::{
     DENSITY_BAND, PLAN_WARNINGS, PlanDetail, PlanWarning, edge_density, plan_warnings,
