@@ -369,6 +369,347 @@ fn a_backlog_with_no_stranger_gives_lines_that_all_validate() {
     assert_valid(&receipt);
 }
 
+fn review_pr(repo: &str, number: u64, draft: bool, issue: u64) -> Value {
+    json!({
+        "number": number,
+        "isDraft": draft,
+        "url": format!("https://github.com/flyingrobots/{repo}/pull/{number}"),
+        "author": {"login": "reviewer"},
+        "isCrossRepository": false,
+        "closingIssuesReferences": [{
+            "number": issue,
+            "repository": {"name": repo, "owner": {"login": "flyingrobots"}},
+        }],
+    })
+}
+
+#[test]
+fn a_live_plan_links_remote_draft_and_ready_prs_with_repository_identity() {
+    for (drafts, wanted_status) in [
+        (&[true][..], "wip"),
+        (&[false][..], "in-review"),
+        (&[true, false][..], "in-review"),
+    ] {
+        let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+            state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+            state["collaborators"]["flyingrobots/geordi"] = json!({"reviewer": "write"});
+            let mut home_issue = state["issues"]["flyingrobots/geordi#1"].clone();
+            home_issue["id"] = json!(105);
+            home_issue["body"] = json!(
+                home_issue["body"]
+                    .as_str()
+                    .expect("body")
+                    .replace("flyingrobots/geordi#1", "flyingrobots/geordi#5")
+                    .replace(".blocked_by: [flyingrobots/echo#5]", ".blocked_by: []")
+            );
+            state["issues"]["flyingrobots/geordi#5"] = home_issue;
+            state["prs"] = json!([review_pr("geordi", 8, true, 5)]);
+            state["prs_by_repo"]["flyingrobots/echo"] = json!(
+                drafts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, draft)| {
+                        review_pr(
+                            "echo",
+                            8 + u64::try_from(i).expect("fixture index"),
+                            *draft,
+                            5,
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            );
+        }));
+        assert!(
+            Command::new("git")
+                .args(["branch", "task/5-home-five"])
+                .current_dir(fixture.repo())
+                .status()
+                .expect("git runs")
+                .success()
+        );
+        let run = fixture.plan(&[]);
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let output = run.stdout();
+        let remote = output
+            .iter()
+            .find(|line| line["event"] == "frontier_node" && line["id"] == "flyingrobots/echo#5")
+            .expect("the remote frontier task");
+        assert_eq!(remote["status"], wanted_status, "{}", run.explain());
+        assert_eq!(remote["score"]["terms"]["in_flight"]["value"], 1);
+        assert_eq!(
+            remote["linked_open_prs"].as_array().expect("links").len(),
+            drafts.len()
+        );
+        assert_eq!(
+            remote["linked_open_prs"][0]["url"],
+            "https://github.com/flyingrobots/echo/pull/8"
+        );
+        assert_eq!(remote["recoverable_branches"], json!([]));
+        let home = output
+            .iter()
+            .find(|line| line["event"] == "frontier_node" && line["id"] == "flyingrobots/geordi#5")
+            .expect("the home task");
+        assert_eq!(
+            home["linked_open_prs"][0]["url"],
+            "https://github.com/flyingrobots/geordi/pull/8"
+        );
+        assert_eq!(home["recoverable_branches"], json!(["task/5-home-five"]));
+        assert_valid(&output);
+
+        let reads = fs::read_to_string(fixture.dir.join("log")).expect("the call log");
+        let inventories: Vec<String> = reads
+            .lines()
+            .map(|line| serde_json::from_str::<Vec<String>>(line).expect("a call"))
+            .filter(|args| args[0..2] == ["pr", "list"])
+            .map(|args| args[3].clone())
+            .collect();
+        assert_eq!(inventories, [HOME, "flyingrobots/echo"]);
+
+        if drafts.len() == 2 {
+            for (profile, expected) in [
+                ("issue-dag-planning/2", "open"),
+                ("taskalisk/cross-repository-pull-requests/1", "in-review"),
+            ] {
+                let explicit = fixture.plan(&["--profile", profile]);
+                assert_eq!(explicit.status(), 0, "{}", explicit.explain());
+                let lines = explicit.stdout();
+                let task = lines
+                    .iter()
+                    .find(|line| {
+                        line["event"] == "frontier_node" && line["id"] == "flyingrobots/echo#5"
+                    })
+                    .expect("the remote frontier task");
+                assert_eq!(task["status"], expected, "{}", explicit.explain());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_live_plan_rejects_remote_forks_and_uses_the_pull_requests_repository_for_trust() {
+    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+        state["collaborators"][HOME] = json!({"reviewer": "write"});
+
+        let mut home_fork = review_pr("geordi", 8, false, 2);
+        home_fork["isCrossRepository"] = json!(true);
+        state["prs"] = json!([home_fork]);
+        let mut fork = review_pr("echo", 9, false, 5);
+        fork["isCrossRepository"] = json!(true);
+        state["prs_by_repo"]["flyingrobots/echo"] = json!([review_pr("echo", 8, true, 5), fork]);
+    }));
+    let run = fixture.plan(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let output = run.stdout();
+    let task = output
+        .iter()
+        .find(|line| line["event"] == "frontier_node" && line["id"] == "flyingrobots/echo#5")
+        .expect("the remote task");
+    assert_eq!(task["status"], "open");
+    assert_eq!(task["linked_open_prs"], json!([]));
+    let rejected: Vec<_> = output
+        .iter()
+        .filter(|line| line["code"] == "pull_request.untrusted")
+        .collect();
+    assert_eq!(rejected.len(), 3, "{}", run.explain());
+    assert_eq!(rejected[0]["detail"]["number"], 8);
+    assert_eq!(rejected[1]["detail"]["number"], 8);
+    assert_eq!(rejected[1]["detail"]["repository"], "flyingrobots/echo");
+    assert_eq!(rejected[0]["_schema"]["version"], "1.0.0");
+    assert_eq!(rejected[1]["_schema"]["version"], "1.1.0");
+
+    assert_valid(&output);
+    let reads = fs::read_to_string(fixture.dir.join("log")).expect("the call log");
+    assert!(reads.contains("repos/flyingrobots/echo/collaborators/reviewer/permission"));
+    assert!(!reads.contains("repos/flyingrobots/geordi/collaborators/reviewer/permission"));
+}
+
+#[test]
+fn qualified_review_links_select_versioned_node_schemas() {
+    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+        state["collaborators"][HOME] = json!({"reviewer": "write"});
+        state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+        let mut home = review_pr("geordi", 8, false, 1);
+        home["closingIssuesReferences"]
+            .as_array_mut()
+            .expect("refs")
+            .push(json!({
+                "number": 5,
+                "repository": {"name": "echo", "owner": {"login": "flyingrobots"}},
+            }));
+        let mut remote = review_pr("echo", 8, true, 5);
+        remote["closingIssuesReferences"]
+            .as_array_mut()
+            .expect("refs")
+            .push(json!({
+                "number": 1,
+                "repository": {"name": "geordi", "owner": {"login": "flyingrobots"}},
+            }));
+        state["prs"] = json!([home]);
+        state["prs_by_repo"]["flyingrobots/echo"] = json!([remote]);
+    }));
+    let run = fixture.plan(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    for (event, id, pr_repository) in [
+        (
+            "frontier_node",
+            "flyingrobots/echo#5",
+            "flyingrobots/geordi",
+        ),
+        ("node", "flyingrobots/geordi#1", "flyingrobots/echo"),
+    ] {
+        let node = lines
+            .iter()
+            .find(|line| line["event"] == event && line["id"] == id)
+            .expect("task");
+        assert_eq!(
+            node["_schema"]["version"], "1.1.0",
+            "{event} carried a qualified PR link"
+        );
+        assert!(
+            node["linked_open_prs"]
+                .as_array()
+                .expect("links")
+                .iter()
+                .any(|link| link["repository"] == pr_repository)
+        );
+    }
+    assert_valid(&lines);
+    let help = fixture.run_in("help", &["plan", "--help"]);
+    assert_eq!(help.status(), 0, "{}", help.explain());
+    let descriptions = help.stdout();
+    for schema_id in [
+        "taskalisk.frontier_node",
+        "taskalisk.node",
+        "taskalisk.finding",
+    ] {
+        let versions: Vec<_> = descriptions
+            .iter()
+            .filter(|line| line["event"] == "schema" && line["id"] == schema_id)
+            .filter_map(|line| line["version"].as_str())
+            .collect();
+        assert_eq!(versions, ["1.0.0", "1.1.0"], "{schema_id}");
+    }
+}
+
+#[test]
+fn a_live_plan_keeps_a_home_opaque_issue_out_of_remote_review() {
+    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+        let issue = state["issues"]["flyingrobots/geordi#1"]["body"]
+            .as_str()
+            .expect("body");
+        state["issues"]["flyingrobots/geordi#1"]["body"] = json!(issue.replace(
+            ".blocked_by: [flyingrobots/echo#5]",
+            ".blocked_by: [flyingrobots/echo#5, flyingrobots/geordi#42]"
+        ));
+        state["issues"]["flyingrobots/geordi#42"] = json!({
+            "id": 142, "title": "Opaque prerequisite", "state": "open",
+            "labels": [], "body": "No Taskalisk document."
+        });
+        state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+        let mut pull = review_pr("echo", 8, false, 5);
+        pull["closingIssuesReferences"]
+            .as_array_mut()
+            .expect("refs")
+            .push(json!({
+                "number": 42,
+                "repository": {"name": "geordi", "owner": {"login": "flyingrobots"}},
+            }));
+        state["prs_by_repo"]["flyingrobots/echo"] = json!([pull]);
+    }));
+    let run = fixture.plan(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let opaque = lines
+        .iter()
+        .find(|line| {
+            matches!(line["event"].as_str(), Some("frontier_node" | "node"))
+                && line["id"] == "flyingrobots/geordi#42"
+        })
+        .expect("the opaque prerequisite");
+    assert_eq!(opaque["opaque"], true);
+    assert_eq!(
+        opaque["status"], "blocked",
+        "remote PR set the opaque issue's status"
+    );
+    assert_eq!(opaque["linked_open_prs"], json!([]));
+    let remote = lines
+        .iter()
+        .find(|line| line["event"] == "frontier_node" && line["id"] == "flyingrobots/echo#5")
+        .expect("the remote task");
+    assert_eq!(remote["status"], "in-review");
+}
+
+#[test]
+fn a_live_plan_refuses_an_incomplete_remote_pr_inventory() {
+    for (mode, code) in [
+        ("failed", "gh.command_failed"),
+        ("malformed", "gh.response_invalid"),
+        ("invalid-number", "gh.response_invalid"),
+        ("duplicate", "gh.response_invalid"),
+        ("limit", "gh.list_limit_reached"),
+    ] {
+        let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| match mode {
+            "failed" => state["pr_list_failures"]["flyingrobots/echo"] = json!("read failed"),
+            "malformed" => state["prs_by_repo"]["flyingrobots/echo"] = json!({}),
+            "invalid-number" => {
+                state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+                state["prs_by_repo"]["flyingrobots/echo"] = json!([review_pr("echo", 0, true, 5)]);
+            }
+
+            "duplicate" => {
+                state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+                state["prs_by_repo"]["flyingrobots/echo"] = json!([
+                    review_pr("echo", 8, true, 5),
+                    review_pr("echo", 8, false, 5),
+                ]);
+            }
+            "limit" => {
+                state["prs_by_repo"]["flyingrobots/echo"] = json!(
+                    (1..=500)
+                        .map(|n| review_pr("echo", n, true, 5))
+                        .collect::<Vec<_>>()
+                );
+            }
+            _ => unreachable!(),
+        }));
+        let run = fixture.plan(&[]);
+        assert_eq!(run.status(), 2, "{mode}: {}", run.explain());
+        assert!(
+            run.stderr().iter().any(|line| line["code"] == code),
+            "{}",
+            run.explain()
+        );
+        assert!(
+            !run.stdout()
+                .iter()
+                .any(|line| line["event"] == "plan" && line["outcome"] == "compiled")
+        );
+    }
+}
+
+#[test]
+fn live_pr_inventory_profile_changes_the_receipt_invocation() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let invocation = |args| {
+        let run = fixture.plan(args);
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let receipt = run.receipt();
+        of(&receipt, "parley.receipt.inputs")[0]["inv"]
+            .as_str()
+            .expect("invocation identity")
+            .to_owned()
+    };
+    let implicit = invocation(&[]);
+    let explicit = invocation(&["--profile", "taskalisk/cross-repository-pull-requests/1"]);
+    let legacy = invocation(&["--profile", "issue-dag-planning/2"]);
+    assert_eq!(implicit, explicit);
+    assert_ne!(
+        implicit, legacy,
+        "different live rules shared an invocation"
+    );
+}
+
 #[test]
 fn rooted_issue_discovery_fetches_trusted_bodies_in_waves() {
     let fixture = Fixture::new(PLAN_STATE);
@@ -420,7 +761,10 @@ fn every_plan_records_its_evaluation_in_the_receipt() {
     assert_eq!(records.len(), 1, "one evaluation record per plan");
     let record = &records[0]["detail"]["record"];
     assert_eq!(record["formats"], json!(["issue-dag/2"]));
-    assert_eq!(record["profile"], "issue-dag-planning/2");
+    assert_eq!(
+        record["profile"],
+        "taskalisk/cross-repository-pull-requests/1"
+    );
     assert_eq!(record["evaluator"]["name"], "taskalisk");
     assert_eq!(record["discovery"]["home"], HOME);
     assert_eq!(record["result"]["outcome"], "planned");

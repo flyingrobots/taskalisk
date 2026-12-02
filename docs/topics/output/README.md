@@ -27,6 +27,28 @@ relationship drift. Inventory, hand-written DAG verification, and receipt
 comparisons belonged to the previous compiler. Its released schema files
 remain available for readers of old receipts.
 
+### Pull requests across repositories
+
+A live plan uses the `taskalisk/cross-repository-pull-requests/1` profile.
+It lists open pull requests in the home repository and in each discovered
+repository that contains a trusted open task. A PR can mark a discovered
+task in flight when its head is in its own repository and its author is
+trusted there. Closing references never expand discovery. An unavailable
+or incomplete required PR list prevents Taskalisk from emitting a compiled
+graph.
+
+The plan’s `source.repository` identifies the home repository. Only
+issues in that repository can have `recoverable_branches` entries.
+Taskalisk reads branches from the local checkout. An empty list on a
+remote node carries no information about branches in that repository.
+
+In node and frontier schema 1.1.0, a linked pull request with a different repository has `linked_open_prs[].repository`. Use that repository with the PR number to identify the link, including in an offline replay where `url` may be absent. Other links use the issue’s repository. A rejected PR from an additional repository uses finding schema 1.1.0 and names its repository in `detail.repository`. For a 1.0.0 rejected PR, use the plan’s `source.repository`.
+
+The profile captures remote inventories in `repository_open_pull_requests`
+under the `taskalisk-repository-pulls-observations/1` envelope. The
+published and weighted profiles use the home inventory for PR status.
+Select the published rules with `--profile issue-dag-planning/2`.
+
 ### Estimated critical path
 
 Run `taskalisk plan --profile taskalisk/weighted-critical-path/1` to rank
@@ -72,18 +94,18 @@ The table gives each one's version. A version is a draft until a release names i
 | `_schema.id` | Version | `event` | One line per |
 | --- | --- | --- | --- |
 | `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted) | `plan` | plan (always first among a plan's results) |
-| `taskalisk.frontier_node` | 1.0.0 | `frontier_node` | Wave 0 node, rank 1 first |
+| `taskalisk.frontier_node` | 1.0.0, 1.1.0 with qualified PR identities | `frontier_node` | Wave 0 node, rank 1 first |
 | `taskalisk.batch` | 1.0.0 | `batch` | plan that compiled |
-| `taskalisk.node` | 1.0.0 | `node` | node in Wave 1 or later |
+| `taskalisk.node` | 1.0.0, 1.1.0 with qualified PR identities | `node` | node in Wave 1 or later |
 | `taskalisk.wave` | 1.0.0 | `wave` | wave, with its ids in rank order |
 | `taskalisk.edge` | 1.0.0 | `edge` | edge of the reduced graph, with its evidence |
-| `taskalisk.finding` | 1.0.0 | `finding` | thing a reader must see (codes below) |
+| `taskalisk.finding` | 1.0.0, 1.1.0 with qualified PR identities | `finding` | thing a reader must see (codes below) |
 | `taskalisk.create` | 1.0.0 | `create` | exact draft and approval digest, or the completed issue reference |
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 1.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
 | `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships) | `doctor.issue` | Rust `doctor` subject, with its findings |
-| `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes | `plan_comparison` | comparison of two profiles on one bundle |
+| `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes, 1.2.0 with hold conflict changes | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
 
@@ -106,7 +128,7 @@ drawn from. Everything after it is detail for audit and rendering, which most ca
 
 Use `taskalisk compare-plans --from-bundle FILE --before issue-dag-planning/2 --after taskalisk/unconditional-hold-preview/1` to evaluate the same captured observations with both named profiles. This command identifies the input by SHA-256 and records the evaluator version, the profile names and whether each plan compiled. It reads neither GitHub nor git.
 
-The preview gives `.status: blocked` precedence over linked PR status. The hold preview is available through `compare-plans`. The published profile remains the default for a new plan.
+The preview gives `.status: blocked` precedence over linked PR status. The hold preview is available through `compare-plans`. The default live plan keeps the published status precedence.
 
 `newly_ready` and `newly_blocked` show changes in eligibility for dispatch. A task with all its prerequisites complete can still be held from dispatch. `rank_changes` shows positions and scores before and after. `resource_conflict_changes` compares skips caused by holds or full semaphores. These four fields are null if either plan is invalid. `finding_consequence_changes` compares which findings cause rejection or remain advisory. A successful comparison is finite evidence about the supplied bundle. A comparison of two evaluable outcomes exits 0, including outcomes with invalid graphs. An unreadable bundle or a required missing observation reports a Parley error and exits 2.
 
@@ -117,11 +139,20 @@ Canceled work, a null close reason, and unrecognized reasons leave the edge
 unsatisfied. A task waiting for such an edge has no forecast wave, and its
 dependents stay out of the forecast until it can run.
 
-A comparison that names this preview on either side emits schema 1.1.0.
+A comparison that names this preview on either side emits schema 1.1.0, or 1.2.0 when it also names the repository-holds preview.
 Its `closed_prerequisite_changes` lists edges that become newly unsatisfied
 or newly satisfied, including edges into a task that was already blocked by
 another prerequisite. The field is null if either plan is invalid. Ordinary
-planning continues to use the published profile.
+planning continues to use the published closed-prerequisite rule.
+
+Use `--after taskalisk/repository-holds-preview/1` to compare
+[repository-scoped holds](../../frontmatter-model.md#resources) with published
+/2 rules. A result naming this preview uses schema 1.2.0. Its
+`hold_conflict_changes` lists the declared key pairs added or removed,
+including pairs whose tasks are currently waiting on prerequisites.
+The field is null if either plan is invalid. The usual
+`resource_conflict_changes` still records batch skips. Ordinary plans
+continue to use the published resource rules.
 
 ### Cumulative merge budgets
 
@@ -164,7 +195,7 @@ plan**. `source` (github mode) holds the repository, the roots and the trust in 
 
 ### A frontier node's score
 
-The default profile computes `priority_score` as in 1.x. Both profiles
+The default live profile uses the 1.x scoring formula. The plan schemas
 use the following weights and report the result in `score.terms`.
 
 | Term | Value | Weight |
@@ -378,8 +409,9 @@ The CLI integration tests cover these behaviors:
 - **Capture and replay** (flyingrobots/taskalisk#59). The Python has no equivalent.
   - `--capture-bundle` (off by default) writes, into the run's own directory beside its receipt,
     `.parley/receipts/<run>/bundle.json`, an observation bundle holding every slot the
-    `gh` adapter read. The default profile writes `issue-dag-observations/1`, and the
-    weighted profile writes `taskalisk-weighted-observations/1`. Capture also writes
+    `gh` adapter read. The default profile writes `taskalisk-repository-pulls-observations/1`.
+    The published profile writes `issue-dag-observations/1`. The weighted profile writes
+    `taskalisk-weighted-observations/1`. Capture also writes
     `.parley/receipts/<run>/evaluation.json`, the run's
     `taskalisk-evaluation/1` record made by `issue-dag-bundle::evaluate`, which retains that
     bundle. They are where sidecars go: under `.parley/.gitignore` (`*`), created new

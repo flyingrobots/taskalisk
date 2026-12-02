@@ -52,6 +52,7 @@ use crate::sha256;
 /// The version of every message this module writes. A view's line has its
 /// own ([`crate::views::RENDERING_VERSION`]).
 pub const SCHEMA_VERSION: &str = "1.0.0";
+const QUALIFIED_PR_SCHEMA_VERSION: &str = "1.1.0";
 
 /// The title 1.x gives an untrusted issue, whose own is never shown
 /// (threat model C3).
@@ -69,6 +70,10 @@ pub struct Display {
     pub urls: BTreeMap<IssueRef, String>,
     /// The URL of each pull request of the home repository, by number.
     pub pull_request_urls: BTreeMap<u64, String>,
+    /// URLs of pull requests in additional repositories, kept by repository and number.
+    pub remote_pull_request_urls: BTreeMap<Repo, BTreeMap<u64, String>>,
+    /// The repository to which home PR URLs and local branches belong.
+    pub home: Option<Repo>,
     /// The local branches that name each home issue; none when absent.
     pub recoverable_branches: BTreeMap<IssueRef, Vec<String>>,
     /// For each repository (`owner/name`), the persons its CODEOWNERS file
@@ -190,7 +195,7 @@ fn built(
     };
     // Decision D13: what discovery read, whether or not the graph is
     // reported.
-    let discovery = Discovery::of(discovered, &shown);
+    let discovery = Discovery::of(discovered, &shown, &parameters.home);
 
     let mut plan = plan_line(parameters, &report, compiled.as_ref(), display);
     let mut out = Vec::new();
@@ -246,6 +251,19 @@ impl Shown<'_> {
         self.display.and_then(|d| map(d).get(key).cloned())
     }
 
+    fn pull_url(&self, repo: &Repo, number: u64) -> Option<&str> {
+        let display = self.display?;
+        if display.home.as_ref().is_none_or(|home| home == repo) {
+            display.pull_request_urls.get(&number).map(String::as_str)
+        } else {
+            display
+                .remote_pull_request_urls
+                .get(repo)?
+                .get(&number)
+                .map(String::as_str)
+        }
+    }
+
     /// Adds an issue's title to an object, when shown; an untrusted
     /// issue's is never its own.
     fn title(&self, fields: &mut Map<String, Value>, id: &IssueRef, untrusted: bool) {
@@ -286,6 +304,19 @@ pub(crate) fn message_at(name: &str, version: &str, mut fields: Map<String, Valu
         json!({"id": format!("taskalisk.{name}"), "version": version}),
     );
     Value::Object(fields)
+}
+
+fn node_message(name: &str, fields: Map<String, Value>) -> Value {
+    let has_qualified_link = fields
+        .get("linked_open_prs")
+        .and_then(Value::as_array)
+        .is_some_and(|pulls| pulls.iter().any(|pull| pull.get("repository").is_some()));
+    let version = if has_qualified_link {
+        QUALIFIED_PR_SCHEMA_VERSION
+    } else {
+        SCHEMA_VERSION
+    };
+    message_at(name, version, fields)
 }
 
 pub(crate) fn object(value: Value) -> Map<String, Value> {
@@ -611,7 +642,10 @@ impl<'a> Compiled<'a> {
             .iter()
             .map(|p| {
                 let mut pull = object(json!({"number": p.number, "isDraft": p.draft}));
-                if let Some(url) = shown.get(|d| &d.pull_request_urls, &p.number) {
+                if p.repository != Repo::of(id) {
+                    pull.insert("repository".into(), json!(p.repository.to_string()));
+                }
+                if let Some(url) = shown.pull_url(&p.repository, p.number) {
                     pull.insert("url".into(), json!(url));
                 }
                 Value::Object(pull)
@@ -675,7 +709,7 @@ impl<'a> Compiled<'a> {
                     "score".into(),
                     json!({"total": self.terms(id).total(), "terms": terms}),
                 );
-                message("frontier_node", fields)
+                node_message("frontier_node", fields)
             })
             .collect()
     }
@@ -748,7 +782,7 @@ impl<'a> Compiled<'a> {
             for id in ids {
                 let mut fields = self.docs.get(id).cloned().unwrap_or_default();
                 fields.insert("wave".into(), json!(k));
-                out.push(message("node", fields));
+                out.push(node_message("node", fields));
             }
         }
         out
@@ -1004,7 +1038,7 @@ impl Discovery {
     /// issues in (`Graph::visit_order`); not-planned prerequisites by task
     /// read, then in its `.blocked_by` order (`Graph::not_planned_order`);
     /// untrusted pull requests in the order they were observed.
-    fn of<'a>(found: &'a Discovered, shown: &Shown) -> Self {
+    fn of<'a>(found: &'a Discovered, shown: &Shown, home: &Repo) -> Self {
         let position: BTreeMap<&IssueRef, usize> = found
             .visit_order
             .iter()
@@ -1043,7 +1077,7 @@ impl Discovery {
         let untrusted_pull_requests = found
             .untrusted_pull_request_reasons
             .iter()
-            .map(|p| untrusted_pull_request(p, shown))
+            .map(|p| untrusted_pull_request(p, shown, home))
             .collect();
         let opaque_ids = found
             .opaque
@@ -1141,7 +1175,7 @@ fn untrusted_issue(
 }
 
 /// An untrusted pull request as 1.x lists it.
-fn untrusted_pull_request(pull: &UntrustedPullRequest, shown: &Shown) -> Value {
+fn untrusted_pull_request(pull: &UntrustedPullRequest, shown: &Shown, home: &Repo) -> Value {
     let reason = match &pull.reason {
         PullNotAdmitted::NotSameRepository => "head is not a branch of this repository".to_owned(),
         PullNotAdmitted::Author(d) => distrust_text(&d.why, &pull.repository),
@@ -1153,7 +1187,10 @@ fn untrusted_pull_request(pull: &UntrustedPullRequest, shown: &Shown) -> Value {
         "closes": texts(&pull.closes),
         "reason": reason,
     }));
-    if let Some(url) = shown.get(|d| &d.pull_request_urls, &pull.number) {
+    if pull.repository != *home {
+        p.insert("repository".into(), json!(pull.repository.to_string()));
+    }
+    if let Some(url) = shown.pull_url(&pull.repository, pull.number) {
         p.insert("url".into(), json!(url));
     }
     Value::Object(p)
@@ -1176,7 +1213,17 @@ fn finding(
     if let Some(detail) = detail {
         fields.insert("detail".into(), detail);
     }
-    message("finding", fields)
+    let version = if code == "pull_request.untrusted"
+        && fields
+            .get("detail")
+            .and_then(|detail| detail.get("repository"))
+            .is_some()
+    {
+        QUALIFIED_PR_SCHEMA_VERSION
+    } else {
+        SCHEMA_VERSION
+    };
+    message_at("finding", version, fields)
 }
 
 fn field(value: &Value, key: &str) -> String {
@@ -1281,6 +1328,10 @@ fn discovery_findings(d: &Discovery) -> Vec<Value> {
         ));
     }
     for p in &d.untrusted_pull_requests {
+        let pull_id = p["repository"].as_str().map_or_else(
+            || p["number"].to_string(),
+            |repo| format!("{repo}#{}", p["number"]),
+        );
         let closes: Vec<&str> = p["closes"]
             .as_array()
             .into_iter()
@@ -1292,7 +1343,7 @@ fn discovery_findings(d: &Discovery) -> Vec<Value> {
             None,
             Some(format!(
                 "pull request {} closing {} has no effect: {}",
-                p["number"],
+                pull_id,
                 closes.join(", "),
                 field(p, "reason")
             )),

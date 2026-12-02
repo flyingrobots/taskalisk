@@ -173,12 +173,12 @@ pub fn home_open_issues(
 /// The open pull requests of `home` (bundle rule OB7), each with its URL
 /// when `gh` gave one as text: shown only, never observed, so it is not
 /// part of [`PullRequest`] or of a bundle.
-pub fn home_open_pull_requests(
+pub fn open_pull_requests(
     runner: &Runner,
     home: &Repo,
     limits: Limits,
 ) -> Result<Vec<(PullRequest, Option<String>)>, GhError> {
-    let source = "gh pr list";
+    let source = &format!("gh pr list --repo {home}");
     let limit = limits.pull_requests.to_string();
     let out = runner.run_strict(
         source,
@@ -201,16 +201,24 @@ pub fn home_open_pull_requests(
         .ok_or_else(|| GhError::invalid(source, "expected a JSON array"))?;
     if items.len() >= limits.pull_requests {
         return Err(GhError::ListLimitReached {
-            source: source.to_owned(),
+            source: source.clone(),
             limit: limits.pull_requests,
         });
     }
+    let mut seen = BTreeSet::new();
     items
         .iter()
         .map(|item| {
             let item = object(source, item, "a pull request")?;
+            let pull = pull_request(source, home, item)?;
+            if !seen.insert(pull.number) {
+                return Err(GhError::invalid(
+                    source,
+                    format!("pull request {} was listed twice", pull.number),
+                ));
+            }
             let url = item.get("url").and_then(Value::as_str).map(str::to_owned);
-            Ok((pull_request(source, home, item)?, url))
+            Ok((pull, url))
         })
         .collect()
 }
@@ -223,7 +231,8 @@ fn pull_request(
     let number = item
         .get("number")
         .and_then(Value::as_u64)
-        .ok_or_else(|| GhError::invalid(source, "a pull request has no integer number"))?;
+        .filter(|number| *number > 0)
+        .ok_or_else(|| GhError::invalid(source, "a pull request has no positive integer number"))?;
     let draft = match item.get("isDraft") {
         Some(Value::Bool(draft)) => Observed::Value(*draft),
         // A draft flag that is not a boolean is unavailable (profile rule I5).
@@ -707,14 +716,14 @@ fn history_rows(
     requests: &[(&IssueRef, Option<&str>)],
 ) -> Result<Vec<Value>, GhError> {
     let args = discovery_args(requests, DiscoveryRead::History);
-    let value = json(source, &runner.run_strict(source, &args)?)?;
+    let mut value = json(source, &runner.run_strict(source, &args)?)?;
     if value
         .get("errors")
         .is_some_and(|errors| errors.as_array().is_none_or(|list| !list.is_empty()))
     {
         return Err(GhError::invalid(source, "GraphQL batch returned errors"));
     }
-    batch_rows(source, &value, requests.len())
+    batch_rows(source, &mut value, requests.len())
 }
 
 type IssueMetadata = Option<(Issue, Label)>;
@@ -732,8 +741,8 @@ pub fn issue_metadata(
         .map(|reference| (reference, None))
         .collect();
     let args = discovery_args(&requests, DiscoveryRead::Metadata);
-    let value = json(SOURCE, &runner.run_metadata_query(SOURCE, &args)?)?;
-    let rows = batch_rows(SOURCE, &value, requests.len())?;
+    let mut value = json(SOURCE, &runner.run_metadata_query(SOURCE, &args)?)?;
+    let rows = batch_rows(SOURCE, &mut value, requests.len())?;
     validate_missing_errors(SOURCE, &value, &rows)?;
     Ok(rows
         .iter()
@@ -913,15 +922,15 @@ fn discovery_args(requests: &[(&IssueRef, Option<&str>)], read: DiscoveryRead) -
     args
 }
 
-fn batch_rows(source: &str, value: &Value, count: usize) -> Result<Vec<Value>, GhError> {
+fn batch_rows(source: &str, value: &mut Value, count: usize) -> Result<Vec<Value>, GhError> {
     let data = value
-        .get("data")
-        .and_then(Value::as_object)
+        .get_mut("data")
+        .and_then(Value::as_object_mut)
         .filter(|data| data.len() == count)
         .ok_or_else(|| GhError::invalid(source, "GraphQL batch response has incomplete aliases"))?;
     (0..count)
         .map(|i| {
-            data.get(&format!("r{i}")).cloned().ok_or_else(|| {
+            data.remove(&format!("r{i}")).ok_or_else(|| {
                 GhError::invalid(source, "GraphQL batch response has an unexpected alias")
             })
         })

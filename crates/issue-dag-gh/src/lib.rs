@@ -75,6 +75,8 @@ pub struct Shown {
     /// number, as `gh pr list` gave it. Never in the observations, so the
     /// bundle and the corpus digest do not change.
     pub pull_request_urls: BTreeMap<u64, String>,
+    /// The observed URL of a pull request in an additional repository.
+    pub remote_pull_request_urls: BTreeMap<Repo, BTreeMap<u64, String>>,
 }
 
 impl Shown {
@@ -353,7 +355,7 @@ impl Forge for GhForge {
         let cached = self.read.borrow().home_open_pull_requests.clone();
         let slot = cached.unwrap_or_else(|| {
             let read =
-                read::home_open_pull_requests(&self.runner, &self.home, self.limits).map(|pulls| {
+                read::open_pull_requests(&self.runner, &self.home, self.limits).map(|pulls| {
                     let mut shown = self.shown.borrow_mut();
                     pulls
                         .into_iter()
@@ -368,6 +370,40 @@ impl Forge for GhForge {
             self.settle(read)
         });
         self.read.borrow_mut().home_open_pull_requests = Some(slot.clone());
+        Ok(slot)
+    }
+
+    fn repository_open_pull_requests(&self, repo: &Repo) -> Lookup<Vec<PullRequest>> {
+        let cached = self
+            .read
+            .borrow()
+            .repository_open_pull_requests
+            .get(repo)
+            .cloned();
+        if let Some(slot) = cached {
+            return Ok(slot);
+        }
+        let read = read::open_pull_requests(&self.runner, repo, self.limits).map(|pulls| {
+            let mut shown = self.shown.borrow_mut();
+            pulls
+                .into_iter()
+                .map(|(pull, url)| {
+                    if let Some(url) = url {
+                        shown
+                            .remote_pull_request_urls
+                            .entry(repo.clone())
+                            .or_default()
+                            .insert(pull.number, url);
+                    }
+                    pull
+                })
+                .collect()
+        });
+        let slot = self.settle(read);
+        self.read
+            .borrow_mut()
+            .repository_open_pull_requests
+            .insert(repo.clone(), slot.clone());
         Ok(slot)
     }
 

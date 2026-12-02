@@ -192,6 +192,7 @@ fn recorded() -> Observations {
             ),
             pull(12, None, None, Observed::Value(true), &["o/r#2"]),
         ])),
+        repository_open_pull_requests: BTreeMap::new(),
         issues,
         // o/r#404: the owner and the repository were found, the number was
         // not (OB17, flyingrobots/taskalisk#51).

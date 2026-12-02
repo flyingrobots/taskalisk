@@ -32,6 +32,13 @@ pub trait Forge {
     /// [`Missing`] when the list was not recorded.
     fn home_open_pull_requests(&self) -> Lookup<Vec<PullRequest>>;
 
+    /// The open pull requests in a repository discovered by the planning profile.
+    /// # Errors
+    /// [`Missing`] when the required repository inventory was not recorded.
+    fn repository_open_pull_requests(&self, repo: &Repo) -> Lookup<Vec<PullRequest>> {
+        Err(missing_pull_requests(repo))
+    }
+
     /// Prepare metadata for one discovery wave. Every reference is in the read scope.
     fn prepare_issues(&self, _references: &[IssueRef]) {}
 
@@ -149,6 +156,8 @@ pub struct Observations {
     pub home_open_issues: Option<Observed<Vec<IssueRef>>>,
     /// `home_open_pull_requests` (OB7).
     pub home_open_pull_requests: Option<Observed<Vec<PullRequest>>>,
+    /// Open pull requests of each additional repository read by Taskalisk.
+    pub repository_open_pull_requests: BTreeMap<Repo, Observed<Vec<PullRequest>>>,
     /// `issues`, keyed by the reference read (OB8).
     pub issues: BTreeMap<IssueRef, Observed<Issue>>,
     /// The cause recorded beside an unavailable `issues` slot (OB17), keyed
@@ -201,6 +210,13 @@ fn missing_body(reference: &IssueRef) -> Missing {
     )
 }
 
+fn missing_pull_requests(repo: &Repo) -> Missing {
+    Missing::at(
+        &["repository_open_pull_requests", &repo.to_string()],
+        format!("the open pull requests of {repo}"),
+    )
+}
+
 impl Forge for RecordedForge<'_> {
     fn home_open_issues(&self) -> Lookup<Vec<IssueRef>> {
         recorded(self.observations.home_open_issues.as_ref(), || {
@@ -218,6 +234,13 @@ impl Forge for RecordedForge<'_> {
                 "the open home pull requests".to_owned(),
             )
         })
+    }
+
+    fn repository_open_pull_requests(&self, repo: &Repo) -> Lookup<Vec<PullRequest>> {
+        recorded(
+            self.observations.repository_open_pull_requests.get(repo),
+            || missing_pull_requests(repo),
+        )
     }
 
     fn issue(&self, reference: &IssueRef) -> Lookup<Issue> {

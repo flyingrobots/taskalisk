@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use issue_dag_bundle::{Evaluator, evaluate, load};
+use issue_dag_bundle::{Evaluator, evaluate, load_for_ranking};
 use serde_json::{Value, json};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -353,7 +353,7 @@ fn a_capture_writes_the_bundle_the_plan_was_made_from() {
     );
     // The bundle loader reads it, and it holds every slot the run reads
     // (OB14): an offline plan from it is not missing anything.
-    let bundle = load(&text).expect("a bundle");
+    let (bundle, _) = load_for_ranking(&text).expect("a bundle");
     assert_eq!(bundle.parameters.home.to_string(), "flyingrobots/geordi");
     let record = evaluate(&text, &evaluator()).expect("every slot the run reads");
     assert_eq!(record.result()["outcome"], "planned");
@@ -659,6 +659,129 @@ fn a_replay_with_reads_disabled_gives_the_captured_plan_after_live_state_changed
     assert_eq!(plan["frontier"], captured.stdout()[1]["frontier"]);
 }
 
+fn remote_review_fixture() -> Fixture {
+    let fixture = Fixture::new(PLAN_STATE);
+    fixture.change(|state| {
+        state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+        state["collaborators"]["flyingrobots/geordi"] = json!({"reviewer": "write"});
+        state["prs"] = json!([{
+            "number": 8,
+            "isDraft": true,
+            "author": {"login": "reviewer"},
+            "isCrossRepository": false,
+            "closingIssuesReferences": [{
+                "number": 1,
+                "repository": {"name": "geordi", "owner": {"login": "flyingrobots"}},
+            }],
+        }]);
+        state["prs_by_repo"]["flyingrobots/echo"] = json!([{
+            "number": 8,
+            "isDraft": false,
+            "author": {"login": "reviewer"},
+            "isCrossRepository": false,
+            "closingIssuesReferences": [{
+                "number": 5,
+                "repository": {"name": "echo", "owner": {"login": "flyingrobots"}},
+            }, {
+                "number": 1,
+                "repository": {"name": "geordi", "owner": {"login": "flyingrobots"}},
+            }],
+        }]);
+    });
+    fixture
+}
+
+#[test]
+fn recorded_remote_pr_inventory_replays_and_missing_inventory_fails_closed() {
+    let fixture = remote_review_fixture();
+    let captured = fixture.live("cross-repo", &["--capture-bundle"]);
+    assert_eq!(captured.status(), 0, "{}", captured.explain());
+    let bundle = captured.captured("bundle");
+    let record = captured.captured("evaluation");
+    let mut obs: Value = serde_json::from_slice(&fs::read(&bundle).expect("bundle")).expect("JSON");
+    assert_eq!(obs["bundle"], "taskalisk-repository-pulls-observations/1");
+    assert_eq!(obs["profile"], "taskalisk/cross-repository-pull-requests/1");
+    assert_eq!(
+        obs["observations"]["repository_open_pull_requests"]["flyingrobots/echo"]["value"][0]["repository"],
+        "flyingrobots/echo",
+    );
+    for (i, flag, path) in [(0, "--from-bundle", &bundle), (1, "--from-record", &record)] {
+        let replay = fixture.replay(
+            &format!("remote-replay-{i}"),
+            &[flag, path.to_str().expect("UTF-8")],
+        );
+        assert_eq!(replay.status(), 0, "{}", replay.explain());
+        assert_eq!(fixture.reads(), "");
+        let lines = replay.stdout();
+        assert_same_plan(&lines, &captured.stdout());
+        let home = lines
+            .iter()
+            .find(|line| line["event"] == "node" && line["id"] == "flyingrobots/geordi#1")
+            .expect("home task");
+        assert_eq!(home["_schema"]["version"], "1.1.0");
+        assert_eq!(
+            home["linked_open_prs"],
+            json!([
+                {"number": 8, "isDraft": true},
+                {"number": 8, "isDraft": false, "repository": "flyingrobots/echo"},
+            ])
+        );
+    }
+    obs["observations"]["repository_open_pull_requests"]
+        .as_object_mut()
+        .expect("inventories")
+        .remove("flyingrobots/echo");
+    let missing = fixture.dir.join("missing-remote.json");
+    fs::write(&missing, obs.to_string()).expect("tampered bundle");
+    let replay = fixture.replay(
+        "missing-remote",
+        &["--from-bundle", missing.to_str().expect("UTF-8")],
+    );
+    assert_eq!(replay.status(), 2, "{}", replay.explain());
+    assert_eq!(fixture.reads(), "");
+    assert!(
+        replay.errors().iter().any(|line| {
+            line["code"] == "bundle.incomplete"
+                && line["detail"]["missing"]
+                    == json!(["repository_open_pull_requests", "flyingrobots/echo"])
+        }),
+        "{}",
+        replay.explain()
+    );
+}
+
+#[test]
+fn a_recorded_remote_pr_inventory_rejects_duplicate_identities() {
+    let fixture = remote_review_fixture();
+    let mut duplicate = captured_bundle(&fixture);
+    let pulls =
+        duplicate["observations"]["repository_open_pull_requests"]["flyingrobots/echo"]["value"]
+            .as_array_mut()
+            .expect("the remote inventory");
+    let mut conflicting = pulls[0].clone();
+    conflicting["draft"] = json!(true);
+    pulls.push(conflicting);
+    let duplicate_path = fixture.dir.join("duplicate-remote.json");
+    fs::write(&duplicate_path, duplicate.to_string()).expect("tampered bundle");
+    let replay = fixture.replay(
+        "duplicate-remote",
+        &["--from-bundle", duplicate_path.to_str().expect("UTF-8")],
+    );
+    assert_eq!(
+        replay.status(),
+        2,
+        "accepted duplicate PR identities: {}",
+        replay.explain()
+    );
+    assert!(
+        replay
+            .errors()
+            .iter()
+            .any(|line| line["code"] == "bundle.invalid")
+    );
+    assert_eq!(fixture.reads(), "");
+}
+
 #[test]
 fn a_replayed_plan_writes_lines_that_validate() {
     let fixture = Fixture::new(PLAN_STATE);
@@ -943,7 +1066,7 @@ fn a_planted_token_never_reaches_a_bundle() {
     );
     // The redacted bundle is still a bundle.
     let text = fs::read_to_string(run.captured("bundle")).expect("the bundle");
-    load(&text).expect("a bundle");
+    load_for_ranking(&text).expect("a bundle");
 }
 
 /// The `taskalisk.rendering` lines of a run.
@@ -1451,4 +1574,121 @@ fn completed_prerequisite_preview_blocks_every_other_close_reason() {
         }
         validate(&lines);
     }
+}
+
+#[test]
+fn repository_holds_preview_removes_local_conflicts_but_keeps_host_conflicts() {
+    let fixture = Fixture::new(RICH_STATE);
+    for (case, host) in [("ordinary", false), ("host", true)] {
+        if host {
+            fixture.change(|state| {
+                for issue in ["flyingrobots/echo#5", "flyingrobots/geordi#3"] {
+                    let body = &mut state["issues"][issue]["body"];
+                    *body = json!(
+                        body.as_str()
+                            .expect("body")
+                            .replace(".holds: [", ".holds: [host/")
+                    );
+                }
+            });
+        }
+        let captured = fixture.live(case, &["--sem-capacity", "gpu=2", "--capture-bundle"]);
+        assert_eq!(captured.status(), 0, "{}", captured.explain());
+        let bundle = captured.captured("bundle");
+        let run = fixture.run(
+            "noread",
+            &format!("compare-{case}"),
+            &[
+                "compare-plans",
+                "--from-bundle",
+                bundle.to_str().expect("bundle"),
+                "--before",
+                "issue-dag-planning/2",
+                "--after",
+                "taskalisk/repository-holds-preview/1",
+            ],
+            &[],
+        );
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let lines = run.stdout();
+        let comparison = lines
+            .iter()
+            .find(|line| schema(line) == "taskalisk.plan_comparison")
+            .expect("comparison");
+        assert_eq!(comparison["newly_ready"], json!([]));
+        assert_eq!(comparison["newly_blocked"], json!([]));
+        let changes = &comparison["hold_conflict_changes"];
+        assert_eq!(changes["added"], json!([]));
+        if host {
+            assert_eq!(changes["removed"], json!([]));
+            assert_eq!(comparison["resource_conflict_changes"], json!([]));
+        } else {
+            assert_eq!(
+                changes["removed"],
+                json!([{
+                    "first": "flyingrobots/echo#5",
+                    "first_key": "docs/",
+                    "second": "flyingrobots/geordi#3",
+                    "second_key": "docs/plans/"
+                }])
+            );
+            assert_eq!(
+                comparison["resource_conflict_changes"],
+                json!([{
+                    "issue": "flyingrobots/echo#5",
+                    "before": {"reason": "holds conflict", "semaphores": null},
+                    "after": null
+                }])
+            );
+        }
+        validate(&lines);
+    }
+}
+
+#[test]
+fn compare_plans_reports_both_preview_deltas_in_a_single_result() {
+    let fixture = Fixture::new(RICH_STATE);
+    let live = fixture.live("capture-both", &["--capture-bundle"]);
+    assert_eq!(live.status(), 0, "{}", live.explain());
+    let path = live.captured("bundle");
+    let args = [
+        "compare-plans",
+        "--from-bundle",
+        path.to_str().expect("UTF-8"),
+        "--before",
+        "taskalisk/repository-holds-preview/1",
+        "--after",
+        "taskalisk/completed-prerequisites-preview/1",
+    ];
+    fs::write(fixture.dir.join("log"), "").expect("the gh log");
+    fs::write(fixture.dir.join("git.log"), "").expect("the git log");
+    let machine = fixture.run("noread", "both-previews", &args, &[]);
+    assert_eq!(machine.status(), 0, "{}", machine.explain());
+    assert_eq!(fixture.reads(), "");
+    let lines = machine.stdout();
+    let report = lines
+        .iter()
+        .find(|line| schema(line) == "taskalisk.plan_comparison")
+        .expect("comparison");
+    assert_eq!(report["_schema"]["version"], "1.2.0");
+    assert_eq!(
+        report["closed_prerequisite_changes"]["newly_unsatisfied"],
+        json!([{"blocker": "flyingrobots/echo#99", "task": "flyingrobots/geordi#1"}]),
+    );
+    assert_eq!(
+        report["hold_conflict_changes"]["added"],
+        json!([{
+            "first": "flyingrobots/echo#5", "first_key": "docs/",
+            "second": "flyingrobots/geordi#3", "second_key": "docs/plans/"
+        }]),
+    );
+    validate(&lines);
+
+    let mut args = args.to_vec();
+    args.push("--human");
+    let prose = fixture.run("noread", "both-human", &args, &[]);
+    assert_eq!(prose.status(), 0, "{}", prose.explain());
+    let stdout = String::from_utf8_lossy(&prose.output.stdout);
+    assert!(stdout.contains("Closed prerequisite changes:"), "{stdout}");
+    assert!(stdout.contains("Hold conflict changes:"), "{stdout}");
 }
