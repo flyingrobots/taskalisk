@@ -484,7 +484,7 @@ fn found(runner: &Runner, source: &str, path: &str, field: &str) -> Result<bool,
 
 /// A REST issue object, as `GET .../issues/N` and the issue listing both
 /// return it, read into an [`Issue`].
-fn rest_issue(source: &str, item: &Map<String, Value>) -> Result<Issue, GhError> {
+pub fn rest_issue(source: &str, item: &Map<String, Value>) -> Result<Issue, GhError> {
     let url = text(source, item, "repository_url")?;
     let repo = repository_of(&url)
         .ok_or_else(|| GhError::invalid(source, "the issue has no parseable repository_url"))?;
