@@ -970,6 +970,41 @@ fn executor_refuses_execution_and_any_operator_sandbox_override() {
 }
 
 #[test]
+fn executor_dry_run_refuses_settings_from_the_checkout_root_even_when_run_in_a_subdirectory() {
+    let fixture = executor_fixture(|_| {}, None);
+    let config = fixture.repo().join(".taskalisk");
+    fs::create_dir(&config).expect("repository settings directory");
+    fs::copy(
+        fixture.dir.join("operator/settings.toml"),
+        config.join("settings.toml"),
+    )
+    .expect("repository settings file");
+    let run = fixture.run_in(
+        "repo/nested",
+        &["execute", "--dry-run", "--config-dir", "../.taskalisk"],
+    );
+    assert_ne!(run.status(), 0, "{}", run.explain());
+    assert!(
+        run.stderr()
+            .iter()
+            .any(|line| line["code"] == "preflight.settings"),
+        "{}",
+        run.explain()
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
+        ""
+    );
+}
+
+#[test]
+fn executor_dry_run_does_not_bind_an_approval_to_unseen_body_text() {
+    let fixture = executor_fixture(|_| {}, None);
+    let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
+    executor_exclusion(&run, "approval-digest-required");
+}
+
+#[test]
 fn executor_dry_run_distinguishes_missing_and_changed_approvals() {
     let fixture = executor_fixture(|_| {}, None);
     executor_exclusion(&executor_preflight(&fixture, &[]), "approval-required");
