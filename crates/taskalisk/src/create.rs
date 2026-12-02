@@ -17,7 +17,20 @@ use crate::{human, render, sha256};
 
 const COMMAND: &str = "create";
 const GITHUB_HOST: &str = "github.com";
-const SCHEMA: &str = include_str!("../../../skills/taskalisk/schemas/taskalisk.create.schema.json");
+const DESCRIBED: [((&str, &str), &str); 3] = [
+    (
+        ("taskalisk.create", "1.0.0"),
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.create.schema.json"),
+    ),
+    (
+        schemas::ERROR,
+        include_str!("../schemas/parley.error.schema.json"),
+    ),
+    (
+        schemas::STARTUP_FAILED,
+        include_str!("../schemas/parley.startup.failed.schema.json"),
+    ),
+];
 const INTENT: &str = "Preview with --repo OWNER/REPO --title TITLE --body-file FILE, then give the exact preview's --approve DIGEST to create and complete one task.";
 const MAX_DRAFT: u64 = 1024 * 1024;
 
@@ -91,21 +104,22 @@ pub fn describe(run: &mut Run<'_>, schemas_requested: bool) {
         json!({
             "event": "command", "name": COMMAND, "intent": INTENT, "effects": effects,
             "secrets": crate::cli::SECRETS,
-            "emits": [
-                {"id": "taskalisk.create", "version": "1.0.0"},
-                {"id": "parley.error", "version": "1.0.0"}
-            ]
+            "emits": DESCRIBED.iter().map(|((id, version), _)| {
+                json!({"id": id, "version": version})
+            }).collect::<Vec<_>>()
         }),
         schemas::COMMAND,
     );
     if schemas_requested {
-        run.describe(
-            json!({
-                "event": "schema", "id": "taskalisk.create", "version": "1.0.0",
-                "schema": serde_json::from_str::<Value>(SCHEMA).expect("embedded create schema")
-            }),
-            schemas::SCHEMA,
-        );
+        for ((id, version), schema) in DESCRIBED {
+            run.describe(
+                json!({
+                    "event": "schema", "id": id, "version": version,
+                    "schema": serde_json::from_str::<Value>(schema).expect("embedded schema")
+                }),
+                schemas::SCHEMA,
+            );
+        }
     }
 }
 
@@ -132,10 +146,31 @@ pub fn main(
         ),
         Mode::Create(request) => (
             Some(crate::cli::relative(&request.file, cwd)),
-            json!({"command": COMMAND, "question": {"repo": request.repo.to_string()}, "options": {"apply": request.approval.is_some()}}),
+            json!({
+                "command": COMMAND,
+                "question": {"hostname": GITHUB_HOST, "repo": request.repo.to_string(), "title": request.title},
+                "options": {"approval": request.approval}
+            }),
             request.approval.is_some(),
         ),
     };
+    if input
+        .as_deref()
+        .is_some_and(|path| secrets.iter().any(|secret| path.contains(secret)))
+    {
+        return parley::startup_failed(
+            TOOL,
+            VERSION,
+            &StartupFailure {
+                code: "startup.secret_in_path",
+                problem: "the draft file path contains a declared secret".to_owned(),
+                remedy: "use input names without credentials".to_owned(),
+            },
+            human_asked,
+            secrets,
+            stderr,
+        );
+    }
     let start = Start {
         tool: TOOL,
         v: VERSION,
@@ -309,18 +344,20 @@ fn incomplete(run: &mut Run<'_>, issue: &IssueRef, problem: &str) {
 fn prose(line: &Value) -> Option<String> {
     match line["status"].as_str() {
         Some("approval_required") if line["event"] == "create" => {
-            let body = line["body"].as_str().unwrap_or_default();
-            let body = body
-                .split('\n')
-                .map(|text| human::hs(&json!(text)))
+            let quoted = |value: &Value| human::hs(&Value::String(value.to_string()));
+            let body = line["body"]
+                .as_str()
+                .unwrap_or_default()
+                .split_inclusive('\n')
+                .map(|part| quoted(&Value::from(part)))
                 .collect::<Vec<_>>()
                 .join("\n");
             Some(format!(
-                "Create {} in {}\n\n{}\n\nReview the draft, then rerun with --approve {}.",
-                human::hs(&line["title"]),
+                "Create {} in {}\n\nDraft body (one JSON string per line)\n{}\n\nReview the draft, then rerun with --approve {}. Creation sets .id from the issue reference GitHub assigns.",
+                quoted(&line["title"]),
                 human::hs(&line["repository"]),
                 body,
-                human::hs(&line["approval"])
+                human::hs(&line["approval"]),
             ))
         }
         Some("created") if line["event"] == "create" => {

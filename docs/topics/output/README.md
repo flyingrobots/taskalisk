@@ -31,7 +31,8 @@ remain available for readers of old receipts.
 
 Run `taskalisk create --repo OWNER/REPO --title TITLE --body-file FILE --human`
 to preview a task on GitHub.com. Its issue-dag/2 frontmatter must omit `.id`.
-Review the exact draft, then rerun with the displayed `--approve DIGEST`.
+Human output shows each body line as a quoted JSON string, preserving line
+breaks and literal escapes. Review the exact draft, then rerun with the displayed `--approve DIGEST`.
 The approval digest covers the destination, title and body. A changed draft
 requires a fresh preview. The preview appears on stdout. Its body does not
 enter the local receipt.

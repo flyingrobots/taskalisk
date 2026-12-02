@@ -167,9 +167,9 @@ exists, and pass the body with `--body-file`.
    - In `ROADMAP.md`, issue bodies, or any tracked output, use `~`, `$HOME`,
      or repository-relative paths.
 8. **Strict Gate Integrity & Read-Only Boundaries**
-   - `plan` and `doctor` are read-only with respect to GitHub. The only GitHub
-     write by the CLI is an edit to one child's `.blocked_by` line. The
-     command checks the candidate graph before writing.
+   - `plan` and `doctor` are read-only on GitHub. The CLI can create an
+     approved task or edit one child's `.blocked_by` line. The edit command
+     checks the candidate graph before writing.
    - Never resolve review threads without a verifying fix and never push to
      `origin/main` to bypass PR checks.
 9. **Trust Gate and Data Boundary** ([`references/threat-model.md`](references/threat-model.md))
@@ -422,6 +422,13 @@ task it would block as held by that edge, not as ready, and leave it out of
 every batch. If the user declines the edge, ask whether the dependency is
 real, and keep the task held until they answer.
 
+**Creating a task.** Preview with `taskalisk create --repo OWNER/REPO --title TITLE
+--body-file FILE`. Show the exact title and body without `.id` and explain that
+the command adds one `.id` line using the issue reference returned by GitHub.
+The user's approval can cover that specified insertion together with creation.
+Rerun with `--approve DIGEST` from the preview. Any other change needs its
+own approval. If the write result is uncertain, inspect GitHub before retrying.
+
 **Doctor checks.** Run `taskalisk doctor` before each live plan and after each
 approved issue write. Check the repository the plan covers or the write changes.
 If it differs from the current repository, pass `--repo OWNER/REPO` to `doctor`.
@@ -495,7 +502,7 @@ The home compile follows prerequisites and children. For incoming references, al
 
 Keep the original issue as the first piece when it keeps the original prerequisites and every existing dependent needs only that piece. Add the other pieces to the original's container when it has one. Otherwise, propose converting the original to a container and moving each dependent to the pieces it needs. A container groups tasks through `.children` and cannot be used as a prerequisite.
 
-Show the exact new issue titles and bodies, edits, and edge commands with their reasons under *Propose, then apply*. Stop for the user's approval. When GitHub assigns a new issue number, show the edits that use the resolved reference before applying them if the exact text was unavailable at approval. Report any unapproved proposal as pending.
+Show the exact new issue titles and bodies, edits, and edge commands with their reasons under *Propose, then apply*. Stop for the user's approval. When GitHub assigns a new issue number, show the edits that use the resolved reference before applying them if the exact text was unavailable at approval. The insertion of the new issue's own `.id` is covered when approved under *Creating a task*. Report any unapproved proposal as pending.
 
 ### Apply approved changes
 
