@@ -194,7 +194,7 @@ pub fn read(run: &mut Run<'_>, flag: &str, kind: &str, path: &Path) -> Option<St
     read_input(run, flag, kind, path, None)
 }
 
-pub(crate) fn read_input(
+pub fn read_input(
     run: &mut Run<'_>,
     flag: &str,
     kind: &str,
