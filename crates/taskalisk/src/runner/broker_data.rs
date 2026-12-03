@@ -1,4 +1,4 @@
-//! Scoped issue reads over a broker's data socket.
+//! Scoped issue reads and task progress over a broker data socket.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -12,6 +12,7 @@ use issue_dag_core::{IssueRef, Repo};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::github_writer::valid_commit;
 use super::settings::path_within;
 use super::unix_broker::{
     invalid, private_socket, read_frame, read_frame_until, refused, write_frame,
@@ -19,6 +20,7 @@ use super::unix_broker::{
 use super::{AgentTarget, ScopedGitHubIssueReader, SeatbeltGrant};
 
 type IssueLookup<'a> = dyn Fn(&IssueRef) -> io::Result<Value> + Sync + 'a;
+pub(super) type ProgressWrite<'a> = dyn Fn(&str) -> io::Result<()> + Sync + 'a;
 
 enum IssueReader<'a> {
     Lookup(&'a IssueLookup<'a>),
@@ -35,6 +37,7 @@ pub struct UnixBrokerIssueService<'a> {
     deadline: IssueDeadline<'a>,
     socket_id: (u64, u64),
     reader: IssueReader<'a>,
+    progress: Option<&'a ProgressWrite<'a>>,
 }
 
 // Issue lookup may renew the installation token and verify several inventory pages.
@@ -62,9 +65,23 @@ struct IssueRequest {
 }
 
 #[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ProgressRequest {
+    commit: String,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum BrokerRequest {
+    Issue(IssueRequest),
+    Progress(ProgressRequest),
+}
+
+#[derive(Deserialize, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 enum IssueReply {
     Read { issue: String, data: Value },
+    Progress { commit: String },
     Denied,
 }
 
@@ -114,13 +131,16 @@ impl<'a> UnixBrokerIssueService<'a> {
         socket: &Path,
         deadline: &'a OnceLock<Instant>,
         reader: &'a IssueLookup<'a>,
+        progress: Option<&'a ProgressWrite<'a>>,
     ) -> io::Result<Self> {
-        Self::bind(
+        let mut service = Self::bind(
             target,
             socket,
             IssueDeadline::Session(deadline),
             IssueReader::Lookup(reader),
-        )
+        )?;
+        service.progress = progress;
+        Ok(service)
     }
 
     fn bind(
@@ -145,6 +165,7 @@ impl<'a> UnixBrokerIssueService<'a> {
             deadline,
             socket_id: (metadata.dev(), metadata.ino()),
             reader,
+            progress: None,
         })
     }
 
@@ -176,10 +197,17 @@ impl<'a> UnixBrokerIssueService<'a> {
     }
 
     fn reply(&self, stream: &mut UnixStream, started: Instant) -> io::Result<IssueReply> {
-        let request: IssueRequest = read_frame(stream, started)?;
+        let request: BrokerRequest = read_frame(stream, started)?;
+        if !self.deadline.is_live() {
+            return Err(refused("broker grant expired"));
+        }
+        let request = match request {
+            BrokerRequest::Issue(request) => request,
+            BrokerRequest::Progress(request) => return self.progress_reply(request.commit),
+        };
         let issue =
             IssueRef::parse(&request.issue).ok_or_else(|| invalid("invalid issue reference"))?;
-        if !self.deadline.is_live() || !self.repositories.contains(&Repo::of(&issue)) {
+        if !self.repositories.contains(&Repo::of(&issue)) {
             return Err(refused("issue is outside the active broker grant"));
         }
         let data = match self.reader {
@@ -193,6 +221,17 @@ impl<'a> UnixBrokerIssueService<'a> {
             issue: issue.to_string(),
             data,
         })
+    }
+
+    fn progress_reply(&self, commit: String) -> io::Result<IssueReply> {
+        if !valid_commit(&commit) {
+            return Err(invalid("expected a full commit SHA"));
+        }
+        let write = self
+            .progress
+            .ok_or_else(|| refused("broker grant does not permit progress writes"))?;
+        write(&commit)?;
+        Ok(IssueReply::Progress { commit })
     }
 }
 
@@ -218,7 +257,37 @@ pub fn read_broker_issue(socket: &Path, issue: &IssueRef) -> io::Result<Value> {
             issue: reference,
             data,
         } if IssueRef::parse(&reference).as_ref() == Some(issue) => Ok(data),
-        IssueReply::Read { .. } => Err(invalid("broker replied with a different issue")),
+        IssueReply::Read { .. } | IssueReply::Progress { .. } => {
+            Err(invalid("broker did not confirm the requested issue"))
+        }
         IssueReply::Denied => Err(refused("broker refused the issue lookup")),
+    }
+}
+
+/// Submit the current task head SHA through an admitted broker grant.
+///
+/// # Errors
+/// Returns an error for an invalid SHA, wrong endpoint, refusal, or
+/// unconfirmed reply. A caller must reconcile a lost reply before repeating
+/// the request.
+pub fn post_broker_progress(socket: &Path, commit: &str) -> io::Result<()> {
+    if !socket.is_absolute() || !valid_commit(commit) {
+        return Err(invalid(
+            "progress requires an absolute endpoint and a full commit SHA",
+        ));
+    }
+    let started = Instant::now();
+    let mut stream = UnixStream::connect(socket)?;
+    write_frame(
+        &mut stream,
+        &ProgressRequest {
+            commit: commit.to_owned(),
+        },
+        started,
+    )?;
+    match read_frame_until(&mut stream, started + ISSUE_REPLY_TIMEOUT)? {
+        IssueReply::Progress { commit: recorded } if recorded == commit => Ok(()),
+        IssueReply::Denied => Err(refused("broker refused the progress write")),
+        _ => Err(invalid("broker did not confirm the progress write")),
     }
 }

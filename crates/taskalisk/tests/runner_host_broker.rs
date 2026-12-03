@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::ErrorKind;
-use std::num::{NonZeroU64, NonZeroUsize};
+use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 use issue_dag_core::{IssueRef, Repo};
 use taskalisk::runner::{
     AgentOutcome, AgentRun, AgentRunner, AgentSettings, AgentTarget, GitHubAppSigner,
-    GitHubIssueCredentialIssuer, HostGitHubIssueBroker, OperatorSettings, SeatbeltBroker,
-    SeatbeltSandbox, read_broker_issue,
+    GitHubIssueCredentialIssuer, GitHubProgressApproval, HostGitHubIssueBroker, OperatorSettings,
+    SeatbeltBroker, SeatbeltSandbox, post_broker_progress, read_broker_issue,
 };
 
 #[test]
@@ -53,9 +53,23 @@ fn ending_the_broker_session_cancels_an_active_issue_read() {
     exercise_broker(false, CredentialFixture::CancelRead);
 }
 
+const TASK_HEAD: &str = "abcdef0123456789abcdef0123456789abcdef01";
+
+#[test]
+fn configured_progress_broker_keeps_write_authority_bound_to_its_grant() {
+    exercise_broker(false, CredentialFixture::Progress);
+}
+
+#[test]
+#[ignore = "requires native Seatbelt outside the outer test sandbox"]
+fn confined_agent_reports_progress_without_receiving_app_credentials() {
+    exercise_broker(true, CredentialFixture::Progress);
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum CredentialFixture {
     Fixed,
+    Progress,
     Rotating,
     CancelRenewal,
     CancelRead,
@@ -81,6 +95,12 @@ fn confined_broker_client() {
         "Broker integration"
     );
     assert!(read_broker_issue(&endpoint, &outside).is_err());
+    if Path::new("progress-enabled").exists() {
+        assert!(post_broker_progress(&endpoint, &"0".repeat(40)).is_err());
+        post_broker_progress(&endpoint, TASK_HEAD).expect("publish the approved draft progress");
+    } else {
+        assert!(post_broker_progress(&endpoint, TASK_HEAD).is_err());
+    }
     assert!(std::env::var_os("GH_TOKEN").is_none());
     assert!(std::env::var_os("GITHUB_TOKEN").is_none());
     assert!(UnixStream::connect("host-other.sock").is_err());
@@ -124,7 +144,35 @@ fn exercise_broker(native: bool, credentials: CredentialFixture) {
         "fixture-curl",
         r#"#!/bin/sh
 root=${0%/*}
-/bin/cat > "$root/mint-request"
+request=$(/bin/cat)
+rules='[{"ruleset_id":7,"type":"required_signatures"},{"ruleset_id":7,"type":"pull_request","parameters":{"require_code_owner_review":true}}]'
+case "$request" in
+*'url = "https://api.github.com/app"'*)
+    printf '%s\n200' '{"id":123}'
+    exit ;;
+*'/rules/branches/main?'*)
+    printf '%s\n200' "$rules"
+    exit ;;
+*'/rulesets/7?'*)
+    case "$request" in *'Bearer fixture_policy"'*) ;; *) exit 76 ;; esac
+    printf '{"id":7,"target":"branch","enforcement":"active","bypass_actors":[],"rules":%s}\n200' "$rules"
+    exit ;;
+*'/pulls/161"'*)
+    printf '%s\n200' '{"number":161,"state":"open","draft":true,"head":{"ref":"task/13-runner","sha":"abcdef0123456789abcdef0123456789abcdef01","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}},"base":{"ref":"main","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}}}'
+    exit ;;
+*'/issues/161/comments"'*)
+    case "$request" in *'Bearer ghs_fixture_writer"'*) ;; *) exit 76 ;; esac
+    printf '%s\n' "$request" >> "$root/progress"
+    printf '%s\n201' '{"id":99,"body":"abcdef0123456789abcdef0123456789abcdef01"}'
+    exit ;;
+esac
+printf '%s' "$request" > "$root/mint-request"
+case "$request" in
+*'\"contents\":\"write\"'*)
+    expires=$(/bin/date -u -v+30M '+%Y-%m-%dT%H:%M:%SZ') || exit 71
+    printf '{"token":"ghs_fixture_writer","expires_at":"%s","permissions":{"contents":"write","issues":"write","pull_requests":"write"}}\n201' "$expires"
+    exit ;;
+esac
 token=ghs_fixture_credential
 lifetime=+30M
 if test -f "$root/rotate"; then
@@ -194,7 +242,9 @@ esac
     .expect("host issuer");
     let authority = HostGitHubIssueBroker::new(&signer, &issuer, &reader, &mappings);
     let timeout = match credentials {
-        CredentialFixture::Fixed | CredentialFixture::CancelRead => Duration::from_secs(30),
+        CredentialFixture::Fixed | CredentialFixture::Progress | CredentialFixture::CancelRead => {
+            Duration::from_secs(30)
+        }
         CredentialFixture::Rotating | CredentialFixture::CancelRenewal => Duration::from_mins(90),
     };
 
@@ -213,6 +263,40 @@ esac
         ErrorKind::PermissionDenied
     );
     assert!(!host.path().join("mint-request").exists());
+
+    if credentials == CredentialFixture::Progress {
+        let approval = GitHubProgressApproval {
+            number: NonZeroU32::new(161).expect("approved PR number"),
+            branch: "task/13-runner",
+            policy_token: "fixture_policy",
+        };
+        let endpoint = authority
+            .with_progress_session(&target, timeout, &approval, |broker| {
+                let grant = broker
+                    .grant(&target, timeout)
+                    .expect("approved progress session");
+                if native {
+                    fs::write(worktree.path().join("progress-enabled"), "")
+                        .expect("exercise native progress");
+                    run_confined(broker, &target, timeout, credentials);
+                } else {
+                    assert!(post_broker_progress(&grant.socket, &"0".repeat(40)).is_err());
+                    post_broker_progress(&grant.socket, TASK_HEAD)
+                        .expect("publish approved progress");
+                }
+                grant.socket
+            })
+            .expect("verified read and write credentials");
+        assert!(
+            !endpoint.exists(),
+            "the progress socket died with its session"
+        );
+        let progress =
+            fs::read_to_string(host.path().join("progress")).expect("recorded provider progress");
+        assert_eq!(progress.matches("data-binary").count(), 1);
+        assert!(progress.contains(TASK_HEAD));
+        return;
+    }
 
     let (endpoint, pending_read) = authority
         .with_session(&target, timeout, |broker| {

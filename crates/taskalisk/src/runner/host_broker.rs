@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs::Permissions;
 use std::io;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -16,15 +16,18 @@ use issue_dag_core::Repo;
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
 
+use super::broker_data::ProgressWrite;
+use super::github_writer::valid_head;
 use super::settings::path_within;
 use super::unix_broker::refused;
 use super::{
-    AgentTarget, GitHubAppSigner, GitHubIssueCredentialIssuer, ScopedGitHubIssueReader,
-    SeatbeltBroker, SeatbeltGrant, UnixBrokerIssueService,
+    AgentTarget, GitHubAppSigner, GitHubIssueCredentialIssuer, GitHubWriteCredential,
+    ScopedGitHubIssueReader, SeatbeltBroker, SeatbeltGrant, UnixBrokerIssueService,
 };
 
 const MINIMUM_READ_CREDENTIAL: Duration = Duration::from_secs(5);
 const RENEW_BEFORE: Duration = Duration::from_secs(30);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 // AgentRunner measures the invocation after preparing the supervisor. The
 // broker lease starts at the first grant and gives that preparation a bound.
 const LAUNCH_MARGIN: Duration = Duration::from_secs(5);
@@ -35,6 +38,16 @@ pub struct HostGitHubIssueBroker<'a> {
     issuer: &'a GitHubIssueCredentialIssuer,
     gh: &'a Path,
     repositories: &'a BTreeMap<Repo, NonZeroU64>,
+}
+
+/// Exact progress destination authorized by the trusted task lifecycle.
+pub struct GitHubProgressApproval<'a> {
+    /// The already-approved same-repository draft.
+    pub number: NonZeroU32,
+    /// The task branch associated with that draft.
+    pub branch: &'a str,
+    /// Operator credential that can read rulesets and bypass actors.
+    pub policy_token: &'a str,
 }
 
 struct Session<'a> {
@@ -76,6 +89,36 @@ impl<'a> HostGitHubIssueBroker<'a> {
         maximum_duration: Duration,
         run: impl FnOnce(&dyn SeatbeltBroker) -> T,
     ) -> io::Result<T> {
+        self.run_session(target, maximum_duration, None, run)
+    }
+
+    /// Enable SHA progress comments on one approved draft for this run.
+    /// The confined agent can submit a SHA to the bound socket. The host
+    /// retains the GitHub App and ruleset credentials.
+    ///
+    /// # Errors
+    /// Refuses an unapproved target, an unverifiable write scope or branch,
+    /// or a session that cannot establish the approved broker authority.
+    pub fn with_progress_session<T>(
+        &self,
+        target: &AgentTarget<'_>,
+        maximum_duration: Duration,
+        approval: &GitHubProgressApproval<'_>,
+        run: impl FnOnce(&dyn SeatbeltBroker) -> T,
+    ) -> io::Result<T> {
+        if !valid_head(approval.branch) {
+            return Err(refused("progress requires a valid approved task branch"));
+        }
+        self.run_session(target, maximum_duration, Some(approval), run)
+    }
+
+    fn run_session<T>(
+        &self,
+        target: &AgentTarget<'_>,
+        maximum_duration: Duration,
+        approval: Option<&GitHubProgressApproval<'_>>,
+        run: impl FnOnce(&dyn SeatbeltBroker) -> T,
+    ) -> io::Result<T> {
         if maximum_duration.is_zero()
             || !self.repositories.keys().eq(target.repositories.iter())
             || !target.repositories.contains(&Repo::of(target.issue))
@@ -98,6 +141,45 @@ impl<'a> HostGitHubIssueBroker<'a> {
                 || deadline.get().is_some_and(|end| *end <= Instant::now())
         };
         let current = Mutex::new(self.mint_reader(&gh, &cancelled)?);
+        let writer = approval
+            .map(|approval| {
+                self.mint_writer(
+                    &gh,
+                    approval.policy_token,
+                    Instant::now() + WRITE_TIMEOUT,
+                    &cancelled,
+                )
+                .map(|credential| (approval, Mutex::new(credential)))
+            })
+            .transpose()?;
+        let publish = |commit: &str| {
+            let (approval, credential) = writer
+                .as_ref()
+                .ok_or_else(|| refused("progress writes were not approved"))?;
+            let limit = deadline
+                .get()
+                .copied()
+                .ok_or_else(|| refused("the broker has no active grant"))?
+                .min(Instant::now() + WRITE_TIMEOUT);
+            let cancelled = || cancelled() || Instant::now() >= limit;
+            let mut credential = credential
+                .lock()
+                .map_err(|_| io::Error::other("GitHub writer state is unavailable"))?;
+            if credential.remaining_validity() <= RENEW_BEFORE {
+                *credential = self.mint_writer(&gh, approval.policy_token, limit, &cancelled)?;
+            }
+            credential
+                .writer_before(&gh, approval.policy_token, limit, &cancelled)?
+                .post_progress_before(
+                    target.issue,
+                    approval.number,
+                    approval.branch,
+                    commit,
+                    limit,
+                    &cancelled,
+                )
+        };
+        let publish = writer.as_ref().map(|_| &publish as &ProgressWrite<'_>);
         let lookup = |issue: &issue_dag_core::IssueRef| {
             let mut reader = current
                 .lock()
@@ -120,7 +202,8 @@ impl<'a> HostGitHubIssueBroker<'a> {
             deadline: &deadline,
             serving: &serving,
         };
-        let service = UnixBrokerIssueService::with_session(&target, &socket, &deadline, &lookup)?;
+        let service =
+            UnixBrokerIssueService::with_session(&target, &socket, &deadline, &lookup, publish)?;
         let result = run_with_listener(&session, &listener, &service, run)?;
         drop(listener);
         directory.close()?;
@@ -147,6 +230,24 @@ impl<'a> HostGitHubIssueBroker<'a> {
             ));
         }
         Ok(reader)
+    }
+
+    fn mint_writer(
+        &self,
+        gh: &Path,
+        policy_token: &str,
+        deadline: Instant,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<GitHubWriteCredential> {
+        let cancelled = || cancelled() || Instant::now() >= deadline;
+        let credential = self.issuer.issue_writer_until(
+            &self.signer.assertion_until(&cancelled)?,
+            self.repositories,
+            MINIMUM_READ_CREDENTIAL,
+            &cancelled,
+        )?;
+        credential.writer_before(gh, policy_token, deadline, &cancelled)?;
+        Ok(credential)
     }
 
     fn host_reader_path(&self, worktree: &Path) -> io::Result<PathBuf> {

@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::ScopedGitHubIssueReader;
-use super::github_issuer::request_by;
+use super::github_issuer::{request_by, request_by_until};
 use super::unix_broker::{invalid, refused};
 
 const RULES_PAGE_SIZE: usize = 100;
@@ -125,6 +125,17 @@ impl GitHubWriteCredential {
         gh: &Path,
         policy_token: &'a str,
     ) -> io::Result<ScopedGitHubDraftWriter<'a>> {
+        self.writer_before(gh, policy_token, self.expires_at, &|| false)
+    }
+
+    pub(super) fn writer_before<'a>(
+        &'a self,
+        gh: &Path,
+        policy_token: &'a str,
+        deadline: Instant,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<ScopedGitHubDraftWriter<'a>> {
+        let deadline = deadline.min(self.expires_at);
         if policy_token == self.token
             || policy_token.is_empty()
             || !policy_token
@@ -139,11 +150,11 @@ impl GitHubWriteCredential {
             gh,
             &self.token,
             &self.repositories,
-            self.expires_at,
-            &|| false,
+            deadline,
+            cancelled,
         )?;
         for repository in self.repositories.keys() {
-            self.verify_main(repository, policy_token)?;
+            self.verify_main(repository, policy_token, deadline, cancelled)?;
         }
         Ok(ScopedGitHubDraftWriter {
             credential: self,
@@ -151,15 +162,27 @@ impl GitHubWriteCredential {
         })
     }
 
-    fn verify_main(&self, repository: &Repo, policy_token: &str) -> io::Result<()> {
+    pub(super) fn remaining_validity(&self) -> Duration {
+        self.expires_at.saturating_duration_since(Instant::now())
+    }
+
+    fn verify_main(
+        &self,
+        repository: &Repo,
+        policy_token: &str,
+        deadline: Instant,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<()> {
         if self.expires_at <= Instant::now() {
             return Err(refused("GitHub installation credential expired"));
         }
-        let deadline = self.expires_at.min(Instant::now() + RULES_READ_TIMEOUT);
+        let deadline = deadline
+            .min(self.expires_at)
+            .min(Instant::now() + RULES_READ_TIMEOUT);
         let mut details = BTreeMap::new();
         let (mut pull_request, mut signed_commits, mut owner_review) = (false, false, false);
         for page in 1.. {
-            let rules: Vec<BranchRule> = request_by(
+            let rules: Vec<BranchRule> = request_by_until(
                 &self.curl,
                 &format!(
                     "repos/{repository}/rules/branches/main?per_page={RULES_PAGE_SIZE}&page={page}"
@@ -167,6 +190,7 @@ impl GitHubWriteCredential {
                 &self.token,
                 None,
                 deadline,
+                cancelled,
             )?
             .json(200)?;
             if rules.len() > RULES_PAGE_SIZE {
@@ -180,12 +204,13 @@ impl GitHubWriteCredential {
                     .ruleset_id
                     .ok_or_else(|| refused("main rule has no ruleset identity"))?;
                 if let std::collections::btree_map::Entry::Vacant(entry) = details.entry(id) {
-                    let ruleset: Ruleset = request_by(
+                    let ruleset: Ruleset = request_by_until(
                         &self.curl,
                         &format!("repos/{repository}/rulesets/{id}?includes_parents=true"),
                         policy_token,
                         None,
                         deadline,
+                        cancelled,
                     )?
                     .json(200)?;
                     if ruleset.id != id
@@ -228,7 +253,7 @@ impl GitHubWriteCredential {
                 "main must require pull requests and signed commits for the GitHub App",
             ));
         }
-        if !owner_review && self.has_codeowners(repository, deadline)? {
+        if !owner_review && self.has_codeowners(repository, deadline, cancelled)? {
             return Err(refused("main must require review from its code owners"));
         }
         if Instant::now() >= deadline {
@@ -240,14 +265,20 @@ impl GitHubWriteCredential {
         Ok(())
     }
 
-    fn has_codeowners(&self, repository: &Repo, deadline: Instant) -> io::Result<bool> {
+    fn has_codeowners(
+        &self,
+        repository: &Repo,
+        deadline: Instant,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<bool> {
         for path in [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"] {
-            let response = request_by(
+            let response = request_by_until(
                 &self.curl,
                 &format!("repos/{repository}/contents/{path}?ref=main"),
                 &self.token,
                 None,
                 deadline,
+                cancelled,
             )?;
             if response.status == 404 {
                 continue;
@@ -282,6 +313,26 @@ impl ScopedGitHubDraftWriter<'_> {
         branch: &str,
         commit: &str,
     ) -> io::Result<()> {
+        self.post_progress_before(
+            issue,
+            number,
+            branch,
+            commit,
+            self.credential.expires_at,
+            &|| false,
+        )
+    }
+
+    pub(super) fn post_progress_before(
+        &self,
+        issue: &IssueRef,
+        number: NonZeroU32,
+        branch: &str,
+        commit: &str,
+        deadline: Instant,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<()> {
+        let deadline = deadline.min(self.credential.expires_at);
         let repository = Repo::of(issue);
         let id = self
             .credential
@@ -293,14 +344,19 @@ impl ScopedGitHubDraftWriter<'_> {
                 "progress requires a task branch and a full commit SHA",
             ));
         }
-        self.credential
-            .verify_main(&repository, self.policy_token)?;
-        let draft: GitHubDraft = request_by(
+        self.credential.verify_main(
+            &repository,
+            self.policy_token,
+            self.credential.expires_at,
+            &|| false,
+        )?;
+        let draft: GitHubDraft = request_by_until(
             &self.credential.curl,
             &format!("repos/{repository}/pulls/{number}"),
             &self.credential.token,
             None,
-            self.credential.expires_at,
+            deadline,
+            cancelled,
         )?
         .json(200)?;
         if draft.number != number
@@ -314,12 +370,13 @@ impl ScopedGitHubDraftWriter<'_> {
                 "GitHub no longer reports the approved task draft and head",
             ));
         }
-        let comment: GitHubProgressComment = request_by(
+        let comment: GitHubProgressComment = request_by_until(
             &self.credential.curl,
             &format!("repos/{repository}/issues/{number}/comments"),
             &self.credential.token,
             Some(&json!({"body": commit})),
-            self.credential.expires_at,
+            deadline,
+            cancelled,
         )?
         .json(201)?;
         if comment.body != commit {
@@ -355,8 +412,12 @@ impl ScopedGitHubDraftWriter<'_> {
                 "draft requires a same-repository task branch and a title",
             ));
         }
-        self.credential
-            .verify_main(&repository, self.policy_token)?;
+        self.credential.verify_main(
+            &repository,
+            self.policy_token,
+            self.credential.expires_at,
+            &|| false,
+        )?;
         let response: GitHubDraft = request_by(
             &self.credential.curl,
             &format!("repos/{repository}/pulls"),
@@ -385,7 +446,7 @@ impl GitHubBranch {
     }
 }
 
-fn valid_head(head: &str) -> bool {
+pub(super) fn valid_head(head: &str) -> bool {
     head != "main"
         && !head.is_empty()
         && !head.starts_with('-')
@@ -441,7 +502,7 @@ case "$request" in
 *'/pulls"'*|*'/issues/161/comments"'*)
     printf 'attempt\n' >> "$root/writes"
     /bin/sleep 8
-    /bin/touch "$root/finished"
+    : > "$root/finished" || exit 76
     printf '%s\n502' '{"message":"late response"}' ;;
 *) exit 76 ;;
 esac

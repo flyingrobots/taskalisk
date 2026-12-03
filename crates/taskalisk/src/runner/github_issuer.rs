@@ -127,14 +127,32 @@ impl GitHubIssueCredentialIssuer {
         repositories: &BTreeMap<Repo, NonZeroU64>,
         minimum_duration: Duration,
     ) -> io::Result<GitHubWriteCredential> {
+        self.issue_writer_until(app_assertion, repositories, minimum_duration, &|| false)
+    }
+
+    pub(super) fn issue_writer_until(
+        &self,
+        app_assertion: &str,
+        repositories: &BTreeMap<Repo, NonZeroU64>,
+        minimum_duration: Duration,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<GitHubWriteCredential> {
         let (token, expires_at) = self.issue_token(
             app_assertion,
             repositories,
             minimum_duration,
             &AGENT_WRITE,
-            &|| false,
+            cancelled,
         )?;
-        let app: AppIdentity = request(&self.curl, "app", app_assertion, None)?.json(200)?;
+        let app: AppIdentity = request_until(
+            &self.curl,
+            "app",
+            app_assertion,
+            None,
+            cancelled,
+            HTTP_TIMEOUT,
+        )?
+        .json(200)?;
         Ok(GitHubWriteCredential::new(
             self.curl.clone(),
             token,
@@ -199,21 +217,23 @@ impl GitHubReply {
     }
 }
 
-pub(super) fn request(
-    curl: &Path,
-    endpoint: &str,
-    bearer: &str,
-    payload: Option<&Value>,
-) -> io::Result<GitHubReply> {
-    request_until(curl, endpoint, bearer, payload, &|| false, HTTP_TIMEOUT)
-}
-
 pub(super) fn request_by(
     curl: &Path,
     endpoint: &str,
     bearer: &str,
     payload: Option<&Value>,
     deadline: Instant,
+) -> io::Result<GitHubReply> {
+    request_by_until(curl, endpoint, bearer, payload, deadline, &|| false)
+}
+
+pub(super) fn request_by_until(
+    curl: &Path,
+    endpoint: &str,
+    bearer: &str,
+    payload: Option<&Value>,
+    deadline: Instant,
+    cancelled: &dyn Fn() -> bool,
 ) -> io::Result<GitHubReply> {
     let remaining = deadline.saturating_duration_since(Instant::now());
     let timed_out = || io::Error::new(io::ErrorKind::TimedOut, "GitHub request deadline expired");
@@ -225,7 +245,7 @@ pub(super) fn request_by(
         endpoint,
         bearer,
         payload,
-        &|| Instant::now() >= deadline,
+        &|| cancelled() || Instant::now() >= deadline,
         remaining.min(HTTP_TIMEOUT),
     );
     if Instant::now() >= deadline {

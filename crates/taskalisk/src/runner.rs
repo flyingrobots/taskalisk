@@ -32,7 +32,7 @@ mod slots;
 mod unix_broker;
 
 #[cfg(target_os = "macos")]
-pub use broker_data::{UnixBrokerIssueService, read_broker_issue};
+pub use broker_data::{UnixBrokerIssueService, post_broker_progress, read_broker_issue};
 #[cfg(target_os = "macos")]
 pub use github_issuer::{GitHubIssueCredential, GitHubIssueCredentialIssuer};
 #[cfg(target_os = "macos")]
@@ -40,7 +40,7 @@ pub use github_signer::GitHubAppSigner;
 #[cfg(target_os = "macos")]
 pub use github_writer::{GitHubWriteCredential, ScopedGitHubDraftWriter};
 #[cfg(target_os = "macos")]
-pub use host_broker::HostGitHubIssueBroker;
+pub use host_broker::{GitHubProgressApproval, HostGitHubIssueBroker};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use invocation::{
     AgentOutcome, AgentRun, AgentRunner, AgentSandbox, AgentTarget, RunError, SandboxCommand,
