@@ -350,35 +350,16 @@ impl ScopedGitHubDraftWriter<'_> {
     ) -> Result<(), ProgressWriteFailure> {
         let deadline = deadline.min(self.credential.expires_at);
         let repository = Repo::of(issue);
-        let id = self
-            .credential
-            .repositories
-            .get(&repository)
-            .ok_or_else(|| refused("progress task is outside the verified installation scope"))?;
+        if !self.credential.repositories.contains_key(&repository) {
+            return Err(refused("progress task is outside the verified installation scope").into());
+        }
         if !valid_head(branch) || !valid_commit(commit) {
             return Err(invalid("progress requires a task branch and a full commit SHA").into());
         }
         self.credential
             .verify_main(&repository, self.policy_token, deadline, cancelled)?;
-        let draft: GitHubDraft = request_by_until(
-            &self.credential.curl,
-            &format!("repos/{repository}/pulls/{number}"),
-            &self.credential.token,
-            None,
-            deadline,
-            cancelled,
-        )?
-        .json(200)?;
-        if draft.number != number
-            || !draft.draft
-            || draft.state.as_deref() != Some("open")
-            || !draft.head.matches(branch, &repository, *id)
-            || !draft.base.matches("main", &repository, *id)
-            || draft.head.sha.as_deref() != Some(commit)
-        {
-            return Err(
-                refused("GitHub no longer reports the approved task draft and head").into(),
-            );
+        if self.approved_draft_head_before(issue, number, branch, deadline, cancelled)? != commit {
+            return Err(refused("GitHub no longer reports the approved task head").into());
         }
         let comment: GitHubProgressComment = request_by_until(
             &self.credential.curl,
@@ -396,6 +377,47 @@ impl ScopedGitHubDraftWriter<'_> {
             )));
         }
         Ok(())
+    }
+
+    pub(super) fn approved_draft_head_before(
+        &self,
+        issue: &IssueRef,
+        number: NonZeroU32,
+        branch: &str,
+        deadline: Instant,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<String> {
+        let repository = Repo::of(issue);
+        let id = self
+            .credential
+            .repositories
+            .get(&repository)
+            .ok_or_else(|| refused("progress task is outside the verified installation scope"))?;
+        if !valid_head(branch) {
+            return Err(invalid("progress requires an approved task branch"));
+        }
+        let draft: GitHubDraft = request_by_until(
+            &self.credential.curl,
+            &format!("repos/{repository}/pulls/{number}"),
+            &self.credential.token,
+            None,
+            deadline.min(self.credential.expires_at),
+            cancelled,
+        )?
+        .json(200)?;
+        if draft.number != number
+            || !draft.draft
+            || draft.state.as_deref() != Some("open")
+            || !draft.head.matches(branch, &repository, *id)
+            || !draft.base.matches("main", &repository, *id)
+        {
+            return Err(refused("GitHub no longer reports the approved task draft"));
+        }
+        draft
+            .head
+            .sha
+            .filter(|sha| valid_commit(sha))
+            .ok_or_else(|| invalid("GitHub task draft has no valid head SHA"))
     }
 
     /// Create a same-repository draft targeting main from an approved task branch.

@@ -143,13 +143,18 @@ impl<'a> HostGitHubIssueBroker<'a> {
         let current = Mutex::new(self.mint_reader(&gh, &cancelled)?);
         let writer = approval
             .map(|approval| {
-                self.mint_writer(
-                    &gh,
-                    approval.policy_token,
-                    Instant::now() + WRITE_TIMEOUT,
-                    &cancelled,
-                )
-                .map(|credential| (approval, Mutex::new(credential)))
+                let limit = Instant::now() + WRITE_TIMEOUT;
+                let credential = self.mint_writer(limit, &cancelled)?;
+                credential
+                    .writer_before(&gh, approval.policy_token, limit, &cancelled)?
+                    .approved_draft_head_before(
+                        target.issue,
+                        approval.number,
+                        approval.branch,
+                        limit,
+                        &cancelled,
+                    )?;
+                Ok::<_, io::Error>((approval, Mutex::new(credential)))
             })
             .transpose()?;
         let publish = |commit: &str| {
@@ -166,7 +171,7 @@ impl<'a> HostGitHubIssueBroker<'a> {
                 .lock()
                 .map_err(|_| io::Error::other("GitHub writer state is unavailable"))?;
             if credential.remaining_validity() <= RENEW_BEFORE {
-                *credential = self.mint_writer(&gh, approval.policy_token, limit, &cancelled)?;
+                *credential = self.mint_writer(limit, &cancelled)?;
             }
             credential
                 .writer_before(&gh, approval.policy_token, limit, &cancelled)?
@@ -234,20 +239,16 @@ impl<'a> HostGitHubIssueBroker<'a> {
 
     fn mint_writer(
         &self,
-        gh: &Path,
-        policy_token: &str,
         deadline: Instant,
         cancelled: &dyn Fn() -> bool,
     ) -> io::Result<GitHubWriteCredential> {
         let cancelled = || cancelled() || Instant::now() >= deadline;
-        let credential = self.issuer.issue_writer_until(
+        self.issuer.issue_writer_until(
             &self.signer.assertion_until(&cancelled)?,
             self.repositories,
             MINIMUM_READ_CREDENTIAL,
             &cancelled,
-        )?;
-        credential.writer_before(gh, policy_token, deadline, &cancelled)?;
-        Ok(credential)
+        )
     }
 
     fn host_reader_path(&self, worktree: &Path) -> io::Result<PathBuf> {
