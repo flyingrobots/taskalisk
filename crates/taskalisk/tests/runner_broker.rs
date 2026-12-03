@@ -6,12 +6,16 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::{fs::PermissionsExt, net::UnixListener};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
 use serde_json::{Value, json};
-use taskalisk::runner::{AgentTarget, SeatbeltBroker, UnixSeatbeltBroker};
+use taskalisk::runner::{
+    AgentTarget, SeatbeltBroker, SeatbeltGrant, UnixSeatbeltBroker, UnixSeatbeltBrokerService,
+};
 
 #[test]
 fn broker_replies_are_bound_to_the_requested_scope_and_a_separate_socket() {
@@ -92,4 +96,112 @@ fn broker_replies_are_bound_to_the_requested_scope_and_a_separate_socket() {
         }
         server.join().expect("broker fixture assertions");
     });
+}
+
+struct FixtureGrantProvider {
+    socket: PathBuf,
+    grants: AtomicUsize,
+}
+
+impl SeatbeltBroker for FixtureGrantProvider {
+    fn verify(&self, _target: &AgentTarget<'_>) -> std::io::Result<()> {
+        Ok(())
+    }
+
+    fn grant(
+        &self,
+        _target: &AgentTarget<'_>,
+        _timeout: Duration,
+    ) -> std::io::Result<SeatbeltGrant> {
+        self.grants.fetch_add(1, Ordering::Relaxed);
+        Ok(SeatbeltGrant {
+            socket: self.socket.clone(),
+            credential_valid_until: Instant::now() + Duration::from_secs(20),
+        })
+    }
+}
+
+#[test]
+fn broker_service_issues_grants_only_for_the_approved_task_scope_and_duration() {
+    let fixture = tempfile::tempdir_in("/tmp").expect("private socket directory");
+    fs::set_permissions(fixture.path(), fs::Permissions::from_mode(0o700))
+        .expect("private broker directory");
+    let socket = fixture.path().join("control.sock");
+    let data = fixture.path().join("data.sock");
+    let worktree = fixture.path().join("worktree");
+    fs::create_dir(&worktree).expect("fixture worktree");
+    let listener = UnixListener::bind(&socket).expect("control listener");
+    listener
+        .set_nonblocking(true)
+        .expect("bounded fixture accept");
+    let _data_listener = UnixListener::bind(&data).expect("data listener");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("task");
+    let other_issue = IssueRef::parse("flyingrobots/taskalisk#14").expect("other task");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
+    let wider = BTreeSet::from([
+        Repo::of(&issue),
+        Repo::parse("elsewhere/private").expect("other repo"),
+    ]);
+    let approved = AgentTarget {
+        issue: &issue,
+        worktree: &worktree,
+        repositories: &repositories,
+    };
+    let provider = FixtureGrantProvider {
+        socket: data,
+        grants: AtomicUsize::new(0),
+    };
+    let service = UnixSeatbeltBrokerService::new(&approved, &provider, Duration::from_secs(3))
+        .expect("configure broker service for the trusted task");
+    let client = UnixSeatbeltBroker::new(&socket).expect("client");
+
+    thread::scope(|thread| {
+        let server = thread.spawn(|| {
+            for approved in [true, true, false, false, false] {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                let result = loop {
+                    let result = service.serve_next(&listener);
+                    if !matches!(&result, Err(error) if error.kind() == ErrorKind::WouldBlock)
+                        || Instant::now() >= deadline
+                    {
+                        break result;
+                    }
+                    thread::sleep(Duration::from_millis(5));
+                };
+                assert_eq!(result.is_ok(), approved, "{result:?}");
+            }
+        });
+        let results = [
+            client.verify(&approved),
+            client.grant(&approved, Duration::from_secs(2)).map(|_| ()),
+            client
+                .grant(
+                    &AgentTarget {
+                        issue: &other_issue,
+                        ..approved
+                    },
+                    Duration::from_secs(2),
+                )
+                .map(|_| ()),
+            client
+                .grant(
+                    &AgentTarget {
+                        repositories: &wider,
+                        ..approved
+                    },
+                    Duration::from_secs(2),
+                )
+                .map(|_| ()),
+            client.grant(&approved, Duration::from_secs(4)).map(|_| ()),
+        ];
+        server.join().expect("serve all fixture requests");
+        assert!(results[..2].iter().all(Result::is_ok), "{results:?}");
+        for result in &results[2..] {
+            assert!(
+                matches!(result, Err(error) if error.kind() == ErrorKind::PermissionDenied),
+                "{result:?}"
+            );
+        }
+    });
+    assert_eq!(provider.grants.load(Ordering::Relaxed), 1);
 }
