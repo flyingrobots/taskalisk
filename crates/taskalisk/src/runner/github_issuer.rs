@@ -51,9 +51,27 @@ struct AppIdentity {
 
 #[derive(Deserialize)]
 struct IssuedToken {
-    token: String,
     expires_at: String,
     permissions: BTreeMap<String, String>,
+}
+
+struct PendingInstallationToken<'a> {
+    curl: &'a Path,
+    token: String,
+}
+
+impl PendingInstallationToken<'_> {
+    fn admit(mut self) -> String {
+        std::mem::take(&mut self.token)
+    }
+}
+
+impl Drop for PendingInstallationToken<'_> {
+    fn drop(&mut self) {
+        if !self.token.is_empty() {
+            let _ = revoke_installation_token(self.curl, &self.token);
+        }
+    }
 }
 
 impl GitHubIssueCredentialIssuer {
@@ -111,7 +129,7 @@ impl GitHubIssueCredentialIssuer {
             cancelled,
         )?;
         Ok(GitHubIssueCredential {
-            token,
+            token: token.admit(),
             repositories: repositories.clone(),
             expires_at,
         })
@@ -155,7 +173,7 @@ impl GitHubIssueCredentialIssuer {
         .json(200)?;
         Ok(GitHubWriteCredential::new(
             self.curl.clone(),
-            token,
+            token.admit(),
             repositories.clone(),
             expires_at,
             app.id,
@@ -169,7 +187,7 @@ impl GitHubIssueCredentialIssuer {
         minimum_duration: Duration,
         requested: &[(&str, &str)],
         cancelled: &dyn Fn() -> bool,
-    ) -> io::Result<(String, Instant)> {
+    ) -> io::Result<(PendingInstallationToken<'_>, Instant)> {
         let ids: BTreeSet<_> = repositories.values().copied().collect();
         if ids.is_empty() || ids.len() > MAX_REPOSITORIES || ids.len() != repositories.len() {
             return Err(refused(
@@ -188,7 +206,7 @@ impl GitHubIssueCredentialIssuer {
         let permissions: BTreeMap<_, _> = requested.iter().copied().collect();
         let payload = json!({"repository_ids": ids, "permissions": permissions});
         let started = Instant::now();
-        let issued: IssuedToken = request_until(
+        let response: Value = request_until(
             &self.curl,
             &format!("app/installations/{}/access_tokens", self.installation),
             app_assertion,
@@ -197,8 +215,18 @@ impl GitHubIssueCredentialIssuer {
             HTTP_TIMEOUT,
         )?
         .json(201)?;
+        let token = response["token"]
+            .as_str()
+            .filter(|token| is_installation_token(token))
+            .ok_or_else(|| refused("GitHub issued an unexpected credential type"))?;
+        let pending = PendingInstallationToken {
+            curl: &self.curl,
+            token: token.to_owned(),
+        };
+        let issued: IssuedToken = serde_json::from_value(response)
+            .map_err(|_| invalid("GitHub returned an invalid credential response"))?;
         let expires_at = issued.expiry(started, minimum_duration, &permissions)?;
-        Ok((issued.token, expires_at))
+        Ok((pending, expires_at))
     }
 }
 
@@ -381,17 +409,16 @@ impl IssuedToken {
         minimum_duration: Duration,
         expected: &BTreeMap<&str, &str>,
     ) -> io::Result<Instant> {
-        if !is_installation_token(&self.token)
-            || expected.iter().any(|(name, level)| {
-                self.permissions.get(*name).map(String::as_str) != Some(*level)
-            })
+        if expected
+            .iter()
+            .any(|(name, level)| self.permissions.get(*name).map(String::as_str) != Some(*level))
             || self.permissions.iter().any(|(name, level)| {
                 !(name == "metadata" && level == "read")
                     && expected.get(name.as_str()).copied() != Some(level.as_str())
             })
         {
             return Err(refused(
-                "GitHub issued a credential with an unexpected type or permissions",
+                "GitHub issued a credential with unexpected permissions",
             ));
         }
         let expires = OffsetDateTime::parse(&self.expires_at, &Rfc3339)

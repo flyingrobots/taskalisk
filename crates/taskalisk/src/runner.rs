@@ -47,7 +47,8 @@ pub(crate) use github_writer::valid_commit;
 pub use github_writer::{GitHubWriteCredential, ScopedGitHubDraftWriter};
 #[cfg(target_os = "macos")]
 pub use host_broker::{
-    ConfiguredGitHubBroker, GitHubProgressApproval, HostGitHubIssueBroker, LegacyGitHubAccess,
+    ConfiguredGitHubBroker, GitHubProgressApproval, GitHubScopeAuthority, HostGitHubIssueBroker,
+    LegacyGitHubAccess,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use invocation::{

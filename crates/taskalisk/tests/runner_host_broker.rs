@@ -21,9 +21,9 @@ use base64::engine::general_purpose::STANDARD;
 use issue_dag_core::{IssueRef, Repo};
 use taskalisk::runner::{
     AgentOutcome, AgentRun, AgentRunner, AgentSettings, AgentTarget, ConfiguredGitHubBroker,
-    GitHubProgressApproval, HostGitHubIssueBroker, LegacyGitHubAccess, OperatorSettings,
-    ScopedGitHubIssueReader, SeatbeltBroker, SeatbeltSandbox, load_operator_settings,
-    post_broker_progress, read_broker_issue,
+    GitHubProgressApproval, GitHubScopeAuthority, HostGitHubIssueBroker, LegacyGitHubAccess,
+    OperatorSettings, ScopedGitHubIssueReader, SeatbeltBroker, SeatbeltSandbox,
+    load_operator_settings, post_broker_progress, read_broker_issue,
 };
 
 #[test]
@@ -293,6 +293,10 @@ case "$request" in
     printf '\n204'
     exit ;;
 *'url = "https://api.github.com/app"'*)
+    if test -f "$root/fail-app-identity"; then
+        printf '%s\n503' '{}'
+        exit
+    fi
     printf '%s\n200' '{"id":123}'
     exit ;;
 *'/rules/branches/main?'*)
@@ -394,7 +398,7 @@ esac
         repositories: &repositories,
     };
     let configured = configured_broker(host.path(), &key, &http_client, &reader, worktree.path());
-    let authority = configured.for_scope(&mappings);
+    let authority = configured.for_scope(&mappings, GitHubScopeAuthority::Mediated);
     let timeout = match credentials {
         CredentialFixture::Fixed
         | CredentialFixture::Legacy
@@ -422,9 +426,16 @@ esac
     assert!(!host.path().join("mint-request").exists());
 
     if credentials == CredentialFixture::Legacy {
+        let refused = authority.with_legacy_session(&target, timeout, "fixture_policy", |_| {
+            panic!("mediated scope requested an agent credential");
+        });
+        assert_eq!(refused.unwrap_err().kind(), ErrorKind::PermissionDenied);
+        assert!(!host.path().join("mint-request").exists());
+        let authority = configured.for_scope(&mappings, GitHubScopeAuthority::Existing);
+
         assert!(
             authority
-                .with_legacy_session(&wider, timeout, "fixture_policy", |_, _| {
+                .with_legacy_session(&wider, timeout, "fixture_policy", |_| {
                     panic!("wider scope reached callback")
                 })
                 .is_err()
@@ -432,25 +443,32 @@ esac
         assert!(!host.path().join("mint-request").exists());
         assert!(
             authority
-                .with_legacy_session(
-                    &target,
-                    Duration::from_mins(90),
-                    "fixture_policy",
-                    |_, _| { panic!("outlasting the installation credential reached callback") }
-                )
+                .with_legacy_session(&target, Duration::from_mins(90), "fixture_policy", |_| {
+                    panic!("outlasting the installation credential reached callback")
+                })
                 .is_err()
         );
         assert!(!host.path().join("mint-request").exists());
-        let refused =
-            authority.with_legacy_session(&target, timeout, "ghs_fixture_writer", |_, _| {
-                panic!("unverified branch policy reached the callback");
-            });
+        fs::write(host.path().join("fail-app-identity"), "").unwrap();
+        assert!(
+            authority
+                .with_legacy_session(&target, timeout, "fixture_policy", |_| {
+                    panic!("unverified app identity reached the callback");
+                })
+                .is_err()
+        );
+        assert!(host.path().join("revoked").is_file());
+        fs::remove_file(host.path().join("fail-app-identity")).unwrap();
+        fs::remove_file(host.path().join("revoked")).unwrap();
+        let refused = authority.with_legacy_session(&target, timeout, "ghs_fixture_writer", |_| {
+            panic!("unverified branch policy reached the callback");
+        });
         assert_eq!(refused.unwrap_err().kind(), ErrorKind::PermissionDenied);
         assert!(host.path().join("revoked").is_file());
         fs::remove_file(host.path().join("revoked")).unwrap();
         authority
-            .with_legacy_session(&target, timeout, "fixture_policy", |broker, access| {
-                run_confined(broker, &target, timeout, credentials, Some(access));
+            .with_legacy_session(&target, timeout, "fixture_policy", |access| {
+                run_confined(access, &target, timeout, credentials, Some(access));
             })
             .expect("admitted dedicated legacy authority");
         assert!(host.path().join("revoked").is_file());

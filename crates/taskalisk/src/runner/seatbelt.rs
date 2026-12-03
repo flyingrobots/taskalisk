@@ -112,6 +112,7 @@ impl<'a> SeatbeltSandbox<'a> {
     /// Admit the GitHub route and scoped agent credential for an existing authority scope.
     #[must_use]
     pub const fn with_legacy_github_access(mut self, access: &'a LegacyGitHubAccess<'a>) -> Self {
+        self.broker = access;
         self.legacy_github = Some(access);
         self
     }
@@ -273,9 +274,6 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
         {
             return Err(refused("native Seatbelt policy could not be applied"));
         }
-        if let Some(github) = self.legacy_github {
-            github.verify(target, Duration::ZERO)?;
-        }
         self.broker.verify(target)
     }
 
@@ -321,9 +319,6 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
                         "runtime owner directory must be outside the worktree",
                     ));
                 }
-                if let Some(github) = self.legacy_github {
-                    github.verify(target, timeout)?;
-                }
                 let grant = self.broker.grant(target, timeout)?;
                 let socket = grant.socket.canonicalize()?;
                 let parent = socket
@@ -366,11 +361,10 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
                     ("TMPDIR".into(), runtime_temp.into_os_string()),
                     ("TASKALISK_BROKER_SOCKET".into(), socket.into_os_string()),
                 ]);
-                let mut valid_until = grant.credential_valid_until;
                 if let Some(github) = self.legacy_github {
-                    valid_until = valid_until.min(github.configure_environment(&mut environment));
+                    github.configure_environment(&mut environment);
                 }
-                (arguments, Some(valid_until))
+                (arguments, Some(grant.credential_valid_until))
             }
         };
         Ok(SandboxCommand {

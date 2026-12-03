@@ -64,9 +64,27 @@ impl ConfiguredGitHubBroker {
     pub fn for_scope<'a>(
         &'a self,
         repositories: &'a BTreeMap<Repo, NonZeroU64>,
+        authority: GitHubScopeAuthority,
     ) -> HostGitHubIssueBroker<'a> {
-        HostGitHubIssueBroker::new(&self.signer, &self.issuer, self.gh.as_path(), repositories)
+        HostGitHubIssueBroker {
+            authority,
+            ..HostGitHubIssueBroker::new(
+                &self.signer,
+                &self.issuer,
+                self.gh.as_path(),
+                repositories,
+            )
+        }
     }
+}
+
+/// Authority model selected by the trusted lifecycle for the approved scope.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum GitHubScopeAuthority {
+    /// The existing scope can give its agent a verified installation credential.
+    Existing,
+    /// ADR 0015 retains protected credentials in its trusted publisher.
+    Mediated,
 }
 
 /// Connects operator-owned GitHub App configuration to a Seatbelt issue broker.
@@ -75,6 +93,7 @@ pub struct HostGitHubIssueBroker<'a> {
     issuer: &'a GitHubIssueCredentialIssuer,
     gh: &'a Path,
     repositories: &'a BTreeMap<Repo, NonZeroU64>,
+    authority: GitHubScopeAuthority,
 }
 
 /// Scoped credential and HTTPS route for one run under the existing authority model.
@@ -84,10 +103,11 @@ pub struct LegacyGitHubAccess<'a> {
     worktree: &'a Path,
     credential: &'a GitHubWriteCredential,
     egress: &'a GitHubEgress,
+    broker: &'a dyn SeatbeltBroker,
 }
 
 impl LegacyGitHubAccess<'_> {
-    pub(super) fn verify(&self, target: &AgentTarget<'_>, duration: Duration) -> io::Result<()> {
+    fn verify_access(&self, target: &AgentTarget<'_>, duration: Duration) -> io::Result<()> {
         if self.target.issue != target.issue
             || self.target.repositories != target.repositories
             || self.worktree != target.worktree.canonicalize()?
@@ -104,11 +124,8 @@ impl LegacyGitHubAccess<'_> {
         self.egress.port()
     }
 
-    pub(super) fn configure_environment(
-        &self,
-        environment: &mut Vec<(OsString, OsString)>,
-    ) -> Instant {
-        let (token, expires_at) = self.credential.legacy_environment();
+    pub(super) fn configure_environment(&self, environment: &mut Vec<(OsString, OsString)>) {
+        let (token, _) = self.credential.legacy_environment();
         let git_authorization = format!(
             "Authorization: Basic {}",
             STANDARD.encode(format!("x-access-token:{token}"))
@@ -124,7 +141,22 @@ impl LegacyGitHubAccess<'_> {
             ("GIT_CONFIG_VALUE_0".into(), git_authorization.into()),
             ("GIT_TERMINAL_PROMPT".into(), "0".into()),
         ]);
-        expires_at
+    }
+}
+
+impl SeatbeltBroker for LegacyGitHubAccess<'_> {
+    fn verify(&self, target: &AgentTarget<'_>) -> io::Result<()> {
+        self.verify_access(target, Duration::ZERO)?;
+        self.broker.verify(target)
+    }
+
+    fn grant(&self, target: &AgentTarget<'_>, timeout: Duration) -> io::Result<SeatbeltGrant> {
+        self.verify_access(target, timeout)?;
+        let mut grant = self.broker.grant(target, timeout)?;
+        grant.credential_valid_until = grant
+            .credential_valid_until
+            .min(self.credential.legacy_environment().1);
+        Ok(grant)
     }
 }
 
@@ -160,6 +192,7 @@ impl<'a> HostGitHubIssueBroker<'a> {
             issuer,
             gh,
             repositories,
+            authority: GitHubScopeAuthority::Mediated,
         }
     }
 
@@ -191,8 +224,13 @@ impl<'a> HostGitHubIssueBroker<'a> {
         target: &AgentTarget<'_>,
         maximum_duration: Duration,
         policy_token: &str,
-        run: impl FnOnce(&dyn SeatbeltBroker, &LegacyGitHubAccess<'_>) -> T,
+        run: impl FnOnce(&LegacyGitHubAccess<'_>) -> T,
     ) -> io::Result<T> {
+        if self.authority != GitHubScopeAuthority::Existing {
+            return Err(refused(
+                "scope authority does not permit an agent credential",
+            ));
+        }
         self.verify_target_scope(target, maximum_duration)?;
         let worktree = target.worktree.canonicalize()?;
         let gh = self.host_reader_path(&worktree)?;
@@ -211,9 +249,10 @@ impl<'a> HostGitHubIssueBroker<'a> {
                         worktree: &worktree,
                         credential: &credential,
                         egress,
+                        broker,
                     };
-                    access.verify(target, required)?;
-                    Ok(run(broker, &access))
+                    access.verify_access(target, required)?;
+                    Ok(run(&access))
                 })?
             })?
         }));
