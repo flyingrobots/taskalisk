@@ -17,6 +17,7 @@ pub struct CodexModelEndpoint {
     listener: TcpListener,
     port: u16,
     token: String,
+    model: Option<String>,
 }
 
 impl CodexModelEndpoint {
@@ -26,6 +27,10 @@ impl CodexModelEndpoint {
     /// # Errors
     /// Returns an error if binding or obtaining system randomness fails.
     pub fn bind() -> io::Result<Self> {
+        Self::bind_for_model(None)
+    }
+
+    pub(super) fn bind_for_model(model: Option<&str>) -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let port = listener.local_addr()?.port();
         let mut entropy = [0; 32];
@@ -35,6 +40,7 @@ impl CodexModelEndpoint {
             listener,
             port,
             token: URL_SAFE_NO_PAD.encode(entropy),
+            model: model.map(str::to_owned),
         })
     }
 
@@ -62,10 +68,15 @@ impl CodexModelEndpoint {
             .write(true)
             .mode(0o600)
             .open(home.join("config.toml"))?;
+        if let Some(model) = &self.model {
+            let quoted = serde_json::to_string(model).map_err(io::Error::other)?;
+            writeln!(config, "model = {quoted}")?;
+        }
         write!(
             config,
             concat!(
-                "model_provider = \"taskalisk-local\"\n\n",
+                "model_provider = \"taskalisk-local\"\n",
+                "web_search = \"disabled\"\n\n",
                 "[model_providers.taskalisk-local]\n",
                 "name = \"Taskalisk local model endpoint\"\n",
                 "base_url = \"http://127.0.0.1:{}/v1\"\n",

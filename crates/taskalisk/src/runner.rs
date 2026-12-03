@@ -12,6 +12,8 @@ mod host_broker;
 mod invocation;
 #[cfg(target_os = "macos")]
 mod model_endpoint;
+#[cfg(target_os = "macos")]
+mod model_relay;
 #[cfg(all(target_os = "macos", test))]
 mod model_relay_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -42,6 +44,8 @@ pub use invocation::{
 };
 #[cfg(target_os = "macos")]
 pub use model_endpoint::CodexModelEndpoint;
+#[cfg(target_os = "macos")]
+pub use model_relay::CodexResponsesRelay;
 #[cfg(unix)]
 pub use prompt::PromptFile;
 #[cfg(target_os = "macos")]

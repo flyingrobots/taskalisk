@@ -497,6 +497,13 @@ fn confined_model_client_fixture() {
         let _ = fs::write("child-panic", panic.to_string());
     }));
     let home = PathBuf::from(std::env::var_os("CODEX_HOME").expect("owned Codex home"));
+    let task_temp = home.parent().expect("task-owned temporary directory");
+    let ancestor = task_temp.parent().expect("host ancestor");
+    assert!(fs::metadata(ancestor).is_ok(), "canonicalization metadata");
+    assert!(
+        fs::read_dir(ancestor).is_err(),
+        "no directory listing above the task"
+    );
     let config_text = fs::read_to_string(home.join("config.toml")).expect("model config");
     let config: toml::Value = toml::from_str(&config_text).expect("valid Codex configuration");
     let provider = config["model_provider"]

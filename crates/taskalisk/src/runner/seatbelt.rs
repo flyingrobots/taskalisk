@@ -165,6 +165,22 @@ impl<'a> SeatbeltSandbox<'a> {
         if let Some(temporary) = temporary {
             source.push_str("(allow file-read* file-write* (subpath (param \"OWNED_TEMP\")))\n");
             add_parameter(&mut parameters, "OWNED_TEMP", temporary);
+            if self.model.is_some() {
+                // Codex canonicalizes its home before opening the generated config.
+                // It needs metadata on the ancestor directories, with no listing access.
+                let ancestors: BTreeSet<_> = [temporary, worktree]
+                    .into_iter()
+                    .flat_map(|path| path.ancestors().skip(1))
+                    .collect();
+                for (index, path) in ancestors.into_iter().enumerate() {
+                    let key = format!("ANCESTOR{index}");
+                    let _ = writeln!(
+                        source,
+                        "(allow file-read-metadata (literal (param \"{key}\")))"
+                    );
+                    add_parameter(&mut parameters, &key, path);
+                }
+            }
         }
         if let Some(socket) = socket {
             source.push_str(concat!(
@@ -280,10 +296,15 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
                 arguments.extend_from_slice(rest);
                 let path = std::env::join_paths(self.tools.iter().filter_map(|tool| tool.parent()))
                     .map_err(io::Error::other)?;
+                let mut runtime_temp = temporary.clone();
                 if let Some(model) = self.model {
-                    model.configure(&temporary)?;
+                    let codex_home = temporary.join("codex");
+                    runtime_temp = temporary.join("tmp");
+                    fs::create_dir(&codex_home)?;
+                    fs::create_dir(&runtime_temp)?;
+                    model.configure(&codex_home)?;
                     environment.extend([
-                        ("CODEX_HOME".into(), temporary.as_os_str().into()),
+                        ("CODEX_HOME".into(), codex_home.into_os_string()),
                         (
                             CodexModelEndpoint::TOKEN_ENVIRONMENT.into(),
                             model.token().into(),
@@ -293,7 +314,7 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
                 environment.extend([
                     ("PATH".into(), path),
                     ("HOME".into(), temporary.as_os_str().into()),
-                    ("TMPDIR".into(), temporary.into_os_string()),
+                    ("TMPDIR".into(), runtime_temp.into_os_string()),
                     ("TASKALISK_BROKER_SOCKET".into(), socket.into_os_string()),
                 ]);
                 (arguments, Some(grant.credential_valid_until))
