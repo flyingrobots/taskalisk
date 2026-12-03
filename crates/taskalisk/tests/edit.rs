@@ -484,7 +484,7 @@ fn a_successful_write_patches_once_and_records_its_editor() {
     let mut state = chain();
     state["writer"] = json!({"login": "dev", "type": "User"});
     let fixture = Fixture::new(&state);
-    let run = fixture.run(&["--add-edge", "o/r#1->o/r#5", "--reason", "1 first"]);
+    let run = fixture.run(&["--add-edge", "o/r#1->o/r#5"]);
     assert_eq!(run.status(), 0, "{}", run.describe());
     assert_eq!(fixture.patches(), 1);
     assert_eq!(fixture.body("o/r#5"), task("o/r#5", &["o/r#1"]));
@@ -503,8 +503,11 @@ fn a_successful_write_patches_once_and_records_its_editor() {
     assert_eq!(edit["parent"], "o/r#1");
     assert_eq!(edit["child"], "o/r#5");
     assert_eq!(edit["changed"], true);
-    assert_eq!(edit["reason"], "1 first");
-    assert_eq!(edit["_schema"]["id"], "taskalisk.edge_edit");
+    assert!(edit.get("reason").is_none(), "the removed field is absent");
+    assert_eq!(
+        edit["_schema"],
+        json!({"id": "taskalisk.edge_edit", "version": "2.0.0"})
+    );
     assert!(edit.get("rolled_back").is_none());
     // The plan follows, over the validated proposal: 5 now waits on 1.
     let plan = stdout
@@ -928,6 +931,18 @@ fn repeated_edge_flags_are_named_and_do_not_read_or_write_github() {
 }
 
 #[test]
+fn the_removed_reason_option_is_refused_before_reading_github() {
+    let fixture = Fixture::new(&chain());
+    let run = fixture.run(&["--add-edge", "o/r#1->o/r#5", "--reason", "old option"]);
+    assert_eq!(run.status(), 3, "{}", run.describe());
+    assert!(
+        fixture.calls().is_empty(),
+        "the removed option never reaches GitHub"
+    );
+    assert!(run.edge_edit().is_none());
+}
+
+#[test]
 fn edit_help_describes_the_edge_edit_result() {
     let fixture = Fixture::new(&chain());
     let run = fixture.run(&["--help"]);
@@ -948,11 +963,14 @@ fn edit_help_describes_the_edge_edit_result() {
             .as_array()
             .is_some_and(|w| !w.is_empty())
     );
-    assert!(
-        stdout
-            .iter()
-            .any(|l| l["event"] == "schema" && l["id"] == "taskalisk.edge_edit")
-    );
+    assert!(stdout.iter().any(|l| {
+        l["event"] == "schema"
+            && l["id"] == "taskalisk.edge_edit"
+            && l["version"] == "2.0.0"
+            && ["reason", "dry_run", "rolled_back", "rollback_errors"]
+                .into_iter()
+                .all(|field| l["schema"]["properties"].get(field).is_none())
+    }));
     let plan_versions: Vec<_> = stdout
         .iter()
         .filter(|row| row["event"] == "schema" && row["id"] == "taskalisk.plan")
