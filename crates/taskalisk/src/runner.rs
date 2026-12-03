@@ -1,5 +1,7 @@
 //! Operator settings and bounded process launch for the task executor.
 
+#[cfg(target_os = "macos")]
+mod broker_data;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod invocation;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -13,6 +15,8 @@ mod slots;
 #[cfg(target_os = "macos")]
 mod unix_broker;
 
+#[cfg(target_os = "macos")]
+pub use broker_data::{UnixBrokerIssueService, read_broker_issue};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use invocation::{
     AgentOutcome, AgentRun, AgentRunner, AgentSandbox, AgentTarget, RunError, SandboxCommand,

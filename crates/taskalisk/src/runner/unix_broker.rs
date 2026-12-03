@@ -287,7 +287,7 @@ fn data_socket(
     Ok(socket)
 }
 
-fn private_socket(socket: &Path) -> io::Result<(PathBuf, fs::Metadata)> {
+pub(super) fn private_socket(socket: &Path) -> io::Result<(PathBuf, fs::Metadata)> {
     if !socket.is_absolute() {
         return Err(refused("broker socket must have an absolute path"));
     }
@@ -310,7 +310,7 @@ fn private_socket(socket: &Path) -> io::Result<(PathBuf, fs::Metadata)> {
     Ok((socket, entry))
 }
 
-fn write_frame(
+pub(super) fn write_frame(
     stream: &mut UnixStream,
     value: &impl Serialize,
     started: Instant,
@@ -325,7 +325,10 @@ fn write_frame(
     stream.write_all(&frame)
 }
 
-fn read_frame<T: DeserializeOwned>(stream: &mut UnixStream, started: Instant) -> io::Result<T> {
+pub(super) fn read_frame<T: DeserializeOwned>(
+    stream: &mut UnixStream,
+    started: Instant,
+) -> io::Result<T> {
     let mut bytes = Vec::new();
     let mut buffer = [0; 4096];
     loop {
@@ -364,10 +367,10 @@ fn remaining(started: Instant) -> io::Result<Duration> {
     Ok(remaining)
 }
 
-fn refused(reason: &'static str) -> io::Error {
+pub(super) fn refused(reason: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, reason)
 }
 
-fn invalid(reason: &'static str) -> io::Error {
+pub(super) fn invalid(reason: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, reason)
 }
