@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
 
@@ -45,6 +45,8 @@ pub enum SandboxOperation<'a> {
         argv: &'a [OsString],
         /// The private prompt file for the adapter to make available.
         prompt_file: &'a Path,
+        /// Maximum time the launched agent may run.
+        timeout: Duration,
     },
 }
 
@@ -59,6 +61,9 @@ pub struct SandboxCommand {
     pub arguments: Vec<OsString>,
     /// Exact supervisor environment, supplied by the adapter.
     pub environment: Vec<(OsString, OsString)>,
+    /// Latest time through which scoped credentials are verified for launch.
+    /// This is required for an invocation. A probe may omit it.
+    pub credential_valid_until: Option<Instant>,
 }
 
 /// Trusted implementation of the filesystem, egress, tool, and credential
@@ -192,6 +197,7 @@ impl<'a> AgentRunner<'a> {
                     SandboxOperation::Invoke {
                         argv: &argv,
                         prompt_file: prompt.path(),
+                        timeout: agent.timeout,
                     },
                     agent.timeout,
                 );
@@ -212,6 +218,7 @@ impl dyn AgentSandbox + '_ {
         operation: SandboxOperation<'_>,
         timeout: Duration,
     ) -> io::Result<AgentOutcome> {
+        let needs_credential = matches!(&operation, SandboxOperation::Invoke { .. });
         let launch = self.prepare(target, operation)?;
         if !launch.executable.is_absolute() {
             return Err(io::Error::new(
@@ -228,6 +235,16 @@ impl dyn AgentSandbox + '_ {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        if needs_credential
+            && launch.credential_valid_until.is_none_or(|valid_until| {
+                valid_until.saturating_duration_since(Instant::now()) <= timeout
+            })
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "scoped credential validity does not cover the agent deadline",
+            ));
+        }
         supervise(&mut command, timeout)
     }
 }
