@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 use std::io;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
 use serde::Deserialize;
@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 use super::ScopedGitHubIssueReader;
 use super::github_issuer::{post_created, request};
 use super::unix_broker::{invalid, refused};
+
+const RULES_PAGE_SIZE: usize = 100;
+const RULES_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Holds a host-only installation token with agent write permissions.
 pub struct GitHubWriteCredential {
@@ -92,24 +95,47 @@ impl GitHubWriteCredential {
         if self.expires_at <= Instant::now() {
             return Err(refused("GitHub installation credential expired"));
         }
-        let rules: Vec<BranchRule> = request(
-            &self.curl,
-            &format!("repos/{repository}/rules/branches/main"),
-            &self.token,
-            None,
-        )?
-        .json(200)?;
-        if !rules.iter().any(|rule| rule.kind == "pull_request")
-            || !rules.iter().any(|rule| rule.kind == "required_signatures")
-        {
+        let deadline = self.expires_at.min(Instant::now() + RULES_READ_TIMEOUT);
+        let (mut pull_request, mut signed_commits, mut owner_review) = (false, false, false);
+        for page in 1.. {
+            if Instant::now() >= deadline {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "GitHub rules check timed out",
+                ));
+            }
+            let rules: Vec<BranchRule> = request(
+                &self.curl,
+                &format!(
+                    "repos/{repository}/rules/branches/main?per_page={RULES_PAGE_SIZE}&page={page}"
+                ),
+                &self.token,
+                None,
+            )?
+            .json(200)?;
+            if rules.len() > RULES_PAGE_SIZE {
+                return Err(invalid("GitHub returned an oversized rules page"));
+            }
+            for rule in &rules {
+                match rule.kind.as_str() {
+                    "pull_request" => {
+                        pull_request = true;
+                        owner_review |=
+                            rule.parameters["require_code_owner_review"].as_bool() == Some(true);
+                    }
+                    "required_signatures" => signed_commits = true,
+                    _ => {}
+                }
+            }
+            if rules.len() < RULES_PAGE_SIZE || (signed_commits && owner_review) {
+                break;
+            }
+        }
+        if !pull_request || !signed_commits {
             return Err(refused(
                 "main must require pull requests and signed commits",
             ));
         }
-        let owner_review = rules.iter().any(|rule| {
-            rule.kind == "pull_request"
-                && rule.parameters["require_code_owner_review"].as_bool() == Some(true)
-        });
         if !owner_review && self.has_codeowners(repository)? {
             return Err(refused("main must require review from its code owners"));
         }
