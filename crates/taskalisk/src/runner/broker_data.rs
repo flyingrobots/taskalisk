@@ -12,7 +12,7 @@ use issue_dag_core::{IssueRef, Repo};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::github_writer::valid_commit;
+use super::github_writer::{ProgressWriteFailure, valid_commit};
 use super::settings::path_within;
 use super::unix_broker::{
     invalid, private_socket, read_frame, read_frame_until, refused, write_frame,
@@ -20,7 +20,7 @@ use super::unix_broker::{
 use super::{AgentTarget, ScopedGitHubIssueReader, SeatbeltGrant};
 
 type IssueLookup<'a> = dyn Fn(&IssueRef) -> io::Result<Value> + Sync + 'a;
-pub(super) type ProgressWrite<'a> = dyn Fn(&str) -> io::Result<()> + Sync + 'a;
+pub(super) type ProgressWrite<'a> = dyn Fn(&str) -> Result<(), ProgressWriteFailure> + Sync + 'a;
 
 enum IssueReader<'a> {
     Lookup(&'a IssueLookup<'a>),
@@ -82,6 +82,7 @@ enum BrokerRequest {
 enum IssueReply {
     Read { issue: String, data: Value },
     Progress { commit: String },
+    Unconfirmed,
     Denied,
 }
 
@@ -230,8 +231,11 @@ impl<'a> UnixBrokerIssueService<'a> {
         let write = self
             .progress
             .ok_or_else(|| refused("broker grant does not permit progress writes"))?;
-        write(&commit)?;
-        Ok(IssueReply::Progress { commit })
+        match write(&commit) {
+            Ok(()) => Ok(IssueReply::Progress { commit }),
+            Err(ProgressWriteFailure::Refused(error)) => Err(error),
+            Err(ProgressWriteFailure::Unconfirmed(_)) => Ok(IssueReply::Unconfirmed),
+        }
     }
 }
 
@@ -257,7 +261,7 @@ pub fn read_broker_issue(socket: &Path, issue: &IssueRef) -> io::Result<Value> {
             issue: reference,
             data,
         } if IssueRef::parse(&reference).as_ref() == Some(issue) => Ok(data),
-        IssueReply::Read { .. } | IssueReply::Progress { .. } => {
+        IssueReply::Read { .. } | IssueReply::Progress { .. } | IssueReply::Unconfirmed => {
             Err(invalid("broker did not confirm the requested issue"))
         }
         IssueReply::Denied => Err(refused("broker refused the issue lookup")),
@@ -288,6 +292,9 @@ pub fn post_broker_progress(socket: &Path, commit: &str) -> io::Result<()> {
     match read_frame_until(&mut stream, started + ISSUE_REPLY_TIMEOUT)? {
         IssueReply::Progress { commit: recorded } if recorded == commit => Ok(()),
         IssueReply::Denied => Err(refused("broker refused the progress write")),
+        IssueReply::Unconfirmed => Err(io::Error::other(
+            "broker could not confirm the progress write; check the draft before retrying",
+        )),
         _ => Err(invalid("broker did not confirm the progress write")),
     }
 }

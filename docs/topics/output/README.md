@@ -27,6 +27,8 @@ relationship drift. Inventory, hand-written DAG verification, and receipt
 comparisons belonged to the previous compiler. Its released schema files
 remain available for readers of old receipts.
 
+On macOS, an agent in a progress-enabled runner session uses `taskalisk progress COMMIT` to report the full current head SHA of its approved draft. The broker chooses the draft from the grant and checks its current state. A confirmed comment produces a receipt step and exits 0. An unconfirmed request exits 2. Check the draft before repeating an unconfirmed write.
+
 ### Pull requests across repositories
 
 A live plan uses the `taskalisk/cross-repository-pull-requests/1` profile.

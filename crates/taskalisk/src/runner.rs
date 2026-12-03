@@ -38,6 +38,8 @@ pub use github_issuer::{GitHubIssueCredential, GitHubIssueCredentialIssuer};
 #[cfg(target_os = "macos")]
 pub use github_signer::GitHubAppSigner;
 #[cfg(target_os = "macos")]
+pub(crate) use github_writer::valid_commit;
+#[cfg(target_os = "macos")]
 pub use github_writer::{GitHubWriteCredential, ScopedGitHubDraftWriter};
 #[cfg(target_os = "macos")]
 pub use host_broker::{GitHubProgressApproval, HostGitHubIssueBroker};

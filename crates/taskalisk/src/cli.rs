@@ -577,17 +577,8 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
         let failure = usage("an argument is not UTF-8");
         return parley::startup_failed(TOOL, VERSION, &failure, human_asked, &secrets, stderr);
     }
-    if raw.first().is_some_and(|c| c == "create") {
-        return crate::create::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
-    }
-    if raw.first().is_some_and(|c| c == "doctor") {
-        return crate::doctor::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
-    }
-    if raw.first().is_some_and(|c| c == "compare-plans") {
-        return crate::compare::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
-    }
-    if raw.first().is_some_and(|c| c == "budget-plan") {
-        return crate::budget_plan::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
+    if let Some(command) = raw.first().and_then(|name| direct_subcommand(name)) {
+        return command(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
     }
     let arguments = match parse(&raw) {
         Ok(arguments) => arguments,
@@ -659,11 +650,28 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
     run.end_with(status)
 }
 
+type DirectSubcommand =
+    fn(&[String], &Path, &[String], Vec<String>, &mut dyn Write, &mut dyn Write) -> u8;
+
+fn direct_subcommand(name: &str) -> Option<DirectSubcommand> {
+    Some(match name {
+        "create" => crate::create::main,
+        "doctor" => crate::doctor::main,
+        "compare-plans" => crate::compare::main,
+        "budget-plan" => crate::budget_plan::main,
+        #[cfg(target_os = "macos")]
+        "progress" => crate::progress::main,
+        _ => return None,
+    })
+}
+
 fn list_subcommands(run: &mut Run<'_>) {
     crate::doctor::list(run);
     crate::compare::describe(run, false);
     crate::budget_plan::describe(run, false);
     crate::create::describe(run, false);
+    #[cfg(target_os = "macos")]
+    crate::progress::describe(run);
 }
 
 /// The command of a started run that is not `--help`: a replay of the

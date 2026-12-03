@@ -66,10 +66,22 @@ fn confined_agent_reports_progress_without_receiving_app_credentials() {
     exercise_broker(true, CredentialFixture::Progress);
 }
 
+#[test]
+fn a_progress_post_with_an_uncertain_response_is_not_reported_as_refused() {
+    exercise_broker(false, CredentialFixture::ProgressUnconfirmed);
+}
+
+#[test]
+fn ending_the_broker_session_cancels_the_final_progress_rule_check() {
+    exercise_broker(false, CredentialFixture::ProgressInterrupted);
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum CredentialFixture {
     Fixed,
     Progress,
+    ProgressUnconfirmed,
+    ProgressInterrupted,
     Rotating,
     CancelRenewal,
     CancelRead,
@@ -97,7 +109,19 @@ fn confined_broker_client() {
     assert!(read_broker_issue(&endpoint, &outside).is_err());
     if Path::new("progress-enabled").exists() {
         assert!(post_broker_progress(&endpoint, &"0".repeat(40)).is_err());
-        post_broker_progress(&endpoint, TASK_HEAD).expect("publish the approved draft progress");
+        let result = Command::new(env!("CARGO_BIN_EXE_taskalisk"))
+            .args(["progress", TASK_HEAD])
+            .output()
+            .expect("start the confined Taskalisk progress command");
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let output = String::from_utf8(result.stdout).expect("Taskalisk stdout is UTF-8");
+        let end: serde_json::Value = serde_json::from_str(output.lines().last().expect("run end"))
+            .expect("structured Parley run end");
+        assert_eq!(end["status"], 0);
     } else {
         assert!(post_broker_progress(&endpoint, TASK_HEAD).is_err());
     }
@@ -151,6 +175,17 @@ case "$request" in
     printf '%s\n200' '{"id":123}'
     exit ;;
 *'/rules/branches/main?'*)
+    if test -f "$root/delay-progress-rules"; then
+        if test -f "$root/first-progress-rules"; then
+            /bin/sleep 5 &
+            child=$!
+            printf '%s\n' "$child" > "$root/progress-rules-child"
+            wait "$child"
+            : > "$root/progress-rules-finished"
+        else
+            : > "$root/first-progress-rules"
+        fi
+    fi
     printf '%s\n200' "$rules"
     exit ;;
 *'/rulesets/7?'*)
@@ -163,7 +198,11 @@ case "$request" in
 *'/issues/161/comments"'*)
     case "$request" in *'Bearer ghs_fixture_writer"'*) ;; *) exit 76 ;; esac
     printf '%s\n' "$request" >> "$root/progress"
-    printf '%s\n201' '{"id":99,"body":"abcdef0123456789abcdef0123456789abcdef01"}'
+    if test -f "$root/unconfirmed-progress"; then
+        printf '%s\n502' '{"message":"temporary provider failure"}'
+    else
+        printf '%s\n201' '{"id":99,"body":"abcdef0123456789abcdef0123456789abcdef01"}'
+    fi
     exit ;;
 esac
 printf '%s' "$request" > "$root/mint-request"
@@ -242,9 +281,11 @@ esac
     .expect("host issuer");
     let authority = HostGitHubIssueBroker::new(&signer, &issuer, &reader, &mappings);
     let timeout = match credentials {
-        CredentialFixture::Fixed | CredentialFixture::Progress | CredentialFixture::CancelRead => {
-            Duration::from_secs(30)
-        }
+        CredentialFixture::Fixed
+        | CredentialFixture::Progress
+        | CredentialFixture::ProgressInterrupted
+        | CredentialFixture::ProgressUnconfirmed
+        | CredentialFixture::CancelRead => Duration::from_secs(30),
         CredentialFixture::Rotating | CredentialFixture::CancelRenewal => Duration::from_mins(90),
     };
 
@@ -264,37 +305,20 @@ esac
     );
     assert!(!host.path().join("mint-request").exists());
 
-    if credentials == CredentialFixture::Progress {
-        let approval = GitHubProgressApproval {
-            number: NonZeroU32::new(161).expect("approved PR number"),
-            branch: "task/13-runner",
-            policy_token: "fixture_policy",
-        };
-        let endpoint = authority
-            .with_progress_session(&target, timeout, &approval, |broker| {
-                let grant = broker
-                    .grant(&target, timeout)
-                    .expect("approved progress session");
-                if native {
-                    fs::write(worktree.path().join("progress-enabled"), "")
-                        .expect("exercise native progress");
-                    run_confined(broker, &target, timeout, credentials);
-                } else {
-                    assert!(post_broker_progress(&grant.socket, &"0".repeat(40)).is_err());
-                    post_broker_progress(&grant.socket, TASK_HEAD)
-                        .expect("publish approved progress");
-                }
-                grant.socket
-            })
-            .expect("verified read and write credentials");
-        assert!(
-            !endpoint.exists(),
-            "the progress socket died with its session"
+    if matches!(
+        credentials,
+        CredentialFixture::Progress
+            | CredentialFixture::ProgressInterrupted
+            | CredentialFixture::ProgressUnconfirmed
+    ) {
+        prove_progress(
+            &authority,
+            &target,
+            timeout,
+            host.path(),
+            native,
+            credentials,
         );
-        let progress =
-            fs::read_to_string(host.path().join("progress")).expect("recorded provider progress");
-        assert_eq!(progress.matches("data-binary").count(), 1);
-        assert!(progress.contains(TASK_HEAD));
         return;
     }
 
@@ -423,6 +447,89 @@ esac
     assert_eq!(header.trim_end_matches('"').split('.').count(), 3);
 }
 
+fn prove_progress(
+    authority: &HostGitHubIssueBroker<'_>,
+    target: &AgentTarget<'_>,
+    timeout: Duration,
+    host: &Path,
+    native: bool,
+    credentials: CredentialFixture,
+) {
+    let approval = GitHubProgressApproval {
+        number: NonZeroU32::new(161).expect("approved PR number"),
+        branch: "task/13-runner",
+        policy_token: "fixture_policy",
+    };
+    let (endpoint, pending) = authority
+        .with_progress_session(target, timeout, &approval, |broker| {
+            let grant = broker
+                .grant(target, timeout)
+                .expect("approved progress session");
+            let pending = if credentials == CredentialFixture::ProgressInterrupted {
+                fs::write(host.join("delay-progress-rules"), "").expect("delay final policy check");
+                let socket = grant.socket.clone();
+                let (send, read) = mpsc::channel();
+                thread::spawn(move || {
+                    let _ = send.send(post_broker_progress(&socket, TASK_HEAD));
+                });
+                let deadline = Instant::now() + Duration::from_secs(3);
+                while !host.join("progress-rules-child").exists() {
+                    assert!(
+                        Instant::now() < deadline,
+                        "final policy check never started"
+                    );
+                    thread::sleep(Duration::from_millis(10));
+                }
+                Some((read, Instant::now()))
+            } else {
+                if native {
+                    fs::write(target.worktree.join("progress-enabled"), "")
+                        .expect("exercise native progress");
+                    run_confined(broker, target, timeout, credentials);
+                } else if credentials == CredentialFixture::ProgressUnconfirmed {
+                    fs::write(host.join("unconfirmed-progress"), "")
+                        .expect("interrupt the provider response");
+                    let error = post_broker_progress(&grant.socket, TASK_HEAD)
+                        .expect_err("unconfirmed write");
+                    assert_eq!(error.kind(), ErrorKind::Other);
+                    assert!(error.to_string().contains("check the draft"));
+                } else {
+                    assert!(post_broker_progress(&grant.socket, &"0".repeat(40)).is_err());
+                    post_broker_progress(&grant.socket, TASK_HEAD)
+                        .expect("publish approved progress");
+                }
+                None
+            };
+            (grant.socket, pending)
+        })
+        .expect("verified read and write credentials");
+    assert!(
+        !endpoint.exists(),
+        "the progress socket died with its session"
+    );
+    if let Some((read, ended)) = pending {
+        assert!(
+            read.recv_timeout(Duration::from_secs(1))
+                .expect("cancelled client replied")
+                .is_err()
+        );
+        assert!(
+            ended.elapsed() < Duration::from_secs(2),
+            "slow policy check delayed shutdown"
+        );
+        assert!(!host.join("progress-rules-finished").exists());
+        assert!(
+            !host.join("progress").exists(),
+            "cancelled session reached a POST"
+        );
+    } else {
+        let progress =
+            fs::read_to_string(host.join("progress")).expect("recorded provider progress");
+        assert_eq!(progress.matches("data-binary").count(), 1);
+        assert!(progress.contains(TASK_HEAD));
+    }
+}
+
 fn provider_descendant_stopped(pid: &str, deadline: Instant) -> bool {
     let mut probe = Command::new("/bin/ps")
         .args(["-o", "stat=", "-p", pid])
@@ -470,7 +577,11 @@ fn run_confined(
             .expect("host can reach the independent endpoint"),
     );
     let client = std::env::current_exe().expect("fixture executable");
-    let sandbox = SeatbeltSandbox::new(broker, [client.clone()]).expect("native sandbox");
+    let mut tools = vec![client.clone()];
+    if credentials == CredentialFixture::Progress {
+        tools.push(PathBuf::from(env!("CARGO_BIN_EXE_taskalisk")));
+    }
+    let sandbox = SeatbeltSandbox::new(broker, tools).expect("native sandbox");
     let runner = AgentRunner::new(OperatorSettings {
         agents: vec![AgentSettings {
             name: "fixture".into(),

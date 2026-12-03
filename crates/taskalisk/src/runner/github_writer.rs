@@ -27,6 +27,17 @@ pub struct GitHubWriteCredential {
     app: NonZeroU64,
 }
 
+pub(super) enum ProgressWriteFailure {
+    Refused(io::Error),
+    Unconfirmed(io::Error),
+}
+
+impl From<io::Error> for ProgressWriteFailure {
+    fn from(error: io::Error) -> Self {
+        Self::Refused(error)
+    }
+}
+
 /// Publishes same-repository draft pull requests through the verified installation.
 pub struct ScopedGitHubDraftWriter<'a> {
     credential: &'a GitHubWriteCredential,
@@ -321,6 +332,11 @@ impl ScopedGitHubDraftWriter<'_> {
             self.credential.expires_at,
             &|| false,
         )
+        .map_err(|error| match error {
+            ProgressWriteFailure::Refused(error) | ProgressWriteFailure::Unconfirmed(error) => {
+                error
+            }
+        })
     }
 
     pub(super) fn post_progress_before(
@@ -331,7 +347,7 @@ impl ScopedGitHubDraftWriter<'_> {
         commit: &str,
         deadline: Instant,
         cancelled: &dyn Fn() -> bool,
-    ) -> io::Result<()> {
+    ) -> Result<(), ProgressWriteFailure> {
         let deadline = deadline.min(self.credential.expires_at);
         let repository = Repo::of(issue);
         let id = self
@@ -340,16 +356,10 @@ impl ScopedGitHubDraftWriter<'_> {
             .get(&repository)
             .ok_or_else(|| refused("progress task is outside the verified installation scope"))?;
         if !valid_head(branch) || !valid_commit(commit) {
-            return Err(invalid(
-                "progress requires a task branch and a full commit SHA",
-            ));
+            return Err(invalid("progress requires a task branch and a full commit SHA").into());
         }
-        self.credential.verify_main(
-            &repository,
-            self.policy_token,
-            self.credential.expires_at,
-            &|| false,
-        )?;
+        self.credential
+            .verify_main(&repository, self.policy_token, deadline, cancelled)?;
         let draft: GitHubDraft = request_by_until(
             &self.credential.curl,
             &format!("repos/{repository}/pulls/{number}"),
@@ -366,9 +376,9 @@ impl ScopedGitHubDraftWriter<'_> {
             || !draft.base.matches("main", &repository, *id)
             || draft.head.sha.as_deref() != Some(commit)
         {
-            return Err(refused(
-                "GitHub no longer reports the approved task draft and head",
-            ));
+            return Err(
+                refused("GitHub no longer reports the approved task draft and head").into(),
+            );
         }
         let comment: GitHubProgressComment = request_by_until(
             &self.credential.curl,
@@ -377,10 +387,13 @@ impl ScopedGitHubDraftWriter<'_> {
             Some(&json!({"body": commit})),
             deadline,
             cancelled,
-        )?
-        .json(201)?;
+        )
+        .and_then(|reply| reply.json(201))
+        .map_err(ProgressWriteFailure::Unconfirmed)?;
         if comment.body != commit {
-            return Err(invalid("GitHub did not confirm the progress comment"));
+            return Err(ProgressWriteFailure::Unconfirmed(invalid(
+                "GitHub did not confirm the progress comment",
+            )));
         }
         Ok(())
     }
@@ -462,7 +475,7 @@ pub(super) fn valid_head(head: &str) -> bool {
         })
 }
 
-pub(super) fn valid_commit(commit: &str) -> bool {
+pub fn valid_commit(commit: &str) -> bool {
     commit.len() == 40
         && commit
             .bytes()
