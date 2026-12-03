@@ -100,6 +100,27 @@ argv = ["agent"]
 }
 
 #[test]
+fn the_operator_can_configure_the_host_github_app() {
+    let fixture = SettingsFixture::new();
+    SettingsFixture::write(
+        &fixture.operator(),
+        r#"
+[github_broker]
+client_id = "Iv1.example"
+key = "/private/operator/taskalisk.pem"
+installation = 42
+curl = "/usr/bin/curl"
+gh = "/private/operator/bin/gh"
+
+[[agent]]
+name = "agent"
+argv = ["agent"]
+"#,
+    );
+    assert!(load_operator_settings(&fixture.operator(), &fixture.worktree()).is_ok());
+}
+
+#[test]
 fn a_relative_native_sandbox_tool_is_refused() {
     let fixture = SettingsFixture::new();
     SettingsFixture::write(
