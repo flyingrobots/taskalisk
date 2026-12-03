@@ -209,7 +209,7 @@ fn required_main_checks(runner: &Runner, repo: &Repo) -> Result<BTreeSet<CheckCo
                         &mut required,
                         &source,
                         &rule["parameters"]["required_status_checks"],
-                        "/integration_id",
+                        PublisherSource::Ruleset,
                     )?;
                 }
                 Some("workflows") => {
@@ -263,7 +263,7 @@ fn classic_main_checks(runner: &Runner, repo: &Repo) -> Result<BTreeSet<CheckCon
                 &mut classic,
                 SOURCE,
                 &rule["requiredStatusChecks"],
-                "/app/databaseId",
+                PublisherSource::Classic,
             )?;
             let contexts = rule["requiredStatusCheckContexts"]
                 .as_array()
@@ -285,11 +285,17 @@ fn classic_main_checks(runner: &Runner, repo: &Repo) -> Result<BTreeSet<CheckCon
     }
 }
 
+#[derive(Clone, Copy)]
+enum PublisherSource {
+    Ruleset,
+    Classic,
+}
+
 fn insert_required_checks(
     required: &mut BTreeSet<CheckContext>,
     source: &str,
     checks: &Value,
-    app_path: &str,
+    publisher: PublisherSource,
 ) -> Result<(), GhError> {
     let checks = checks
         .as_array()
@@ -299,13 +305,26 @@ fn insert_required_checks(
             .as_str()
             .filter(|context| !context.is_empty())
             .ok_or_else(|| GhError::invalid(source, "required check has no context name"))?;
-        let app =
-            match check.pointer(app_path) {
-                None | Some(Value::Null) => None,
-                Some(id) => Some(id.as_u64().filter(|id| *id > 0).ok_or_else(|| {
-                    GhError::invalid(source, "required check publisher is invalid")
-                })?),
-            };
+        let publisher_id = match publisher {
+            PublisherSource::Ruleset => check.get("integration_id").filter(|id| !id.is_null()),
+            PublisherSource::Classic => match check.get("app") {
+                Some(Value::Null) => None,
+                Some(app) if app.is_object() => Some(&app["databaseId"]),
+                _ => {
+                    return Err(GhError::invalid(
+                        source,
+                        "required check publisher is unavailable",
+                    ));
+                }
+            },
+        };
+        let app = publisher_id
+            .map(|id| {
+                id.as_u64()
+                    .filter(|id| *id > 0)
+                    .ok_or_else(|| GhError::invalid(source, "required check publisher is invalid"))
+            })
+            .transpose()?;
         required.insert((context.to_owned(), app));
     }
     Ok(())
@@ -317,44 +336,63 @@ fn green_commit_status(
     head: &str,
     successful: &mut BTreeSet<CheckContext>,
 ) -> Result<bool, GhError> {
-    let path = format!("repos/{repo}/commits/{head}/status");
+    let path = format!("repos/{repo}/commits/{head}/status?per_page=100");
     let source = format!("gh api {path}");
-    let bytes = runner.run_strict(&source, &args(&["api", &path]))?;
-    let value = json(&source, &bytes)?;
-    let count = value["total_count"].as_u64();
-    let statuses = value["statuses"].as_array();
-    if value["sha"] != head || count.is_none() || statuses.is_none() {
+    let bytes = runner.run_strict(&source, &args(&["api", "--paginate", "--slurp", &path]))?;
+    let response = json(&source, &bytes)?;
+    let pages = response
+        .as_array()
+        .filter(|pages| !pages.is_empty())
+        .ok_or_else(|| GhError::invalid(&source, "expected paginated commit statuses"))?;
+    let mut total = None;
+    let mut contexts = BTreeSet::new();
+    let mut green = true;
+    for page in pages {
+        let count = page["total_count"]
+            .as_u64()
+            .ok_or_else(|| GhError::invalid(&source, "commit status page has no total count"))?;
+        if page["sha"] != head
+            || total
+                .replace(count)
+                .is_some_and(|previous| previous != count)
+        {
+            return Err(GhError::invalid(&source, "mismatched commit status page"));
+        }
+        let statuses = page["statuses"]
+            .as_array()
+            .ok_or_else(|| GhError::invalid(&source, "commit status page has no status list"))?;
+        match (count, statuses.is_empty(), page["state"].as_str()) {
+            (0, true, Some("pending")) | (1.., false, Some("success")) => (),
+            (1.., false, Some("pending" | "failure" | "error")) => green = false,
+            _ => {
+                return Err(GhError::invalid(
+                    &source,
+                    "inconsistent combined commit status",
+                ));
+            }
+        }
+        for status in statuses {
+            let name = status["context"]
+                .as_str()
+                .filter(|name| !name.is_empty())
+                .ok_or_else(|| GhError::invalid(&source, "commit status has no context name"))?;
+            if !contexts.insert(name.to_ascii_lowercase()) {
+                return Err(GhError::invalid(&source, "duplicate commit status context"));
+            }
+            match status["state"].as_str() {
+                Some("success") => record_success(successful, name, None),
+                Some("pending" | "failure" | "error") => green = false,
+                _ => return Err(GhError::invalid(&source, "commit status has unknown state")),
+            }
+        }
+    }
+    if u64::try_from(contexts.len()).ok() != total {
         return Err(GhError::invalid(
             &source,
-            "unreadable combined commit status",
+            "incomplete commit status inventory",
         ));
     }
-    match (
-        count,
-        statuses.is_some_and(Vec::is_empty),
-        value["state"].as_str(),
-    ) {
-        (Some(0), true, Some("pending")) => Ok(true),
-        (Some(1..), false, Some("success")) => {
-            for status in statuses.into_iter().flatten() {
-                if status["state"] == "success" {
-                    let name = status["context"]
-                        .as_str()
-                        .filter(|name| !name.is_empty())
-                        .ok_or_else(|| {
-                            GhError::invalid(&source, "commit status has no context name")
-                        })?;
-                    record_success(successful, name, None);
-                }
-            }
-            Ok(true)
-        }
-        (Some(1..), false, Some("pending" | "failure" | "error")) => Ok(false),
-        _ => Err(GhError::invalid(
-            &source,
-            "inconsistent combined commit status",
-        )),
-    }
+    Ok(green)
 }
 
 fn main_head(runner: &Runner, repo: &Repo) -> Result<String, GhError> {

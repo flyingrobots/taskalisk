@@ -865,24 +865,57 @@ fn executor_requires_the_configured_check_and_its_publisher_on_main() {
 }
 
 #[test]
-fn executor_refuses_an_unverified_classic_branch_check() {
-    let fixture = executor_fixture(
-        |state| {
-            state["main_classic_protection"] = json!({
-                "requiresStatusChecks": true,
-                "requiredStatusCheckContexts": ["fixture"],
-                "requiredStatusChecks": [{"context": "fixture", "app": {"databaseId": 21}}]
-            });
-        },
-        None,
-    );
-    let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
-    assert_ne!(run.status(), 0, "{}", run.explain());
-    assert!(
-        run.stderr()
-            .iter()
-            .any(|line| line["code"] == "preflight.main")
-    );
+fn executor_verifies_a_classic_branch_check_publisher() {
+    for (app, ready) in [
+        (json!({"databaseId": 21}), false),
+        (json!({"databaseId": 42}), true),
+        (json!({"databaseId": null}), false),
+        (json!({}), false),
+        (Value::Null, true),
+    ] {
+        let fixture = executor_fixture(
+            |state| {
+                state["main_classic_protection"] = json!({
+                    "requiresStatusChecks": true,
+                    "requiredStatusCheckContexts": ["fixture"],
+                    "requiredStatusChecks": [{"context": "fixture", "app": app}]
+                });
+            },
+            None,
+        );
+        let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
+        assert_eq!(run.status() == 0, ready, "app {app}: {}", run.explain());
+    }
+}
+
+#[test]
+fn executor_reads_required_commit_status_contexts_on_later_pages() {
+    for complete in [true, false] {
+        let fixture = executor_fixture(
+            |state| {
+                state["main_rules"] = json!([{
+                    "type": "required_status_checks",
+                    "parameters": {"required_status_checks": [{"context": "required"}]}
+                }]);
+                let page = |name| {
+                    json!({
+                        "sha": "a".repeat(40),
+                        "state": "success",
+                        "total_count": 2,
+                        "statuses": [{"state": "success", "context": name}]
+                    })
+                };
+                let mut pages = vec![page("other")];
+                if complete {
+                    pages.push(page("required"));
+                }
+                state["commit_status_pages"] = json!(pages);
+            },
+            None,
+        );
+        let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
+        assert_eq!(run.status() == 0, complete, "{}", run.explain());
+    }
 }
 
 #[test]

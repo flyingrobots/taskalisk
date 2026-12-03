@@ -339,13 +339,16 @@ def main(argv):
         }]
         print(json.dumps([{"total_count": len(checks), "check_runs": checks}]))
         return
-    if "main_ci" in state and path == f"repos/{state['home']}/commits/{'a' * 40}/status":
+    if "main_ci" in state and path == f"repos/{state['home']}/commits/{'a' * 40}/status?per_page=100":
         reported = state.get("commit_status")
-        print(json.dumps({
+        if "commit_status_pages" in state:
+            print(json.dumps(state["commit_status_pages"]))
+            return
+        print(json.dumps([{
             "sha": "a" * 40, "state": reported or "pending",
             "total_count": 1 if reported else 0,
             "statuses": [{"state": reported, "context": "fixture"}] if reported else [],
-        }))
+        }]))
         return
     m = re.fullmatch(r"users/([^/]+)", path)
     if m:
