@@ -66,10 +66,7 @@ impl PendingInstallationToken<'_> {
             let token = std::mem::take(&mut self.token);
             match revoke_installation_token(self.curl, &token) {
                 Ok(()) => cause,
-                Err(revocation) => io::Error::new(
-                    cause.kind(),
-                    format!("{cause}. Credential cleanup is unconfirmed ({revocation})"),
-                ),
+                Err(revocation) => unconfirmed_cleanup(&cause, &revocation),
             }
         })
     }
@@ -313,6 +310,13 @@ fn request_until(
         payload.map_or(Method::Get, Method::Post),
         cancelled,
         timeout,
+    )
+}
+
+pub(super) fn unconfirmed_cleanup(cause: &io::Error, revocation: &io::Error) -> io::Error {
+    io::Error::new(
+        cause.kind(),
+        format!("{cause}. Credential cleanup is unconfirmed ({revocation})"),
     )
 }
 

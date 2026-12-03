@@ -22,6 +22,7 @@ use rustix::io::Errno;
 
 use super::broker_data::ProgressWrite;
 use super::github_egress::{GitHubEgress, with_github_egress};
+use super::github_issuer::unconfirmed_cleanup;
 use super::github_writer::valid_head;
 use super::settings::path_within;
 use super::unix_broker::refused;
@@ -257,12 +258,15 @@ impl<'a> HostGitHubIssueBroker<'a> {
             })?
         }));
         let revocation = credential.revoke_legacy();
-        match result {
-            Ok(result) => {
-                revocation?;
-                result
-            }
-            Err(payload) => resume_unwind(payload),
+        match (result, revocation) {
+            (Ok(result), Ok(())) => result,
+            (Ok(Ok(_)), Err(revocation)) => Err(revocation),
+            (Ok(Err(cause)), Err(revocation)) => Err(unconfirmed_cleanup(&cause, &revocation)),
+            (Err(payload), Ok(())) => resume_unwind(payload),
+            (Err(_), Err(revocation)) => Err(unconfirmed_cleanup(
+                &io::Error::other("The legacy agent session panicked"),
+                &revocation,
+            )),
         }
     }
 

@@ -370,7 +370,9 @@ printf '{"token":"%s","expires_at":"%s","permissions":{"issues":"read"}}\n201' "
         r#"#!/bin/sh
 case "$6" in
 installation/repositories'?per_page=100&page=1')
-    if test "$GH_TOKEN" = ghs_wider; then
+    if test "$GH_TOKEN" = ghs_wider || {
+        test "$GH_TOKEN" = ghs_fixture_credential && test -f "${0%/*}/fail-reader-inventory"
+    }; then
         printf '%s\n' '{"total_count":1,"repositories":[{"id":99,"full_name":"flyingrobots/taskalisk"}]}'
     else
         printf '%s\n' '{"total_count":1,"repositories":[{"id":89,"full_name":"flyingrobots/taskalisk"}]}'
@@ -493,6 +495,45 @@ esac
             })
             .expect("admitted dedicated legacy authority");
         assert!(host.path().join("revoked").is_file());
+
+        fs::remove_file(host.path().join("revoked")).unwrap();
+        fs::write(host.path().join("fail-revocation"), "").unwrap();
+        let mut admitted = false;
+        let error = authority
+            .with_legacy_session(&target, timeout, "fixture_policy", |_| admitted = true)
+            .unwrap_err();
+        assert!(admitted);
+        assert!(host.path().join("revoked").is_file());
+        assert!(
+            error
+                .to_string()
+                .contains("GitHub did not confirm revocation"),
+            "{error}"
+        );
+        fs::write(host.path().join("fail-reader-inventory"), "").unwrap();
+        let error = authority
+            .with_legacy_session(&target, timeout, "fixture_policy", |_| {
+                panic!("scope denial must prevent the callback");
+            })
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("inventory differs")
+                && error.contains("Credential cleanup is unconfirmed"),
+            "{error}"
+        );
+        fs::remove_file(host.path().join("fail-reader-inventory")).unwrap();
+        let error = authority
+            .with_legacy_session::<()>(&target, timeout, "fixture_policy", |_| {
+                panic!("synthetic callback panic");
+            })
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("legacy agent session panicked")
+                && error.contains("Credential cleanup is unconfirmed"),
+            "{error}"
+        );
         return;
     }
 
