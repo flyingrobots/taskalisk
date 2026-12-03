@@ -12,6 +12,8 @@ mod host_broker;
 mod invocation;
 #[cfg(target_os = "macos")]
 mod model_endpoint;
+#[cfg(all(target_os = "macos", test))]
+mod model_relay_tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod process;
 #[cfg(unix)]
