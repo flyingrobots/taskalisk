@@ -10,6 +10,8 @@ mod prompt;
 mod seatbelt;
 mod settings;
 mod slots;
+#[cfg(target_os = "macos")]
+mod unix_broker;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use invocation::{
@@ -22,3 +24,5 @@ pub use prompt::PromptFile;
 pub use seatbelt::{SeatbeltBroker, SeatbeltGrant, SeatbeltSandbox};
 pub use settings::{AgentSettings, OperatorSettings, SettingsError, load_operator_settings};
 pub use slots::{AgentSlot, AgentSlots};
+#[cfg(target_os = "macos")]
+pub use unix_broker::UnixSeatbeltBroker;
