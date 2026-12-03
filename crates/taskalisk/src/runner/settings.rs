@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{self, Read};
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::Path;
 use std::time::Duration;
@@ -157,22 +157,18 @@ fn expand_argument<'a>(
     Ok(argument)
 }
 
-/// Reject different filesystem spellings of the same worktree. In particular,
-/// a case alias on macOS cannot change where command authority comes from.
-fn inside_worktree(path: &Path, worktree: &Path) -> Result<bool, SettingsError> {
-    if path.starts_with(worktree) {
+/// Check containment even when a filesystem accepts different spellings of
+/// the same directory, as case-insensitive macOS volumes do.
+pub(super) fn path_within(path: &Path, directory: &Path) -> io::Result<bool> {
+    if path.starts_with(directory) {
         return Ok(true);
     }
     #[cfg(unix)]
     {
-        let root = worktree
-            .metadata()
-            .map_err(|_| SettingsError::Unavailable)?;
+        let root = directory.metadata()?;
         let id = (root.dev(), root.ino());
         for ancestor in path.ancestors() {
-            let entry = ancestor
-                .metadata()
-                .map_err(|_| SettingsError::Unavailable)?;
+            let entry = ancestor.metadata()?;
             if (entry.dev(), entry.ino()) == id {
                 return Ok(true);
             }
@@ -203,7 +199,9 @@ pub fn load_operator_settings(
         .join(FILE)
         .canonicalize()
         .map_err(|_| SettingsError::Unavailable)?;
-    if inside_worktree(&config_directory, &worktree)? || inside_worktree(&file, &worktree)? {
+    if path_within(&config_directory, &worktree).map_err(|_| SettingsError::Unavailable)?
+        || path_within(&file, &worktree).map_err(|_| SettingsError::Unavailable)?
+    {
         return Err(SettingsError::Invalid);
     }
     if !file

@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::process::Command;
@@ -44,6 +45,8 @@ impl SeatbeltBroker for LocalBroker {
 #[ignore = "requires native Seatbelt, which cannot start inside some outer sandboxes"]
 fn runner_isolates_files_executables_and_sockets() {
     let fixture = tempfile::tempdir_in("/tmp").expect("short socket fixture path");
+    fs::set_permissions(fixture.path(), fs::Permissions::from_mode(0o700))
+        .expect("private broker directory");
     let worktree = fixture.path().join("worktree");
     fs::create_dir(&worktree).expect("fixture worktree");
     let socket = fixture.path().join("broker.sock");

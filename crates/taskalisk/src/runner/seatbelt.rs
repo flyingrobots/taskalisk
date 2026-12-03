@@ -1,0 +1,252 @@
+//! Native macOS isolation for an agent using a trusted local broker.
+
+use std::collections::BTreeSet;
+use std::ffi::{OsStr, OsString};
+use std::fmt::Write as _;
+use std::io;
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use super::process::supervise;
+use super::settings::path_within;
+use super::{AgentOutcome, AgentSandbox, AgentTarget, SandboxCommand, SandboxOperation};
+
+const SEATBELT: &str = "/usr/bin/sandbox-exec";
+const ENV: &str = "/usr/bin/env";
+const TEST: &str = "/bin/test";
+const TRUE: &str = "/usr/bin/true";
+const BASE: &str = "(version 1)\n(deny default)\n(import \"system.sb\")\n(deny network*)\n";
+
+/// A trusted broker for target-specific egress and repository credentials.
+pub trait SeatbeltBroker: Sync {
+    /// Verify that broker policy and scoped credentials are available.
+    ///
+    /// # Errors
+    /// Refuses a target for which the broker cannot enforce the policy.
+    fn verify(&self, target: &AgentTarget<'_>) -> io::Result<()>;
+
+    /// Provide a broker endpoint for the target and requested run time.
+    ///
+    /// # Errors
+    /// Refuses when the endpoint or credential grant cannot be established.
+    fn grant(&self, target: &AgentTarget<'_>, timeout: Duration) -> io::Result<SeatbeltGrant>;
+}
+
+/// An endpoint owned by the trusted broker for one run.
+pub struct SeatbeltGrant {
+    /// The broker's Unix socket in a private, agent-inaccessible directory.
+    pub socket: PathBuf,
+    /// Verified credential coverage for the target repositories.
+    pub credential_valid_until: Instant,
+}
+
+/// Enforces macOS filesystem, execution, and Unix socket policy.
+pub struct SeatbeltSandbox<'a> {
+    broker: &'a dyn SeatbeltBroker,
+    tools: BTreeSet<PathBuf>,
+}
+
+impl<'a> SeatbeltSandbox<'a> {
+    /// Load a tool allowlist from trusted operator configuration.
+    ///
+    /// # Errors
+    /// Refuses relative paths and paths that do not resolve to regular files.
+    pub fn new(
+        broker: &'a dyn SeatbeltBroker,
+        tools: impl IntoIterator<Item = PathBuf>,
+    ) -> io::Result<Self> {
+        let tools = tools
+            .into_iter()
+            .map(|tool| {
+                if !tool.is_absolute() {
+                    return Err(refused("Seatbelt tools must have absolute paths"));
+                }
+                let tool = tool.canonicalize()?;
+                if !tool.is_file() {
+                    return Err(refused("Seatbelt tools must be regular files"));
+                }
+                Ok(tool)
+            })
+            .collect::<io::Result<BTreeSet<_>>>()?;
+        Ok(Self { broker, tools })
+    }
+
+    fn tool(&self, requested: &OsStr) -> Option<&Path> {
+        let path = Path::new(requested);
+        if path.is_absolute() {
+            return self
+                .tools
+                .get(&path.canonicalize().ok()?)
+                .map(PathBuf::as_path);
+        }
+        if path.parent()? != Path::new("") {
+            return None;
+        }
+        let mut matches = self
+            .tools
+            .iter()
+            .filter(|tool| tool.file_name() == Some(requested));
+        let tool = matches.next()?;
+        matches.next().is_none().then_some(tool.as_path())
+    }
+
+    fn profile(
+        &self,
+        worktree: &Path,
+        temporary: Option<&Path>,
+        socket: Option<&Path>,
+    ) -> Vec<OsString> {
+        let mut source = BASE.to_owned();
+        source.push_str("(allow file-read* file-write* (subpath (param \"WORKTREE\")))\n");
+        source.push_str(
+            "(allow process-exec file-read* (literal \"/usr/bin/env\") (literal \"/bin/test\"))\n",
+        );
+        let mut parameters = vec![];
+        add_parameter(&mut parameters, "WORKTREE", worktree);
+        for (index, tool) in self.tools.iter().enumerate() {
+            let key = format!("TOOL{index}");
+            // The profile contains only generated keys. Paths travel as parameters.
+            let _ = writeln!(
+                source,
+                "(allow process-exec file-read* file-map-executable (literal (param \"{key}\")))"
+            );
+            add_parameter(&mut parameters, &key, tool);
+        }
+        if let Some(temporary) = temporary {
+            source.push_str("(allow file-read* file-write* (subpath (param \"OWNED_TEMP\")))\n");
+            add_parameter(&mut parameters, "OWNED_TEMP", temporary);
+        }
+        if let Some(socket) = socket {
+            source.push_str(concat!(
+                "(allow system-socket (socket-domain AF_UNIX))\n",
+                "(allow file-read-metadata (literal (param \"BROKER_SOCKET\")))\n",
+                "(allow network-outbound (remote unix-socket (path-literal (param \"BROKER_SOCKET\"))))\n",
+            ));
+            add_parameter(&mut parameters, "BROKER_SOCKET", socket);
+        }
+        let mut args = vec!["-p".into(), source.into()];
+        args.extend(parameters);
+        args
+    }
+}
+
+impl AgentSandbox for SeatbeltSandbox<'_> {
+    fn verify(&self, target: &AgentTarget<'_>) -> io::Result<()> {
+        if !target.worktree.is_dir() || target.worktree.parent().is_none() {
+            return Err(refused("Seatbelt needs a dedicated worktree directory"));
+        }
+        for tool in self
+            .tools
+            .iter()
+            .map(PathBuf::as_path)
+            .chain([ENV, TEST, TRUE, SEATBELT].map(Path::new))
+        {
+            if path_within(tool, target.worktree)? {
+                return Err(refused(
+                    "Seatbelt tools must be outside the writable worktree",
+                ));
+            }
+        }
+        let mut check = Command::new(SEATBELT);
+        check
+            .env_clear()
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .args([
+                "-p",
+                &format!("{BASE}(allow process-exec (literal \"{TRUE}\"))"),
+                TRUE,
+            ]);
+        if !matches!(supervise(&mut check, Duration::from_secs(2))?, AgentOutcome::Exited(status) if status.success())
+        {
+            return Err(refused("native Seatbelt policy could not be applied"));
+        }
+        self.broker.verify(target)
+    }
+
+    fn prepare(
+        &self,
+        target: &AgentTarget<'_>,
+        operation: SandboxOperation<'_>,
+    ) -> io::Result<SandboxCommand> {
+        let mut environment = Vec::new();
+        let (arguments, credential_valid_until) = match operation {
+            SandboxOperation::Probe { executable } => {
+                let mut arguments = self.profile(target.worktree, None, None);
+                arguments.push(TEST.into());
+                if let Some(tool) = self.tool(executable) {
+                    arguments.extend(["-x".into(), tool.as_os_str().into()]);
+                }
+                (arguments, None)
+            }
+            SandboxOperation::Invoke {
+                argv,
+                prompt_file,
+                timeout,
+            } => {
+                let (executable, rest) = argv
+                    .split_first()
+                    .ok_or_else(|| refused("missing agent executable"))?;
+                let tool = self
+                    .tool(executable)
+                    .ok_or_else(|| refused("agent executable is outside the Seatbelt allowlist"))?;
+                let temporary = prompt_file
+                    .parent()
+                    .ok_or_else(|| refused("missing owned prompt directory"))?
+                    .canonicalize()?;
+                let grant = self.broker.grant(target, timeout)?;
+                let socket = grant.socket.canonicalize()?;
+                let parent = socket
+                    .parent()
+                    .ok_or_else(|| refused("missing broker socket directory"))?;
+                if !socket.metadata()?.file_type().is_socket()
+                    || parent.metadata()?.permissions().mode() & 0o077 != 0
+                    || path_within(&socket, target.worktree)?
+                    || path_within(&socket, &temporary)?
+                {
+                    return Err(refused(
+                        "broker socket must be outside agent-writable directories",
+                    ));
+                }
+                let mut arguments = self.profile(target.worktree, Some(&temporary), Some(&socket));
+                arguments.extend([
+                    ENV.into(),
+                    "-C".into(),
+                    target.worktree.as_os_str().into(),
+                    tool.as_os_str().into(),
+                ]);
+                arguments.extend_from_slice(rest);
+                let path = std::env::join_paths(self.tools.iter().filter_map(|tool| tool.parent()))
+                    .map_err(io::Error::other)?;
+                environment.extend([
+                    ("PATH".into(), path),
+                    ("HOME".into(), temporary.as_os_str().into()),
+                    ("TMPDIR".into(), temporary.into_os_string()),
+                    ("TASKALISK_BROKER_SOCKET".into(), socket.into_os_string()),
+                ]);
+                (arguments, Some(grant.credential_valid_until))
+            }
+        };
+        Ok(SandboxCommand {
+            executable: SEATBELT.into(),
+            arguments,
+            environment,
+            credential_valid_until,
+        })
+    }
+}
+
+fn add_parameter(args: &mut Vec<OsString>, key: &str, path: &Path) {
+    let mut value = OsString::from(key);
+    value.push("=");
+    value.push(path);
+    args.extend(["-D".into(), value]);
+}
+
+fn refused(reason: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::PermissionDenied, reason)
+}
