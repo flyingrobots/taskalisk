@@ -518,6 +518,21 @@ fn prove_progress(
         branch: "task/13-runner",
         policy_token: "fixture_policy",
     };
+    if !native && credentials == CredentialFixture::Progress {
+        let wrong_branch = GitHubProgressApproval {
+            number: approval.number,
+            branch: "task/13-moved",
+            policy_token: approval.policy_token,
+        };
+        let error = authority
+            .with_progress_session(target, timeout, &wrong_branch, |_| {
+                panic!("unverified draft must never open an agent session")
+            })
+            .expect_err("approved branch no longer matches the draft");
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+        assert!(!host.join("progress").exists());
+    }
+
     let (endpoint, pending) = authority
         .with_progress_session(target, timeout, &approval, |broker| {
             let grant = broker
