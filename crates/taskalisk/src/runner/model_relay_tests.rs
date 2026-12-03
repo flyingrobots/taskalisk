@@ -331,42 +331,42 @@ fn native_codex_completes_a_turn_through_the_host_relay() {
                 SeatbeltSandbox::new(&broker, [codex.clone(), PathBuf::from("/bin/bash")])
                     .expect("native sandbox")
                     .with_codex_model_endpoint(endpoint);
-            let runner = AgentRunner::new(
-                OperatorSettings {
-                    agents: vec![AgentSettings {
-                        name: "Codex fixture".into(),
-                        argv: vec![
-                            "/bin/bash".into(),
-                            "-c".into(),
-                            r#"exec "$@" 2>codex.stderr"#.into(),
-                            "fixture".into(),
-                            codex.to_str().expect("CLI path").into(),
-                            "exec".into(),
-                            "--skip-git-repo-check".into(),
-                            "--ephemeral".into(),
-                            "--sandbox".into(),
-                            "read-only".into(),
-                            "--strict-config".into(),
-                            "--output-last-message".into(),
-                            output.to_str().expect("output path").into(),
-                            "{prompt}".into(),
-                        ],
-                        timeout: Duration::from_secs(15),
-                    }],
-                    max_concurrent_agents: NonZeroUsize::MIN,
-                    ignored_repository_settings: false,
-                },
-                Some(&sandbox),
-            );
+            let runner = AgentRunner::new(OperatorSettings {
+                agents: vec![AgentSettings {
+                    name: "Codex fixture".into(),
+                    argv: vec![
+                        "/bin/bash".into(),
+                        "-c".into(),
+                        r#"exec "$@" 2>codex.stderr"#.into(),
+                        "fixture".into(),
+                        codex.to_str().expect("CLI path").into(),
+                        "exec".into(),
+                        "--skip-git-repo-check".into(),
+                        "--ephemeral".into(),
+                        "--sandbox".into(),
+                        "read-only".into(),
+                        "--strict-config".into(),
+                        "--output-last-message".into(),
+                        output.to_str().expect("output path").into(),
+                        "{prompt}".into(),
+                    ],
+                    timeout: Duration::from_secs(15),
+                }],
+                max_concurrent_agents: NonZeroUsize::MIN,
+                ignored_repository_settings: false,
+            });
             let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("task identity");
-            runner.run(&AgentRun {
-                target: AgentTarget {
-                    issue: &issue,
-                    worktree: &worktree,
-                    repositories: &std::iter::once(Repo::of(&issue)).collect(),
+            runner.run(
+                Some(&sandbox),
+                &AgentRun {
+                    target: AgentTarget {
+                        issue: &issue,
+                        worktree: &worktree,
+                        repositories: &std::iter::once(Repo::of(&issue)).collect(),
+                    },
+                    prompt: "Respond with the synthetic model reply.",
                 },
-                prompt: "Respond with the synthetic model reply.",
-            })
+            )
         })
         .expect("relay lifecycle")
         .expect("native runner");

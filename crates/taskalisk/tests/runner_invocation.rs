@@ -24,7 +24,12 @@ struct FixtureSandbox {
     operations: Mutex<Vec<String>>,
     scopes: Mutex<Vec<BTreeSet<Repo>>>,
     prompt_path: Mutex<Option<PathBuf>>,
-    pause_probe: Mutex<Option<(mpsc::SyncSender<()>, mpsc::Receiver<()>)>>,
+    pause_probe: Mutex<Option<ProbePause>>,
+}
+
+struct ProbePause {
+    started: mpsc::SyncSender<()>,
+    resume: mpsc::Receiver<()>,
 }
 
 #[derive(Default)]
@@ -75,7 +80,7 @@ impl AgentSandbox for FixtureSandbox {
         let command = match operation {
             SandboxOperation::Probe { executable, .. } => {
                 let pause = self.pause_probe.lock().expect("fixture probe pause").take();
-                if let Some((started, resume)) = pause {
+                if let Some(ProbePause { started, resume }) = pause {
                     started.send(()).map_err(io::Error::other)?;
                     resume
                         .recv_timeout(Duration::from_secs(10))
@@ -130,15 +135,18 @@ fn a_launch_refuses_missing_or_insufficient_credential_lifetime() {
             credential,
             ..FixtureSandbox::default()
         };
-        let runner = AgentRunner::new(settings(), Some(&sandbox));
-        let outcome = runner.run(&AgentRun {
-            target: AgentTarget {
-                issue: &issue,
-                worktree: worktree.path(),
-                repositories: &repositories,
+        let runner = AgentRunner::new(settings());
+        let outcome = runner.run(
+            Some(&sandbox),
+            &AgentRun {
+                target: AgentTarget {
+                    issue: &issue,
+                    worktree: worktree.path(),
+                    repositories: &repositories,
+                },
+                prompt: "fixture prompt",
             },
-            prompt: "fixture prompt",
-        });
+        );
         assert!(
             matches!(outcome, Err(RunError::Io(ref error)) if error.kind() == io::ErrorKind::PermissionDenied),
             "{outcome:?}"
@@ -168,18 +176,21 @@ fn settings() -> OperatorSettings {
 #[test]
 fn the_first_usable_agent_runs_once_even_if_its_invocation_fails() {
     let sandbox = FixtureSandbox::default();
-    let runner = AgentRunner::new(settings(), Some(&sandbox));
+    let runner = AgentRunner::new(settings());
     let worktree = tempfile::tempdir().expect("fixture worktree");
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
     let repositories = BTreeSet::from([Repo::of(&issue)]);
-    let outcome = runner.run(&AgentRun {
-        target: AgentTarget {
-            issue: &issue,
-            worktree: worktree.path(),
-            repositories: &repositories,
+    let outcome = runner.run(
+        Some(&sandbox),
+        &AgentRun {
+            target: AgentTarget {
+                issue: &issue,
+                worktree: worktree.path(),
+                repositories: &repositories,
+            },
+            prompt: "fixture prompt",
         },
-        prompt: "fixture prompt",
-    });
+    );
     assert!(
         matches!(outcome, Ok(AgentOutcome::Exited(status)) if status.code() == Some(23)),
         "{outcome:?}"
@@ -203,7 +214,7 @@ fn the_first_usable_agent_runs_once_even_if_its_invocation_fails() {
 #[test]
 fn sandbox_preparation_receives_each_requests_repository_and_issue() {
     let sandbox = FixtureSandbox::default();
-    let runner = AgentRunner::new(settings(), Some(&sandbox));
+    let runner = AgentRunner::new(settings());
     let worktree = tempfile::tempdir().expect("fixture worktree");
 
     let mut expected_scopes = Vec::new();
@@ -214,7 +225,7 @@ fn sandbox_preparation_receives_each_requests_repository_and_issue() {
             Repo::parse("shared-owner/dependency").expect("dependency repository"),
         ]);
         assert!(matches!(
-            runner.run(&AgentRun {
+            runner.run(Some(&sandbox), &AgentRun {
                 target: AgentTarget { issue: &issue, worktree: worktree.path(), repositories: &repositories },
                 prompt: "fixture prompt",
             }),
@@ -247,19 +258,22 @@ fn a_request_without_a_trusted_sandbox_is_refused() {
     operator.agents[0]
         .argv
         .push("--dangerously-skip-permissions".into());
-    let runner = AgentRunner::new(operator, None);
+    let runner = AgentRunner::new(operator);
     let worktree = tempfile::tempdir().expect("fixture worktree");
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
     let repositories = BTreeSet::from([Repo::of(&issue)]);
     assert!(matches!(
-        runner.run(&AgentRun {
-            target: AgentTarget {
-                issue: &issue,
-                worktree: worktree.path(),
-                repositories: &repositories
-            },
-            prompt: "fixture prompt"
-        }),
+        runner.run(
+            None,
+            &AgentRun {
+                target: AgentTarget {
+                    issue: &issue,
+                    worktree: worktree.path(),
+                    repositories: &repositories
+                },
+                prompt: "fixture prompt"
+            }
+        ),
         Err(RunError::SandboxRequired)
     ));
 }
@@ -270,18 +284,21 @@ fn a_sandbox_verification_refusal_prevents_any_agent_probe() {
         deny_verification: true,
         ..FixtureSandbox::default()
     };
-    let runner = AgentRunner::new(settings(), Some(&sandbox));
+    let runner = AgentRunner::new(settings());
     let worktree = tempfile::tempdir().expect("fixture worktree");
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
     let repositories = BTreeSet::from([Repo::of(&issue)]);
-    let result = runner.run(&AgentRun {
-        target: AgentTarget {
-            issue: &issue,
-            worktree: worktree.path(),
-            repositories: &repositories,
+    let result = runner.run(
+        Some(&sandbox),
+        &AgentRun {
+            target: AgentTarget {
+                issue: &issue,
+                worktree: worktree.path(),
+                repositories: &repositories,
+            },
+            prompt: "fixture prompt",
         },
-        prompt: "fixture prompt",
-    });
+    );
     assert!(
         matches!(result, Err(RunError::Io(ref error)) if error.kind() == io::ErrorKind::PermissionDenied),
         "{result:?}"
@@ -298,18 +315,19 @@ fn a_sandbox_verification_refusal_prevents_any_agent_probe() {
 #[test]
 fn sandbox_verification_alone_never_prepares_an_agent_process() {
     let sandbox = FixtureSandbox::default();
-    let runner = AgentRunner::new(settings(), Some(&sandbox));
     let worktree = tempfile::tempdir().expect("fixture worktree");
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
     let repositories = BTreeSet::from([Repo::of(&issue)]);
     assert!(
-        runner
-            .verify_sandbox(&AgentTarget {
+        AgentRunner::verify_sandbox(
+            Some(&sandbox),
+            &AgentTarget {
                 issue: &issue,
                 worktree: worktree.path(),
                 repositories: &repositories
-            })
-            .is_ok()
+            }
+        )
+        .is_ok()
     );
     assert!(
         sandbox
@@ -323,7 +341,7 @@ fn sandbox_verification_alone_never_prepares_an_agent_process() {
 #[test]
 fn sandbox_requests_without_authority_for_the_task_repository_are_refused() {
     let sandbox = FixtureSandbox::default();
-    let runner = AgentRunner::new(settings(), Some(&sandbox));
+    let runner = AgentRunner::new(settings());
     let worktree = tempfile::tempdir().expect("fixture worktree");
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
     let other = Repo::parse("another-owner/other-repo").expect("repository");
@@ -335,14 +353,17 @@ fn sandbox_requests_without_authority_for_the_task_repository_are_refused() {
             repositories: &repositories,
         };
         assert!(matches!(
-            runner.verify_sandbox(&target),
+            AgentRunner::verify_sandbox(Some(&sandbox), &target),
             Err(RunError::IssueOutsideScope)
         ));
         assert!(matches!(
-            runner.run(&AgentRun {
-                target,
-                prompt: "fixture prompt"
-            }),
+            runner.run(
+                Some(&sandbox),
+                &AgentRun {
+                    target,
+                    prompt: "fixture prompt"
+                }
+            ),
             Err(RunError::IssueOutsideScope)
         ));
     }
@@ -383,19 +404,18 @@ fn distinct_target_sessions_share_the_executor_concurrency_limit() {
     let (started, first_started) = mpsc::sync_channel(0);
     let (resume_first, resume) = mpsc::sync_channel(0);
     let first_sandbox = FixtureSandbox {
-        pause_probe: Mutex::new(Some((started, resume))),
+        pause_probe: Mutex::new(Some(ProbePause { started, resume })),
         ..FixtureSandbox::default()
     };
     let second_sandbox = FixtureSandbox::default();
-    let first_runner = AgentRunner::new(settings(), Some(&first_sandbox));
-    let second_runner = AgentRunner::new(settings(), Some(&second_sandbox));
+    let runner = AgentRunner::new(settings());
 
     let during_first = std::thread::scope(|scope| {
-        let invocation = scope.spawn(|| first_runner.run(&first));
+        let invocation = scope.spawn(|| runner.run(Some(&first_sandbox), &first));
         first_started
             .recv_timeout(Duration::from_secs(10))
             .expect("first session entered its probe while holding a slot");
-        let result = second_runner.run(&second);
+        let result = runner.run(Some(&second_sandbox), &second);
         resume_first.send(()).expect("resume first session");
         assert!(matches!(
             invocation.join().expect("first session joined"),
@@ -415,7 +435,7 @@ fn distinct_target_sessions_share_the_executor_concurrency_limit() {
             .is_empty()
     );
     assert!(matches!(
-        second_runner.run(&second),
+        runner.run(Some(&second_sandbox), &second),
         Ok(AgentOutcome::Exited(status)) if status.code() == Some(23)
     ));
 }

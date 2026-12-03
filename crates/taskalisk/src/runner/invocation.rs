@@ -118,23 +118,19 @@ pub enum RunError {
     Io(io::Error),
 }
 
-/// Selects an agent and coordinates limits for one executor instance.
-pub struct AgentRunner<'a> {
+/// Owns the agent settings and shared capacity for one executor instance.
+/// Each admitted target supplies its own trusted sandbox for the run.
+pub struct AgentRunner {
     settings: OperatorSettings,
-    sandbox: Option<&'a dyn AgentSandbox>,
     slots: AgentSlots,
 }
 
-impl<'a> AgentRunner<'a> {
-    /// Builds a runner with its trusted sandbox adapter, if available.
+impl AgentRunner {
+    /// Builds one runner for all target sessions managed by the executor.
     #[must_use]
-    pub const fn new(settings: OperatorSettings, sandbox: Option<&'a dyn AgentSandbox>) -> Self {
+    pub const fn new(settings: OperatorSettings) -> Self {
         let slots = AgentSlots::new(settings.max_concurrent_agents);
-        Self {
-            settings,
-            sandbox,
-            slots,
-        }
+        Self { settings, slots }
     }
 
     /// Verify sandbox readiness without probing or invoking an agent.
@@ -142,34 +138,25 @@ impl<'a> AgentRunner<'a> {
     /// # Errors
     /// Returns an error when the adapter, target, or effective policy
     /// cannot be verified.
-    pub fn verify_sandbox(&self, target: &AgentTarget<'_>) -> Result<(), RunError> {
-        self.verified_worktree(target).map(|_| ())
-    }
-
-    fn verified_worktree(
-        &self,
+    pub fn verify_sandbox(
+        sandbox: Option<&dyn AgentSandbox>,
         target: &AgentTarget<'_>,
-    ) -> Result<(&dyn AgentSandbox, PathBuf), RunError> {
-        let sandbox = self.sandbox.ok_or(RunError::SandboxRequired)?;
-        if !target.repositories.contains(&Repo::of(target.issue)) {
-            return Err(RunError::IssueOutsideScope);
-        }
-        let worktree = target.worktree.canonicalize().map_err(RunError::Io)?;
-        sandbox
-            .verify(&AgentTarget {
-                worktree: &worktree,
-                ..*target
-            })
-            .map_err(RunError::Io)?;
-        Ok((sandbox, worktree))
+    ) -> Result<(), RunError> {
+        let sandbox = sandbox.ok_or(RunError::SandboxRequired)?;
+        verified_worktree(sandbox, target).map(|_| ())
     }
 
     /// Selects the first agent that passes its probe and attempts one run.
     ///
     /// # Errors
     /// Returns an error when the runner cannot admit or supervise the run.
-    pub fn run(&self, request: &AgentRun<'_>) -> Result<AgentOutcome, RunError> {
-        let (sandbox, worktree) = self.verified_worktree(&request.target)?;
+    pub fn run(
+        &self,
+        sandbox: Option<&dyn AgentSandbox>,
+        request: &AgentRun<'_>,
+    ) -> Result<AgentOutcome, RunError> {
+        let sandbox = sandbox.ok_or(RunError::SandboxRequired)?;
+        let worktree = verified_worktree(sandbox, &request.target)?;
         let target = AgentTarget {
             worktree: &worktree,
             ..request.target
@@ -209,6 +196,23 @@ impl<'a> AgentRunner<'a> {
         }
         Err(RunError::NoAgent)
     }
+}
+
+fn verified_worktree(
+    sandbox: &dyn AgentSandbox,
+    target: &AgentTarget<'_>,
+) -> Result<PathBuf, RunError> {
+    if !target.repositories.contains(&Repo::of(target.issue)) {
+        return Err(RunError::IssueOutsideScope);
+    }
+    let worktree = target.worktree.canonicalize().map_err(RunError::Io)?;
+    sandbox
+        .verify(&AgentTarget {
+            worktree: &worktree,
+            ..*target
+        })
+        .map_err(RunError::Io)?;
+    Ok(worktree)
 }
 
 impl dyn AgentSandbox + '_ {

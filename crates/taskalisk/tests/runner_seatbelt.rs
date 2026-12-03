@@ -79,7 +79,8 @@ fn serve_fixture(count: usize, mut serve_next: impl FnMut() -> io::Result<()>) {
 }
 
 fn run_with_fixture_broker(
-    runner: &AgentRunner<'_>,
+    runner: &AgentRunner,
+    sandbox: &SeatbeltSandbox<'_>,
     request: &AgentRun<'_>,
     provider: &LocalBroker,
     control: &UnixListener,
@@ -100,7 +101,7 @@ fn run_with_fixture_broker(
     thread::scope(|thread| {
         let server = thread.spawn(|| serve_fixture(2, || service.serve_next(control)));
         let route = thread.spawn(|| serve_fixture(1, || issue_service.serve_next(data)));
-        let result = runner.run(request);
+        let result = runner.run(Some(sandbox), request);
         server.join().expect("runner connected to control socket");
         route
             .join()
@@ -189,23 +190,20 @@ fn runner_isolates_files_executables_and_sockets() {
         .expect("construct native sandbox")
         .with_read_only_files([git_data.join("gitconfig"), git_data.join("gitattributes")])
         .expect("admit installed Git data files");
-    let runner = AgentRunner::new(
-        OperatorSettings {
-            agents: vec![AgentSettings {
-                name: "fixture".into(),
-                argv: vec![
-                    client.to_str().expect("fixture path").into(),
-                    "--ignored".into(),
-                    "--exact".into(),
-                    "sandboxed_socket_fixture".into(),
-                ],
-                timeout: Duration::from_secs(5),
-            }],
-            max_concurrent_agents: std::num::NonZeroUsize::MIN,
-            ignored_repository_settings: false,
-        },
-        Some(&sandbox),
-    );
+    let runner = AgentRunner::new(OperatorSettings {
+        agents: vec![AgentSettings {
+            name: "fixture".into(),
+            argv: vec![
+                client.to_str().expect("fixture path").into(),
+                "--ignored".into(),
+                "--exact".into(),
+                "sandboxed_socket_fixture".into(),
+            ],
+            timeout: Duration::from_secs(5),
+        }],
+        max_concurrent_agents: std::num::NonZeroUsize::MIN,
+        ignored_repository_settings: false,
+    });
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue");
     let repositories = BTreeSet::from([Repo::of(&issue)]);
     let target = AgentTarget {
@@ -215,6 +213,7 @@ fn runner_isolates_files_executables_and_sockets() {
     };
     let result = run_with_fixture_broker(
         &runner,
+        &sandbox,
         &AgentRun {
             target,
             prompt: "fixture",
@@ -287,19 +286,14 @@ fn linked_worktree_is_refused_at_verification() {
     let sandbox = SeatbeltSandbox::new(&provider, [tool]).expect("native sandbox");
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue");
     let repositories = BTreeSet::from([Repo::of(&issue)]);
-    let runner = AgentRunner::new(
-        OperatorSettings {
-            agents: vec![],
-            max_concurrent_agents: std::num::NonZeroUsize::MIN,
-            ignored_repository_settings: false,
-        },
+    let result = AgentRunner::verify_sandbox(
         Some(&sandbox),
+        &AgentTarget {
+            worktree: &linked,
+            issue: &issue,
+            repositories: &repositories,
+        },
     );
-    let result = runner.verify_sandbox(&AgentTarget {
-        worktree: &linked,
-        issue: &issue,
-        repositories: &repositories,
-    });
     assert!(
         matches!(result, Err(RunError::Io(ref error)) if error.kind() == ErrorKind::PermissionDenied),
         "{result:?}"
@@ -454,34 +448,34 @@ fn run_native_model_client(provider: &LocalBroker, endpoint: &CodexModelEndpoint
     let sandbox = SeatbeltSandbox::new(provider, [client.clone()])
         .expect("sandbox")
         .with_codex_model_endpoint(endpoint);
-    let runner = AgentRunner::new(
-        OperatorSettings {
-            agents: vec![AgentSettings {
-                name: "fixture".into(),
-                argv: vec![
-                    client.to_str().expect("UTF-8 test executable").into(),
-                    "--ignored".into(),
-                    "--exact".into(),
-                    "confined_model_client_fixture".into(),
-                ],
-                timeout: Duration::from_secs(5),
-            }],
-            max_concurrent_agents: std::num::NonZeroUsize::MIN,
-            ignored_repository_settings: false,
-        },
-        Some(&sandbox),
-    );
+    let runner = AgentRunner::new(OperatorSettings {
+        agents: vec![AgentSettings {
+            name: "fixture".into(),
+            argv: vec![
+                client.to_str().expect("UTF-8 test executable").into(),
+                "--ignored".into(),
+                "--exact".into(),
+                "confined_model_client_fixture".into(),
+            ],
+            timeout: Duration::from_secs(5),
+        }],
+        max_concurrent_agents: std::num::NonZeroUsize::MIN,
+        ignored_repository_settings: false,
+    });
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue");
     let repositories = BTreeSet::from([Repo::of(&issue)]);
     let outcome = runner
-        .run(&AgentRun {
-            target: AgentTarget {
-                issue: &issue,
-                worktree,
-                repositories: &repositories,
+        .run(
+            Some(&sandbox),
+            &AgentRun {
+                target: AgentTarget {
+                    issue: &issue,
+                    worktree,
+                    repositories: &repositories,
+                },
+                prompt: "Use the approved localhost test endpoint.",
             },
-            prompt: "Use the approved localhost test endpoint.",
-        })
+        )
         .expect("native agent using the model endpoint");
     assert!(
         matches!(outcome, AgentOutcome::Exited(status) if status.success()),
@@ -591,41 +585,41 @@ fn probe_skips_an_executable_whose_interpreter_cannot_launch() {
         ],
     )
     .expect("native sandbox");
-    let runner = AgentRunner::new(
-        OperatorSettings {
-            agents: vec![
-                AgentSettings {
-                    name: "unlaunchable".into(),
-                    argv: vec![unavailable.to_string_lossy().into_owned()],
-                    timeout: Duration::from_secs(5),
-                },
-                AgentSettings {
-                    name: "usable".into(),
-                    argv: vec![
-                        launcher.to_string_lossy().into_owned(),
-                        healthy.to_string_lossy().into_owned(),
-                        "--ignored".into(),
-                        "--exact".into(),
-                        "usable_agent_fixture".into(),
-                    ],
-                    timeout: Duration::from_secs(5),
-                },
-            ],
-            max_concurrent_agents: std::num::NonZeroUsize::MIN,
-            ignored_repository_settings: false,
-        },
-        Some(&sandbox),
-    );
+    let runner = AgentRunner::new(OperatorSettings {
+        agents: vec![
+            AgentSettings {
+                name: "unlaunchable".into(),
+                argv: vec![unavailable.to_string_lossy().into_owned()],
+                timeout: Duration::from_secs(5),
+            },
+            AgentSettings {
+                name: "usable".into(),
+                argv: vec![
+                    launcher.to_string_lossy().into_owned(),
+                    healthy.to_string_lossy().into_owned(),
+                    "--ignored".into(),
+                    "--exact".into(),
+                    "usable_agent_fixture".into(),
+                ],
+                timeout: Duration::from_secs(5),
+            },
+        ],
+        max_concurrent_agents: std::num::NonZeroUsize::MIN,
+        ignored_repository_settings: false,
+    });
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue");
     let outcome = runner
-        .run(&AgentRun {
-            target: AgentTarget {
-                issue: &issue,
-                worktree: &worktree,
-                repositories: &BTreeSet::from([Repo::of(&issue)]),
+        .run(
+            Some(&sandbox),
+            &AgentRun {
+                target: AgentTarget {
+                    issue: &issue,
+                    worktree: &worktree,
+                    repositories: &BTreeSet::from([Repo::of(&issue)]),
+                },
+                prompt: "Run the local agent selection fixture.",
             },
-            prompt: "Run the local agent selection fixture.",
-        })
+        )
         .expect("agent selection");
     assert!(
         matches!(outcome, AgentOutcome::Exited(status) if status.success()),

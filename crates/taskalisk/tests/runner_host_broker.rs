@@ -387,28 +387,28 @@ fn run_confined(
     );
     let client = std::env::current_exe().expect("fixture executable");
     let sandbox = SeatbeltSandbox::new(broker, [client.clone()]).expect("native sandbox");
-    let runner = AgentRunner::new(
-        OperatorSettings {
-            agents: vec![AgentSettings {
-                name: "fixture".into(),
-                argv: vec![
-                    client.to_str().expect("UTF-8 fixture path").into(),
-                    "--ignored".into(),
-                    "--exact".into(),
-                    "confined_broker_client".into(),
-                ],
-                timeout,
-            }],
-            max_concurrent_agents: NonZeroUsize::MIN,
-            ignored_repository_settings: false,
-        },
-        Some(&sandbox),
-    );
+    let runner = AgentRunner::new(OperatorSettings {
+        agents: vec![AgentSettings {
+            name: "fixture".into(),
+            argv: vec![
+                client.to_str().expect("UTF-8 fixture path").into(),
+                "--ignored".into(),
+                "--exact".into(),
+                "confined_broker_client".into(),
+            ],
+            timeout,
+        }],
+        max_concurrent_agents: NonZeroUsize::MIN,
+        ignored_repository_settings: false,
+    });
     let result = runner
-        .run(&AgentRun {
-            target: AgentTarget { ..*target },
-            prompt: "Run the confined issue broker fixture.",
-        })
+        .run(
+            Some(&sandbox),
+            &AgentRun {
+                target: AgentTarget { ..*target },
+                prompt: "Run the confined issue broker fixture.",
+            },
+        )
         .expect("native execution");
     assert!(
         matches!(result, AgentOutcome::Exited(status) if status.success()),
