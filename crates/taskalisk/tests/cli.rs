@@ -828,6 +828,64 @@ fn executor_exclusion(run: &Run, expected: &str) {
 }
 
 #[test]
+fn executor_requires_the_configured_check_and_its_publisher_on_main() {
+    for (name, app_id, ready) in [
+        ("unrelated", 42, false),
+        ("required", 21, false),
+        ("required", 42, true),
+    ] {
+        let fixture = executor_fixture(
+            |state| {
+                state["main_rules"] = json!([{
+                    "type": "required_status_checks",
+                    "parameters": {
+                        "required_status_checks": [{"context": "required", "integration_id": 42}]
+                    }
+                }]);
+                state["main_check_name"] = json!(name);
+                state["main_check_app"] = json!(app_id);
+            },
+            None,
+        );
+        let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
+        assert_eq!(
+            run.status() == 0,
+            ready,
+            "check {name} from app {app_id}: {}",
+            run.explain()
+        );
+        if !ready {
+            assert!(
+                run.stderr()
+                    .iter()
+                    .any(|line| line["code"] == "preflight.main")
+            );
+        }
+    }
+}
+
+#[test]
+fn executor_refuses_an_unverified_classic_branch_check() {
+    let fixture = executor_fixture(
+        |state| {
+            state["main_classic_protection"] = json!({
+                "requiresStatusChecks": true,
+                "requiredStatusCheckContexts": ["fixture"],
+                "requiredStatusChecks": [{"context": "fixture", "app": {"databaseId": 21}}]
+            });
+        },
+        None,
+    );
+    let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
+    assert_ne!(run.status(), 0, "{}", run.explain());
+    assert!(
+        run.stderr()
+            .iter()
+            .any(|line| line["code"] == "preflight.main")
+    );
+}
+
+#[test]
 fn executor_dry_run_refuses_bad_plans_and_main_without_green_checks() {
     for (mode, code) in [
         ("invalid", "preflight.plan"),

@@ -113,7 +113,7 @@ pub fn repository(runner: &Runner) -> Result<Repo, GhError> {
         .ok_or_else(|| GhError::invalid(source, "the answer is not a repository owner/name"))
 }
 
-/// Read a stable main tip with a complete, successful check-run inventory.
+/// Read a stable main tip with successful observed and required checks.
 pub fn green_main(runner: &Runner, repo: &Repo) -> Result<Option<String>, GhError> {
     let head = main_head(runner, repo)?;
     let path = format!("repos/{repo}/commits/{head}/check-runs?per_page=100&filter=latest");
@@ -126,6 +126,7 @@ pub fn green_main(runner: &Runner, repo: &Repo) -> Result<Option<String>, GhErro
         .ok_or_else(|| GhError::invalid(&source, "expected paginated commit checks"))?;
     let mut total = None;
     let mut seen = BTreeSet::new();
+    let mut successful = BTreeSet::new();
     let mut green = true;
     for page in pages {
         let count = page
@@ -157,20 +158,165 @@ pub fn green_main(runner: &Runner, repo: &Repo) -> Result<Option<String>, GhErro
                     "a duplicate or mismatched check run was returned",
                 ));
             }
-            green &= check["status"] == "completed" && check["conclusion"] == "success";
+            let passed = check["status"] == "completed" && check["conclusion"] == "success";
+            green &= passed;
+            if passed {
+                let name = check["name"]
+                    .as_str()
+                    .filter(|name| !name.is_empty())
+                    .ok_or_else(|| GhError::invalid(&source, "check run has no context name"))?;
+                record_success(&mut successful, name, check["app"]["id"].as_u64());
+            }
         }
     }
     if u64::try_from(seen.len()).ok() != total {
         return Err(GhError::invalid(&source, "incomplete check-run inventory"));
     }
-    Ok((green
-        && !seen.is_empty()
-        && green_commit_status(runner, repo, &head)?
-        && main_head(runner, repo)? == head)
-        .then_some(head))
+    if !green || seen.is_empty() || !green_commit_status(runner, repo, &head, &mut successful)? {
+        return Ok(None);
+    }
+    let required = required_main_checks(runner, repo)?;
+    Ok((required.is_subset(&successful) && main_head(runner, repo)? == head).then_some(head))
 }
 
-fn green_commit_status(runner: &Runner, repo: &Repo, head: &str) -> Result<bool, GhError> {
+type CheckContext = (String, Option<u64>);
+
+fn record_success(checks: &mut BTreeSet<CheckContext>, name: &str, app: Option<u64>) {
+    checks.insert((name.to_owned(), None));
+    if let Some(app) = app {
+        checks.insert((name.to_owned(), Some(app)));
+    }
+}
+
+fn required_main_checks(runner: &Runner, repo: &Repo) -> Result<BTreeSet<CheckContext>, GhError> {
+    let mut required = BTreeSet::new();
+    let path = format!("repos/{repo}/rules/branches/main?per_page=100");
+    let source = format!("gh api {path}");
+    let bytes = runner.run_strict(&source, &args(&["api", "--paginate", "--slurp", &path]))?;
+    let data = json(&source, &bytes)?;
+    let pages = data
+        .as_array()
+        .filter(|pages| !pages.is_empty())
+        .ok_or_else(|| GhError::invalid(&source, "expected active branch rule pages"))?;
+    for page in pages {
+        let rules = page
+            .as_array()
+            .ok_or_else(|| GhError::invalid(&source, "branch rule page has no array"))?;
+        for rule in rules {
+            match rule["type"].as_str() {
+                Some("required_status_checks") => {
+                    insert_required_checks(
+                        &mut required,
+                        &source,
+                        &rule["parameters"]["required_status_checks"],
+                        "/integration_id",
+                    )?;
+                }
+                Some("workflows") => {
+                    return Err(GhError::invalid(
+                        &source,
+                        "required workflow qualification is unavailable",
+                    ));
+                }
+                Some(_) => (),
+                None => return Err(GhError::invalid(&source, "branch rule has no type")),
+            }
+        }
+    }
+
+    required.extend(classic_main_checks(runner, repo)?);
+    Ok(required)
+}
+
+fn classic_main_checks(runner: &Runner, repo: &Repo) -> Result<BTreeSet<CheckContext>, GhError> {
+    const SOURCE: &str = "gh api graphql (main branch protection)";
+    const QUERY: &str = r#"query TaskaliskMainProtection($owner:String!,$name:String!){repository(owner:$owner,name:$name){ref(qualifiedName:"refs/heads/main"){branchProtectionRule{requiresStatusChecks requiredStatusCheckContexts requiredStatusChecks{context app{databaseId}}}}}}"#;
+    let response = runner.run_strict(
+        SOURCE,
+        &args(&[
+            "api",
+            "graphql",
+            "-f",
+            &format!("query={QUERY}"),
+            "-f",
+            &format!("owner={}", repo.owner()),
+            "-f",
+            &format!("name={}", repo.name()),
+        ]),
+    )?;
+    let data = json(SOURCE, &response)?;
+    if !graphql_errors(SOURCE, &data)?.is_empty() {
+        return Err(GhError::invalid(
+            SOURCE,
+            "branch protection query returned errors",
+        ));
+    }
+    let rule = data
+        .pointer("/data/repository/ref/branchProtectionRule")
+        .ok_or_else(|| GhError::invalid(SOURCE, "branch protection is unavailable"))?;
+    match rule["requiresStatusChecks"].as_bool() {
+        Some(false) => Ok(BTreeSet::new()),
+        None if rule.is_null() => Ok(BTreeSet::new()),
+        Some(true) => {
+            let mut classic = BTreeSet::new();
+            insert_required_checks(
+                &mut classic,
+                SOURCE,
+                &rule["requiredStatusChecks"],
+                "/app/databaseId",
+            )?;
+            let contexts = rule["requiredStatusCheckContexts"]
+                .as_array()
+                .ok_or_else(|| GhError::invalid(SOURCE, "branch protection has no context list"))?;
+            for name in contexts {
+                let name = name
+                    .as_str()
+                    .filter(|name| !name.is_empty())
+                    .ok_or_else(|| {
+                        GhError::invalid(SOURCE, "required check has no context name")
+                    })?;
+                if !classic.iter().any(|(context, _)| context == name) {
+                    classic.insert((name.to_owned(), None));
+                }
+            }
+            Ok(classic)
+        }
+        None => Err(GhError::invalid(SOURCE, "branch protection is unavailable")),
+    }
+}
+
+fn insert_required_checks(
+    required: &mut BTreeSet<CheckContext>,
+    source: &str,
+    checks: &Value,
+    app_path: &str,
+) -> Result<(), GhError> {
+    let checks = checks
+        .as_array()
+        .ok_or_else(|| GhError::invalid(source, "expected a list of required checks"))?;
+    for check in checks {
+        let context = check["context"]
+            .as_str()
+            .filter(|context| !context.is_empty())
+            .ok_or_else(|| GhError::invalid(source, "required check has no context name"))?;
+        let app =
+            match check.pointer(app_path) {
+                None | Some(Value::Null) => None,
+                Some(id) => Some(id.as_u64().filter(|id| *id > 0).ok_or_else(|| {
+                    GhError::invalid(source, "required check publisher is invalid")
+                })?),
+            };
+        required.insert((context.to_owned(), app));
+    }
+    Ok(())
+}
+
+fn green_commit_status(
+    runner: &Runner,
+    repo: &Repo,
+    head: &str,
+    successful: &mut BTreeSet<CheckContext>,
+) -> Result<bool, GhError> {
     let path = format!("repos/{repo}/commits/{head}/status");
     let source = format!("gh api {path}");
     let bytes = runner.run_strict(&source, &args(&["api", &path]))?;
@@ -188,7 +334,21 @@ fn green_commit_status(runner: &Runner, repo: &Repo, head: &str) -> Result<bool,
         statuses.is_some_and(Vec::is_empty),
         value["state"].as_str(),
     ) {
-        (Some(0), true, Some("pending")) | (Some(1..), false, Some("success")) => Ok(true),
+        (Some(0), true, Some("pending")) => Ok(true),
+        (Some(1..), false, Some("success")) => {
+            for status in statuses.into_iter().flatten() {
+                if status["state"] == "success" {
+                    let name = status["context"]
+                        .as_str()
+                        .filter(|name| !name.is_empty())
+                        .ok_or_else(|| {
+                            GhError::invalid(&source, "commit status has no context name")
+                        })?;
+                    record_success(successful, name, None);
+                }
+            }
+            Ok(true)
+        }
         (Some(1..), false, Some("pending" | "failure" | "error")) => Ok(false),
         _ => Err(GhError::invalid(
             &source,

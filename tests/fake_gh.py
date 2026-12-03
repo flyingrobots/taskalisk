@@ -117,6 +117,11 @@ def graphql(state, args):
         else:
             i += 1
     query = variables.get("query", "")
+    if query.startswith("query TaskaliskMainProtection("):
+        print(json.dumps({"data": {"repository": {"ref": {
+            "branchProtectionRule": state.get("main_classic_protection")
+        }}}}))
+        return
     if query.startswith("query TaskaliskIssueMetadata("):
         graphql_issue_metadata(state, query, variables)
         return
@@ -319,11 +324,16 @@ def main(argv):
     if "main_ci" in state and path == f"repos/{state['home']}/branches/main":
         print(json.dumps({"commit": {"sha": "a" * 40}}))
         return
+    if "main_ci" in state and path == f"repos/{state['home']}/rules/branches/main?per_page=100":
+        print(json.dumps([state.get("main_rules", [])]))
+        return
     check_path = f"repos/{state['home']}/commits/{'a' * 40}/check-runs?per_page=100&filter=latest"
     if "main_ci" in state and path == check_path:
         check = state["main_ci"]
         checks = [] if check == "empty" else [{
             "head_sha": "a" * 40, "id": 1,
+            "name": state.get("main_check_name", "fixture"),
+            "app": {"id": state.get("main_check_app", 42)},
             "status": "in_progress" if check == "in_progress" else "completed",
             "conclusion": None if check == "in_progress" else check,
         }]
