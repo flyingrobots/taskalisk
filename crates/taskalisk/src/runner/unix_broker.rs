@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::io::Errno;
 use rustix::process::geteuid;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -322,31 +324,41 @@ pub(super) fn write_frame(
     if frame.len() > MAX_FRAME {
         return Err(invalid("broker frame exceeds the limit"));
     }
-    stream
-        .set_write_timeout(Some(remaining(started)?))
-        .map_err(|error| {
-            io::Error::new(error.kind(), format!("set broker write timeout: {error}"))
-        })?;
-    stream
-        .write_all(&frame)
-        .map_err(|error| io::Error::new(error.kind(), format!("write broker frame: {error}")))
+    stream.set_nonblocking(true)?;
+    let mut pending = frame.as_slice();
+    while !pending.is_empty() {
+        remaining(started)?;
+        match stream.write(pending) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(written) => pending = &pending[written..],
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                wait_for_socket(stream, PollFlags::OUT, started)?;
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn read_frame<T: DeserializeOwned>(
     stream: &mut UnixStream,
     started: Instant,
 ) -> io::Result<T> {
+    stream.set_nonblocking(true)?;
     let mut bytes = Vec::new();
     let mut buffer = [0; 4096];
     loop {
-        stream
-            .set_read_timeout(Some(remaining(started)?))
-            .map_err(|error| {
-                io::Error::new(error.kind(), format!("set broker read timeout: {error}"))
-            })?;
-        let length = stream
-            .read(&mut buffer)
-            .map_err(|error| io::Error::new(error.kind(), format!("read broker frame: {error}")))?;
+        remaining(started)?;
+        let length = match stream.read(&mut buffer) {
+            Ok(length) => length,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                wait_for_socket(stream, PollFlags::IN, started)?;
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
         if length == 0 {
             return Err(invalid("broker message ended before the frame delimiter"));
         }
@@ -365,6 +377,22 @@ pub(super) fn read_frame<T: DeserializeOwned>(
         bytes.extend_from_slice(received);
         if bytes.len() >= MAX_FRAME {
             return Err(invalid("broker frame exceeds the limit"));
+        }
+    }
+}
+
+// Darwin can reject a socket timeout update after the peer disconnects,
+// even when the complete reply is still buffered. Poll against the same
+// deadline so buffered bytes and EOF can be read without changing timeouts.
+fn wait_for_socket(stream: &UnixStream, interest: PollFlags, started: Instant) -> io::Result<()> {
+    let mut fds = [PollFd::new(stream, interest)];
+    loop {
+        let timeout = Timespec::try_from(remaining(started)?)
+            .map_err(|_| invalid("broker reply timeout exceeds the system range"))?;
+        match poll(&mut fds, Some(&timeout)) {
+            Ok(0) | Err(Errno::INTR) => {}
+            Ok(_) => return Ok(()),
+            Err(error) => return Err(error.into()),
         }
     }
 }
