@@ -27,17 +27,17 @@ Maintainers need a read-only explanation of missing issue links, work in progres
 
 _Table 1. Lifecycle findings, their evidence, and their planning consequences._
 
-`audit` reports findings and evidence. It performs no GitHub or Git writes. `plan` applies L2 as a dispatch constraint. Dependency-ready frontier membership still follows graph prerequisites. The other lifecycle findings are advisory and can appear alongside dispatch decisions.
+`audit` reports findings and evidence. It performs no GitHub or Git writes. `plan` applies L2 as a dispatch constraint. Dependency-ready frontier membership still follows graph prerequisites. The other lifecycle findings are advisory and can appear alongside dispatch decisions. When a branch has commits beyond the base and the required open-PR inventory is unavailable, the planner keeps the task in the frontier if its dependencies permit, withholds it from dispatch, and reports the unavailable observation. A confirmed L2 violation requires an available inventory.
 
 ## Technical design
 
 Use canonical issue references for associations. Match open pull requests through the existing trusted admission rules. Use `LocalRepository` for the inventory and exact-tip ancestry observations. Record the compared refs, tips, counts, closure reason, attribution and observation failures when they affect the result. Retain closing references and mention whether a relationship came from a commit-keyword close, a pull request's closing references, or another verified source. The checkout path is local display data. A preserved observation must explain a finding without requiring the original checkout.
 
-The default planner and its existing replay records keep their current behavior. An explicit lifecycle-aware profile records the new observations and their effect on dispatch. Any required observation that cannot be obtained stays unavailable in diagnostics and replay. A local or remote object of uncertain provenance cannot justify a cleanup classification. For a closed task, `removable` requires a clean, unlocked linked worktree and proof that its tip is reachable from an authorized remote ref or that its work was merged. Report dirty, locked, detached, missing, unreadable, or ambiguous worktrees as `needs attention`. Always protect the main worktree.
+The default planner and its existing replay records keep their current behavior. An explicit lifecycle-aware profile records the new observations and their effect on dispatch. Any required observation that cannot be obtained stays unavailable in diagnostics and replay. A local or remote object of uncertain provenance cannot justify a cleanup classification. For a closed task, a branch or worktree can be marked `removable` only when its tip is reachable from an authorized remote ref or there is proof its work was merged. A linked worktree also needs to be clean, unlocked, and attached to the recognized task branch. Report dirty, locked, detached, missing, unreadable, or ambiguous worktrees as `needs attention`. Always protect the main worktree. A leftover branch can be marked `removable` when the worktree inventory confirms no worktree has it checked out. A checked-out branch or unavailable worktree inventory requires attention.
 
 ## Verification and rollout
 
-Give each rule a passing and failing fixture. Recreate the two merged PRs without closing references using trusted synthetic observations and verify the same finding on the public PR records. Exercise a merged clean worktree, an unpushed worktree, a dirty worktree, and a missing ancestry observation. A local branch that is ahead of the configured base must enter the frontier if its prerequisites permit it and be excluded from dispatch until a trusted PR is present. Exercise a parked draft PR and a PR ready for review. Capture and replay the effective input set before enabling the lifecycle-aware profile in ordinary planning.
+Give each rule a passing and failing fixture. Recreate the two merged PRs without closing references using trusted synthetic observations and verify the same finding on the public PR records. Exercise a merged clean worktree, an unpushed worktree, a dirty worktree, and a missing ancestry observation. Include an accounted-for branch with no checkout and the same branch checked out in a linked worktree. A local branch that is ahead of the configured base must enter the frontier if its prerequisites permit it and be excluded from dispatch until a trusted PR is present. Exercise a parked draft PR and a PR ready for review. Capture and replay the effective input set before enabling the lifecycle-aware profile in ordinary planning.
 
 ### Observations for the first fixtures
 
@@ -52,7 +52,7 @@ Git and GitHub already expose the individual inputs for several fixtures. A read
 
 _Table 2. Live observations for historical association and dispatch fixtures. The fixture assertions describe proposed evaluation behavior._
 
-For a negative L2 fixture, retain the branch and verified ancestry observations from #175 and substitute an available open-PR inventory with its associated PR absent. The expected result is an L2 dispatch hold. A second fixture should make the inventory unavailable and check that the explanation reports the missing observation. These fixtures require no changes to GitHub.
+For a negative L2 fixture, retain the branch and verified ancestry observations from #175 and substitute an available open-PR inventory with its associated PR absent. The expected result is an L2 dispatch hold. A second fixture should make the inventory unavailable and verify that the task stays in the frontier, is withheld from dispatch, and reports the missing observation. Capture and replay both fixtures and compare the dispatch decisions and explanations. These fixtures require no changes to GitHub.
 
 ## Rules for separate review
 
