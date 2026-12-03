@@ -9,7 +9,7 @@ use std::os::unix::{
     fs::{MetadataExt, PermissionsExt},
     net::UnixListener,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 use issue_dag_core::{IssueRef, Repo};
 use serde_json::{Value, json};
 use taskalisk::runner::{
-    AgentTarget, SeatbeltBroker, SeatbeltGrant, UnixBrokerIssueService, UnixSeatbeltBroker,
-    UnixSeatbeltBrokerService, read_broker_issue,
+    AgentTarget, SeatbeltBroker, SeatbeltGrant, UnixBrokerIssueService, UnixBrokerTarget,
+    UnixSeatbeltBroker, UnixSeatbeltBrokerProvider, UnixSeatbeltBrokerService, read_broker_issue,
 };
 
 #[test]
@@ -54,13 +54,15 @@ fn broker_replies_are_bound_to_the_requested_scope_and_a_separate_socket() {
 
     thread::scope(|thread| {
         let server = thread.spawn(|| {
-            for (operation, response) in [
+            for (index, (operation, response)) in [
                 ("verify", json!({"worktree":identity,"repositories":response_scope})),
                 ("grant", valid.clone()),
                 ("grant", json!({"worktree":{"device":metadata.dev(),"inode":0},"repositories":response_scope,"socket":data,"valid_for_ms":10_000})),
                 ("grant", json!({"worktree":identity,"repositories":["flyingrobots/taskalisk","wrong/repo"],"socket":data,"valid_for_ms":10_000})),
                 ("grant", json!({"worktree":identity,"repositories":response_scope,"socket":control,"valid_for_ms":10_000})),
-            ] {
+                ("verify", json!({"repositories":response_scope})),
+                ("verify", json!({"worktree":identity,"repositories":response_scope})),
+            ].into_iter().enumerate() {
                 let deadline = Instant::now() + Duration::from_secs(5);
                 let mut stream = loop {
                     match authority.accept() {
@@ -85,6 +87,11 @@ fn broker_replies_are_bound_to_the_requested_scope_and_a_separate_socket() {
                 } else {
                     assert!(request.get("timeout_ms").is_none());
                 }
+                if index == 6 {
+                    fs::rename(&worktree, fixture.path().join("retained-client-checkout"))
+                        .expect("move the checkout before replying");
+                    fs::create_dir(&worktree).expect("replace the client checkout");
+                }
                 writeln!(stream, "{response}").expect("broker reply");
             }
         });
@@ -102,6 +109,15 @@ fn broker_replies_are_bound_to_the_requested_scope_and_a_separate_socket() {
                 panic!("broker accepted an unauthorized grant");
             };
             assert_eq!(error.kind(), ErrorKind::PermissionDenied, "{error}");
+        }
+        for _ in 0..2 {
+            assert_eq!(
+                broker
+                    .verify(&target)
+                    .expect_err("refuse unbound readiness")
+                    .kind(),
+                ErrorKind::PermissionDenied,
+            );
         }
         server.join().expect("broker fixture assertions");
     });
@@ -178,16 +194,18 @@ struct FixtureGrantProvider {
     grants: AtomicUsize,
 }
 
-impl SeatbeltBroker for FixtureGrantProvider {
-    fn verify(&self, _target: &AgentTarget<'_>) -> std::io::Result<()> {
+impl UnixSeatbeltBrokerProvider for FixtureGrantProvider {
+    fn verify(&self, target: &UnixBrokerTarget<'_>) -> std::io::Result<()> {
+        assert!(target.worktree.metadata()?.is_dir());
         Ok(())
     }
 
     fn grant(
         &self,
-        _target: &AgentTarget<'_>,
+        target: &UnixBrokerTarget<'_>,
         _timeout: Duration,
     ) -> std::io::Result<SeatbeltGrant> {
+        self.verify(target)?;
         self.grants.fetch_add(1, Ordering::Relaxed);
         Ok(SeatbeltGrant {
             socket: self.socket.clone(),
@@ -235,16 +253,7 @@ fn broker_service_issues_grants_only_for_the_approved_task_scope_and_duration() 
     thread::scope(|thread| {
         let server = thread.spawn(|| {
             for approved in [true, true, false, false, false, false, false] {
-                let deadline = Instant::now() + Duration::from_secs(5);
-                let result = loop {
-                    let result = service.serve_next(&listener);
-                    if !matches!(&result, Err(error) if error.kind() == ErrorKind::WouldBlock)
-                        || Instant::now() >= deadline
-                    {
-                        break result;
-                    }
-                    thread::sleep(Duration::from_millis(5));
-                };
+                let result = serve_control_request(&service, &listener);
                 assert_eq!(result.is_ok(), approved, "{result:?}");
             }
         });
@@ -294,4 +303,90 @@ fn broker_service_issues_grants_only_for_the_approved_task_scope_and_duration() 
         }
     });
     assert_eq!(provider.grants.load(Ordering::Relaxed), 1);
+}
+
+fn serve_control_request(
+    service: &UnixSeatbeltBrokerService<'_>,
+    listener: &UnixListener,
+) -> std::io::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match service.serve_next(listener) {
+            Err(error) if error.kind() == ErrorKind::WouldBlock && Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(5));
+            }
+            result => return result,
+        }
+    }
+}
+
+struct MovingCheckoutProvider<'a> {
+    checkout: &'a Path,
+    calls: AtomicUsize,
+}
+
+impl UnixSeatbeltBrokerProvider for MovingCheckoutProvider<'_> {
+    fn verify(&self, target: &UnixBrokerTarget<'_>) -> std::io::Result<()> {
+        let original = self.checkout.metadata()?.ino();
+        self.calls.fetch_add(1, Ordering::Relaxed);
+        assert_eq!(target.worktree.metadata()?.ino(), original);
+        fs::rename(self.checkout, self.checkout.with_extension("retained"))?;
+        fs::create_dir(self.checkout)?;
+        assert_ne!(self.checkout.metadata()?.ino(), original);
+        assert_eq!(target.worktree.metadata()?.ino(), original);
+        Ok(())
+    }
+
+    fn grant(&self, _: &UnixBrokerTarget<'_>, _: Duration) -> std::io::Result<SeatbeltGrant> {
+        panic!("a readiness request cannot grant any authority");
+    }
+}
+
+#[test]
+fn broker_provider_keeps_the_original_checkout_and_refuses_readiness_after_replacement() {
+    let fixture = tempfile::tempdir_in("/tmp").expect("private socket directory");
+    fs::set_permissions(fixture.path(), fs::Permissions::from_mode(0o700))
+        .expect("private broker directory");
+    let control = fixture.path().join("control.sock");
+    let listener = UnixListener::bind(&control).expect("control socket");
+    listener
+        .set_nonblocking(true)
+        .expect("bounded fixture accept");
+    let worktree = fixture.path().join("worktree");
+    fs::create_dir(&worktree).expect("worktree");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
+    let target = AgentTarget {
+        issue: &issue,
+        repositories: &repositories,
+        worktree: &worktree,
+    };
+    let provider = MovingCheckoutProvider {
+        checkout: &worktree,
+        calls: AtomicUsize::new(0),
+    };
+    let service = UnixSeatbeltBrokerService::new(&target, &provider, Duration::from_secs(3))
+        .expect("configure trusted broker");
+    let client = UnixSeatbeltBroker::new(&control).expect("client");
+
+    thread::scope(|threads| {
+        let server = threads.spawn(|| {
+            for _ in 0..2 {
+                assert_eq!(
+                    serve_control_request(&service, &listener)
+                        .unwrap_err()
+                        .kind(),
+                    ErrorKind::PermissionDenied,
+                );
+            }
+        });
+        for _ in 0..2 {
+            assert_eq!(
+                client.verify(&target).unwrap_err().kind(),
+                ErrorKind::PermissionDenied
+            );
+        }
+        server.join().expect("serve both rejected requests");
+    });
+    assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
 }

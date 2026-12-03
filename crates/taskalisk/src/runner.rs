@@ -71,4 +71,6 @@ pub use settings::{
 };
 pub use slots::{AgentSlot, AgentSlots};
 #[cfg(target_os = "macos")]
-pub use unix_broker::{UnixSeatbeltBroker, UnixSeatbeltBrokerService};
+pub use unix_broker::{
+    UnixBrokerTarget, UnixSeatbeltBroker, UnixSeatbeltBrokerProvider, UnixSeatbeltBrokerService,
+};

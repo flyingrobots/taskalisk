@@ -19,8 +19,8 @@ use serde_json::json;
 use taskalisk::runner::{
     AgentOutcome, AgentRun, AgentRunner, AgentSettings, AgentTarget, CodexModelEndpoint,
     OperatorSettings, RunError, SeatbeltBroker, SeatbeltGrant, SeatbeltSandbox,
-    UnixBrokerIssueService, UnixSeatbeltBroker, UnixSeatbeltBrokerService, load_operator_settings,
-    read_broker_issue,
+    UnixBrokerIssueService, UnixBrokerTarget, UnixSeatbeltBroker, UnixSeatbeltBrokerProvider,
+    UnixSeatbeltBrokerService, load_operator_settings, read_broker_issue,
 };
 
 struct LocalBroker {
@@ -30,23 +30,43 @@ struct LocalBroker {
     grant_calls: AtomicUsize,
 }
 
+impl LocalBroker {
+    fn verify_scope(issue: &IssueRef, repositories: &BTreeSet<Repo>) {
+        assert_eq!(repositories, &BTreeSet::from([Repo::of(issue)]));
+    }
+
+    fn make_grant(&self, timeout: Duration) -> SeatbeltGrant {
+        assert_eq!(timeout, self.expected_timeout);
+        self.grant_calls.fetch_add(1, Ordering::Relaxed);
+        SeatbeltGrant {
+            socket: self.socket.clone(),
+            credential_valid_until: self.expires_at,
+        }
+    }
+}
+
 impl SeatbeltBroker for LocalBroker {
     fn verify(&self, target: &AgentTarget<'_>) -> io::Result<()> {
-        assert_eq!(
-            target.repositories,
-            &BTreeSet::from([Repo::of(target.issue)])
-        );
+        Self::verify_scope(target.issue, target.repositories);
         Ok(())
     }
 
     fn grant(&self, target: &AgentTarget<'_>, timeout: Duration) -> io::Result<SeatbeltGrant> {
-        self.verify(target)?;
-        assert_eq!(timeout, self.expected_timeout);
-        self.grant_calls.fetch_add(1, Ordering::Relaxed);
-        Ok(SeatbeltGrant {
-            socket: self.socket.clone(),
-            credential_valid_until: self.expires_at,
-        })
+        SeatbeltBroker::verify(self, target)?;
+        Ok(self.make_grant(timeout))
+    }
+}
+
+impl UnixSeatbeltBrokerProvider for LocalBroker {
+    fn verify(&self, target: &UnixBrokerTarget<'_>) -> io::Result<()> {
+        Self::verify_scope(target.issue, target.repositories);
+        assert!(target.worktree.metadata()?.is_dir());
+        Ok(())
+    }
+
+    fn grant(&self, target: &UnixBrokerTarget<'_>, timeout: Duration) -> io::Result<SeatbeltGrant> {
+        UnixSeatbeltBrokerProvider::verify(self, target)?;
+        Ok(self.make_grant(timeout))
     }
 }
 

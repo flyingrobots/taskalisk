@@ -79,6 +79,29 @@ struct Reply {
     valid_for_ms: Option<u64>,
 }
 
+/// An authorized control request for a specific checkout.
+pub struct UnixBrokerTarget<'a> {
+    /// The task authorized by the operator.
+    pub issue: &'a IssueRef,
+    /// The repositories authorized for the task.
+    pub repositories: &'a BTreeSet<Repo>,
+    /// The retained checkout directory. Use this descriptor for checkout-relative operations.
+    pub worktree: &'a File,
+}
+
+/// Supplies readiness and grants through the Unix control service.
+pub trait UnixSeatbeltBrokerProvider: Sync {
+    /// Verify readiness against the pinned checkout.
+    /// # Errors
+    /// Returns an error if the broker cannot establish readiness.
+    fn verify(&self, target: &UnixBrokerTarget<'_>) -> io::Result<()>;
+
+    /// Grant scoped access for the pinned checkout.
+    /// # Errors
+    /// Returns an error if the broker cannot furnish the required grant.
+    fn grant(&self, target: &UnixBrokerTarget<'_>, timeout: Duration) -> io::Result<SeatbeltGrant>;
+}
+
 /// Serves the control protocol for one operator-authorized task.
 ///
 /// A grant provider supplies credentials and a data socket. The service
@@ -86,7 +109,7 @@ struct Reply {
 pub struct UnixSeatbeltBrokerService<'a> {
     approved: &'a AgentTarget<'a>,
     approved_worktree: File,
-    provider: &'a dyn SeatbeltBroker,
+    provider: &'a dyn UnixSeatbeltBrokerProvider,
     max_duration: Duration,
 }
 
@@ -97,7 +120,7 @@ impl<'a> UnixSeatbeltBrokerService<'a> {
     /// Refuses an unavailable checkout, missing authorization, or zero maximum duration.
     pub fn new(
         approved: &'a AgentTarget<'a>,
-        provider: &'a dyn SeatbeltBroker,
+        provider: &'a dyn UnixSeatbeltBrokerProvider,
         max_duration: Duration,
     ) -> io::Result<Self> {
         if !approved.repositories.contains(&Repo::of(approved.issue)) || max_duration.is_zero() {
@@ -183,7 +206,7 @@ impl<'a> UnixSeatbeltBrokerService<'a> {
         }
         let mut reply = Reply {
             denied: false,
-            worktree: Some(worktree),
+            worktree: None,
             repositories: self
                 .approved
                 .repositories
@@ -193,14 +216,19 @@ impl<'a> UnixSeatbeltBrokerService<'a> {
             socket: None,
             valid_for_ms: None,
         };
+        let target = UnixBrokerTarget {
+            issue: self.approved.issue,
+            repositories: self.approved.repositories,
+            worktree: &self.approved_worktree,
+        };
         match (request.operation, request.timeout_ms) {
-            (Operation::Verify, None) => self.provider.verify(self.approved)?,
+            (Operation::Verify, None) => self.provider.verify(&target)?,
             (Operation::Grant, Some(timeout_ms)) if timeout_ms > 0 => {
                 let timeout = Duration::from_millis(timeout_ms);
                 if timeout > self.max_duration {
                     return Err(refused("broker request exceeds the authorized duration"));
                 }
-                let grant = self.provider.grant(self.approved, timeout)?;
+                let grant = self.provider.grant(&target, timeout)?;
                 let validity = grant
                     .credential_valid_until
                     .saturating_duration_since(Instant::now());
@@ -216,6 +244,10 @@ impl<'a> UnixSeatbeltBrokerService<'a> {
             }
             _ => return Err(invalid("invalid broker operation or duration")),
         }
+        if WorktreeIdentity::read(&self.approved.worktree.metadata()?)? != worktree {
+            return Err(refused("approved checkout moved during the broker request"));
+        }
+        reply.worktree = Some(worktree);
         Ok(reply)
     }
 }
