@@ -13,9 +13,14 @@ use serde_json::Value;
 
 use super::settings::path_within;
 use super::unix_broker::{invalid, private_socket, read_frame, refused, write_frame};
-use super::{AgentTarget, SeatbeltGrant};
+use super::{AgentTarget, ScopedGitHubIssueReader, SeatbeltGrant};
 
-type IssueReader<'a> = dyn Fn(&IssueRef) -> io::Result<Value> + Sync + 'a;
+type IssueLookup<'a> = dyn Fn(&IssueRef) -> io::Result<Value> + Sync + 'a;
+
+enum IssueReader<'a> {
+    Lookup(&'a IssueLookup<'a>),
+    GitHub(&'a ScopedGitHubIssueReader<'a>),
+}
 
 /// Serves read-only issue requests for one grant.
 ///
@@ -26,7 +31,7 @@ pub struct UnixBrokerIssueService<'a> {
     repositories: &'a BTreeSet<Repo>,
     expires_at: Instant,
     socket_id: (u64, u64),
-    reader: &'a IssueReader<'a>,
+    reader: IssueReader<'a>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -50,7 +55,33 @@ impl<'a> UnixBrokerIssueService<'a> {
     pub fn new(
         target: &'a AgentTarget<'a>,
         grant: &SeatbeltGrant,
-        reader: &'a IssueReader<'a>,
+        reader: &'a IssueLookup<'a>,
+    ) -> io::Result<Self> {
+        Self::bind(target, grant, IssueReader::Lookup(reader))
+    }
+
+    /// Bind the data socket to a scope-verified GitHub issue reader.
+    ///
+    /// # Errors
+    /// Refuses if the reader's verified repository scope or validity cannot
+    /// cover the grant, or if the grant's data socket cannot be admitted.
+    pub fn with_github(
+        target: &'a AgentTarget<'a>,
+        grant: &SeatbeltGrant,
+        reader: &'a ScopedGitHubIssueReader<'a>,
+    ) -> io::Result<Self> {
+        if !reader.covers(target.repositories, grant.credential_valid_until) {
+            return Err(refused(
+                "GitHub installation credential does not cover the issue service grant",
+            ));
+        }
+        Self::bind(target, grant, IssueReader::GitHub(reader))
+    }
+
+    fn bind(
+        target: &'a AgentTarget<'a>,
+        grant: &SeatbeltGrant,
+        reader: IssueReader<'a>,
     ) -> io::Result<Self> {
         if grant.credential_valid_until <= Instant::now()
             || !target.repositories.contains(&Repo::of(target.issue))
@@ -105,7 +136,10 @@ impl<'a> UnixBrokerIssueService<'a> {
         if self.expires_at <= Instant::now() || !self.repositories.contains(&Repo::of(&issue)) {
             return Err(refused("issue is outside the active broker grant"));
         }
-        let data = (self.reader)(&issue)?;
+        let data = match self.reader {
+            IssueReader::Lookup(read) => read(&issue)?,
+            IssueReader::GitHub(reader) => reader.read(&issue)?,
+        };
         if self.expires_at <= Instant::now() {
             return Err(refused("broker grant expired during issue lookup"));
         }

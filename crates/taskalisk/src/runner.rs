@@ -9,6 +9,8 @@ mod process;
 #[cfg(unix)]
 mod prompt;
 #[cfg(target_os = "macos")]
+mod scoped_github;
+#[cfg(target_os = "macos")]
 mod seatbelt;
 mod settings;
 mod slots;
@@ -24,6 +26,8 @@ pub use invocation::{
 };
 #[cfg(unix)]
 pub use prompt::PromptFile;
+#[cfg(target_os = "macos")]
+pub use scoped_github::ScopedGitHubIssueReader;
 #[cfg(target_os = "macos")]
 pub use seatbelt::{SeatbeltBroker, SeatbeltGrant, SeatbeltSandbox};
 pub use settings::{AgentSettings, OperatorSettings, SettingsError, load_operator_settings};
