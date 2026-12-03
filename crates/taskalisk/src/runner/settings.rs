@@ -8,6 +8,9 @@ use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::Path;
 use std::time::Duration;
 
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
+
 use issue_dag_core::IssueRef;
 use serde::Deserialize;
 
@@ -162,8 +165,6 @@ fn inside_worktree(path: &Path, worktree: &Path) -> Result<bool, SettingsError> 
     }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
-
         let root = worktree
             .metadata()
             .map_err(|_| SettingsError::Unavailable)?;
@@ -182,6 +183,7 @@ fn inside_worktree(path: &Path, worktree: &Path) -> Result<bool, SettingsError> 
 
 /// Reads the operator's settings for a run scoped to a worktree. A file
 /// inside the worktree can be detected but is never parsed as settings.
+/// On Unix the opened settings file must have exactly one hard link.
 ///
 /// # Errors
 ///
@@ -211,6 +213,14 @@ pub fn load_operator_settings(
         return Err(SettingsError::Invalid);
     }
     let file = File::open(file).map_err(|_| SettingsError::Unavailable)?;
+    let opened = file.metadata().map_err(|_| SettingsError::Unavailable)?;
+    if !opened.is_file() {
+        return Err(SettingsError::Invalid);
+    }
+    #[cfg(unix)]
+    if opened.nlink() != 1 {
+        return Err(SettingsError::Invalid);
+    }
     let mut text = String::new();
     file.take(SETTINGS_SIZE_LIMIT + 1)
         .read_to_string(&mut text)
