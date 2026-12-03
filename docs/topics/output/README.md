@@ -29,6 +29,33 @@ remain available for readers of old receipts.
 
 On macOS, an agent in a progress-enabled runner session uses `taskalisk progress COMMIT` to report the full current head SHA of its approved draft. The broker chooses the draft from the grant and checks its current state. A confirmed comment produces a receipt step and exits 0. A definitive refusal or an unconfirmed write exits 2 with a distinct error code. Check the draft before repeating an unconfirmed write.
 
+### Batch lock arguments
+
+Batch schema 1.1.0 adds `members[].lock_args`. Consume the batch only after Taskalisk exits successfully and its plan reports `ok: true`. Pass the array as individual
+arguments to `git locks with` after the caller's job and holder options and
+before the `--` that introduces the command. In 1.1.0, a missing field means
+the member has no resource claims. A `null` value means the member has a claim
+that this projection cannot represent. Resolve that claim before attempting
+admission. A batch with no resource claims uses schema 1.0.0. Historical
+1.0.0 batches can contain resource claims and carry no lock arguments.
+
+Use arguments from a trusted Taskalisk run. If a batch comes from an external source, recompute the arguments from the approved task even when its schema validates.
+
+Repeated claims on one meter produce one `--sem` pair with their total slot
+count. The argument is `NAME` for one slot or `NAME*COUNT` up through
+`4294967295` slots. A semaphore name starts with an ASCII letter or digit
+and then uses letters, digits, periods, underscores, or hyphens. Taskalisk
+reserves the `taskalisk-hex-` prefix in its lock stores. A meter name outside
+the semaphore grammar, or starting with the reserved prefix, maps to that
+prefix followed by the lowercase hexadecimal encoding of its bytes. Set
+up each semaphore independently. Every caller that contends for the same resource must use the same store and the same emitted semaphore name. Migrate existing callers together if a meter's emitted name changes. `--sem-capacity` configures planning capacity, so provision matching capacity in the lock store before admission.
+
+Holds become repo-relative subtree keys with a trailing slash. Leading
+hyphens are escaped with `./` so they remain positional arguments.
+Taskalisk marks the entire projection unavailable if a hold has an absolute
+path, an empty, dot, or parent component, or an ASCII control character.
+The batch is advice. For admission, use Git Locks 0.9.0 or a compatible implementation that acquires all emitted semaphores and holds in one transaction. Check the installed binary with `git locks version` before forwarding these arguments. [Git Locks weighted admission](https://github.com/git-stunts/locks/pull/126)
+
 ### Pull requests across repositories
 
 A live plan uses the `taskalisk/cross-repository-pull-requests/1` profile.
@@ -111,14 +138,14 @@ The table gives each one's version. A version is a draft until a release names i
 | --- | --- | --- | --- |
 | `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted), 1.2.0 (`issue-dag-planning/3`), 1.3.0 (`issue-dag-planning/4`) | `plan` | plan (always first among a plan's results) |
 | `taskalisk.frontier_node` | 1.0.0, 1.1.0 with qualified PR identities | `frontier_node` | Wave 0 node, rank 1 first |
-| `taskalisk.batch` | 1.0.0 | `batch` | plan that compiled |
+| `taskalisk.batch` | 1.0.0, 1.1.0 with lock arguments | `batch` | plan that compiled |
 | `taskalisk.node` | 1.0.0, 1.1.0 with qualified PR identities | `node` | node in Wave 1 or later |
 | `taskalisk.wave` | 1.0.0 | `wave` | wave, with its ids in rank order |
 | `taskalisk.edge` | 1.0.0 | `edge` | edge of the reduced graph, with its evidence |
 | `taskalisk.finding` | 1.0.0, 1.1.0 with qualified PR identities, 1.2.0 for task-writing warnings | `finding` | thing a reader must see (codes below) |
 | `taskalisk.create` | 1.0.0 | `create` | exact draft and approval digest, or the completed issue reference |
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
-| `taskalisk.edge_edit` | 1.0.0 | `edge_edit` | edit (first among an edit's results) |
+| `taskalisk.edge_edit` | 2.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
 | `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships), 1.2.0 (`format.V13`), 1.3.0 (`format.L5`) | `doctor.issue` | Rust `doctor` subject, with its findings |
 | `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes, 1.2.0 with hold conflict changes | `plan_comparison` | comparison of two profiles on one bundle |
@@ -129,6 +156,8 @@ Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning`
 discovery is `parley.command` and `parley.schema`; a usage error is `parley.startup.failed`.
 
 ### Line order, and why
+
+Edge-edit results use version 2.0.0 and omit the former `reason` field. The [1.0.0 schema](../../../skills/taskalisk/schemas/taskalisk.edge_edit.schema.json) remains available for saved receipts. The result still records the operation, task references and whether the dependency changed. The receipt head's `resolved.options.edge` records the operation and edge.
 
 A plan's stdout is: the bootstrap line; `edge_edit` (an edit only); `plan`; every
 `frontier_node` in rank order; `batch`; then `node`, `wave`, `edge`,
@@ -404,8 +433,9 @@ The CLI integration tests cover these behaviors:
   `--offline` for `plan` (see *Capture and replay*). A live plan accepts `--profile`
   (see *Estimated critical path*) and `--explain OWNER/REPO#N`. Plan also accepts
   `--emit-roadmap` and `--emit-mermaid` (see *Views* below). The `edit` command
-  accepts `--add-edge`, `--remove-edge`, `--profile` (versions two through four) and `--reason`.
-  Unsupported options such as `--dry-run` and `--compare-relationships` produce `startup.arguments_invalid` and exit 3. A
+  accepts `--add-edge`, `--remove-edge`, and `--profile` (versions two through four).
+  The former `--reason` option is removed. Unsupported options such as `--dry-run` and
+  `--compare-relationships` produce `startup.arguments_invalid` and exit 3. A
   flag's value may follow `=`. `--help` describes `plan` with the schemas of the lines
   it writes and of `parley.error` and `parley.startup.failed` (copies of the writer's, held equal
   by `tests/test_binary_schemas.py`).

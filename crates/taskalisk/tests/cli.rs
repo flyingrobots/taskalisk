@@ -858,6 +858,103 @@ fn a_plan_warns_about_bundled_task_bodies() {
 }
 
 #[test]
+fn a_batch_member_projects_complete_lock_arguments() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        let issue = &mut state["issues"]["flyingrobots/geordi#3"];
+        let body = issue["body"].as_str().expect("issue body");
+        issue["body"] = json!(
+            body.replace(
+                ".holds: [docs/plans/]",
+                ".holds: [docs/plans, docs/plans/, -scratch]"
+            )
+            .replace(".meters: [gpu]", ".meters: [gpu, gpu, network/io]")
+        );
+        let issue = &mut state["issues"]["flyingrobots/echo#5"];
+        let body = issue["body"].as_str().expect("issue body");
+        issue["body"] = json!(body.replace(".holds: [docs/]\n.meters: [gpu]\n", ""));
+    }));
+    let run = fixture.plan(&["--sem-capacity", "gpu=2"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let batch = of(&lines, "taskalisk.batch")[0];
+    let members = batch["members"].as_array().expect("batch members");
+    let locked = members
+        .iter()
+        .find(|member| member["id"] == "flyingrobots/geordi#3")
+        .expect("selected task with holds and meters");
+    assert_eq!(
+        locked["lock_args"],
+        json!([
+            "--sem",
+            "gpu*2",
+            "--sem",
+            "taskalisk-hex-6e6574776f726b2f696f",
+            "./-scratch/",
+            "docs/plans/"
+        ]),
+    );
+    assert!(members.iter().any(|member| member["holds"] == json!([])
+        && member["meters"] == json!([])
+        && member.get("lock_args").is_none()));
+    assert_eq!(batch["_schema"]["version"], "1.1.0");
+    assert_valid(&lines);
+}
+
+#[test]
+fn a_batch_member_projects_only_representable_slot_totals() {
+    for (tail, capacity, expected) in [
+        (
+            1,
+            4_294_967_295u64,
+            json!(["--sem", "gpu*4294967295", "docs/plans/"]),
+        ),
+        (2, 4_294_967_296, Value::Null),
+    ] {
+        let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+            let issue = &mut state["issues"]["flyingrobots/geordi#3"];
+            let body = issue["body"].as_str().expect("issue body");
+            issue["body"] = json!(body.replace(
+                ".meters: [gpu]",
+                &format!(".meters: [gpu*2147483647, gpu*2147483647, gpu*{tail}]"),
+            ));
+        }));
+        let run = fixture.plan(&["--sem-capacity", &format!("gpu={capacity}")]);
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let lines = run.stdout();
+        let batch = of(&lines, "taskalisk.batch")[0];
+        assert_eq!(batch["_schema"]["version"], "1.1.0");
+        let member = batch["members"]
+            .as_array()
+            .expect("batch members")
+            .iter()
+            .find(|member| member["id"] == "flyingrobots/geordi#3")
+            .expect("task fits planning capacity");
+        assert_eq!(member.get("lock_args"), Some(&expected));
+        assert_valid(&lines);
+    }
+}
+
+#[test]
+fn a_batch_member_marks_an_unrepresentable_hold() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        let issue = &mut state["issues"]["flyingrobots/geordi#3"];
+        let body = issue["body"].as_str().expect("issue body");
+        issue["body"] = json!(body.replace(".holds: [docs/plans/]", ".holds: [docs/../plans]"));
+    }));
+    let run = fixture.plan(&["--sem-capacity", "gpu=1"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let locked = of(&lines, "taskalisk.batch")[0]["members"]
+        .as_array()
+        .expect("batch members")
+        .iter()
+        .find(|member| member["id"] == "flyingrobots/geordi#3")
+        .expect("selected task with a legacy hold");
+    assert_eq!(locked.get("lock_args"), Some(&Value::Null));
+    assert_valid(&lines);
+}
+
+#[test]
 fn the_plan_matches_the_recorded_python_results() {
     let fixture = Fixture::new(RICH_STATE);
     let rust = fixture.plan(&["--sem-capacity", "gpu=1"]);
@@ -875,7 +972,19 @@ fn the_plan_matches_the_recorded_python_results() {
         linked[0]["url"],
         "https://github.com/flyingrobots/geordi/pull/8"
     );
-    let strip = |line: &Value| payload(line, &["artifact_hash"]);
+    let strip = |line: &Value| {
+        let mut line = line.clone();
+        if schema(&line) == "taskalisk.batch" {
+            line["_schema"]["version"] = json!("1.0.0");
+            for member in line["members"].as_array_mut().expect("batch members") {
+                member
+                    .as_object_mut()
+                    .expect("batch member")
+                    .remove("lock_args");
+            }
+        }
+        payload(&line, &["artifact_hash"])
+    };
     let results = |lines: &[Value]| -> Vec<Map<String, Value>> {
         lines
             .iter()
