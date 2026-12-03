@@ -109,6 +109,7 @@ impl Fixture {
             .env("FAKE_GH_STATE", self.dir.join("state.json"))
             .env("FAKE_GH_LOG", self.dir.join("log"))
             .env("XDG_STATE_HOME", self.dir.join("state"))
+            .env_remove("GIT_LOCKS_STORE")
             .stdin(Stdio::null());
         for name in [
             "GH_TOKEN",
@@ -730,9 +731,14 @@ fn executor_fixture(change: impl FnOnce(&mut Value), lease: Option<Value>) -> Fi
     fs::write(&agent, "#!/bin/sh\ntouch agent-was-started\n").expect("agent execution witness");
     fs::set_permissions(agent, fs::Permissions::from_mode(0o755))
         .expect("executable agent witness");
+    let status = Command::new("git")
+        .current_dir(fixture.repo())
+        .args(["config", "locks.store", "../operator/external-locks.git"])
+        .status()
+        .expect("configure the lease store");
+    assert!(status.success());
     let git_locks = fixture.dir.join("bin/git-locks");
-    let mut command =
-        "#!/bin/sh\n[ \"$1\" = list ] && [ \"$GIT_LOCKS_STORE\" = self ] || exit 2\n".to_owned();
+    let mut command = "#!/bin/sh\n[ \"$#\" = 2 ] && [ \"$1\" = list ] && [ \"$2\" = --no-init ] || exit 2\n[ -z \"${GIT_LOCKS_STORE+x}\" ] && [ \"$(git config --get locks.store)\" = ../operator/external-locks.git ] || exit 2\n".to_owned();
     if let Some(lease) = lease {
         use std::fmt::Write as _;
         writeln!(command, "printf '%s\\n' '{lease}'").expect("append the lease");
@@ -1064,6 +1070,32 @@ fn executor_dry_run_distinguishes_leased_drafts_from_stalled_drafts() {
             &executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]),
             reason,
         );
+    }
+}
+
+#[test]
+fn executor_distinguishes_an_absent_store_from_inventory_errors() {
+    for (event, code, ready) in [
+        ("store-missing", 1, true),
+        ("error", 1, false),
+        ("store-missing", 2, false),
+    ] {
+        let fixture = executor_fixture(|_| {}, None);
+        let tool = fixture.dir.join("bin/git-locks");
+        let mut script = fs::read_to_string(&tool).expect("inventory fixture");
+        use std::fmt::Write as _;
+        let status = json!({"event": event, "store": "/fixture/missing.git"});
+        writeln!(script, "printf '%s\\n' '{status}' >&2\nexit {code}").expect("inventory reply");
+        fs::write(&tool, script).expect("set the inventory reply");
+        let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
+        assert_eq!(run.status() == 0, ready, "{}", run.explain());
+        if !ready {
+            assert!(
+                run.stderr()
+                    .iter()
+                    .any(|line| line["code"] == "preflight.leases")
+            );
+        }
     }
 }
 
