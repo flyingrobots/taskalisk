@@ -567,8 +567,30 @@ fn probe_skips_an_executable_whose_interpreter_cannot_launch() {
         expires_at: Instant::now() + Duration::from_secs(60),
     };
     let healthy = std::env::current_exe().expect("usable test executable");
-    let sandbox = SeatbeltSandbox::new(&provider, [unavailable.clone(), healthy.clone()])
-        .expect("native sandbox");
+    let launcher = fixture.path().join("usable-agent");
+    let interpreter = fixture.path().join("taskalisk-fixture-interpreter");
+    fs::write(&launcher, "#!/usr/bin/env taskalisk-fixture-interpreter\n")
+        .expect("launcher requires the allowlisted PATH");
+    fs::write(
+        &interpreter,
+        "#!/bin/bash\nshift\nif test \"$1\" = --help; then exit 0; fi\nexec \"$@\"\n",
+    )
+    .expect("fixture interpreter");
+    for executable in [&launcher, &interpreter] {
+        fs::set_permissions(executable, fs::Permissions::from_mode(0o700))
+            .expect("allowlisted fixture executable");
+    }
+    let sandbox = SeatbeltSandbox::new(
+        &provider,
+        [
+            unavailable.clone(),
+            launcher.clone(),
+            interpreter,
+            healthy.clone(),
+            PathBuf::from("/bin/bash"),
+        ],
+    )
+    .expect("native sandbox");
     let runner = AgentRunner::new(
         OperatorSettings {
             agents: vec![
@@ -580,6 +602,7 @@ fn probe_skips_an_executable_whose_interpreter_cannot_launch() {
                 AgentSettings {
                     name: "usable".into(),
                     argv: vec![
+                        launcher.to_string_lossy().into_owned(),
                         healthy.to_string_lossy().into_owned(),
                         "--ignored".into(),
                         "--exact".into(),
