@@ -98,4 +98,37 @@ mod tests {
             supervise(&mut command, Duration::from_secs(2)).expect("supervise fixture");
         assert!(matches!(completion, AgentOutcome::Exited(status) if status.code() == Some(23)));
     }
+
+    #[test]
+    fn a_normal_exit_stops_remaining_process_group_members() {
+        let fixture = tempfile::tempdir().expect("fixture directory");
+        let child_file = fixture.path().join("child-pid");
+        let mut command = Command::new("/bin/sh");
+        command.args([
+            "-c",
+            "/bin/sleep 3 &\nprintf '%s\\n' \"$!\" > \"$1\"\nexit 23",
+            "exit-fixture",
+        ]);
+        command.arg(&child_file);
+        let completion =
+            supervise(&mut command, Duration::from_secs(2)).expect("supervise fixture");
+        assert!(matches!(completion, AgentOutcome::Exited(status) if status.code() == Some(23)));
+
+        let pid = fs::read_to_string(child_file).expect("the fixture started its child");
+        let start = Instant::now();
+        loop {
+            let ps = Command::new("/bin/ps")
+                .args(["-o", "stat=", "-p", pid.trim()])
+                .output()
+                .expect("observe child state");
+            if !ps.status.success() || ps.stdout.trim_ascii_start().first() == Some(&b'Z') {
+                break;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(1),
+                "child still running after supervisor exit"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
 }
