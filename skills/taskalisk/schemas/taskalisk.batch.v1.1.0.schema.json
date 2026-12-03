@@ -105,6 +105,36 @@
             },
             "description": "A contiguous argv segment for git locks with, before its command separator. Absent for members without claims. Null when any claim cannot be represented."
           }
+        },
+        "if": {
+          "anyOf": [
+            {
+              "properties": {
+                "holds": {
+                  "minItems": 1
+                }
+              }
+            },
+            {
+              "properties": {
+                "meters": {
+                  "minItems": 1
+                }
+              }
+            }
+          ]
+        },
+        "then": {
+          "required": [
+            "lock_args"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "lock_args"
+            ]
+          }
         }
       }
     },

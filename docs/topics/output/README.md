@@ -29,13 +29,13 @@ remain available for readers of old receipts.
 
 ### Batch lock arguments
 
-Batch schema 1.1.0 adds `members[].lock_args`. A batch with no resource
-claims uses schema 1.0.0. Pass the array as individual
+Batch schema 1.1.0 adds `members[].lock_args`. Pass the array as individual
 arguments to `git locks with` after the caller's job and holder options and
-before the `--` that introduces the command. A missing field means the
-member has no resource claims. A `null` value means the member has a claim
+before the `--` that introduces the command. In 1.1.0, a missing field means
+the member has no resource claims. A `null` value means the member has a claim
 that this projection cannot represent. Resolve that claim before attempting
-admission.
+admission. A batch with no resource claims uses schema 1.0.0. Historical
+1.0.0 batches can contain resource claims and carry no lock arguments.
 
 Repeated claims on one meter produce one `--sem` pair with their total slot
 count. The argument is `NAME` for one slot or `NAME*COUNT` up through
