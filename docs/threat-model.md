@@ -11,9 +11,7 @@ The policy sections ("must", "never") are binding on the script, on
 test. A control marked *planned* names the issue that must implement it; that
 issue is not done until the control has a test. A control marked *policy*
 binds operators and executor issues through review rather than through
-code: C8 and C14 are owed by #13 (the runner enforces the sandbox, the
-allowlist and the scoped authority required by C14, and refuses to start without them), C17 by
-every change to `docs/frontmatter-model.md`.
+code. Issue #13 owns sandbox and scoped-authority admission. Issue #194 owns the publisher's C14 write controls for scopes enabled under ADR 0015. Every change to `docs/frontmatter-model.md` owes C17.
 
 ## 1. The execution path
 
@@ -27,9 +25,7 @@ every change to `docs/frontmatter-model.md`.
 4. **Prompt** (planned, #10). The executor builds a prompt from the issue body,
    the closed blockers and their PRs, the repository's agent instructions, the
    branch state and CI.
-5. **Run** (planned, #13). A coding agent from the operator's settings runs on
-   the operator's machine with the operator's `gh` credentials. It pushes a
-   branch and opens a draft PR.
+5. **Run** (planned, #10 and #13). The configured coding agent runs in the sandbox under C8 and C14. Task branches, drafts and progress go through the trusted publisher in scopes enabled under ADR 0015. Other scopes use the existing scoped agent token.
 6. **Resume** (planned, #15). A draft PR without a live lease is "stalled"; the
    executor checks out its branch and continues it.
 7. **Gate and merge** (planned, #14). Predicates from the operator's settings
@@ -44,7 +40,7 @@ operator's machine and in the operator's repositories.
 | --- | --- |
 | `main` of every repository in the closure | The executor produces merges. |
 | The operator's machine | Agents run as the operator's user. Checkouts run hooks. |
-| The operator's GitHub credentials | Agents call `gh` with them. |
+| GitHub credentials for planning and execution | The operator's planning identity, publisher credentials and scoped agent tokens grant different access. C14 governs execution. |
 | Graph integrity (edges, ranking, in-flight state) | Decides what runs first and what never runs. |
 | Planner availability | The compiler fails closed; a forced failure stops planning. |
 | Tracked outputs (`ROADMAP.md`) | Rendered in public repositories. |
@@ -57,20 +53,18 @@ operator's machine and in the operator's repositories.
 | Triage collaborator | All of the above plus labels and native relationships | Push |
 | Write collaborator | Push branches; edit any issue body; open same-repository PRs | Change protected branches without review, if a ruleset says so |
 | GitHub App or bot | Comment; review; set checks | Act outside its installation permissions |
-| The coding agent | Everything the operator's credentials and machine allow | Tell instructions from data on its own |
+| The coding agent | Run allowed tools in the sandbox and use the applicable C14 authority | Tell instructions from data on its own |
 | The operator | Settings, flags, keys | — |
 | Network attacker | Only by breaking TLS; then also `git fetch` | — |
 
-The agent is a confused deputy: it has the operator's authority and reads
-attacker-influenced text. Every control below either keeps untrusted text away
-from the agent or keeps the agent's authority small.
+The agent reads attacker-influenced text and can exercise the authority delegated to it. The controls constrain the text it sees and the actions it can take.
 
 ## 4. Trust boundaries
 
 - **B1 GitHub content → script.** Issue bodies, titles, PR bodies, comments and
   reviews are attacker-influenced data.
 - **B2 Script → agent prompt.** The prompt is built from B1 data.
-- **B3 Agent → tools and GitHub.** Actions run with the operator's identity.
+- **B3 Agent → tools and GitHub.** The sandbox limits local actions. The trusted publisher authorizes protected writes in ADR 0015 scopes. Other scopes limit direct calls with the scoped agent credential in C14.
 - **B4 Operator settings → script.** Agent commands, gate commands, trust lists.
 - **B5 Repository checkout → script and agent.** Hooks, scripts, and the
   agent-instruction files (`CLAUDE.md`, `AGENTS.md`) of whatever branch is
@@ -384,8 +378,8 @@ only for same-repository heads.
 
 ### C14. Small authority for agents — policy
 
-- In scopes enabled under ADR 0015, the trusted publisher retains write credentials scoped to the repositories in the closure, with contents, pull-request and issue writes and no admin. Workers submit protected effects through the publisher. The executor checks the current acquisition and deadline at each protected setup or launch. The publisher serializes write admission and lease transfer for the task, records intent before sending a write, and retains the handoff barrier until its outcome is reconciled. [ADR 0015](decisions/0015-task-claiming.md)
-- The operator enables an ADR 0015 scope only after its rollout gate passes. Scopes still using the previous authority model give agents a token with contents, pull-request and issue writes on the repositories in the closure, with no admin authority.
+- In scopes enabled under ADR 0015, the trusted publisher retains write credentials scoped to the repositories in the closure, with contents, pull-request and issue writes and no admin. Workers submit protected effects through the publisher. The executor checks the current acquisition and deadline at each protected setup or launch. The publisher serializes write admission and lease transfer per task. At publication admission it verifies current eligibility, the request's exact acquisition and its deadline. It durably records intent before sending a write and durably records the reconciled disposition before clearing the handoff barrier. [ADR 0015](decisions/0015-task-claiming.md)
+- The operator enables same-host scopes after the same-host gate passes. After the two-host staging gate passes, the operator can migrate one real scope into the multi-host pilot. The pilot's recovery and measurement evidence gates wider rollout. Scopes still using the previous authority model give agents a token with contents, pull-request and issue writes on the repositories in the closure, with no admin authority.
 - Every repository in the scope protects `main` with a ruleset: pull request
   required, no direct push, signed commits required, code-owner review where
   CODEOWNERS exists.
@@ -480,10 +474,5 @@ the file. It never widens the scope (C2).
 - **Titles** are outside the edit-history gate (C1). A `RenamedTitleEvent`
   actor check is a follow-up.
 - **Issue discovery batches** fetch metadata and admitted edit histories in separate requests of up to 20 issues per discovery wave. Missing or malformed evidence withholds the graph.
-- **Executor writes.** When the executor lands, SKILL.md doctrine 8 must say
-  so: the compiler's only GitHub write stays the `.blocked_by` edit; the
-  executor adds pushes to its own task branches (and, in Stage 2, its approval
-  and lease refs), draft PRs and status comments, and nothing else.
-- **Key management** applies to Stage 2 only: an allowed-signers file per
-  operator, an agent key per machine, and a documented rotation. Stage 1
-  relies on GitHub attribution (C4) and the trust gate (C1), and says so.
+- **Executor writes.** When the executor lands, update SKILL.md doctrine 8 with the task-branch pushes, draft PRs, status comments and Stage 2 approval refs that it adds. In ADR 0015 scopes, C14 puts protected writes behind the trusted publisher. The pilot's coordinator alone advances the claim journal under C10.
+- **Key management.** Stage 2 task-branch provenance uses an allowed-signers file per operator, an agent key per machine and documented rotation. Stage 1 uses GitHub attribution (C4) and the trust gate (C1). The multi-host claim journal has its own trusted coordinator signing key under ADR 0015, including when task-branch provenance remains at Stage 1.

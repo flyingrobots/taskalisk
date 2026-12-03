@@ -18,7 +18,7 @@ RFCs describe proposed behavior and how it would be built and verified. The [doc
 | [0004. From feature proposal to a Taskalisk milestone](0004-feature-design-workflow.md) | Draft for discussion | Feature-design skill, reviewed delivery planning, and verification prerequisites |
 | [0005. Cumulative merge budgets](0005-cumulative-merge-budgets.md) | Draft | Measured capacity, task estimates, and merge-order advice |
 | [0006. Lifecycle audit](0006-lifecycle-audit.md) | Draft | Lifecycle observations, dispatch consequences, and cleanup classification |
-| [0007. Task claiming](0007-task-claiming.md) | Draft | Open-task admission, lease ownership, concurrent workers, and recovery |
+| [0007. Task claiming](0007-task-claiming.md) | Decision in [ADR 0015](../decisions/0015-task-claiming.md) | Open-task admission, lease ownership, concurrent workers, and recovery |
 
 _Table 1. Proposed changes. Completion evidence and issue sources are independent of the milestone rollout._
 

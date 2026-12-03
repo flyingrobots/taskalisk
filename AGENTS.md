@@ -95,7 +95,6 @@ not a merge.
 - Never run an agent with permission checks bypassed on a prompt that
   contains GitHub content, except inside a sandbox that limits the filesystem
   to the task's worktree and the network to GitHub, with an explicit tool
-  allowlist and a token scoped to the repositories in the plan (threat model
-  C8). Never on a bare machine.
+  allowlist and the scoped authority required by C14. Follow the [threat model](docs/threat-model.md#c14-small-authority-for-agents--policy) to keep protected write credentials with the publisher in enabled scopes and apply the scoped-token rule elsewhere. Never on a bare machine.
 - Never add a login to a trust allowlist you have not vetted, and never edit
   a stranger's issue into a node.
