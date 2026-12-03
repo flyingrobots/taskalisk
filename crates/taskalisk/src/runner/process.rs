@@ -2,7 +2,7 @@
 
 use std::io;
 use std::os::unix::process::CommandExt;
-use std::process::Command;
+use std::process::{Child, Command};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -14,10 +14,35 @@ use super::AgentOutcome;
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
 pub(super) fn supervise(command: &mut Command, timeout: Duration) -> io::Result<AgentOutcome> {
+    supervise_until(command, timeout, &|| false)
+}
+
+pub(super) fn supervise_until(
+    command: &mut Command,
+    timeout: Duration,
+    cancelled: &dyn Fn() -> bool,
+) -> io::Result<AgentOutcome> {
+    if cancelled() {
+        return Err(cancelled_error());
+    }
+    wait_for_group(command.process_group(0).spawn()?, timeout, cancelled)
+}
+
+fn cancelled_error() -> io::Error {
+    io::Error::new(io::ErrorKind::Interrupted, "host operation cancelled")
+}
+
+fn wait_for_group(
+    mut child: Child,
+    timeout: Duration,
+    cancelled: &dyn Fn() -> bool,
+) -> io::Result<AgentOutcome> {
     let start = Instant::now();
-    let mut child = command.process_group(0).spawn()?;
     let group = Pid::from_child(&child);
     let exited = loop {
+        if cancelled() {
+            break Err(Errno::INTR);
+        }
         match waitid(
             WaitId::Pid(group),
             WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
@@ -53,11 +78,67 @@ pub(super) fn supervise(command: &mut Command, timeout: Duration) -> io::Result<
         Ok(()) | Err(Errno::SRCH) => (),
         Err(error) => return Err(error.into()),
     }
+    if exited == Err(Errno::INTR) {
+        return Err(cancelled_error());
+    }
     if exited? {
         Ok(AgentOutcome::Exited(status))
     } else {
         Ok(AgentOutcome::TimedOut)
     }
+}
+
+/// Capture bounded host-tool stdout and keep request bytes in an anonymous pipe.
+#[cfg(target_os = "macos")]
+pub(super) fn capture(
+    command: &mut Command,
+    input: Option<&[u8]>,
+    limit: usize,
+    timeout: Duration,
+    cancelled: &dyn Fn() -> bool,
+) -> io::Result<(AgentOutcome, Vec<u8>)> {
+    use std::io::{Read, Write};
+    use std::process::Stdio;
+
+    if cancelled() {
+        return Err(cancelled_error());
+    }
+    command.stdout(Stdio::piped());
+    if input.is_some() {
+        command.stdin(Stdio::piped());
+    }
+    let mut child = command.process_group(0).spawn()?;
+    let input_pipe = child.stdin.take();
+    let output_pipe = child.stdout.take();
+    thread::scope(|scope| {
+        let output = scope.spawn(move || {
+            let stream = output_pipe.ok_or_else(|| io::Error::other("missing output pipe"))?;
+            let mut bytes = Vec::new();
+            stream.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+            Ok::<_, io::Error>(bytes)
+        });
+        let delivery = input.map(|bytes| {
+            scope.spawn(move || {
+                let mut stream =
+                    input_pipe.ok_or_else(|| io::Error::other("missing input pipe"))?;
+                stream.write_all(bytes)
+            })
+        });
+        let outcome = wait_for_group(child, timeout, cancelled);
+        let bytes = output
+            .join()
+            .map_err(|_| io::Error::other("output reader panicked"))?;
+        let delivered = delivery.map(thread::ScopedJoinHandle::join);
+        let outcome = outcome?;
+        if let Some(delivered) = delivered {
+            delivered.map_err(|_| io::Error::other("input writer panicked"))??;
+        }
+        let bytes = bytes?;
+        if bytes.len() > limit {
+            return Err(io::Error::other("host operation output exceeds its limit"));
+        }
+        Ok((outcome, bytes))
+    })
 }
 
 /// Darwin reports EPERM for a group containing only an unreaped zombie.

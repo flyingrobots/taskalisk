@@ -10,7 +10,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
 use taskalisk::runner::{
@@ -41,10 +42,16 @@ fn a_ninety_minute_confined_agent_uses_the_rotated_credential() {
     exercise_broker(true, CredentialFixture::Rotating);
 }
 
+#[test]
+fn ending_the_broker_session_cancels_an_active_credential_renewal() {
+    exercise_broker(false, CredentialFixture::CancelRenewal);
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum CredentialFixture {
     Fixed,
     Rotating,
+    CancelRenewal,
 }
 
 #[test]
@@ -96,7 +103,7 @@ fn exercise_broker(native: bool, credentials: CredentialFixture) {
             .success()
     );
 
-    if credentials == CredentialFixture::Rotating {
+    if credentials != CredentialFixture::Fixed {
         fs::write(host.path().join("rotate"), "").expect("use short-lived credential fixture");
     }
     let http_client = executable(
@@ -113,6 +120,7 @@ if test -f "$root/rotate"; then
         token=ghs_first
         lifetime=+20S
     elif ! test -f "$root/issued-wider"; then
+        : > "$root/renewal-started"
         /bin/sleep 4
         : > "$root/issued-wider"
         token=ghs_wider
@@ -165,7 +173,7 @@ esac
     let authority = HostGitHubIssueBroker::new(&signer, &issuer, &reader, &mappings);
     let timeout = match credentials {
         CredentialFixture::Fixed => Duration::from_secs(30),
-        CredentialFixture::Rotating => Duration::from_mins(90),
+        CredentialFixture::Rotating | CredentialFixture::CancelRenewal => Duration::from_mins(90),
     };
 
     let other_scope = BTreeSet::from([Repo::of(&issue), Repo::of(&outside)]);
@@ -184,7 +192,7 @@ esac
     );
     assert!(!host.path().join("mint-request").exists());
 
-    let endpoint = authority
+    let (endpoint, pending_read) = authority
         .with_session(&target, timeout, |broker| {
             broker.verify(&target).expect("ready scoped broker");
             let wrong = AgentTarget {
@@ -199,12 +207,29 @@ esac
             );
             if native {
                 run_confined(broker, &target, timeout, credentials);
-                return broker
-                    .grant(&target, Duration::from_secs(1))
-                    .expect("read the existing lease after the test agent exits")
-                    .socket;
+                return (
+                    broker
+                        .grant(&target, Duration::from_secs(1))
+                        .expect("read the existing lease after the test agent exits")
+                        .socket,
+                    None,
+                );
             }
             let grant = broker.grant(&target, timeout).expect("admitted grant");
+            if credentials == CredentialFixture::CancelRenewal {
+                let socket = grant.socket.clone();
+                let issue = issue.clone();
+                let read = thread::spawn(move || read_broker_issue(&socket, &issue));
+                let deadline = Instant::now() + Duration::from_secs(3);
+                while !host.path().join("renewal-started").is_file() {
+                    assert!(
+                        Instant::now() < deadline,
+                        "credential renewal never started"
+                    );
+                    thread::sleep(Duration::from_millis(10));
+                }
+                return (grant.socket, Some(read));
+            }
             if credentials == CredentialFixture::Rotating {
                 assert_eq!(
                     read_broker_issue(&grant.socket, &issue)
@@ -234,10 +259,17 @@ esac
                 grant.credential_valid_until,
                 "credential renewal must not extend the session"
             );
-            grant.socket
+            (grant.socket, None)
         })
         .expect("broker session");
     assert!(!endpoint.exists(), "closed session owns no socket");
+    if let Some(read) = pending_read {
+        assert!(read.join().expect("broker client").is_err());
+        assert!(
+            !host.path().join("issued-wider").exists(),
+            "credential provider completed after the session ended"
+        );
+    }
     if credentials == CredentialFixture::Rotating {
         let tokens = fs::read_to_string(host.path().join("issue-token")).expect("lookup tokens");
         assert!(host.path().join("issued-first").exists());

@@ -5,6 +5,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -13,10 +14,13 @@ use rustix::process::geteuid;
 use serde_json::json;
 use time::OffsetDateTime;
 
+use super::AgentOutcome;
+use super::process::capture;
 use super::settings::path_within;
 use super::unix_broker::refused;
 
 const KEY_SIZE_LIMIT: u64 = 16 * 1024;
+const SIGNATURE_SIZE_LIMIT: usize = 16 * 1024;
 const JWT_HEADER: &[u8] = br#"{"alg":"RS256","typ":"JWT"}"#;
 
 /// Signs assertions on the host using the operator's private GitHub App key.
@@ -64,6 +68,10 @@ impl GitHubAppSigner {
     /// # Errors
     /// Refuses a key whose access changed and a signing failure.
     pub fn assertion(&self) -> io::Result<String> {
+        self.assertion_until(&|| false)
+    }
+
+    pub(super) fn assertion_until(&self, cancelled: &dyn Fn() -> bool) -> io::Result<String> {
         let key = self.open_key()?;
         let now = OffsetDateTime::now_utc().unix_timestamp();
         let claims = json!({"iat": now - 60, "exp": now + 300, "iss": self.client_id});
@@ -73,7 +81,8 @@ impl GitHubAppSigner {
 
         let mut input = tempfile::NamedTempFile::new_in(self.key_directory()?)?;
         input.write_all(message.as_bytes())?;
-        let result = Command::new("/usr/bin/openssl")
+        let mut command = Command::new("/usr/bin/openssl");
+        command
             .args([
                 "dgst",
                 "-sha256",
@@ -88,12 +97,19 @@ impl GitHubAppSigner {
             .env_clear()
             .current_dir("/")
             .stdin(key)
-            .stderr(Stdio::null())
-            .output()?;
-        if !result.status.success() || result.stdout.is_empty() {
+            .stderr(Stdio::null());
+        let (outcome, output) = capture(
+            &mut command,
+            None,
+            SIGNATURE_SIZE_LIMIT,
+            Duration::from_secs(2),
+            cancelled,
+        )?;
+        if !matches!(outcome, AgentOutcome::Exited(status) if status.success()) || output.is_empty()
+        {
             return Err(io::Error::other("could not sign a GitHub App assertion"));
         }
-        let signature = URL_SAFE_NO_PAD.encode(result.stdout);
+        let signature = URL_SAFE_NO_PAD.encode(output);
         Ok(format!("{message}.{signature}"))
     }
 

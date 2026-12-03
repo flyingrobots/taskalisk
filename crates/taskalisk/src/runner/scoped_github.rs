@@ -14,7 +14,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::AgentOutcome;
-use super::process::supervise;
+use super::process::supervise_until;
 use super::unix_broker::{invalid, refused};
 
 const PAGE_SIZE: usize = 100;
@@ -68,7 +68,14 @@ impl ScopedGitHubIssueReader {
         repositories: &BTreeSet<Repo>,
         expires_at: Instant,
     ) -> io::Result<Self> {
-        Self::new_verified(gh, installation_token, repositories, expires_at, None)
+        Self::new_verified(
+            gh,
+            installation_token,
+            repositories,
+            expires_at,
+            None,
+            &|| false,
+        )
     }
 
     pub(super) fn new_for_verified_ids(
@@ -76,6 +83,7 @@ impl ScopedGitHubIssueReader {
         installation_token: &str,
         repositories: &BTreeMap<Repo, NonZeroU64>,
         expires_at: Instant,
+        cancelled: &dyn Fn() -> bool,
     ) -> io::Result<Self> {
         let names = repositories.keys().cloned().collect();
         Self::new_verified(
@@ -84,6 +92,7 @@ impl ScopedGitHubIssueReader {
             &names,
             expires_at,
             Some(repositories),
+            cancelled,
         )
     }
 
@@ -93,6 +102,7 @@ impl ScopedGitHubIssueReader {
         repositories: &BTreeSet<Repo>,
         expires_at: Instant,
         expected_ids: Option<&BTreeMap<Repo, NonZeroU64>>,
+        cancelled: &dyn Fn() -> bool,
     ) -> io::Result<Self> {
         if !gh.is_absolute() || repositories.is_empty() {
             return Err(refused(
@@ -117,7 +127,7 @@ impl ScopedGitHubIssueReader {
                 .permissions(std::fs::Permissions::from_mode(0o700))
                 .tempdir()?,
         };
-        reader.verify_inventory(expected_ids)?;
+        reader.verify_inventory(expected_ids, cancelled)?;
         Ok(reader)
     }
 
@@ -127,13 +137,24 @@ impl ScopedGitHubIssueReader {
     /// Refuses an out-of-scope issue, an expired credential, an unavailable
     /// lookup, or a response whose issue identity differs from the request.
     pub fn read(&self, issue: &IssueRef) -> io::Result<Value> {
+        self.read_until(issue, &|| false)
+    }
+
+    pub(super) fn read_until(
+        &self,
+        issue: &IssueRef,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<Value> {
         let repo = Repo::of(issue);
         if !self.repositories.contains(&repo) {
             return Err(refused(
                 "GitHub issue is outside the verified installation scope",
             ));
         }
-        let response: GitHubIssue = self.get(&format!("repos/{repo}/issues/{}", issue.number()))?;
+        let response: GitHubIssue = self.get(
+            &format!("repos/{repo}/issues/{}", issue.number()),
+            cancelled,
+        )?;
         if response.number != issue.number()
             || response
                 .repository_url
@@ -164,13 +185,15 @@ impl ScopedGitHubIssueReader {
     fn verify_inventory(
         &self,
         expected_ids: Option<&BTreeMap<Repo, NonZeroU64>>,
+        cancelled: &dyn Fn() -> bool,
     ) -> io::Result<()> {
         let count = self.repositories.len();
         let mut observed = BTreeSet::new();
         for page in 1..=count.div_ceil(PAGE_SIZE) {
-            let response: RepositoryPage = self.get(&format!(
-                "installation/repositories?per_page={PAGE_SIZE}&page={page}"
-            ))?;
+            let response: RepositoryPage = self.get(
+                &format!("installation/repositories?per_page={PAGE_SIZE}&page={page}"),
+                cancelled,
+            )?;
             let expected = (count - (page - 1) * PAGE_SIZE).min(PAGE_SIZE);
             if response.total_count != count || response.repositories.len() != expected {
                 return Err(refused(
@@ -193,7 +216,11 @@ impl ScopedGitHubIssueReader {
         Ok(())
     }
 
-    fn get<T: DeserializeOwned>(&self, endpoint: &str) -> io::Result<T> {
+    fn get<T: DeserializeOwned>(
+        &self,
+        endpoint: &str,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<T> {
         let timeout = self.remaining_validity().min(READ_TIMEOUT);
         if timeout.is_zero() {
             return Err(refused("GitHub installation credential expired"));
@@ -220,7 +247,7 @@ impl ScopedGitHubIssueReader {
             .stdin(Stdio::null())
             .stdout(output.try_clone()?)
             .stderr(Stdio::null());
-        if !matches!(supervise(&mut command, timeout)?, AgentOutcome::Exited(status) if status.success())
+        if !matches!(supervise_until(&mut command, timeout, cancelled)?, AgentOutcome::Exited(status) if status.success())
         {
             return Err(io::Error::other("authenticated GitHub lookup failed"));
         }

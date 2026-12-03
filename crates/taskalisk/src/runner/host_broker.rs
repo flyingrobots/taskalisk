@@ -91,15 +91,21 @@ impl<'a> HostGitHubIssueBroker<'a> {
             ..*target
         };
         let gh = self.host_reader_path(&worktree)?;
-        let current = Mutex::new(self.mint_reader(&gh)?);
+        let deadline = OnceLock::<Instant>::new();
+        let serving = AtomicBool::new(true);
+        let cancelled = || {
+            !serving.load(Ordering::Acquire)
+                || deadline.get().is_some_and(|end| *end <= Instant::now())
+        };
+        let current = Mutex::new(self.mint_reader(&gh, &cancelled)?);
         let lookup = |issue: &issue_dag_core::IssueRef| {
             let mut reader = current
                 .lock()
                 .map_err(|_| io::Error::other("GitHub broker credential state is unavailable"))?;
             if reader.remaining_validity() <= RENEW_BEFORE {
-                *reader = self.mint_reader(&gh)?;
+                *reader = self.mint_reader(&gh, &cancelled)?;
             }
-            reader.read(issue)
+            reader.read_until(issue, &cancelled)
         };
         let directory = tempfile::Builder::new()
             .permissions(Permissions::from_mode(0o700))
@@ -107,8 +113,6 @@ impl<'a> HostGitHubIssueBroker<'a> {
         let socket = directory.path().canonicalize()?.join("issues.sock");
         let listener = UnixListener::bind(&socket)?;
         listener.set_nonblocking(true)?;
-        let deadline = OnceLock::new();
-        let serving = AtomicBool::new(true);
         let session = Session {
             target: &target,
             maximum_duration,
@@ -123,15 +127,20 @@ impl<'a> HostGitHubIssueBroker<'a> {
         Ok(result)
     }
 
-    fn mint_reader(&self, gh: &Path) -> io::Result<ScopedGitHubIssueReader> {
+    fn mint_reader(
+        &self,
+        gh: &Path,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<ScopedGitHubIssueReader> {
         let reader = self
             .issuer
-            .issue(
-                &self.signer.assertion()?,
+            .issue_until(
+                &self.signer.assertion_until(cancelled)?,
                 self.repositories,
                 MINIMUM_READ_CREDENTIAL,
+                cancelled,
             )?
-            .reader(gh)?;
+            .reader_until(gh, cancelled)?;
         if reader.remaining_validity() <= MINIMUM_READ_CREDENTIAL {
             return Err(refused(
                 "GitHub credential could not cover an issue read after verification",
@@ -195,6 +204,17 @@ impl SeatbeltBroker for Session<'_> {
     }
 }
 
+struct SessionShutdown<'a> {
+    active: &'a AtomicBool,
+    _wake: UnixStream,
+}
+
+impl Drop for SessionShutdown<'_> {
+    fn drop(&mut self) {
+        self.active.store(false, Ordering::Release);
+    }
+}
+
 fn run_with_listener<T>(
     session: &Session<'_>,
     listener: &UnixListener,
@@ -204,6 +224,10 @@ fn run_with_listener<T>(
     thread::scope(|scope| {
         let (shutdown, worker_stop) = UnixStream::pair()?;
         let active = session.serving;
+        let shutdown = SessionShutdown {
+            active,
+            _wake: shutdown,
+        };
         let worker = thread::Builder::new().spawn_scoped(scope, move || {
             let result = serve_until_closed(listener, service, &worker_stop);
             active.store(false, Ordering::Release);

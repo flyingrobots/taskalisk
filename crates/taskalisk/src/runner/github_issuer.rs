@@ -1,7 +1,7 @@
 //! Exchanges a host-signed GitHub App assertion for a repository-scoped credential.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Write};
+use std::io;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -13,6 +13,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+use super::AgentOutcome;
+use super::process::capture;
 use super::scoped_github::is_installation_token;
 use super::settings::path_within;
 use super::unix_broker::{invalid, refused};
@@ -85,8 +87,23 @@ impl GitHubIssueCredentialIssuer {
         repositories: &BTreeMap<Repo, NonZeroU64>,
         minimum_duration: Duration,
     ) -> io::Result<GitHubIssueCredential> {
-        let (token, expires_at) =
-            self.issue_token(app_assertion, repositories, minimum_duration, &ISSUE_READ)?;
+        self.issue_until(app_assertion, repositories, minimum_duration, &|| false)
+    }
+
+    pub(super) fn issue_until(
+        &self,
+        app_assertion: &str,
+        repositories: &BTreeMap<Repo, NonZeroU64>,
+        minimum_duration: Duration,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<GitHubIssueCredential> {
+        let (token, expires_at) = self.issue_token(
+            app_assertion,
+            repositories,
+            minimum_duration,
+            &ISSUE_READ,
+            cancelled,
+        )?;
         Ok(GitHubIssueCredential {
             token,
             repositories: repositories.clone(),
@@ -104,8 +121,13 @@ impl GitHubIssueCredentialIssuer {
         repositories: &BTreeMap<Repo, NonZeroU64>,
         minimum_duration: Duration,
     ) -> io::Result<GitHubWriteCredential> {
-        let (token, expires_at) =
-            self.issue_token(app_assertion, repositories, minimum_duration, &AGENT_WRITE)?;
+        let (token, expires_at) = self.issue_token(
+            app_assertion,
+            repositories,
+            minimum_duration,
+            &AGENT_WRITE,
+            &|| false,
+        )?;
         Ok(GitHubWriteCredential::new(
             self.curl.clone(),
             token,
@@ -120,6 +142,7 @@ impl GitHubIssueCredentialIssuer {
         repositories: &BTreeMap<Repo, NonZeroU64>,
         minimum_duration: Duration,
         requested: &[(&str, &str)],
+        cancelled: &dyn Fn() -> bool,
     ) -> io::Result<(String, Instant)> {
         let ids: BTreeSet<_> = repositories.values().copied().collect();
         if ids.is_empty() || ids.len() > MAX_REPOSITORIES || ids.len() != repositories.len() {
@@ -139,12 +162,14 @@ impl GitHubIssueCredentialIssuer {
         let permissions: BTreeMap<_, _> = requested.iter().copied().collect();
         let payload = json!({"repository_ids": ids, "permissions": permissions});
         let started = Instant::now();
-        let issued: IssuedToken = post_created(
+        let issued: IssuedToken = request_until(
             &self.curl,
             &format!("app/installations/{}/access_tokens", self.installation),
             app_assertion,
-            &payload,
-        )?;
+            Some(&payload),
+            cancelled,
+        )?
+        .json(201)?;
         let expires_at = issued.expiry(started, minimum_duration, &permissions)?;
         Ok((issued.token, expires_at))
     }
@@ -180,6 +205,16 @@ pub(super) fn request(
     bearer: &str,
     payload: Option<&Value>,
 ) -> io::Result<GitHubReply> {
+    request_until(curl, endpoint, bearer, payload, &|| false)
+}
+
+fn request_until(
+    curl: &Path,
+    endpoint: &str,
+    bearer: &str,
+    payload: Option<&Value>,
+    cancelled: &dyn Fn() -> bool,
+) -> io::Result<GitHubReply> {
     // The callers supply fixed API paths and validated bearer strings.
     // Keep credentials and request bodies out of argv and the environment.
     let mut config = format!(
@@ -193,7 +228,8 @@ pub(super) fn request(
         writeln!(config, "data-binary = {quoted}")
             .map_err(|_| invalid("could not encode the GitHub request"))?;
     }
-    let mut child = Command::new(curl)
+    let mut command = Command::new(curl);
+    command
         .args([
             "--disable",
             "--silent",
@@ -216,22 +252,19 @@ pub(super) fn request(
         ])
         .env_clear()
         .current_dir("/")
-        .stdin(Stdio::piped())
-        .stderr(Stdio::null())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let delivered = child
-        .stdin
-        .take()
-        .ok_or_else(|| invalid("GitHub issuer has no input pipe"))
-        .and_then(|mut input| input.write_all(config.as_bytes()));
-    let output = child.wait_with_output()?;
-    if delivered.is_err() || !output.status.success() || output.stdout.len() > MAX_RESPONSE {
+        .stderr(Stdio::null());
+    let (outcome, mut response) = capture(
+        &mut command,
+        Some(config.as_bytes()),
+        MAX_RESPONSE,
+        Duration::from_secs(10),
+        cancelled,
+    )?;
+    if !matches!(outcome, AgentOutcome::Exited(status) if status.success()) {
         return Err(io::Error::other(
             "GitHub request did not confirm its outcome",
         ));
     }
-    let mut response = output.stdout;
     let delimiter = response
         .iter()
         .rposition(|byte| *byte == b'\n')
@@ -294,11 +327,20 @@ impl GitHubIssueCredential {
     /// # Errors
     /// Refuses a reader with an expired credential or a different repository inventory.
     pub fn reader(&self, gh: &Path) -> io::Result<ScopedGitHubIssueReader> {
+        self.reader_until(gh, &|| false)
+    }
+
+    pub(super) fn reader_until(
+        &self,
+        gh: &Path,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<ScopedGitHubIssueReader> {
         ScopedGitHubIssueReader::new_for_verified_ids(
             gh,
             &self.token,
             &self.repositories,
             self.expires_at,
+            cancelled,
         )
     }
 }

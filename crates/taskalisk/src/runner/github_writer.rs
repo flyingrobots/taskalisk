@@ -84,6 +84,7 @@ impl GitHubWriteCredential {
             &self.token,
             &self.repositories,
             self.expires_at,
+            &|| false,
         )?;
         for repository in self.repositories.keys() {
             self.verify_main(repository)?;
