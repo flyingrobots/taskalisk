@@ -9,7 +9,7 @@ use std::io;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
 use taskalisk::runner::{
@@ -20,9 +20,18 @@ use taskalisk::runner::{
 #[derive(Default)]
 struct FixtureSandbox {
     deny_verification: bool,
+    credential: FixtureCredential,
     operations: Mutex<Vec<String>>,
     scopes: Mutex<Vec<BTreeSet<Repo>>>,
     prompt_path: Mutex<Option<PathBuf>>,
+}
+
+#[derive(Default)]
+enum FixtureCredential {
+    #[default]
+    Valid,
+    Missing,
+    TooShort,
 }
 
 impl AgentSandbox for FixtureSandbox {
@@ -50,6 +59,13 @@ impl AgentSandbox for FixtureSandbox {
         target: &AgentTarget<'_>,
         operation: SandboxOperation<'_>,
     ) -> io::Result<SandboxCommand> {
+        let credential_valid_until = match (&operation, &self.credential) {
+            (SandboxOperation::Probe { .. }, _) | (_, FixtureCredential::Missing) => None,
+            (_, FixtureCredential::Valid) => Instant::now().checked_add(Duration::from_secs(60)),
+            (_, FixtureCredential::TooShort) => {
+                Instant::now().checked_add(Duration::from_millis(100))
+            }
+        };
         let issue = target.issue;
         self.scopes
             .lock()
@@ -68,8 +84,11 @@ impl AgentSandbox for FixtureSandbox {
                 }
             }
             SandboxOperation::Invoke {
-                argv, prompt_file, ..
+                argv,
+                prompt_file,
+                timeout,
             } => {
+                assert_eq!(timeout, Duration::from_secs(2));
                 self.operations
                     .lock()
                     .expect("fixture operations")
@@ -87,7 +106,40 @@ impl AgentSandbox for FixtureSandbox {
             executable: "/bin/sh".into(),
             arguments: vec!["-c".into(), command.into()],
             environment: vec![("TASKALISK_FIXTURE_VALUE".into(), "yes".into())],
+            credential_valid_until,
         })
+    }
+}
+
+#[test]
+fn a_launch_refuses_missing_or_insufficient_credential_lifetime() {
+    let worktree = tempfile::tempdir().expect("fixture worktree");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
+
+    for credential in [FixtureCredential::Missing, FixtureCredential::TooShort] {
+        let sandbox = FixtureSandbox {
+            credential,
+            ..FixtureSandbox::default()
+        };
+        let runner = AgentRunner::new(settings(), Some(&sandbox));
+        let outcome = runner.run(&AgentRun {
+            target: AgentTarget {
+                issue: &issue,
+                worktree: worktree.path(),
+                repositories: &repositories,
+            },
+            prompt: "fixture prompt",
+        });
+        assert!(
+            matches!(outcome, Err(RunError::Io(ref error)) if error.kind() == io::ErrorKind::PermissionDenied),
+            "{outcome:?}"
+        );
+        let path = sandbox
+            .prompt_path
+            .into_inner()
+            .expect("fixture prompt path");
+        assert!(!path.expect("prepared prompt file").exists());
     }
 }
 
