@@ -103,7 +103,7 @@ fn through_broker(
     issue: &IssueRef,
     repositories: &BTreeSet<Repo>,
     expires_at: Instant,
-    reader: &ScopedGitHubIssueReader<'_>,
+    reader: &ScopedGitHubIssueReader,
 ) -> Value {
     let worktree = directory.join("worktree");
     fs::create_dir(&worktree).expect("fixture worktree");

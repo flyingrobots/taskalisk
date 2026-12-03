@@ -6,8 +6,9 @@ use std::io;
 use std::num::NonZeroU64;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,9 +19,15 @@ use rustix::io::Errno;
 use super::settings::path_within;
 use super::unix_broker::refused;
 use super::{
-    AgentTarget, GitHubAppSigner, GitHubIssueCredentialIssuer, SeatbeltBroker, SeatbeltGrant,
-    UnixBrokerIssueService,
+    AgentTarget, GitHubAppSigner, GitHubIssueCredentialIssuer, ScopedGitHubIssueReader,
+    SeatbeltBroker, SeatbeltGrant, UnixBrokerIssueService,
 };
+
+const MINIMUM_READ_CREDENTIAL: Duration = Duration::from_secs(5);
+const RENEW_BEFORE: Duration = Duration::from_secs(30);
+// AgentRunner measures the invocation after preparing the supervisor. The
+// broker lease starts at the first grant and gives that preparation a bound.
+const LAUNCH_MARGIN: Duration = Duration::from_secs(5);
 
 /// Connects operator-owned GitHub App configuration to a Seatbelt issue broker.
 pub struct HostGitHubIssueBroker<'a> {
@@ -33,7 +40,8 @@ pub struct HostGitHubIssueBroker<'a> {
 struct Session<'a> {
     target: &'a AgentTarget<'a>,
     maximum_duration: Duration,
-    grant: &'a SeatbeltGrant,
+    socket: &'a Path,
+    deadline: &'a OnceLock<Instant>,
     serving: &'a AtomicBool,
 }
 
@@ -57,17 +65,19 @@ impl<'a> HostGitHubIssueBroker<'a> {
     /// Run a callback with a scoped broker and tear down its data socket on return.
     ///
     /// The callback may use the broker to construct a Seatbelt sandbox to run
-    /// the approved agent. The socket grants read-only issue access.
+    /// the approved agent. The first grant fixes the session deadline. The
+    /// socket grants read-only issue access and renews expiring credentials.
     /// # Errors
     /// Refuses an unapproved target, an invalid host path, a credential that
-    /// cannot cover the duration, or failure to operate the socket service.
+    /// unavailable at startup, or failure to operate the socket service.
     pub fn with_session<T>(
         &self,
         target: &AgentTarget<'_>,
         maximum_duration: Duration,
         run: impl FnOnce(&dyn SeatbeltBroker) -> T,
     ) -> io::Result<T> {
-        if !self.repositories.keys().eq(target.repositories.iter())
+        if maximum_duration.is_zero()
+            || !self.repositories.keys().eq(target.repositories.iter())
             || !target.repositories.contains(&Repo::of(target.issue))
         {
             return Err(refused(
@@ -81,30 +91,56 @@ impl<'a> HostGitHubIssueBroker<'a> {
             ..*target
         };
         let gh = self.host_reader_path(&worktree)?;
-        let credential = self.issuer.issue(
-            &self.signer.assertion()?,
-            self.repositories,
-            maximum_duration,
-        )?;
-        let reader = credential.reader(&gh)?;
+        let current = Mutex::new(self.mint_reader(&gh)?);
+        let lookup = |issue: &issue_dag_core::IssueRef| {
+            let mut reader = current
+                .lock()
+                .map_err(|_| io::Error::other("GitHub broker credential state is unavailable"))?;
+            if reader.remaining_validity() <= RENEW_BEFORE {
+                *reader = self.mint_reader(&gh)?;
+            }
+            reader.read(issue)
+        };
         let directory = tempfile::Builder::new()
             .permissions(Permissions::from_mode(0o700))
             .tempdir_in("/tmp")?;
-        let grant = SeatbeltGrant {
-            socket: directory.path().canonicalize()?.join("issues.sock"),
-            credential_valid_until: credential.valid_until(),
-        };
-        let listener = UnixListener::bind(&grant.socket)?;
+        let socket = directory.path().canonicalize()?.join("issues.sock");
+        let listener = UnixListener::bind(&socket)?;
         listener.set_nonblocking(true)?;
-        let service = UnixBrokerIssueService::with_github(&target, &grant, &reader)?;
-        let result =
-            run_with_listener(&target, maximum_duration, &grant, &listener, &service, run)?;
+        let deadline = OnceLock::new();
+        let serving = AtomicBool::new(true);
+        let session = Session {
+            target: &target,
+            maximum_duration,
+            socket: &socket,
+            deadline: &deadline,
+            serving: &serving,
+        };
+        let service = UnixBrokerIssueService::with_session(&target, &socket, &deadline, &lookup)?;
+        let result = run_with_listener(&session, &listener, &service, run)?;
         drop(listener);
         directory.close()?;
         Ok(result)
     }
 
-    fn host_reader_path(&self, worktree: &Path) -> io::Result<std::path::PathBuf> {
+    fn mint_reader(&self, gh: &Path) -> io::Result<ScopedGitHubIssueReader> {
+        let reader = self
+            .issuer
+            .issue(
+                &self.signer.assertion()?,
+                self.repositories,
+                MINIMUM_READ_CREDENTIAL,
+            )?
+            .reader(gh)?;
+        if reader.remaining_validity() <= MINIMUM_READ_CREDENTIAL {
+            return Err(refused(
+                "GitHub credential could not cover an issue read after verification",
+            ));
+        }
+        Ok(reader)
+    }
+
+    fn host_reader_path(&self, worktree: &Path) -> io::Result<PathBuf> {
         self.signer.verify_worktree(worktree)?;
         self.issuer.verify_worktree(worktree)?;
         if !self.gh.is_absolute() {
@@ -126,7 +162,7 @@ impl SeatbeltBroker for Session<'_> {
             || self.target.issue != target.issue
             || self.target.repositories != target.repositories
             || self.target.worktree != target.worktree.canonicalize()?
-            || self.grant.credential_valid_until <= Instant::now()
+            || self.deadline.get().is_some_and(|at| *at <= Instant::now())
         {
             return Err(refused(
                 "GitHub broker has no active session for the requested target",
@@ -137,50 +173,43 @@ impl SeatbeltBroker for Session<'_> {
 
     fn grant(&self, target: &AgentTarget<'_>, timeout: Duration) -> io::Result<SeatbeltGrant> {
         self.verify(target)?;
-        if timeout.is_zero()
-            || timeout > self.maximum_duration
-            || self
-                .grant
-                .credential_valid_until
-                .saturating_duration_since(Instant::now())
-                <= timeout
-        {
+        if timeout.is_zero() || timeout > self.maximum_duration {
             return Err(refused(
-                "GitHub broker credential cannot cover the requested duration",
+                "GitHub broker session cannot cover the requested duration",
+            ));
+        }
+        let requested = Instant::now()
+            .checked_add(timeout)
+            .and_then(|end| end.checked_add(LAUNCH_MARGIN))
+            .ok_or_else(|| refused("GitHub broker session deadline is out of range"))?;
+        let valid_until = *self.deadline.get_or_init(|| requested);
+        if valid_until.saturating_duration_since(Instant::now()) <= timeout {
+            return Err(refused(
+                "GitHub broker session cannot extend its original deadline",
             ));
         }
         Ok(SeatbeltGrant {
-            socket: self.grant.socket.clone(),
-            credential_valid_until: self.grant.credential_valid_until,
+            socket: self.socket.to_path_buf(),
+            credential_valid_until: valid_until,
         })
     }
 }
 
 fn run_with_listener<T>(
-    target: &AgentTarget<'_>,
-    maximum_duration: Duration,
-    grant: &SeatbeltGrant,
+    session: &Session<'_>,
     listener: &UnixListener,
     service: &UnixBrokerIssueService<'_>,
     run: impl FnOnce(&dyn SeatbeltBroker) -> T,
 ) -> io::Result<T> {
-    let serving = AtomicBool::new(true);
     thread::scope(|scope| {
         let (shutdown, worker_stop) = UnixStream::pair()?;
-        let session = Session {
-            target,
-            maximum_duration,
-            grant,
-            serving: &serving,
-        };
-        let active = &serving;
+        let active = session.serving;
         let worker = thread::Builder::new().spawn_scoped(scope, move || {
             let result = serve_until_closed(listener, service, &worker_stop);
             active.store(false, Ordering::Release);
             result
         })?;
-        session.grant(target, maximum_duration)?;
-        let result = run(&session);
+        let result = run(session);
         drop(shutdown);
         worker
             .join()

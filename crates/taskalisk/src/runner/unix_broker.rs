@@ -324,16 +324,17 @@ pub(super) fn write_frame(
     if frame.len() > MAX_FRAME {
         return Err(invalid("broker frame exceeds the limit"));
     }
+    let deadline = started + REPLY_TIMEOUT;
     stream.set_nonblocking(true)?;
     let mut pending = frame.as_slice();
     while !pending.is_empty() {
-        remaining(started)?;
+        remaining(deadline)?;
         match stream.write(pending) {
             Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
             Ok(written) => pending = &pending[written..],
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                wait_for_socket(stream, PollFlags::OUT, started)?;
+                wait_for_socket(stream, PollFlags::OUT, deadline)?;
             }
             Err(error) => return Err(error),
         }
@@ -345,16 +346,23 @@ pub(super) fn read_frame<T: DeserializeOwned>(
     stream: &mut UnixStream,
     started: Instant,
 ) -> io::Result<T> {
+    read_frame_until(stream, started + REPLY_TIMEOUT)
+}
+
+pub(super) fn read_frame_until<T: DeserializeOwned>(
+    stream: &mut UnixStream,
+    deadline: Instant,
+) -> io::Result<T> {
     stream.set_nonblocking(true)?;
     let mut bytes = Vec::new();
     let mut buffer = [0; 4096];
     loop {
-        remaining(started)?;
+        remaining(deadline)?;
         let length = match stream.read(&mut buffer) {
             Ok(length) => length,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                wait_for_socket(stream, PollFlags::IN, started)?;
+                wait_for_socket(stream, PollFlags::IN, deadline)?;
                 continue;
             }
             Err(error) => return Err(error),
@@ -384,10 +392,10 @@ pub(super) fn read_frame<T: DeserializeOwned>(
 // Darwin can reject a socket timeout update after the peer disconnects,
 // even when the complete reply is still buffered. Poll against the same
 // deadline so buffered bytes and EOF can be read without changing timeouts.
-fn wait_for_socket(stream: &UnixStream, interest: PollFlags, started: Instant) -> io::Result<()> {
+fn wait_for_socket(stream: &UnixStream, interest: PollFlags, deadline: Instant) -> io::Result<()> {
     let mut fds = [PollFd::new(stream, interest)];
     loop {
-        let timeout = Timespec::try_from(remaining(started)?)
+        let timeout = Timespec::try_from(remaining(deadline)?)
             .map_err(|_| invalid("broker reply timeout exceeds the system range"))?;
         match poll(&mut fds, Some(&timeout)) {
             Ok(0) | Err(Errno::INTR) => {}
@@ -397,8 +405,8 @@ fn wait_for_socket(stream: &UnixStream, interest: PollFlags, started: Instant) -
     }
 }
 
-fn remaining(started: Instant) -> io::Result<Duration> {
-    let remaining = REPLY_TIMEOUT.saturating_sub(started.elapsed());
+fn remaining(deadline: Instant) -> io::Result<Duration> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
     if remaining.is_zero() {
         return Err(io::Error::new(
             io::ErrorKind::TimedOut,

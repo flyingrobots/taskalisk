@@ -61,7 +61,7 @@ pub struct SandboxCommand {
     pub arguments: Vec<OsString>,
     /// Exact supervisor environment, supplied by the adapter.
     pub environment: Vec<(OsString, OsString)>,
-    /// Latest time through which scoped credentials are verified for launch.
+    /// Deadline of the verified scoped credential access for this launch.
     /// This is required for an invocation. A probe may omit it.
     pub credential_valid_until: Option<Instant>,
 }

@@ -25,10 +25,10 @@ const GITHUB_API: &str = "https://api.github.com/repos/";
 ///
 /// The host retains the credential. Only the verified issue data may be
 /// sent to an agent through the data socket.
-pub struct ScopedGitHubIssueReader<'a> {
+pub struct ScopedGitHubIssueReader {
     gh: PathBuf,
-    installation_token: &'a str,
-    repositories: &'a BTreeSet<Repo>,
+    installation_token: String,
+    repositories: BTreeSet<Repo>,
     expires_at: Instant,
     config: tempfile::TempDir,
 }
@@ -54,7 +54,7 @@ struct GitHubIssue {
     pull_request: Option<Value>,
 }
 
-impl<'a> ScopedGitHubIssueReader<'a> {
+impl ScopedGitHubIssueReader {
     /// Verify the installation's repository inventory against the authorized set.
     ///
     /// # Errors
@@ -62,8 +62,8 @@ impl<'a> ScopedGitHubIssueReader<'a> {
     /// an untrusted executable path, or any difference in repository scope.
     pub fn new(
         gh: &Path,
-        installation_token: &'a str,
-        repositories: &'a BTreeSet<Repo>,
+        installation_token: &str,
+        repositories: &BTreeSet<Repo>,
         expires_at: Instant,
     ) -> io::Result<Self> {
         if !gh.is_absolute() || repositories.is_empty() {
@@ -82,8 +82,8 @@ impl<'a> ScopedGitHubIssueReader<'a> {
         }
         let reader = Self {
             gh,
-            installation_token,
-            repositories,
+            installation_token: installation_token.to_owned(),
+            repositories: repositories.clone(),
             expires_at,
             config: tempfile::Builder::new()
                 .permissions(std::fs::Permissions::from_mode(0o700))
@@ -126,7 +126,11 @@ impl<'a> ScopedGitHubIssueReader<'a> {
     }
 
     pub(super) fn covers(&self, repositories: &BTreeSet<Repo>, through: Instant) -> bool {
-        self.repositories == repositories && self.expires_at >= through
+        &self.repositories == repositories && self.expires_at >= through
+    }
+
+    pub(super) fn remaining_validity(&self) -> Duration {
+        self.expires_at.saturating_duration_since(Instant::now())
     }
 
     fn verify_inventory(&self) -> io::Result<()> {
@@ -156,10 +160,7 @@ impl<'a> ScopedGitHubIssueReader<'a> {
     }
 
     fn get<T: DeserializeOwned>(&self, endpoint: &str) -> io::Result<T> {
-        let timeout = self
-            .expires_at
-            .saturating_duration_since(Instant::now())
-            .min(READ_TIMEOUT);
+        let timeout = self.remaining_validity().min(READ_TIMEOUT);
         if timeout.is_zero() {
             return Err(refused("GitHub installation credential expired"));
         }
@@ -176,7 +177,7 @@ impl<'a> ScopedGitHubIssueReader<'a> {
                 endpoint,
             ])
             .env_clear()
-            .env("GH_TOKEN", self.installation_token)
+            .env("GH_TOKEN", &self.installation_token)
             .env("GH_CONFIG_DIR", self.config.path())
             .env("HOME", self.config.path())
             .env("GH_PROMPT_DISABLED", "1")

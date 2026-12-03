@@ -5,21 +5,24 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::time::Instant;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::settings::path_within;
-use super::unix_broker::{invalid, private_socket, read_frame, refused, write_frame};
+use super::unix_broker::{
+    invalid, private_socket, read_frame, read_frame_until, refused, write_frame,
+};
 use super::{AgentTarget, ScopedGitHubIssueReader, SeatbeltGrant};
 
 type IssueLookup<'a> = dyn Fn(&IssueRef) -> io::Result<Value> + Sync + 'a;
 
 enum IssueReader<'a> {
     Lookup(&'a IssueLookup<'a>),
-    GitHub(&'a ScopedGitHubIssueReader<'a>),
+    GitHub(&'a ScopedGitHubIssueReader),
 }
 
 /// Serves read-only issue requests for one grant.
@@ -29,9 +32,27 @@ enum IssueReader<'a> {
 /// the confined process.
 pub struct UnixBrokerIssueService<'a> {
     repositories: &'a BTreeSet<Repo>,
-    expires_at: Instant,
+    deadline: IssueDeadline<'a>,
     socket_id: (u64, u64),
     reader: IssueReader<'a>,
+}
+
+// Issue lookup may renew the installation token and verify several inventory pages.
+const ISSUE_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
+
+enum IssueDeadline<'a> {
+    Fixed(Instant),
+    Session(&'a OnceLock<Instant>),
+}
+
+impl IssueDeadline<'_> {
+    fn is_live(&self) -> bool {
+        let deadline = match self {
+            Self::Fixed(deadline) => Some(deadline),
+            Self::Session(deadline) => deadline.get(),
+        };
+        deadline.is_some_and(|at| *at > Instant::now())
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -57,7 +78,12 @@ impl<'a> UnixBrokerIssueService<'a> {
         grant: &SeatbeltGrant,
         reader: &'a IssueLookup<'a>,
     ) -> io::Result<Self> {
-        Self::bind(target, grant, IssueReader::Lookup(reader))
+        Self::bind(
+            target,
+            &grant.socket,
+            IssueDeadline::Fixed(grant.credential_valid_until),
+            IssueReader::Lookup(reader),
+        )
     }
 
     /// Bind the data socket to a scope-verified GitHub issue reader.
@@ -68,35 +94,55 @@ impl<'a> UnixBrokerIssueService<'a> {
     pub fn with_github(
         target: &'a AgentTarget<'a>,
         grant: &SeatbeltGrant,
-        reader: &'a ScopedGitHubIssueReader<'a>,
+        reader: &'a ScopedGitHubIssueReader,
     ) -> io::Result<Self> {
         if !reader.covers(target.repositories, grant.credential_valid_until) {
             return Err(refused(
                 "GitHub installation credential does not cover the issue service grant",
             ));
         }
-        Self::bind(target, grant, IssueReader::GitHub(reader))
+        Self::bind(
+            target,
+            &grant.socket,
+            IssueDeadline::Fixed(grant.credential_valid_until),
+            IssueReader::GitHub(reader),
+        )
+    }
+
+    pub(super) fn with_session(
+        target: &'a AgentTarget<'a>,
+        socket: &Path,
+        deadline: &'a OnceLock<Instant>,
+        reader: &'a IssueLookup<'a>,
+    ) -> io::Result<Self> {
+        Self::bind(
+            target,
+            socket,
+            IssueDeadline::Session(deadline),
+            IssueReader::Lookup(reader),
+        )
     }
 
     fn bind(
         target: &'a AgentTarget<'a>,
-        grant: &SeatbeltGrant,
+        socket: &Path,
+        deadline: IssueDeadline<'a>,
         reader: IssueReader<'a>,
     ) -> io::Result<Self> {
-        if grant.credential_valid_until <= Instant::now()
+        if (matches!(deadline, IssueDeadline::Fixed(_)) && !deadline.is_live())
             || !target.repositories.contains(&Repo::of(target.issue))
         {
             return Err(refused(
                 "issue service requires an unexpired authorized grant",
             ));
         }
-        let (socket, metadata) = private_socket(&grant.socket)?;
+        let (socket, metadata) = private_socket(socket)?;
         if path_within(&socket, target.worktree)? {
             return Err(refused("issue service socket must be outside the worktree"));
         }
         Ok(Self {
             repositories: target.repositories,
-            expires_at: grant.credential_valid_until,
+            deadline,
             socket_id: (metadata.dev(), metadata.ino()),
             reader,
         })
@@ -121,9 +167,9 @@ impl<'a> UnixBrokerIssueService<'a> {
         stream.set_nonblocking(false)?;
         let started = Instant::now();
         match self.reply(&mut stream, started) {
-            Ok(reply) => write_frame(&mut stream, &reply, started),
+            Ok(reply) => write_frame(&mut stream, &reply, Instant::now()),
             Err(error) => {
-                let _ = write_frame(&mut stream, &IssueReply::Denied, started);
+                let _ = write_frame(&mut stream, &IssueReply::Denied, Instant::now());
                 Err(error)
             }
         }
@@ -133,14 +179,14 @@ impl<'a> UnixBrokerIssueService<'a> {
         let request: IssueRequest = read_frame(stream, started)?;
         let issue =
             IssueRef::parse(&request.issue).ok_or_else(|| invalid("invalid issue reference"))?;
-        if self.expires_at <= Instant::now() || !self.repositories.contains(&Repo::of(&issue)) {
+        if !self.deadline.is_live() || !self.repositories.contains(&Repo::of(&issue)) {
             return Err(refused("issue is outside the active broker grant"));
         }
         let data = match self.reader {
             IssueReader::Lookup(read) => read(&issue)?,
             IssueReader::GitHub(reader) => reader.read(&issue)?,
         };
-        if self.expires_at <= Instant::now() {
+        if !self.deadline.is_live() {
             return Err(refused("broker grant expired during issue lookup"));
         }
         Ok(IssueReply::Read {
@@ -167,7 +213,7 @@ pub fn read_broker_issue(socket: &Path, issue: &IssueRef) -> io::Result<Value> {
         },
         started,
     )?;
-    match read_frame(&mut stream, started)? {
+    match read_frame_until(&mut stream, started + ISSUE_REPLY_TIMEOUT)? {
         IssueReply::Read {
             issue: reference,
             data,

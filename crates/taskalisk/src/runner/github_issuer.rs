@@ -197,7 +197,7 @@ impl GitHubIssueCredential {
     /// Open the host reader and independently verify the installation's repository inventory.
     /// # Errors
     /// Refuses a reader with an expired credential or a different repository inventory.
-    pub fn reader(&self, gh: &Path) -> io::Result<ScopedGitHubIssueReader<'_>> {
+    pub fn reader(&self, gh: &Path) -> io::Result<ScopedGitHubIssueReader> {
         ScopedGitHubIssueReader::new(gh, &self.token, &self.repositories, self.expires_at)
     }
 }

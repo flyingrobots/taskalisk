@@ -39,7 +39,7 @@ pub trait SeatbeltBroker: Sync {
 pub struct SeatbeltGrant {
     /// The broker's Unix socket in a private, agent-inaccessible directory.
     pub socket: PathBuf,
-    /// Verified credential coverage for the target repositories.
+    /// Deadline of the verified scoped credential or renewing broker session.
     pub credential_valid_until: Instant,
 }
 

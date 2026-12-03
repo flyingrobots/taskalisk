@@ -54,6 +54,14 @@ fn confined_broker_client() {
         PathBuf::from(std::env::var_os("TASKALISK_BROKER_SOCKET").expect("issue broker"));
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("approved issue");
     let outside = IssueRef::parse("other/private#1").expect("unapproved issue");
+    if Path::new("rotate-token").exists() {
+        assert_eq!(
+            read_broker_issue(&endpoint, &issue)
+                .expect_err("reject replacement token with altered inventory")
+                .kind(),
+            ErrorKind::PermissionDenied
+        );
+    }
     assert_eq!(
         read_broker_issue(&endpoint, &issue).expect("confined issue result")["title"],
         "Broker integration"
@@ -105,6 +113,7 @@ if test -f "$root/rotate"; then
         token=ghs_first
         lifetime=+20S
     elif ! test -f "$root/issued-wider"; then
+        /bin/sleep 4
         : > "$root/issued-wider"
         token=ghs_wider
     else
@@ -188,6 +197,13 @@ esac
                     .grant(&target, timeout + Duration::from_secs(1))
                     .is_err()
             );
+            if native {
+                run_confined(broker, &target, timeout, credentials);
+                return broker
+                    .grant(&target, Duration::from_secs(1))
+                    .expect("read the existing lease after the test agent exits")
+                    .socket;
+            }
             let grant = broker.grant(&target, timeout).expect("admitted grant");
             if credentials == CredentialFixture::Rotating {
                 assert_eq!(
@@ -210,9 +226,14 @@ esac
                     ErrorKind::PermissionDenied
                 );
             }
-            if native {
-                run_confined(broker, &target, timeout);
-            }
+            assert_eq!(
+                broker
+                    .grant(&target, Duration::from_secs(1))
+                    .expect("read the existing lease")
+                    .credential_valid_until,
+                grant.credential_valid_until,
+                "credential renewal must not extend the session"
+            );
             grant.socket
         })
         .expect("broker session");
@@ -222,7 +243,7 @@ esac
         assert!(host.path().join("issued-first").exists());
         assert!(host.path().join("issued-wider").exists());
         assert!(host.path().join("issued-renewed").exists());
-        assert_eq!(tokens.lines().count(), if native { 3 } else { 2 });
+        assert_eq!(tokens.lines().count(), if native { 1 } else { 2 });
         assert!(tokens.lines().all(|token| token == "ghs_renewed"));
     }
     let mint = fs::read_to_string(host.path().join("mint-request")).expect("signed request");
@@ -233,7 +254,15 @@ esac
     assert_eq!(header.trim_end_matches('"').split('.').count(), 3);
 }
 
-fn run_confined(broker: &dyn SeatbeltBroker, target: &AgentTarget<'_>, timeout: Duration) {
+fn run_confined(
+    broker: &dyn SeatbeltBroker,
+    target: &AgentTarget<'_>,
+    timeout: Duration,
+    credentials: CredentialFixture,
+) {
+    if credentials == CredentialFixture::Rotating {
+        fs::write(target.worktree.join("rotate-token"), "").expect("mark rotating fixture");
+    }
     // The fixture needs a local checkout layout but performs no Git mutation.
     fs::create_dir_all(target.worktree.join(".git/objects")).expect("local object directory");
     let other = std::os::unix::net::UnixListener::bind(target.worktree.join("host-other.sock"))
