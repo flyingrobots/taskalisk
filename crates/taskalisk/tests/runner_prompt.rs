@@ -93,9 +93,8 @@ fn losing_the_prompt_owner_removes_the_prompt_and_runtime_files() {
 fn prompt_owner_fixture() {
     let root = PathBuf::from(std::env::var_os("TASKALISK_TEST_PROMPT_ROOT").expect("fixture root"));
     let prompt = PromptFile::new(&root, "private fixture prompt").expect("create prompt");
-    let directory = prompt.path().parent().expect("private runtime directory");
-    let runtime = directory.join("runtime");
-    fs::create_dir(&runtime).expect("create runtime");
+    let runtime = prompt.path().parent().expect("private runtime directory");
+    let directory = runtime.parent().expect("private runtime owner");
     fs::write(runtime.join(".session"), "private fixture runtime").expect("write runtime file");
     symlink(root.join("outside"), runtime.join("link")).expect("link outside the runtime");
     let pending = root.join("ready.pending");
@@ -103,4 +102,41 @@ fn prompt_owner_fixture() {
     fs::rename(pending, root.join("ready")).expect("publish prompt marker");
     thread::sleep(Duration::from_secs(15));
     drop(prompt);
+}
+
+#[test]
+fn cleanup_preserves_a_replacement_at_the_owner_path() {
+    let fixture = tempfile::tempdir().expect("fixture directory");
+    let prompt = PromptFile::new(fixture.path(), "private fixture prompt").expect("create prompt");
+    let original = prompt
+        .path()
+        .parent()
+        .and_then(std::path::Path::parent)
+        .expect("runtime owner directory")
+        .to_path_buf();
+    let moved = fixture.path().join("moved-owner");
+    fs::rename(&original, &moved).expect("move owner while cleanup is waiting");
+    fs::create_dir(&original).expect("create an unrelated empty replacement");
+    assert!(
+        prompt.close().is_err(),
+        "the original runtime path was replaced"
+    );
+    assert!(original.is_dir(), "cleanup removed the replacement");
+}
+
+#[test]
+fn cleanup_handles_runtime_entries_beyond_one_command_argument_list() {
+    let fixture = tempfile::tempdir().expect("fixture directory");
+    let prompt = PromptFile::new(fixture.path(), "private fixture prompt").expect("create prompt");
+    let runtime = prompt
+        .path()
+        .parent()
+        .expect("private runtime")
+        .to_path_buf();
+    let padding = "x".repeat(246);
+    for index in 0..10_000 {
+        fs::File::create(runtime.join(format!("{index:04}{padding}"))).expect("runtime entry");
+    }
+    prompt.close().expect("clean the large private runtime");
+    assert!(!runtime.exists(), "private runtime removed");
 }

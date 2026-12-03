@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::io;
+use std::os::fd::OwnedFd;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -39,16 +40,19 @@ pub(super) fn supervise_agent(
     args: &[OsString],
     environment: &[(OsString, OsString)],
     timeout: Duration,
+    cleanup_lease: Option<OwnedFd>,
 ) -> io::Result<AgentOutcome> {
     // The watcher owns the process group and holds its identity until cleanup.
-    // Its only input is a private pipe whose write end belongs to this runner.
+    // Its input pipe belongs to this runner. The runtime stays owned until
+    // the watcher can signal the process group, even if the runner is killed.
+    let cleanup_lease = cleanup_lease.map_or_else(Stdio::null, Stdio::from);
     let mut watcher = Command::new("/bin/sh")
         .current_dir("/")
         .env_clear()
         .args(["-c", r#"IFS= read -r unused || kill -KILL "-$$""#])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(cleanup_lease)
         .process_group(0)
         .spawn()?;
     let group = Pid::from_child(&watcher);
@@ -251,6 +255,7 @@ mod tests {
                 && let Ok(child) = fs::read_to_string(&member)
                 && let Ok(runtime_path) = fs::read_to_string(&runtime)
                 && Path::new(&runtime_path).parent() == Some(fixture.path())
+                && Path::new(&runtime_path).join("runtime/activity").exists()
                 && let Ok(group) = group.trim().parse()
                 && let Ok(child) = child.trim().parse::<u32>()
                 && let Some(group) = Pid::from_raw(group)
@@ -329,6 +334,7 @@ mod tests {
                 ("SHLVL".into(), "7".into()),
             ],
             Duration::from_secs(2),
+            None,
         )
         .expect("supervise the environment fixture");
         assert!(matches!(outcome, AgentOutcome::Exited(status) if status.success()));
@@ -369,7 +375,8 @@ mod tests {
             prompt
                 .path()
                 .parent()
-                .expect("private runtime")
+                .and_then(Path::parent)
+                .expect("private runtime owner")
                 .as_os_str()
                 .as_encoded_bytes(),
         )
@@ -381,14 +388,29 @@ mod tests {
 child=$!
 /bin/ps -o pgid= -p "$$" > "$1"
 printf '%s\n' "$child" > "$2"
-wait "$child""#,
+while :; do
+    printf '%s\n' active > "$3/activity"
+    /bin/sleep 0.01
+done"#,
             ),
             OsString::from("process-fixture"),
             group,
             member,
+            prompt
+                .path()
+                .parent()
+                .expect("private runtime")
+                .as_os_str()
+                .to_owned(),
         ];
-        supervise_agent(Path::new("/bin/sh"), &args, &[], Duration::from_secs(10))
-            .expect("supervise parent-exit fixture");
+        supervise_agent(
+            Path::new("/bin/sh"),
+            &args,
+            &[],
+            Duration::from_secs(10),
+            Some(prompt.cleanup_lease().expect("runtime cleanup lease")),
+        )
+        .expect("supervise parent-exit fixture");
         drop(prompt);
     }
 

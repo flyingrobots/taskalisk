@@ -1,17 +1,18 @@
 //! Private storage for the prompt supplied by the task lifecycle.
 
-use std::fs::Permissions;
+use std::fs::{DirBuilder, Permissions};
 use std::io::{self, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::fd::{AsFd, OwnedFd};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
-use tempfile::{Builder, NamedTempFile};
+use tempfile::Builder;
 
 /// The prompt and its private temporary directory, owned for one run.
 pub struct PromptFile {
-    file: NamedTempFile,
+    path: PathBuf,
     cleanup: PromptCleanup,
 }
 
@@ -25,31 +26,43 @@ impl PromptFile {
             .prefix("taskalisk-run-")
             .permissions(Permissions::from_mode(0o700))
             .tempdir_in(temp_root)?;
-        // Establish cleanup before writing the prompt or admitting a runtime.
+        // The adapter can write inside runtime. Its owner directory remains
+        // outside the sandbox, which keeps the cleanup anchor stable.
+        let runtime = directory.path().join("runtime");
+        DirBuilder::new().mode(0o700).create(&runtime)?;
         let cleanup = PromptCleanup::start(directory.path())?;
-        let directory = directory.keep();
-        let mut file = Builder::new()
+        let _ = directory.keep();
+        let (mut file, path) = Builder::new()
             .prefix("prompt-")
             .permissions(Permissions::from_mode(0o600))
-            .tempfile_in(directory)?;
+            .tempfile_in(runtime)?
+            .keep()?;
         file.write_all(prompt.as_bytes())?;
-        Ok(Self { file, cleanup })
+        Ok(Self { path, cleanup })
     }
 
     /// The prompt path supplied to the sandbox and the argument renderer.
     #[must_use]
     pub fn path(&self) -> &Path {
-        self.file.path()
+        &self.path
+    }
+
+    pub(super) fn cleanup_lease(&self) -> io::Result<OwnedFd> {
+        self.cleanup
+            .0
+            .as_ref()
+            .and_then(|child| child.stdin.as_ref())
+            .ok_or_else(|| io::Error::other("private runtime cleanup is unavailable"))?
+            .as_fd()
+            .try_clone_to_owned()
     }
 
     /// Removes the prompt directory and reports any cleanup failure.
     ///
     /// # Errors
     /// Returns an I/O error if the directory cannot be removed.
-    pub fn close(self) -> io::Result<()> {
-        let Self { file, mut cleanup } = self;
-        drop(file);
-        cleanup.finish()
+    pub fn close(mut self) -> io::Result<()> {
+        self.cleanup.finish()
     }
 }
 
@@ -58,12 +71,20 @@ struct PromptCleanup(Option<Child>);
 impl PromptCleanup {
     fn start(directory: &Path) -> io::Result<Self> {
         let absolute = directory.canonicalize()?;
-        // Recursive removal stays anchored to the original directory, even if
-        // the path gets replaced. The absolute path is only used with rmdir.
+        // Traverse from the opened original directory and avoid glob expansion.
+        // The process-group watcher handles simultaneous runner death. Retry
+        // briefly if a writer adds an entry while that watcher is stopping it.
         let cleanup = r#"
-            IFS= read -r unused || :
-            /bin/rm -rf -- ./* ./.[!.]* ./..?* || exit 1
-            exec /bin/rmdir -- "$1"
+            while IFS= read -r unused; do :; done
+            for attempt in 1 2 3 4 5 6 7 8 9 10; do
+                [ "$1" -ef . ] || exit 1
+                if /usr/bin/find -P . -depth ! -name . -delete &&
+                    [ "$1" -ef . ] && /bin/rmdir -- "$1"; then
+                    exit 0
+                fi
+                /bin/sleep 0.05
+            done
+            exit 1
         "#;
         let child = Command::new("/bin/sh")
             .env_clear()

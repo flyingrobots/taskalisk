@@ -278,6 +278,14 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
                     .parent()
                     .ok_or_else(|| refused("missing owned prompt directory"))?
                     .canonicalize()?;
+                let owner = temporary
+                    .parent()
+                    .ok_or_else(|| refused("missing runtime owner directory"))?;
+                if path_within(owner, target.worktree)? {
+                    return Err(refused(
+                        "runtime owner directory must be outside the worktree",
+                    ));
+                }
                 let grant = self.broker.grant(target, timeout)?;
                 let socket = grant.socket.canonicalize()?;
                 let parent = socket

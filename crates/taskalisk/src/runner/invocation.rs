@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::io;
+use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::time::{Duration, Instant};
@@ -171,7 +172,7 @@ impl AgentRunner {
                 executable: OsStr::new(executable),
             };
             let result = sandbox
-                .run(&target, probe, agent.timeout.min(PROBE_TIMEOUT))
+                .run(&target, probe, agent.timeout.min(PROBE_TIMEOUT), None)
                 .map_err(RunError::Io)?;
             if matches!(result, AgentOutcome::Exited(status) if status.success()) {
                 let prompt =
@@ -187,6 +188,7 @@ impl AgentRunner {
                         timeout: agent.timeout,
                     },
                     agent.timeout,
+                    Some(prompt.cleanup_lease().map_err(RunError::Io)?),
                 );
                 let cleanup = prompt.close();
                 let outcome = result.map_err(RunError::Io)?;
@@ -221,6 +223,7 @@ impl dyn AgentSandbox + '_ {
         target: &AgentTarget<'_>,
         operation: SandboxOperation<'_>,
         timeout: Duration,
+        cleanup_lease: Option<OwnedFd>,
     ) -> io::Result<AgentOutcome> {
         let needs_credential = matches!(&operation, SandboxOperation::Invoke { .. });
         let launch = self.prepare(target, operation)?;
@@ -245,6 +248,7 @@ impl dyn AgentSandbox + '_ {
             &launch.arguments,
             &launch.environment,
             timeout,
+            cleanup_lease,
         )
     }
 }
