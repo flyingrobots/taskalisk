@@ -155,7 +155,7 @@ Roll out same-host claims first. Enable multi-host execution for a scope only af
 
 ## Open decisions
 
-The maintainer's ADR should answer each decision below. The recommendations give reviewers one end-to-end design to evaluate.
+The proposed ADR records a choice for each decision below. The table preserves the alternatives from the RFC. The follow-up ideas describe inspection, replay, recovery, and phase-specific reservations for separate evaluation. [Proposed task-claiming ADR](../decisions/0015-task-claiming.md) · [Follow-up ideas](0007-task-claiming-follow-ups.md) · [Resource scheduling research](https://github.com/flyingrobots/taskalisk/issues/189)
 
 | Decision | Choices and trade-offs | Recommendation |
 | --- | --- | --- |
@@ -172,4 +172,4 @@ The maintainer's ADR should answer each decision below. The recommendations give
 
 _Table 3. Choices for the ADR and their consequences._
 
-The ADR should record the selected first release, the evidence required for wider rollout, and any change to the existing threat model. Implementation can then proceed on the task-start and resume issues against those decisions.
+The proposed ADR records a same-host first release and the evidence for a coordinated multi-host pilot. Maintainer adoption determines when those decisions and the C14 change govern the task-start and resume issues.
