@@ -27,7 +27,9 @@ pub(super) fn supervise_until(
     if cancelled() {
         return Err(cancelled_error());
     }
-    wait_for_group(command.process_group(0).spawn()?, timeout, cancelled)
+    let child = command.process_group(0).spawn()?;
+    let group = Pid::from_child(&child);
+    wait_for_group(child, group, timeout, cancelled)
 }
 
 pub(super) fn supervise_agent(
@@ -36,30 +38,34 @@ pub(super) fn supervise_agent(
     environment: &[(OsString, OsString)],
     timeout: Duration,
 ) -> io::Result<AgentOutcome> {
-    // The watcher is a member of the group it signals, which pins the group
-    // identity even if the runner or the group leader has already exited.
-    // The write end belongs to the runner. Only the watcher reads the pipe.
-    const WATCH_PARENT: &str = r#"
-group=$$
-exec 3<&0
-(
-    IFS= read -r unused <&3 || kill -KILL -- "-$group"
-) &
-exec 3<&-
-exec "$@" </dev/null
-"#;
-    let mut command = Command::new("/bin/sh");
-    command
+    // The watcher owns the process group and holds its identity until cleanup.
+    // Its only input is a private pipe whose write end belongs to this runner.
+    let mut watcher = Command::new("/bin/sh")
+        .current_dir("/")
+        .env_clear()
+        .args(["-c", r#"IFS= read -r unused || kill -KILL -- "-$$""#])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()?;
+    let group = Pid::from_child(&watcher);
+    let agent = Command::new(program)
         .current_dir("/")
         .env_clear()
         .envs(environment.iter().cloned())
-        .args(["-c", WATCH_PARENT, "taskalisk-agent-supervisor"])
-        .arg(program)
         .args(args)
-        .stdin(Stdio::piped())
+        .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    supervise(&mut command, timeout)
+        .stderr(Stdio::null())
+        .process_group(group.as_raw_pid())
+        .spawn();
+    let outcome = agent.and_then(|child| wait_for_group(child, group, timeout, &|| false));
+    // wait closes the runner's pipe even if spawning or waiting for the agent failed.
+    let cleanup = watcher.wait();
+    let outcome = outcome?;
+    cleanup?;
+    Ok(outcome)
 }
 
 fn cancelled_error() -> io::Error {
@@ -68,22 +74,23 @@ fn cancelled_error() -> io::Error {
 
 fn wait_for_group(
     mut child: Child,
+    group: Pid,
     timeout: Duration,
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<AgentOutcome> {
     let start = Instant::now();
-    let group = Pid::from_child(&child);
+    let pid = Pid::from_child(&child);
     let exited = loop {
         if cancelled() {
             break Err(Errno::INTR);
         }
         match waitid(
-            WaitId::Pid(group),
+            WaitId::Pid(pid),
             WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
         ) {
             Ok(Some(_)) => break Ok(true),
             Ok(None) | Err(Errno::INTR) => (),
-            // There is no child left to pin this group ID.
+            // Another reaper consumed the supervised child.
             Err(Errno::CHILD) => return Err(Errno::CHILD.into()),
             Err(error) => break Err(error),
         }
@@ -158,7 +165,8 @@ pub(super) fn capture(
                 stream.write_all(bytes)
             })
         });
-        let outcome = wait_for_group(child, timeout, cancelled);
+        let group = Pid::from_child(&child);
+        let outcome = wait_for_group(child, group, timeout, cancelled);
         let bytes = output
             .join()
             .map_err(|_| io::Error::other("output reader panicked"))?;
@@ -248,28 +256,95 @@ mod tests {
             }
             thread::sleep(Duration::from_millis(10));
         };
+        let live = live_group_members(group);
+        assert!(
+            live.contains(&child),
+            "the fixture descendant never entered the group"
+        );
+        assert!(
+            live.len() >= 3,
+            "the group should contain the watcher, agent and descendant"
+        );
         runner
             .kill()
             .expect("kill the runner while its group is active");
         runner.wait().expect("reap killed runner");
         let deadline = Instant::now() + Duration::from_secs(2);
         while Instant::now() < deadline {
-            let ids = format!("{},{}", group.as_raw_pid(), child);
-            let ps = Command::new("/bin/ps")
-                .args(["-o", "stat=", "-p", &ids])
-                .output()
-                .expect("observe the supervised group");
-            if ps.stdout.split(|byte| *byte == b'\n').all(|row| {
-                row.trim_ascii_start()
-                    .first()
-                    .is_none_or(|state| *state == b'Z')
-            }) {
+            if live_group_members(group).is_empty() {
                 return;
             }
             thread::sleep(Duration::from_millis(10));
         }
         let _ = kill_process_group(group, Signal::KILL);
         panic!("runner termination left a supervised process alive");
+    }
+
+    fn live_group_members(group: Pid) -> Vec<u32> {
+        let observed = Command::new("/bin/ps")
+            .args(["-ax", "-o", "pgid=", "-o", "pid=", "-o", "stat="])
+            .output()
+            .expect("observe the process group");
+        assert!(observed.status.success(), "process inspection failed");
+        let rows = std::str::from_utf8(&observed.stdout).expect("process inspection is text");
+        assert!(!rows.trim().is_empty(), "empty system process inventory");
+        rows.lines()
+            .filter_map(|row| {
+                let mut fields = row.split_ascii_whitespace();
+                let observed_group = fields.next()?.parse::<i32>().expect("process group ID");
+                let pid = fields
+                    .next()
+                    .expect("process ID field")
+                    .parse::<u32>()
+                    .expect("process ID");
+                let state = fields.next().expect("process state field");
+                (observed_group == group.as_raw_pid() && !state.starts_with('Z')).then_some(pid)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sandbox_supervision_preserves_exact_environment_and_arguments() {
+        let fixture = tempfile::tempdir().expect("fixture directory");
+        let args = [
+            OsString::from("--exact"),
+            OsString::from("runner::process::tests::launch_fixture"),
+            OsString::from("--ignored"),
+            OsString::from("--logfile"),
+            fixture.path().join("argument with spaces").into_os_string(),
+        ];
+        let outcome = supervise_agent(
+            &std::env::current_exe().expect("fixture binary"),
+            &args,
+            &[
+                ("PWD".into(), "adapter directory".into()),
+                ("SHLVL".into(), "7".into()),
+            ],
+            Duration::from_secs(2),
+        )
+        .expect("supervise the environment fixture");
+        assert!(matches!(outcome, AgentOutcome::Exited(status) if status.success()));
+    }
+
+    #[test]
+    #[ignore = "subprocess fixture for exact arguments and environment"]
+    fn launch_fixture() {
+        let mut env: Vec<_> = std::env::vars_os().collect();
+        env.sort();
+        assert_eq!(
+            env,
+            [
+                ("PWD".into(), "adapter directory".into()),
+                ("SHLVL".into(), "7".into()),
+            ]
+        );
+        let last = std::env::args_os()
+            .last()
+            .expect("fixture log path argument");
+        assert_eq!(
+            Path::new(&last).file_name().expect("fixture log file"),
+            "argument with spaces"
+        );
     }
 
     #[test]
@@ -282,7 +357,7 @@ mod tests {
             OsString::from(
                 r#"/bin/sleep 12 &
 child=$!
-printf '%s\n' "$$" > "$1"
+/bin/ps -o pgid= -p "$$" > "$1"
 printf '%s\n' "$child" > "$2"
 wait "$child""#,
             ),
