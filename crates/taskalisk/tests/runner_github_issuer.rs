@@ -323,17 +323,39 @@ fn assert_scoped_progress(
     });
     let mut replaced = expected.clone();
     replaced["head"]["repo"]["id"] = json!(90);
+    let mut other_number = expected.clone();
+    other_number["number"] = json!(162);
+    let mut wrong_base = expected.clone();
+    wrong_base["base"]["ref"] = json!("other");
+    let mut wrong_base_repository = expected.clone();
+    wrong_base_repository["base"]["repo"]["id"] = json!(90);
     let mut ready = expected.clone();
     ready["draft"] = json!(false);
     let mut closed = expected.clone();
     closed["state"] = json!("closed");
-    for refused in [replaced, ready, closed] {
+    for refused in [
+        replaced,
+        other_number,
+        wrong_base,
+        wrong_base_repository,
+        ready,
+        closed,
+    ] {
         fs::write(&draft_file, refused.to_string()).expect("unapproved draft fixture");
         assert!(writer.post_progress(issue, number, branch, commit).is_err());
     }
     fs::write(draft_file, expected.to_string()).expect("approved draft fixture");
     assert!(!directory.join("progress-comment").exists());
 
+    let status = directory.join("progress-failure");
+    fs::write(&status, "upstream failure").expect("unconfirmed POST fixture");
+    assert!(writer.post_progress(issue, number, branch, commit).is_err());
+    assert_eq!(
+        fs::read_to_string(directory.join("activity")).expect("write log"),
+        "draft\nprogress\n",
+        "an unconfirmed POST is attempted once",
+    );
+    fs::remove_file(status).expect("restore the successful provider response");
     writer
         .post_progress(issue, number, branch, commit)
         .expect("publish the verified task head as a progress comment");
@@ -343,7 +365,7 @@ fn assert_scoped_progress(
     assert_eq!(curl_payload(&capture), json!({"body": commit}));
     assert_eq!(
         fs::read_to_string(directory.join("activity")).expect("write log"),
-        "draft\nprogress\n"
+        "draft\nprogress\nprogress\n"
     );
 }
 
@@ -422,7 +444,11 @@ case "$request" in
 *'/repos/flyingrobots/taskalisk/issues/161/comments"'*)
     printf '%s' "$request" > "$root/progress-comment"
     printf 'progress\n' >> "$root/activity"
-    printf '%s\n201' '{"id":1000,"body":"abcdef0123456789abcdef0123456789abcdef01"}' ;;
+    if test -f "$root/progress-failure"; then
+        printf '%s\n502' '{"message":"upstream failure"}'
+    else
+        printf '%s\n201' '{"id":1000,"body":"abcdef0123456789abcdef0123456789abcdef01"}'
+    fi ;;
 *'/repos/flyingrobots/taskalisk/pulls'*)
     printf '%s' "$request" > "$root/draft"
     printf 'draft\n' >> "$root/activity"

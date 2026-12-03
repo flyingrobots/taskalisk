@@ -184,15 +184,6 @@ impl GitHubIssueCredentialIssuer {
     }
 }
 
-pub(super) fn post_created<T: DeserializeOwned>(
-    curl: &Path,
-    endpoint: &str,
-    bearer: &str,
-    payload: &Value,
-) -> io::Result<T> {
-    request(curl, endpoint, bearer, Some(payload))?.json(201)
-}
-
 pub(super) struct GitHubReply {
     pub(super) status: u16,
     body: Vec<u8>,
@@ -221,6 +212,7 @@ pub(super) fn request_by(
     curl: &Path,
     endpoint: &str,
     bearer: &str,
+    payload: Option<&Value>,
     deadline: Instant,
 ) -> io::Result<GitHubReply> {
     let remaining = deadline.saturating_duration_since(Instant::now());
@@ -232,7 +224,7 @@ pub(super) fn request_by(
         curl,
         endpoint,
         bearer,
-        None,
+        payload,
         &|| Instant::now() >= deadline,
         remaining.min(HTTP_TIMEOUT),
     );
@@ -401,6 +393,23 @@ mod deadline_tests {
     use super::request_by;
 
     #[test]
+    fn an_expired_post_never_starts_the_http_client() {
+        let fixture = tempfile::tempdir().expect("fixture directory");
+        let http = fixture.path().join("fixture-curl");
+        let signal = fixture.path().join("launched");
+        fs::write(&http, "#!/bin/sh\n/bin/touch -- \"${0%/*}/launched\"\n")
+            .expect("install the HTTP launch fixture");
+        fs::set_permissions(&http, fs::Permissions::from_mode(0o700)).expect("make it executable");
+        let payload = serde_json::json!({"body":"fixture"});
+        let Err(error) = request_by(&http, "fixture", "token", Some(&payload), Instant::now())
+        else {
+            panic!("an expired POST request was attempted");
+        };
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+        assert!(!signal.exists(), "expired authorization started the client");
+    }
+
+    #[test]
     fn rules_request_stops_at_the_shared_deadline() {
         let fixture = tempfile::tempdir().expect("fixture directory");
         let http = fixture.path().join("fixture-curl");
@@ -416,7 +425,7 @@ printf '%s\n200' '{"id":7}'
         fs::set_permissions(&http, fs::Permissions::from_mode(0o700)).expect("make it executable");
         let started = Instant::now();
         let deadline = started + Duration::from_millis(200);
-        let Err(error) = request_by(&http, "app", "fixture", deadline) else {
+        let Err(error) = request_by(&http, "app", "fixture", None, deadline) else {
             panic!("a request completed after its verification deadline");
         };
         assert_eq!(error.kind(), ErrorKind::TimedOut);

@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::ScopedGitHubIssueReader;
-use super::github_issuer::{post_created, request_by};
+use super::github_issuer::request_by;
 use super::unix_broker::{invalid, refused};
 
 const RULES_PAGE_SIZE: usize = 100;
@@ -165,6 +165,7 @@ impl GitHubWriteCredential {
                     "repos/{repository}/rules/branches/main?per_page={RULES_PAGE_SIZE}&page={page}"
                 ),
                 &self.token,
+                None,
                 deadline,
             )?
             .json(200)?;
@@ -183,6 +184,7 @@ impl GitHubWriteCredential {
                         &self.curl,
                         &format!("repos/{repository}/rulesets/{id}?includes_parents=true"),
                         policy_token,
+                        None,
                         deadline,
                     )?
                     .json(200)?;
@@ -244,6 +246,7 @@ impl GitHubWriteCredential {
                 &self.curl,
                 &format!("repos/{repository}/contents/{path}?ref=main"),
                 &self.token,
+                None,
                 deadline,
             )?;
             if response.status == 404 {
@@ -296,6 +299,7 @@ impl ScopedGitHubDraftWriter<'_> {
             &self.credential.curl,
             &format!("repos/{repository}/pulls/{number}"),
             &self.credential.token,
+            None,
             self.credential.expires_at,
         )?
         .json(200)?;
@@ -310,15 +314,14 @@ impl ScopedGitHubDraftWriter<'_> {
                 "GitHub no longer reports the approved task draft and head",
             ));
         }
-        if self.credential.expires_at <= Instant::now() {
-            return Err(refused("GitHub installation credential expired"));
-        }
-        let comment: GitHubProgressComment = post_created(
+        let comment: GitHubProgressComment = request_by(
             &self.credential.curl,
             &format!("repos/{repository}/issues/{number}/comments"),
             &self.credential.token,
-            &json!({"body": commit}),
-        )?;
+            Some(&json!({"body": commit})),
+            self.credential.expires_at,
+        )?
+        .json(201)?;
         if comment.body != commit {
             return Err(invalid("GitHub did not confirm the progress comment"));
         }
@@ -354,15 +357,14 @@ impl ScopedGitHubDraftWriter<'_> {
         }
         self.credential
             .verify_main(&repository, self.policy_token)?;
-        if self.credential.expires_at <= Instant::now() {
-            return Err(refused("GitHub installation credential expired"));
-        }
-        let response: GitHubDraft = post_created(
+        let response: GitHubDraft = request_by(
             &self.credential.curl,
             &format!("repos/{repository}/pulls"),
             &self.credential.token,
-            &json!({ "base":"main", "head":head, "draft":true, "title":title, "body":body }),
-        )?;
+            Some(&json!({ "base":"main", "head":head, "draft":true, "title":title, "body":body })),
+            self.credential.expires_at,
+        )?
+        .json(201)?;
         if !response.draft
             || !response.head.matches(head, &repository, *id)
             || !response.base.matches("main", &repository, *id)
