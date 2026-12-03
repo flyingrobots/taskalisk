@@ -29,7 +29,8 @@ remain available for readers of old receipts.
 
 ### Batch lock arguments
 
-Batch schema 1.1.0 adds `members[].lock_args`. Pass the array as individual
+Batch schema 1.1.0 adds `members[].lock_args`. A batch with no resource
+claims uses schema 1.0.0. Pass the array as individual
 arguments to `git locks with` after the caller's job and holder options and
 before the `--` that introduces the command. A missing field means the
 member has no resource claims. A `null` value means the member has a claim
@@ -134,7 +135,7 @@ The table gives each one's version. A version is a draft until a release names i
 | --- | --- | --- | --- |
 | `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted), 1.2.0 (`issue-dag-planning/3`), 1.3.0 (`issue-dag-planning/4`) | `plan` | plan (always first among a plan's results) |
 | `taskalisk.frontier_node` | 1.0.0, 1.1.0 with qualified PR identities | `frontier_node` | Wave 0 node, rank 1 first |
-| `taskalisk.batch` | 1.1.0 with lock arguments | `batch` | plan that compiled |
+| `taskalisk.batch` | 1.0.0, 1.1.0 with lock arguments | `batch` | plan that compiled |
 | `taskalisk.node` | 1.0.0, 1.1.0 with qualified PR identities | `node` | node in Wave 1 or later |
 | `taskalisk.wave` | 1.0.0 | `wave` | wave, with its ids in rank order |
 | `taskalisk.edge` | 1.0.0 | `edge` | edge of the reduced graph, with its evidence |

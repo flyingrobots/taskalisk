@@ -844,11 +844,20 @@ impl<'a> Compiled<'a> {
     }
 
     fn batch_line(&self) -> Value {
+        let members = self.members(true);
+        let version = if members
+            .iter()
+            .any(|member| member.get("lock_args").is_some())
+        {
+            "1.1.0"
+        } else {
+            SCHEMA_VERSION
+        };
         message_at(
             "batch",
-            "1.1.0",
+            version,
             object(json!({
-                "members": self.members(true),
+                "members": members,
                 "skipped": self.skipped(),
                 "semaphores_with_unknown_capacity_treated_as_1": self.batch.unknown_capacity,
             })),
