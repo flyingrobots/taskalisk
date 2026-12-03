@@ -217,7 +217,9 @@ fn darwin_group_has_no_live_members(group: Pid) -> io::Result<bool> {
 mod tests {
     use std::ffi::OsString;
     use std::fs;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
+
+    use crate::runner::PromptFile;
     use std::process::{Command, Stdio};
     use std::thread;
     use std::time::{Duration, Instant};
@@ -229,6 +231,7 @@ mod tests {
         let fixture = tempfile::tempdir().expect("fixture directory");
         let marker = fixture.path().join("process-group");
         let member = fixture.path().join("process-member");
+        let runtime = fixture.path().join("runtime-path");
         let mut runner = Command::new(std::env::current_exe().expect("fixture binary"))
             .args([
                 "--exact",
@@ -237,19 +240,22 @@ mod tests {
             ])
             .env("TASKALISK_TEST_GROUP_FILE", &marker)
             .env("TASKALISK_TEST_MEMBER_FILE", &member)
+            .env("TASKALISK_TEST_RUNTIME_FILE", &runtime)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .expect("start the runner fixture");
         let started = Instant::now();
-        let (group, child) = loop {
+        let (group, child, runtime_path) = loop {
             if let Ok(group) = fs::read_to_string(&marker)
                 && let Ok(child) = fs::read_to_string(&member)
+                && let Ok(runtime_path) = fs::read_to_string(&runtime)
+                && Path::new(&runtime_path).parent() == Some(fixture.path())
                 && let Ok(group) = group.trim().parse()
                 && let Ok(child) = child.trim().parse::<u32>()
                 && let Some(group) = Pid::from_raw(group)
             {
-                break (group, child);
+                break (group, child, PathBuf::from(runtime_path));
             }
             if started.elapsed() >= Duration::from_secs(3) {
                 let _ = runner.kill();
@@ -273,13 +279,13 @@ mod tests {
         runner.wait().expect("reap killed runner");
         let deadline = Instant::now() + Duration::from_secs(2);
         while Instant::now() < deadline {
-            if live_group_members(group).is_empty() {
+            if live_group_members(group).is_empty() && !runtime_path.exists() {
                 return;
             }
             thread::sleep(Duration::from_millis(10));
         }
         let _ = kill_process_group(group, Signal::KILL);
-        panic!("runner termination left a supervised process alive");
+        panic!("runner termination retained a live group member or private runtime");
     }
 
     fn live_group_members(group: Pid) -> Vec<u32> {
@@ -354,6 +360,20 @@ mod tests {
     fn parent_exit_fixture() {
         let group = std::env::var_os("TASKALISK_TEST_GROUP_FILE").expect("fixture group path");
         let member = std::env::var_os("TASKALISK_TEST_MEMBER_FILE").expect("fixture member path");
+        let runtime =
+            PathBuf::from(std::env::var_os("TASKALISK_TEST_RUNTIME_FILE").expect("runtime marker"));
+        let directory = runtime.parent().expect("fixture directory");
+        let prompt = PromptFile::new(directory, "private process fixture prompt").expect("prompt");
+        fs::write(
+            runtime,
+            prompt
+                .path()
+                .parent()
+                .expect("private runtime")
+                .as_os_str()
+                .as_encoded_bytes(),
+        )
+        .expect("write runtime marker");
         let args = [
             OsString::from("-c"),
             OsString::from(
@@ -369,6 +389,7 @@ wait "$child""#,
         ];
         supervise_agent(Path::new("/bin/sh"), &args, &[], Duration::from_secs(10))
             .expect("supervise parent-exit fixture");
+        drop(prompt);
     }
 
     #[test]
