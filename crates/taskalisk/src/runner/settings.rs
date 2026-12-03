@@ -183,6 +183,7 @@ fn inside_worktree(path: &Path, worktree: &Path) -> Result<bool, SettingsError> 
 
 /// Reads the operator's settings for a run scoped to a worktree. A file
 /// inside the worktree can be detected but is never parsed as settings.
+///
 /// On Unix the opened settings file must have exactly one hard link.
 ///
 /// # Errors
