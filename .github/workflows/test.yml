@@ -70,6 +70,30 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+  rust-native:
+    name: Rust native runner (macOS)
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install the toolchain pinned in rust-toolchain.toml
+        run: |
+          channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          test -n "$channel"
+          rustup toolchain install "$channel" --profile minimal --component clippy
+          rustup show active-toolchain
+      - name: Lint macOS runner code
+        run: cargo clippy -p taskalisk --all-targets --locked -- -D warnings
+      - name: Run the Taskalisk suite on macOS
+        run: cargo test -p taskalisk --locked
+      - name: Run the native Seatbelt and credential fixtures
+        run: |
+          cargo test -p taskalisk --locked --test runner_seatbelt -- --ignored \
+            --skip sandboxed_socket_fixture --skip confined_model_client_fixture --skip usable_agent_fixture
+          cargo test -p taskalisk --locked --test runner_host_broker -- --ignored --skip confined_broker_client
+
   rust-performance:
     name: Rust planning bounds (release)
     runs-on: ubuntu-24.04
