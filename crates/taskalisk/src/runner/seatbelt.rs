@@ -19,7 +19,6 @@ use super::{
 const SEATBELT: &str = "/usr/bin/sandbox-exec";
 const ENV: &str = "/usr/bin/env";
 const TEST: &str = "/bin/test";
-const TRUE: &str = "/usr/bin/true";
 const BASE: &str = "(version 1)\n(deny default)\n(import \"system.sb\")\n(deny network*)\n";
 
 /// A trusted broker for target-specific egress and repository credentials.
@@ -49,6 +48,7 @@ pub struct SeatbeltGrant {
 pub struct SeatbeltSandbox<'a> {
     broker: &'a dyn SeatbeltBroker,
     tools: BTreeSet<PathBuf>,
+    tool_path: OsString,
     read_only_files: BTreeSet<PathBuf>,
     model: Option<&'a CodexModelEndpoint>,
 }
@@ -57,7 +57,7 @@ impl<'a> SeatbeltSandbox<'a> {
     /// Load a tool allowlist from trusted operator configuration.
     ///
     /// # Errors
-    /// Refuses relative paths and paths that do not resolve to regular files.
+    /// Refuses relative paths, nonregular files, and tool directories that cannot form one PATH entry.
     pub fn new(
         broker: &'a dyn SeatbeltBroker,
         tools: impl IntoIterator<Item = PathBuf>,
@@ -75,9 +75,12 @@ impl<'a> SeatbeltSandbox<'a> {
                 Ok(tool)
             })
             .collect::<io::Result<BTreeSet<_>>>()?;
+        let tool_path = std::env::join_paths(tools.iter().filter_map(|tool| tool.parent()))
+            .map_err(|_| refused("Seatbelt tool directories must be valid PATH entries"))?;
         Ok(Self {
             broker,
             tools,
+            tool_path,
             read_only_files: BTreeSet::new(),
             model: None,
         })
@@ -215,7 +218,7 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
             .iter()
             .chain(&self.read_only_files)
             .map(PathBuf::as_path)
-            .chain([ENV, TEST, TRUE, SEATBELT].map(Path::new))
+            .chain([ENV, TEST, SEATBELT].map(Path::new))
         {
             if path_within(tool, target.worktree)? {
                 return Err(refused(
@@ -230,10 +233,11 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
+            .args(self.profile(target.worktree, None, None))
             .args([
-                "-p",
-                &format!("{BASE}(allow process-exec (literal \"{TRUE}\"))"),
-                TRUE,
+                OsStr::new(TEST),
+                OsStr::new("-d"),
+                target.worktree.as_os_str(),
             ]);
         if !matches!(supervise(&mut check, Duration::from_secs(2))?, AgentOutcome::Exited(status) if status.success())
         {
@@ -247,9 +251,7 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
         target: &AgentTarget<'_>,
         operation: SandboxOperation<'_>,
     ) -> io::Result<SandboxCommand> {
-        let path = std::env::join_paths(self.tools.iter().filter_map(|tool| tool.parent()))
-            .map_err(io::Error::other)?;
-        let mut environment = vec![("PATH".into(), path)];
+        let mut environment = vec![("PATH".into(), self.tool_path.clone())];
         let (arguments, credential_valid_until) = match operation {
             SandboxOperation::Probe { executable } => {
                 let mut arguments = self.profile(target.worktree, None, None);
