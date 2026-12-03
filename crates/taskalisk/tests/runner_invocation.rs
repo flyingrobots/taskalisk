@@ -2,34 +2,40 @@
 
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::num::NonZeroUsize;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use issue_dag_core::IssueRef;
+use issue_dag_core::{IssueRef, Repo};
 use taskalisk::runner::{
-    AgentOutcome, AgentRun, AgentRunner, AgentSandbox, AgentSettings, OperatorSettings, RunError,
-    SandboxCommand, SandboxOperation,
+    AgentOutcome, AgentRun, AgentRunner, AgentSandbox, AgentSettings, AgentTarget,
+    OperatorSettings, RunError, SandboxCommand, SandboxOperation,
 };
 
 #[derive(Default)]
 struct FixtureSandbox {
     deny_verification: bool,
     operations: Mutex<Vec<String>>,
+    scopes: Mutex<Vec<BTreeSet<Repo>>>,
     prompt_path: Mutex<Option<PathBuf>>,
 }
 
 impl AgentSandbox for FixtureSandbox {
-    fn verify(&self, worktree: &Path, issue: &IssueRef) -> io::Result<()> {
-        assert_eq!(worktree, worktree.canonicalize()?);
+    fn verify(&self, target: &AgentTarget<'_>) -> io::Result<()> {
+        assert_eq!(target.worktree, target.worktree.canonicalize()?);
         assert!(matches!(
-            issue.to_string().as_str(),
+            target.issue.to_string().as_str(),
             "flyingrobots/taskalisk#13" | "another-owner/other-repo#13"
         ));
+        self.scopes
+            .lock()
+            .expect("fixture scopes")
+            .push(target.repositories.clone());
         if self.deny_verification {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -41,9 +47,14 @@ impl AgentSandbox for FixtureSandbox {
 
     fn prepare(
         &self,
-        issue: &IssueRef,
+        target: &AgentTarget<'_>,
         operation: SandboxOperation<'_>,
     ) -> io::Result<SandboxCommand> {
+        let issue = target.issue;
+        self.scopes
+            .lock()
+            .expect("fixture scopes")
+            .push(target.repositories.clone());
         let command = match operation {
             SandboxOperation::Probe { executable, .. } => {
                 self.operations
@@ -100,9 +111,13 @@ fn the_first_usable_agent_runs_once_even_if_its_invocation_fails() {
     let runner = AgentRunner::new(settings(), Some(&sandbox));
     let worktree = tempfile::tempdir().expect("fixture worktree");
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
     let outcome = runner.run(&AgentRun {
-        issue: &issue,
-        worktree: worktree.path(),
+        target: AgentTarget {
+            issue: &issue,
+            worktree: worktree.path(),
+            repositories: &repositories,
+        },
         prompt: "fixture prompt",
     });
     assert!(
@@ -131,16 +146,21 @@ fn sandbox_preparation_receives_each_requests_repository_and_issue() {
     let runner = AgentRunner::new(settings(), Some(&sandbox));
     let worktree = tempfile::tempdir().expect("fixture worktree");
 
+    let mut expected_scopes = Vec::new();
     for reference in ["flyingrobots/taskalisk#13", "another-owner/other-repo#13"] {
         let issue = IssueRef::parse(reference).expect("issue reference");
+        let repositories = BTreeSet::from([
+            Repo::of(&issue),
+            Repo::parse("shared-owner/dependency").expect("dependency repository"),
+        ]);
         assert!(matches!(
             runner.run(&AgentRun {
-                issue: &issue,
-                worktree: worktree.path(),
+                target: AgentTarget { issue: &issue, worktree: worktree.path(), repositories: &repositories },
                 prompt: "fixture prompt",
             }),
             Ok(AgentOutcome::Exited(status)) if status.code() == Some(23)
         ));
+        expected_scopes.extend(std::iter::repeat_n(repositories, 4));
     }
 
     let operations = sandbox.operations.lock().expect("fixture operations");
@@ -155,6 +175,10 @@ fn sandbox_preparation_receives_each_requests_repository_and_issue() {
             "another-owner/other-repo#13 invoke selected",
         ]
     );
+    assert_eq!(
+        *sandbox.scopes.lock().expect("fixture scopes"),
+        expected_scopes
+    );
 }
 
 #[test]
@@ -166,10 +190,14 @@ fn a_request_without_a_trusted_sandbox_is_refused() {
     let runner = AgentRunner::new(operator, None);
     let worktree = tempfile::tempdir().expect("fixture worktree");
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
     assert!(matches!(
         runner.run(&AgentRun {
-            issue: &issue,
-            worktree: worktree.path(),
+            target: AgentTarget {
+                issue: &issue,
+                worktree: worktree.path(),
+                repositories: &repositories
+            },
             prompt: "fixture prompt"
         }),
         Err(RunError::SandboxRequired)
@@ -185,9 +213,13 @@ fn a_sandbox_verification_refusal_prevents_any_agent_probe() {
     let runner = AgentRunner::new(settings(), Some(&sandbox));
     let worktree = tempfile::tempdir().expect("fixture worktree");
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
     let result = runner.run(&AgentRun {
-        issue: &issue,
-        worktree: worktree.path(),
+        target: AgentTarget {
+            issue: &issue,
+            worktree: worktree.path(),
+            repositories: &repositories,
+        },
         prompt: "fixture prompt",
     });
     assert!(
@@ -209,7 +241,52 @@ fn sandbox_verification_alone_never_prepares_an_agent_process() {
     let runner = AgentRunner::new(settings(), Some(&sandbox));
     let worktree = tempfile::tempdir().expect("fixture worktree");
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
-    assert!(runner.verify_sandbox(worktree.path(), &issue).is_ok());
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
+    assert!(
+        runner
+            .verify_sandbox(&AgentTarget {
+                issue: &issue,
+                worktree: worktree.path(),
+                repositories: &repositories
+            })
+            .is_ok()
+    );
+    assert!(
+        sandbox
+            .operations
+            .lock()
+            .expect("fixture operations")
+            .is_empty()
+    );
+}
+
+#[test]
+fn sandbox_requests_without_authority_for_the_task_repository_are_refused() {
+    let sandbox = FixtureSandbox::default();
+    let runner = AgentRunner::new(settings(), Some(&sandbox));
+    let worktree = tempfile::tempdir().expect("fixture worktree");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
+    let other = Repo::parse("another-owner/other-repo").expect("repository");
+
+    for repositories in [BTreeSet::new(), BTreeSet::from([other])] {
+        let target = AgentTarget {
+            issue: &issue,
+            worktree: worktree.path(),
+            repositories: &repositories,
+        };
+        assert!(matches!(
+            runner.verify_sandbox(&target),
+            Err(RunError::IssueOutsideScope)
+        ));
+        assert!(matches!(
+            runner.run(&AgentRun {
+                target,
+                prompt: "fixture prompt"
+            }),
+            Err(RunError::IssueOutsideScope)
+        ));
+    }
+    assert!(sandbox.scopes.lock().expect("fixture scopes").is_empty());
     assert!(
         sandbox
             .operations
