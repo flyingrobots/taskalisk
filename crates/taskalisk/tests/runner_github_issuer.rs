@@ -92,26 +92,7 @@ esac
         payload,
         json!({"repository_ids":[89],"permissions":{"issues":"read"}})
     );
-    let inventory = fixture.path().join("read-inventory");
-    for entry in [
-        json!({"full_name":"flyingrobots/taskalisk"}),
-        json!({"id":99,"full_name":"flyingrobots/taskalisk"}),
-    ] {
-        fs::write(
-            &inventory,
-            json!({"total_count":1,"repositories":[entry]}).to_string(),
-        )
-        .expect("unverified installation inventory");
-        let Err(error) = credential.reader(&gh) else {
-            panic!("admitted a read credential without the approved repository ID");
-        };
-        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
-    }
-    fs::write(
-        &inventory,
-        r#"{"total_count":1,"repositories":[{"id":89,"full_name":"flyingrobots/taskalisk"}]}"#,
-    )
-    .expect("approved installation inventory");
+    check_read_inventory(&credential, &gh, fixture.path());
     let reader = credential
         .reader(&gh)
         .expect("independently verified inventory");
@@ -131,6 +112,33 @@ esac
         panic!("accepted a response with write permission");
     };
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+}
+
+fn check_read_inventory(
+    credential: &taskalisk::runner::GitHubIssueCredential,
+    gh: &Path,
+    directory: &Path,
+) {
+    let inventory = directory.join("read-inventory");
+    for entry in [
+        json!({"full_name":"flyingrobots/taskalisk"}),
+        json!({"id":99,"full_name":"flyingrobots/taskalisk"}),
+    ] {
+        fs::write(
+            &inventory,
+            json!({"total_count":1,"repositories":[entry]}).to_string(),
+        )
+        .expect("unverified installation inventory");
+        let Err(error) = credential.reader(gh) else {
+            panic!("admitted a read credential without the approved repository ID");
+        };
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+    }
+    fs::write(
+        &inventory,
+        r#"{"total_count":1,"repositories":[{"id":89,"full_name":"flyingrobots/taskalisk"}]}"#,
+    )
+    .expect("approved installation inventory");
 }
 
 #[test]

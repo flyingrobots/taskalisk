@@ -37,7 +37,7 @@ pub struct GitHubIssueCredentialIssuer {
 /// A broker-owned issue credential with GitHub's reported expiry and the requested scope.
 pub struct GitHubIssueCredential {
     token: String,
-    repositories: BTreeSet<Repo>,
+    repositories: BTreeMap<Repo, NonZeroU64>,
     expires_at: Instant,
 }
 
@@ -89,7 +89,7 @@ impl GitHubIssueCredentialIssuer {
             self.issue_token(app_assertion, repositories, minimum_duration, &ISSUE_READ)?;
         Ok(GitHubIssueCredential {
             token,
-            repositories: repositories.keys().cloned().collect(),
+            repositories: repositories.clone(),
             expires_at,
         })
     }
@@ -294,7 +294,12 @@ impl GitHubIssueCredential {
     /// # Errors
     /// Refuses a reader with an expired credential or a different repository inventory.
     pub fn reader(&self, gh: &Path) -> io::Result<ScopedGitHubIssueReader> {
-        ScopedGitHubIssueReader::new(gh, &self.token, &self.repositories, self.expires_at)
+        ScopedGitHubIssueReader::new_for_verified_ids(
+            gh,
+            &self.token,
+            &self.repositories,
+            self.expires_at,
+        )
     }
 }
 

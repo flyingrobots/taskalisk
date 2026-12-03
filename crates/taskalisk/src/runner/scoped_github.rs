@@ -71,12 +71,12 @@ impl ScopedGitHubIssueReader {
         Self::new_verified(gh, installation_token, repositories, expires_at, None)
     }
 
-    pub(super) fn verify_repository_ids(
+    pub(super) fn new_for_verified_ids(
         gh: &Path,
         installation_token: &str,
         repositories: &BTreeMap<Repo, NonZeroU64>,
         expires_at: Instant,
-    ) -> io::Result<()> {
+    ) -> io::Result<Self> {
         let names = repositories.keys().cloned().collect();
         Self::new_verified(
             gh,
@@ -84,8 +84,7 @@ impl ScopedGitHubIssueReader {
             &names,
             expires_at,
             Some(repositories),
-        )?;
-        Ok(())
+        )
     }
 
     fn new_verified(

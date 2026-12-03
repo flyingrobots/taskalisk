@@ -79,7 +79,7 @@ impl GitHubWriteCredential {
     /// # Errors
     /// Refuses expired credentials, a mismatched inventory, or insufficient branch rules.
     pub fn writer(&self, gh: &Path) -> io::Result<ScopedGitHubDraftWriter<'_>> {
-        ScopedGitHubIssueReader::verify_repository_ids(
+        ScopedGitHubIssueReader::new_for_verified_ids(
             gh,
             &self.token,
             &self.repositories,

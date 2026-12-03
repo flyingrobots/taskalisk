@@ -132,9 +132,9 @@ printf '{"token":"%s","expires_at":"%s","permissions":{"issues":"read"}}\n201' "
 case "$6" in
 installation/repositories'?per_page=100&page=1')
     if test "$GH_TOKEN" = ghs_wider; then
-        printf '%s\n' '{"total_count":1,"repositories":[{"full_name":"other/private"}]}'
+        printf '%s\n' '{"total_count":1,"repositories":[{"id":99,"full_name":"flyingrobots/taskalisk"}]}'
     else
-        printf '%s\n' '{"total_count":1,"repositories":[{"full_name":"flyingrobots/taskalisk"}]}'
+        printf '%s\n' '{"total_count":1,"repositories":[{"id":89,"full_name":"flyingrobots/taskalisk"}]}'
     fi ;;
 repos/flyingrobots/taskalisk/issues/13)
     printf '%s\n' "$GH_TOKEN" >> "${0%/*}/issue-token"
