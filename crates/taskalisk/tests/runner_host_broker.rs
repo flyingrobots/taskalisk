@@ -5,25 +5,55 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::ErrorKind;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use issue_dag_core::{IssueRef, Repo};
 use taskalisk::runner::{
-    AgentTarget, GitHubAppSigner, GitHubIssueCredentialIssuer, HostGitHubIssueBroker,
-    read_broker_issue,
+    AgentOutcome, AgentRun, AgentRunner, AgentSettings, AgentTarget, GitHubAppSigner,
+    GitHubIssueCredentialIssuer, HostGitHubIssueBroker, OperatorSettings, SeatbeltBroker,
+    SeatbeltSandbox, read_broker_issue,
 };
 
 #[test]
 fn configured_broker_serves_only_the_approved_run_and_removes_its_socket() {
+    exercise_broker(false);
+}
+
+#[test]
+#[ignore = "requires native Seatbelt outside the outer test sandbox"]
+fn configured_broker_serves_a_confined_agent() {
+    exercise_broker(true);
+}
+
+#[test]
+#[ignore = "child fixture invoked by the native Seatbelt test"]
+fn confined_broker_client() {
+    let endpoint =
+        PathBuf::from(std::env::var_os("TASKALISK_BROKER_SOCKET").expect("issue broker"));
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("approved issue");
+    let outside = IssueRef::parse("other/private#1").expect("unapproved issue");
+    assert_eq!(
+        read_broker_issue(&endpoint, &issue).expect("confined issue result")["title"],
+        "Broker integration"
+    );
+    assert!(read_broker_issue(&endpoint, &outside).is_err());
+    assert!(std::env::var_os("GH_TOKEN").is_none());
+    assert!(std::env::var_os("GITHUB_TOKEN").is_none());
+    assert!(UnixStream::connect("host-other.sock").is_err());
+    fs::write("confined-read", "done").expect("completion inside the worktree");
+}
+
+fn exercise_broker(native: bool) {
     let host = tempfile::Builder::new()
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir()
         .expect("private host configuration");
-    let worktree = tempfile::tempdir().expect("task worktree");
+    let worktree = tempfile::tempdir_in("/tmp").expect("task worktree");
     let key = host.path().join("fixture.pem");
     let output = fs::OpenOptions::new()
         .write(true)
@@ -128,6 +158,9 @@ esac
                     ErrorKind::PermissionDenied
                 );
             }
+            if native {
+                run_confined(broker, &target);
+            }
             grant.socket
         })
         .expect("broker session");
@@ -138,6 +171,53 @@ esac
         .find_map(|line| line.strip_prefix("header = \"Authorization: Bearer "))
         .expect("private assertion");
     assert_eq!(header.trim_end_matches('"').split('.').count(), 3);
+}
+
+fn run_confined(broker: &dyn SeatbeltBroker, target: &AgentTarget<'_>) {
+    // The fixture needs a local checkout layout but performs no Git mutation.
+    fs::create_dir_all(target.worktree.join(".git/objects")).expect("local object directory");
+    let other = std::os::unix::net::UnixListener::bind(target.worktree.join("host-other.sock"))
+        .expect("independent host endpoint");
+    assert!(UnixStream::connect(target.worktree.join("host-other.sock")).is_ok());
+    drop(
+        other
+            .accept()
+            .expect("host can reach the independent endpoint"),
+    );
+    let client = std::env::current_exe().expect("fixture executable");
+    let sandbox = SeatbeltSandbox::new(broker, [client.clone()]).expect("native sandbox");
+    let runner = AgentRunner::new(
+        OperatorSettings {
+            agents: vec![AgentSettings {
+                name: "fixture".into(),
+                argv: vec![
+                    client.to_str().expect("UTF-8 fixture path").into(),
+                    "--ignored".into(),
+                    "--exact".into(),
+                    "confined_broker_client".into(),
+                ],
+                timeout: Duration::from_secs(5),
+            }],
+            max_concurrent_agents: NonZeroUsize::MIN,
+            ignored_repository_settings: false,
+        },
+        Some(&sandbox),
+    );
+    let result = runner
+        .run(&AgentRun {
+            target: AgentTarget { ..*target },
+            prompt: "Run the confined issue broker fixture.",
+        })
+        .expect("native execution");
+    assert!(
+        matches!(result, AgentOutcome::Exited(status) if status.success()),
+        "{result:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(target.worktree.join("confined-read"))
+            .expect("confined child completion marker"),
+        "done"
+    );
 }
 
 fn executable(directory: &Path, name: &str, contents: &str) -> PathBuf {

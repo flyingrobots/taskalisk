@@ -14,6 +14,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use super::ScopedGitHubIssueReader;
 use super::scoped_github::is_installation_token;
+use super::settings::path_within;
 use super::unix_broker::{invalid, refused};
 
 const MAX_REPOSITORIES: usize = 500;
@@ -55,6 +56,15 @@ impl GitHubIssueCredentialIssuer {
             return Err(refused("GitHub issuer executable must be a regular file"));
         }
         Ok(Self { curl, installation })
+    }
+
+    pub(super) fn verify_worktree(&self, worktree: &Path) -> io::Result<()> {
+        if path_within(&self.curl, worktree)? {
+            return Err(refused(
+                "GitHub issuer executable must be outside the task worktree",
+            ));
+        }
+        Ok(())
     }
 
     /// Issue a credential for exactly the supplied repository IDs with issue read permission.

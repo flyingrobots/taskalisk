@@ -42,18 +42,22 @@ impl GitHubAppSigner {
                 "GitHub App signing requires an operator key and client ID",
             ));
         }
-        let key = key.canonicalize()?;
-        if path_within(&key, &worktree.canonicalize()?)? {
+        let signer = Self {
+            client_id: client_id.to_owned(),
+            key: key.canonicalize()?,
+        };
+        signer.verify_worktree(&worktree.canonicalize()?)?;
+        signer.open_key()?;
+        Ok(signer)
+    }
+
+    pub(super) fn verify_worktree(&self, worktree: &Path) -> io::Result<()> {
+        if path_within(&self.key, worktree)? {
             return Err(refused(
                 "GitHub App signing key must be outside the task worktree",
             ));
         }
-        let signer = Self {
-            client_id: client_id.to_owned(),
-            key,
-        };
-        signer.open_key()?;
-        Ok(signer)
+        Ok(())
     }
 
     /// Create a fresh RS256 assertion for the GitHub App API.
