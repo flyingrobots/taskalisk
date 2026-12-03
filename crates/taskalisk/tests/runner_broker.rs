@@ -5,7 +5,10 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{BufRead, BufReader, ErrorKind, Write};
-use std::os::unix::{fs::PermissionsExt, net::UnixListener};
+use std::os::unix::{
+    fs::{MetadataExt, PermissionsExt},
+    net::UnixListener,
+};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -44,16 +47,19 @@ fn broker_replies_are_bound_to_the_requested_scope_and_a_separate_socket() {
     };
     let broker = UnixSeatbeltBroker::new(&control).expect("trusted control endpoint");
     let response_scope = json!(["flyingrobots/dependency", "flyingrobots/taskalisk"]);
-    let valid = json!({"repositories":response_scope,"socket":data,"valid_for_ms":10_000});
+    let metadata = worktree.metadata().expect("checkout metadata");
+    let identity = json!({"device": metadata.dev(), "inode": metadata.ino()});
+    let valid = json!({"worktree":identity,"repositories":response_scope,"socket":data,"valid_for_ms":10_000});
     let timeout = Duration::from_secs(2);
 
     thread::scope(|thread| {
         let server = thread.spawn(|| {
             for (operation, response) in [
-                ("verify", json!({"repositories":response_scope})),
+                ("verify", json!({"worktree":identity,"repositories":response_scope})),
                 ("grant", valid.clone()),
-                ("grant", json!({"repositories":["flyingrobots/taskalisk","wrong/repo"],"socket":data,"valid_for_ms":10_000})),
-                ("grant", json!({"repositories":response_scope,"socket":control,"valid_for_ms":10_000})),
+                ("grant", json!({"worktree":{"device":metadata.dev(),"inode":0},"repositories":response_scope,"socket":data,"valid_for_ms":10_000})),
+                ("grant", json!({"worktree":identity,"repositories":["flyingrobots/taskalisk","wrong/repo"],"socket":data,"valid_for_ms":10_000})),
+                ("grant", json!({"worktree":identity,"repositories":response_scope,"socket":control,"valid_for_ms":10_000})),
             ] {
                 let deadline = Instant::now() + Duration::from_secs(5);
                 let mut stream = loop {
@@ -73,6 +79,7 @@ fn broker_replies_are_bound_to_the_requested_scope_and_a_separate_socket() {
                 assert_eq!(request["operation"], operation);
                 assert_eq!(request["issue"], "flyingrobots/taskalisk#13");
                 assert_eq!(request["repositories"], response_scope);
+                assert_eq!(request["worktree"], identity);
                 if operation == "grant" {
                     assert_eq!(request["timeout_ms"], 2000);
                 } else {
@@ -90,7 +97,7 @@ fn broker_replies_are_bound_to_the_requested_scope_and_a_separate_socket() {
             data.canonicalize().expect("canonical data socket")
         );
         assert!(grant.credential_valid_until > begin + timeout);
-        for _ in 0..2 {
+        for _ in 0..3 {
             let Err(error) = broker.grant(&target, timeout) else {
                 panic!("broker accepted an unauthorized grant");
             };

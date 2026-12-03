@@ -1,7 +1,7 @@
 //! Client for the operator's macOS broker control socket.
 
 use std::collections::BTreeSet;
-use std::fs;
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::fs::{Mode, OFlags, open};
 use rustix::io::Errno;
 use rustix::process::geteuid;
 use serde::de::DeserializeOwned;
@@ -37,11 +38,31 @@ enum Operation {
     Grant,
 }
 
+#[derive(Deserialize, Serialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct WorktreeIdentity {
+    device: u64,
+    inode: u64,
+}
+
+impl WorktreeIdentity {
+    fn read(metadata: &fs::Metadata) -> io::Result<Self> {
+        if !metadata.is_dir() {
+            return Err(refused("broker requires a checkout directory"));
+        }
+        Ok(Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+        })
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
     operation: Operation,
     issue: String,
+    worktree: WorktreeIdentity,
     repositories: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     timeout_ms: Option<u64>,
@@ -52,6 +73,7 @@ struct Request {
 struct Reply {
     #[serde(default)]
     denied: bool,
+    worktree: Option<WorktreeIdentity>,
     repositories: Vec<String>,
     socket: Option<PathBuf>,
     valid_for_ms: Option<u64>,
@@ -63,15 +85,16 @@ struct Reply {
 /// checks the request against the operator's target before calling it.
 pub struct UnixSeatbeltBrokerService<'a> {
     approved: &'a AgentTarget<'a>,
+    approved_worktree: File,
     provider: &'a dyn SeatbeltBroker,
     max_duration: Duration,
 }
 
 impl<'a> UnixSeatbeltBrokerService<'a> {
-    /// Bind a service to the authorized task, repositories, and duration.
+    /// Bind a service to the authorized task, checkout, repositories, and duration.
     ///
     /// # Errors
-    /// Refuses a missing repository authorization or zero maximum duration.
+    /// Refuses an unavailable checkout, missing authorization, or zero maximum duration.
     pub fn new(
         approved: &'a AgentTarget<'a>,
         provider: &'a dyn SeatbeltBroker,
@@ -82,8 +105,16 @@ impl<'a> UnixSeatbeltBrokerService<'a> {
                 "broker service requires an authorized task and duration",
             ));
         }
+        // Retain the directory so that its identity cannot be recycled while
+        // this approval is in use.
+        let approved_worktree = File::from(open(
+            approved.worktree,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?);
         Ok(Self {
             approved,
+            approved_worktree,
             provider,
             max_duration,
         })
@@ -116,6 +147,7 @@ impl<'a> UnixSeatbeltBrokerService<'a> {
                     &mut connection,
                     &Reply {
                         denied: true,
+                        worktree: None,
                         repositories: Vec::new(),
                         socket: None,
                         valid_for_ms: None,
@@ -134,6 +166,14 @@ impl<'a> UnixSeatbeltBrokerService<'a> {
         control: &fs::Metadata,
     ) -> io::Result<Reply> {
         let request: Request = read_frame(connection, started)?;
+        let worktree = WorktreeIdentity::read(&self.approved_worktree.metadata()?)?;
+        if request.worktree != worktree
+            || WorktreeIdentity::read(&self.approved.worktree.metadata()?)? != worktree
+        {
+            return Err(refused(
+                "broker request does not match the approved checkout",
+            ));
+        }
         if IssueRef::parse(&request.issue).as_ref() != Some(self.approved.issue)
             || !same_scope(&request.repositories, self.approved.repositories)
         {
@@ -143,6 +183,7 @@ impl<'a> UnixSeatbeltBrokerService<'a> {
         }
         let mut reply = Reply {
             denied: false,
+            worktree: Some(worktree),
             repositories: self
                 .approved
                 .repositories
@@ -204,6 +245,7 @@ impl UnixSeatbeltBroker {
         let request = Request {
             operation,
             issue: target.issue.to_string(),
+            worktree: WorktreeIdentity::read(&target.worktree.metadata()?)?,
             repositories: target
                 .repositories
                 .iter()
@@ -219,6 +261,11 @@ impl UnixSeatbeltBroker {
         let reply: Reply = read_frame(&mut stream, started)?;
         if reply.denied {
             return Err(refused("broker refused the request"));
+        }
+        if reply.worktree.as_ref() != Some(&request.worktree)
+            || WorktreeIdentity::read(&target.worktree.metadata()?)? != request.worktree
+        {
+            return Err(refused("broker replied for a different checkout"));
         }
         if !same_scope(&reply.repositories, target.repositories) {
             return Err(refused("broker replied with a different repository scope"));
