@@ -65,6 +65,7 @@ fn broker_replies_are_bound_to_the_requested_scope_and_a_separate_socket() {
                         Err(error) => panic!("missing broker request: {error}"),
                     }
                 };
+                stream.set_nonblocking(false).expect("blocking fixture connection");
                 stream.set_read_timeout(Some(Duration::from_secs(2))).expect("bounded fixture read");
                 let mut line = String::new();
                 BufReader::new(&stream).read_line(&mut line).expect("request frame");
