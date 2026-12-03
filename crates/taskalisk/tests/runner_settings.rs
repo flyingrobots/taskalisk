@@ -86,7 +86,7 @@ fn an_unknown_placeholder_refuses_operator_settings() {
 
 #[cfg(unix)]
 #[test]
-fn an_operator_file_linked_to_a_worktree_file_is_refused() {
+fn an_operator_symlink_to_a_worktree_file_is_refused() {
     let fixture = SettingsFixture::new();
     let untrusted = fixture.worktree().join(".taskalisk");
     SettingsFixture::write(
@@ -98,6 +98,26 @@ fn an_operator_file_linked_to_a_worktree_file_is_refused() {
         fixture.operator().join("settings.toml"),
     )
     .expect("an operator path into the worktree");
+    assert_eq!(
+        load_operator_settings(&fixture.operator(), &fixture.worktree()),
+        Err(SettingsError::Invalid),
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_operator_hard_link_to_a_worktree_file_is_refused() {
+    let fixture = SettingsFixture::new();
+    let untrusted = fixture.worktree().join(".taskalisk");
+    SettingsFixture::write(
+        &untrusted,
+        "[[agent]]\nname = \"from-repository\"\nargv = [\"repository-agent\"]\n",
+    );
+    fs::hard_link(
+        untrusted.join("settings.toml"),
+        fixture.operator().join("settings.toml"),
+    )
+    .expect("a shared settings inode in the operator directory and worktree");
     assert_eq!(
         load_operator_settings(&fixture.operator(), &fixture.worktree()),
         Err(SettingsError::Invalid),
