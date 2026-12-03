@@ -247,7 +247,9 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
         target: &AgentTarget<'_>,
         operation: SandboxOperation<'_>,
     ) -> io::Result<SandboxCommand> {
-        let mut environment = Vec::new();
+        let path = std::env::join_paths(self.tools.iter().filter_map(|tool| tool.parent()))
+            .map_err(io::Error::other)?;
+        let mut environment = vec![("PATH".into(), path)];
         let (arguments, credential_valid_until) = match operation {
             SandboxOperation::Probe { executable } => {
                 let mut arguments = self.profile(target.worktree, None, None);
@@ -298,8 +300,6 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
                     tool.as_os_str().into(),
                 ]);
                 arguments.extend_from_slice(rest);
-                let path = std::env::join_paths(self.tools.iter().filter_map(|tool| tool.parent()))
-                    .map_err(io::Error::other)?;
                 let mut runtime_temp = temporary.clone();
                 if let Some(model) = self.model {
                     let codex_home = temporary.join("codex");
@@ -316,7 +316,6 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
                     ]);
                 }
                 environment.extend([
-                    ("PATH".into(), path),
                     ("HOME".into(), temporary.as_os_str().into()),
                     ("TMPDIR".into(), runtime_temp.into_os_string()),
                     ("TASKALISK_BROKER_SOCKET".into(), socket.into_os_string()),
