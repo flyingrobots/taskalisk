@@ -211,7 +211,8 @@ impl UnixSeatbeltBroker {
         };
 
         let started = Instant::now();
-        let mut stream = UnixStream::connect(control)?;
+        let mut stream = UnixStream::connect(control)
+            .map_err(|error| io::Error::new(error.kind(), format!("connect to broker: {error}")))?;
         write_frame(&mut stream, &request, started)?;
         let reply: Reply = read_frame(&mut stream, started)?;
         if reply.denied {
@@ -321,8 +322,14 @@ pub(super) fn write_frame(
     if frame.len() > MAX_FRAME {
         return Err(invalid("broker frame exceeds the limit"));
     }
-    stream.set_write_timeout(Some(remaining(started)?))?;
-    stream.write_all(&frame)
+    stream
+        .set_write_timeout(Some(remaining(started)?))
+        .map_err(|error| {
+            io::Error::new(error.kind(), format!("set broker write timeout: {error}"))
+        })?;
+    stream
+        .write_all(&frame)
+        .map_err(|error| io::Error::new(error.kind(), format!("write broker frame: {error}")))
 }
 
 pub(super) fn read_frame<T: DeserializeOwned>(
@@ -332,8 +339,14 @@ pub(super) fn read_frame<T: DeserializeOwned>(
     let mut bytes = Vec::new();
     let mut buffer = [0; 4096];
     loop {
-        stream.set_read_timeout(Some(remaining(started)?))?;
-        let length = stream.read(&mut buffer)?;
+        stream
+            .set_read_timeout(Some(remaining(started)?))
+            .map_err(|error| {
+                io::Error::new(error.kind(), format!("set broker read timeout: {error}"))
+            })?;
+        let length = stream
+            .read(&mut buffer)
+            .map_err(|error| io::Error::new(error.kind(), format!("read broker frame: {error}")))?;
         if length == 0 {
             return Err(invalid("broker message ended before the frame delimiter"));
         }
@@ -373,4 +386,19 @@ pub(super) fn refused(reason: &'static str) -> io::Error {
 
 pub(super) fn invalid(reason: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, reason)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_buffered_reply_after_the_peer_closes() {
+        let (mut receiver, mut sender) = UnixStream::pair().expect("socket pair");
+        sender.write_all(b"42\n").expect("write reply");
+        drop(sender);
+
+        let reply: u32 = read_frame(&mut receiver, Instant::now()).expect("buffered reply");
+        assert_eq!(reply, 42);
+    }
 }

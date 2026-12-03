@@ -93,7 +93,7 @@ fn broker_replies_are_bound_to_the_requested_scope_and_a_separate_socket() {
             let Err(error) = broker.grant(&target, timeout) else {
                 panic!("broker accepted an unauthorized grant");
             };
-            assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+            assert_eq!(error.kind(), ErrorKind::PermissionDenied, "{error}");
         }
         server.join().expect("broker fixture assertions");
     });
