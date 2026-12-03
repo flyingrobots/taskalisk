@@ -39,6 +39,7 @@ pub fn render(line: &Value) -> Option<String> {
         "plan" => Some(plan(line)),
         "plan_comparison" => Some(comparison(line)),
         "budget_plan" => Some(budget_plan(line)),
+        "explanation" => Some(explanation(line)),
         "frontier_node" => Some(format!(
             "{:>4} {:>6}  {:<32} {:<12} {}",
             line["rank"].to_string(),
@@ -210,7 +211,7 @@ fn budget_plan(line: &Value) -> String {
 }
 
 fn comparison(line: &Value) -> String {
-    format!(
+    let mut summary = format!(
         "Compare {} ({}) to {} ({})\nBundle SHA-256 {}\nNewly ready: {}\nNewly blocked: {}\nRank changes: {}\nResource conflict changes: {}\nFinding consequence changes: {}",
         hs(&line["before"]),
         hs(&line["before_outcome"]),
@@ -222,7 +223,67 @@ fn comparison(line: &Value) -> String {
         line["rank_changes"],
         line["resource_conflict_changes"],
         line["finding_consequence_changes"],
-    )
+    );
+    for (field, label) in [
+        ("closed_prerequisite_changes", "Closed prerequisite changes"),
+        ("hold_conflict_changes", "Hold conflict changes"),
+    ] {
+        if let Some(changes) = line.get(field) {
+            let _ = write!(summary, "\n{label}: {}", hs(changes));
+        }
+    }
+    summary
+}
+
+fn explanation(line: &Value) -> String {
+    let reason = match line["status"].as_str().unwrap_or_default() {
+        "blocked" => "waiting on open prerequisites",
+        "selected" => "on the frontier and selected for the batch",
+        "holds_conflict" => "on the frontier but skipped for a resource hold",
+        "semaphore_full" => "on the frontier but skipped for semaphore capacity",
+        "not_dispatchable" if line["dispatch_hold"] == "status_blocked" => {
+            "on the frontier but `.status: blocked` holds it from dispatch"
+        }
+        "not_dispatchable" => "on the frontier but held from dispatch",
+        "container" => "a container groups work and has no frontier position",
+        "opaque" => "an opaque issue cannot establish a dispatchable task",
+        "closed" => "closed",
+        "unmodeled" => "an issue without task frontmatter",
+        "untrusted" => "outside the plan’s admitted work",
+        "outside_plan" => "outside this plan’s discovery roots",
+        _ => "no issue was found within this plan’s read scope",
+    };
+    let mut out = format!("{}: {reason}", hs(&line["issue"]));
+    for edge in line["blocker_edges"].as_array().into_iter().flatten() {
+        let _ = write!(out, "\n  {}", hs(&edge["evidence"]));
+    }
+    for conflict in line["hold_conflicts"].as_array().into_iter().flatten() {
+        let _ = write!(
+            out,
+            "\n  {} conflicts with {} held by {}",
+            hs(&conflict["key"]),
+            hs(&conflict["held_key"]),
+            hs(&conflict["holder"])
+        );
+    }
+    for conflict in line["semaphore_conflicts"].as_array().into_iter().flatten() {
+        let _ = write!(
+            out,
+            "\n  {} needs {} slots of {}",
+            hs(&conflict["name"]),
+            conflict["requested"],
+            conflict["capacity"]
+        );
+        for holder in conflict["holders"].as_array().into_iter().flatten() {
+            let _ = write!(
+                out,
+                "\n    {} holds {}",
+                hs(&holder["issue"]),
+                holder["slots"]
+            );
+        }
+    }
+    out
 }
 
 fn plan(line: &Value) -> String {
@@ -239,6 +300,13 @@ fn plan(line: &Value) -> String {
             ", {} open node(s), {} on the frontier, a batch of {batch}, critical path {}",
             m["open_node_count"], line["open_frontier_count"], m["critical_path_length"]
         );
+        if m["weighted_critical_path_hours"].is_number() {
+            let _ = write!(
+                first,
+                ", estimated critical path {} hour(s) ({} hour for a missing estimate)",
+                m["weighted_critical_path_hours"], m["default_size_hours"]
+            );
+        }
     }
     let mut out = vec![first];
     if line["ok"] != Value::Bool(true) {
@@ -269,6 +337,23 @@ mod tests {
         assert_eq!(
             render(&line).as_deref(),
             Some("   1     10  o/r#1                            open         a\\u000ab\\u202ec")
+        );
+    }
+
+    #[test]
+    fn hold_comparison_escapes_directional_controls_in_keys() {
+        let line = json!({
+            "event": "plan_comparison",
+            "hold_conflict_changes": {
+                "removed": [{"first_key": "docs/\u{2068}rtl\u{2069}/"}],
+            },
+        });
+        let prose = render(&line).unwrap_or_default();
+        assert!(
+            prose.contains(
+                r#"Hold conflict changes: {"removed":[{"first_key":"docs/\u2068rtl\u2069/"}]}"#
+            ),
+            "prose printed unescaped hold keys: {prose:?}",
         );
     }
 

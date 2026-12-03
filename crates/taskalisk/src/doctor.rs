@@ -9,9 +9,9 @@ use std::io::Write;
 use std::path::Path;
 
 use issue_dag_core::{
-    Bundle, Cause, Detail, Discovered, Finding, Graph, IssueRef, IssueState, LABELS, Observed,
-    Outcome, PlanDetail, Repo, Severity, body_warnings, code, plan, plan_warnings, shape_warnings,
-    trust_findings,
+    Bundle, Cause, Detail, Discovered, Finding, FormatVersion, Graph, IssueRef, LABELS, Outcome,
+    PlanDetail, PlanningProfile, Repo, Severity, code, plan_warnings, plan_with_profile,
+    shape_warnings, trust_findings,
 };
 use issue_dag_gh::{GhForge, repository_of};
 use serde_json::{Value, json};
@@ -20,14 +20,17 @@ use crate::cli::{self, SECRETS, TOOL, VERSION};
 use crate::parley::{self, Run, Start, StartupFailure, schemas};
 use crate::{human, not_found, replay};
 
+mod relationships;
+
 /// How many receipts of this tool to keep, as `plan` keeps them.
 const RETENTION: usize = 50;
 
-const INTENT: &str = "Report findings grouped by issue from live GitHub or a recorded observation bundle (read-only)";
+const INTENT: &str = "Report findings grouped by issue from live GitHub or a recorded observation bundle (read-only). Use --profile for a published live planning profile or --relationships for live native-link drift.";
 const GITHUB_INPUT: &str = "github:issues";
+const RELATIONSHIPS_INPUT: &str = "github:relationships";
 
 /// The message schemas `doctor --help` describes.
-const DESCRIBED: [(&str, &str); 4] = [
+const DESCRIBED: [(&str, &str); 7] = [
     (
         "taskalisk.doctor",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.schema.json"),
@@ -35,6 +38,18 @@ const DESCRIBED: [(&str, &str); 4] = [
     (
         "taskalisk.doctor.issue",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.issue.schema.json"),
+    ),
+    (
+        "taskalisk.doctor.issue",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.issue.v1.1.0.schema.json"),
+    ),
+    (
+        "taskalisk.doctor.issue",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.issue.v1.2.0.schema.json"),
+    ),
+    (
+        "taskalisk.doctor.issue",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.issue.v1.3.0.schema.json"),
     ),
     (
         "parley.error",
@@ -50,16 +65,28 @@ const DESCRIBED: [(&str, &str); 4] = [
 const SUMMARY: (&str, &str) = ("taskalisk.doctor", "1.0.0");
 /// The schema of a subject's line.
 const ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.0.0");
+const AUDITED_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.1.0");
+const DEFERRAL_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.2.0");
+const RESOURCE_KEY_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.3.0");
 
 /// The doctor's arguments, checked.
 #[derive(Debug, Default)]
 struct Arguments {
     bundle: Option<String>,
     repo: Option<Repo>,
+    profile: Option<PlanningProfile>,
     roots: Vec<String>,
     strict: bool,
+    mode: DiagnosticMode,
     human: bool,
     help: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum DiagnosticMode {
+    #[default]
+    Standard,
+    Relationships,
 }
 
 fn usage(problem: impl Into<String>) -> StartupFailure {
@@ -80,7 +107,7 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             _ => (args[i].as_str(), None),
         };
         i += 1;
-        if matches!(flag, "--bundle" | "--repo" | "--root") {
+        if matches!(flag, "--bundle" | "--repo" | "--root" | "--profile") {
             let value = if let Some(value) = inline {
                 value.to_owned()
             } else {
@@ -98,6 +125,18 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
                         Repo::parse(&value).ok_or_else(|| usage("--repo expects owner/name"))?,
                     );
                 }
+                "--profile" if parsed.profile.is_none() => {
+                    parsed.profile = Some(
+                        PlanningProfile::named(&value)
+                            .filter(|profile| {
+                                matches!(
+                                    profile,
+                                    PlanningProfile::V2 | PlanningProfile::V3 | PlanningProfile::V4
+                                )
+                            })
+                            .ok_or_else(|| usage(format!("unsupported doctor profile {value}")))?,
+                    );
+                }
                 "--root" => {
                     let root = IssueRef::parse(&value)
                         .ok_or_else(|| usage("--root expects owner/repo#N"))?;
@@ -107,6 +146,13 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             }
             continue;
         }
+        if flag == "--relationships" {
+            if inline.is_some() {
+                return Err(usage("--relationships takes no value"));
+            }
+            parsed.mode = DiagnosticMode::Relationships;
+            continue;
+        }
         let switch = match flag {
             "--strict" => &mut parsed.strict,
             "--json" => &mut json,
@@ -114,7 +160,7 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             "--help" | "-h" => &mut parsed.help,
             other if other.starts_with('-') => {
                 return Err(usage(format!(
-                    "unrecognized argument {other}; doctor takes --bundle FILE, --repo OWNER/NAME, --root OWNER/REPO#N, --strict, --json, --human and --help, each spelled in full"
+                    "unrecognized argument {other}. Doctor takes --bundle FILE, --repo OWNER/NAME, --root OWNER/REPO#N, --profile PROFILE, --relationships, --strict, --json, --human and --help, each spelled in full"
                 )));
             }
             other => return Err(usage(format!("unrecognized argument {other}"))),
@@ -129,10 +175,17 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             "--json and --human contradict each other: JSON lines are the default, --human prints prose",
         ));
     }
-    if parsed.bundle.is_some() && (parsed.repo.is_some() || !parsed.roots.is_empty()) {
+    if parsed.bundle.is_some()
+        && (parsed.repo.is_some()
+            || !parsed.roots.is_empty()
+            || parsed.mode == DiagnosticMode::Relationships)
+    {
         return Err(usage(
-            "--repo and --root select live GitHub observations and cannot be combined with --bundle",
+            "--repo, --root and --relationships select live GitHub observations and cannot be combined with --bundle",
         ));
+    }
+    if parsed.bundle.is_some() && parsed.profile.is_some() {
+        return Err(usage("--bundle uses the recorded planning profile"));
     }
     Ok(parsed)
 }
@@ -156,7 +209,7 @@ pub fn main(
     };
     let file = arguments.bundle.as_ref().map(|f| cwd.join(f));
     let shown = file.as_ref().map(|f| cli::relative(f, cwd));
-    let (resolved, inputs) = match (&shown, arguments.help) {
+    let (mut resolved, mut inputs) = match (&shown, arguments.help) {
         (Some(shown), false) => (
             json!({
                 "command": "doctor",
@@ -178,6 +231,13 @@ pub fn main(
             Vec::new(),
         ),
     };
+    if arguments.mode == DiagnosticMode::Relationships && !arguments.help {
+        resolved["options"]["relationships"] = json!(true);
+        inputs.push(json!({"path": RELATIONSHIPS_INPUT, "role": "observations"}));
+    }
+    if let Some(profile) = arguments.profile.filter(|_| !arguments.help) {
+        resolved["options"]["planning_profile"] = json!(profile.id());
+    }
     let start = Start {
         tool: TOOL,
         v: VERSION,
@@ -194,6 +254,7 @@ pub fn main(
             shown.as_deref(),
             !arguments.help && file.is_none(),
             arguments.repo.is_none(),
+            arguments.mode == DiagnosticMode::Relationships && !arguments.help,
         ),
         secrets: secrets.to_vec(),
         secret_names,
@@ -223,7 +284,12 @@ pub fn main(
 }
 
 /// Doctor reports observations and writes only its local receipt.
-fn effects(bundle: Option<&str>, live: bool, implicit_repository: bool) -> Value {
+fn effects(
+    bundle: Option<&str>,
+    live: bool,
+    implicit_repository: bool,
+    relationships: bool,
+) -> Value {
     let mut reads = Vec::new();
     if live {
         if implicit_repository {
@@ -231,6 +297,9 @@ fn effects(bundle: Option<&str>, live: bool, implicit_repository: bool) -> Value
         }
         reads.extend(cli::GITHUB_FINDING_READS);
         reads.push("github:issue owner and repository lookups (when a reference cannot be found)");
+    }
+    if relationships {
+        reads.push("github:blocked-by relationships and sub-issues (with --relationships)");
     }
     reads.extend(bundle);
     json!({"reads": reads, "writes": [], "network": live, "idempotent": true})
@@ -242,10 +311,10 @@ fn help(run: &mut Run<'_>) {
 }
 
 /// The doctor's part of `taskalisk --help`, which names no command: the
-/// command and the schemas of its two results. The errors' schemas are
+/// command and the schemas of its results. The errors' schemas are
 /// `plan`'s too, and that help has described them.
 pub fn list(run: &mut Run<'_>) {
-    describe(run, &[DESCRIBED[0], DESCRIBED[1]]);
+    describe(run, &DESCRIBED[..5]);
 }
 
 /// The command, then each of `described`.
@@ -254,7 +323,7 @@ fn describe(run: &mut Run<'_>, described: &[(&str, &str)]) {
         .iter()
         .map(|(id, text)| json!({"id": id, "version": cli::schema_version(text)}))
         .collect();
-    let mut effects = effects(Some("<bundle> (with --bundle)"), true, true);
+    let mut effects = effects(Some("<bundle> (with --bundle)"), true, true, true);
     effects["bookkeeping"] = run.bookkeeping();
     run.describe(
         json!({"event": "command", "name": "doctor", "intent": INTENT, "effects": effects,
@@ -277,10 +346,17 @@ fn diagnose(run: &mut Run<'_>, file: &Path, strict: bool) -> u8 {
     let Some(text) = replay::read(run, "--bundle", "bundle", file) else {
         return 0;
     };
-    let Some((bundle, outcome)) = replay::planned(run, "--bundle", &text) else {
+    let Some((bundle, outcome, profile)) = replay::planned(run, "--bundle", &text) else {
         return 0;
     };
-    diagnose_outcome(run, &bundle, &outcome, strict)
+    diagnose_outcome(
+        run,
+        &bundle,
+        &outcome,
+        profile.latest_format(),
+        strict,
+        None,
+    )
 }
 
 fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
@@ -298,7 +374,8 @@ fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
     let mut parameters = cli::parameters(&cli::Arguments::default(), home.clone());
     parameters.roots.clone_from(&arguments.roots);
     let forge = GhForge::new(home).current_dir(cwd);
-    let outcome = plan(&parameters, &forge);
+    let profile = arguments.profile.unwrap_or_default();
+    let outcome = plan_with_profile(&parameters, &forge, profile);
     let failures = forge.failures();
     if !failures.is_empty() {
         if let Ok(Outcome::Incomplete {
@@ -352,12 +429,62 @@ fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
         parameters,
         observations: forge.observations(),
     };
-    run.input(&issue_dag_bundle::dump(&bundle));
-    diagnose_outcome(run, &bundle, &outcome, arguments.strict)
+    if !record_observation_digest(run, &bundle, profile) {
+        return 2;
+    }
+    let audit = if arguments.mode == DiagnosticMode::Relationships {
+        let discovered = match &outcome {
+            Outcome::Planned { graph, .. } => graph.discovered(),
+            Outcome::Invalid { discovered, .. } => discovered.clone(),
+            _ => unreachable!("live incomplete and rejected outcomes already returned"),
+        };
+        match relationships::inspect(&forge, &bundle, &discovered, profile.latest_format()) {
+            Ok(audit) => {
+                run.input_at(1, &json!(audit.observations).to_string());
+                Some(audit.entries)
+            }
+            Err(error) => {
+                cli::Failure::gh(&error).report(run);
+                return 2;
+            }
+        }
+    } else {
+        None
+    };
+    diagnose_outcome(
+        run,
+        &bundle,
+        &outcome,
+        profile.latest_format(),
+        arguments.strict,
+        audit,
+    )
 }
 
-fn diagnose_outcome(run: &mut Run<'_>, bundle: &Bundle, outcome: &Outcome, strict: bool) -> u8 {
-    let (name, found) = match outcome {
+fn record_observation_digest(run: &mut Run<'_>, bundle: &Bundle, profile: PlanningProfile) -> bool {
+    let Ok(input) = issue_dag_bundle::envelope_for_profile(bundle, profile) else {
+        run.error(
+            "bundle.invalid",
+            "the live planning profile has no observation envelope",
+            Some("report this defect with the receipt"),
+            Some(false),
+            None,
+        );
+        return false;
+    };
+    run.input_at(0, &input.to_string());
+    true
+}
+
+fn diagnose_outcome(
+    run: &mut Run<'_>,
+    bundle: &Bundle,
+    outcome: &Outcome,
+    latest: FormatVersion,
+    strict: bool,
+    relationship_findings: Option<Vec<(Option<String>, Entry)>>,
+) -> u8 {
+    let (name, mut found) = match outcome {
         Outcome::Rejected(rejection) => {
             cli::reject(run, rejection);
             return 0;
@@ -375,7 +502,7 @@ fn diagnose_outcome(run: &mut Run<'_>, bundle: &Bundle, outcome: &Outcome, stric
         } => ("incomplete", vec![cause_entry(unavailable, cause)]),
         Outcome::Planned { findings, graph } => (
             "planned",
-            entries(bundle, findings, Some(graph), &graph.discovered()),
+            entries(bundle, findings, Some(graph), &graph.discovered(), latest),
         ),
         Outcome::Invalid {
             findings,
@@ -384,9 +511,13 @@ fn diagnose_outcome(run: &mut Run<'_>, bundle: &Bundle, outcome: &Outcome, stric
             ..
         } => (
             "invalid",
-            entries(bundle, findings, graph.as_ref(), discovered),
+            entries(bundle, findings, graph.as_ref(), discovered, latest),
         ),
     };
+    let issue_schema = relationship_findings.map_or(ISSUE, |extra| {
+        found.extend(extra);
+        AUDITED_ISSUE
+    });
     let groups = grouped(found);
     let count = |severity: Severity| -> usize {
         groups
@@ -408,6 +539,13 @@ fn diagnose_outcome(run: &mut Run<'_>, bundle: &Bundle, outcome: &Outcome, stric
         "_schema": parley::schema_ref(SUMMARY),
     }));
     for (key, group) in &groups {
+        let schema = if group.iter().any(|entry| entry.code == "format.L5") {
+            RESOURCE_KEY_ISSUE
+        } else if group.iter().any(|entry| entry.code == "format.V13") {
+            DEFERRAL_ISSUE
+        } else {
+            issue_schema
+        };
         let count = |severity: Severity| group.iter().filter(|e| e.severity == severity).count();
         run.result(json!({
             "event": "doctor.issue",
@@ -415,12 +553,12 @@ fn diagnose_outcome(run: &mut Run<'_>, bundle: &Bundle, outcome: &Outcome, stric
             "errors": count(Severity::Error),
             "warnings": count(Severity::Warning),
             "findings": group.iter().map(Entry::to_json).collect::<Vec<_>>(),
-            "_schema": parley::schema_ref(ISSUE),
+            "_schema": parley::schema_ref(schema),
         }));
     }
     run.step(
         &format!("diagnosed the observations: {errors} error(s), {warnings} warning(s)"),
-        "doctor prints every finding family of the observations (document, profile, cause, body, shape, plan, trust); an error finding, or a warning under --strict, ends the run with status 1",
+        "doctor prints findings from the observations and any requested relationship comparison. An error finding, or a warning under --strict, ends the run with status 1",
         Some(json!({"outcome": name, "strict": strict, "ok": ok})),
     );
     u8::from(!ok)
@@ -538,6 +676,7 @@ fn entries(
     findings: &std::collections::BTreeSet<Finding>,
     graph: Option<&Graph>,
     discovered: &Discovered,
+    latest: FormatVersion,
 ) -> Vec<(Option<String>, Entry)> {
     let mut out: Vec<(Option<String>, Entry)> = findings
         .iter()
@@ -550,7 +689,7 @@ fn entries(
             finding(f, family, None)
         })
         .collect();
-    out.extend(bodies(bundle, discovered));
+    out.extend(bodies(bundle, discovered, latest));
     if let Some(graph) = graph {
         for shape in shape_warnings(graph) {
             let detail = match &shape.detail {
@@ -608,28 +747,21 @@ fn entries(
 /// was read; nor is a closed issue's, a pull request's, or the body
 /// recorded under a transferred reference (D5), where the planner stops
 /// before it admits anyone: that slot's address is not its reference.
-fn bodies(bundle: &Bundle, discovered: &Discovered) -> Vec<(Option<String>, Entry)> {
-    let observations = &bundle.observations;
-    let mut out = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
-    for reference in &discovered.visit_order {
-        if !seen.insert(reference) || discovered.untrusted_issue_reasons.contains_key(reference) {
-            continue;
-        }
-        let (Some(Observed::Value(issue)), Some(Observed::Value(body))) = (
-            observations.issues.get(reference),
-            observations.bodies.get(reference),
-        ) else {
-            continue;
-        };
-        if issue.address != *reference || issue.pull_request || issue.state != IssueState::Open {
-            continue;
-        }
-        for warning in body_warnings(&body.text, &issue.address, None) {
-            out.push(finding(&warning, "body", None));
-        }
-    }
-    out
+fn bodies(
+    bundle: &Bundle,
+    discovered: &Discovered,
+    latest: FormatVersion,
+) -> Vec<(Option<String>, Entry)> {
+    crate::task_body::findings(
+        &bundle.observations,
+        &discovered.visit_order,
+        &discovered.untrusted_issue_reasons,
+        None,
+        latest,
+    )
+    .iter()
+    .map(|warning| finding(warning, "body", None))
+    .collect()
 }
 
 /// The cause of an incomplete run as a finding: its catalogued code, about
@@ -719,7 +851,7 @@ fn prose(line: &Value) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DESCRIBED, parse, prose};
+    use super::{DESCRIBED, PlanningProfile, RESOURCE_KEY_ISSUE, parse, prose};
     use issue_dag_core::{CODES, Severity};
     use serde_json::{Value, json};
 
@@ -732,7 +864,10 @@ mod tests {
     /// lists them.
     #[test]
     fn the_schema_lists_the_catalogue_codes_in_order() {
-        let (_, text) = DESCRIBED[1];
+        let (_, text) = DESCRIBED
+            .iter()
+            .rfind(|(id, _)| *id == RESOURCE_KEY_ISSUE.0)
+            .expect("the current issue schema");
         let schema: Value = serde_json::from_str(text).expect("JSON");
         let listed: Vec<&str> =
             schema["properties"]["findings"]["items"]["properties"]["code"]["enum"]
@@ -763,6 +898,26 @@ mod tests {
         assert!(parsed.strict && !parsed.human);
         assert!(parse(&strings(&["--bundle=b.json", "--json"])).is_ok());
         assert!(parse(&strings(&["--help"])).is_ok_and(|p| p.help));
+        let mixed = parse(&strings(&["--profile=issue-dag-planning/4"])).expect("valid");
+        assert_eq!(
+            mixed.profile.map(PlanningProfile::id),
+            Some("issue-dag-planning/4")
+        );
+        assert!(
+            parse(&strings(&[
+                "--bundle",
+                "b.json",
+                "--profile=issue-dag-planning/4"
+            ]))
+            .is_err()
+        );
+        assert!(
+            parse(&strings(&[
+                "--profile=issue-dag-planning/4",
+                "--profile=issue-dag-planning/2"
+            ]))
+            .is_err()
+        );
         let live = parse(&[]).expect("the default is live");
         assert!(live.bundle.is_none() && live.repo.is_none() && live.roots.is_empty());
         let scoped = parse(&strings(&["--repo=O/R", "--root", "O/R#1", "--root=o/r#2"]))

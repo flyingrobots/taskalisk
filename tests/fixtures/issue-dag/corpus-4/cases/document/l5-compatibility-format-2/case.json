@@ -1,0 +1,12 @@
+{
+  "cites": [
+    "I9",
+    "L2",
+    "M4"
+  ],
+  "id": "document/l5-compatibility-format-2",
+  "kind": "normative",
+  "level": "document",
+  "source": "constructed from the rule text",
+  "title": "A version-2 declaration retains the original resource key rule"
+}

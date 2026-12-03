@@ -2,10 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use issue_dag_core::{Finding, Graph, IssueRef, Outcome, Severity, Skip, rank, select};
+use issue_dag_core::{
+    Finding, Graph, IssueRef, Outcome, PlanningProfile, Severity, Skip, rank_with_profile,
+    select_with_profile, separated_hold_conflicts,
+};
 use serde_json::{Value, json};
 
-use super::{RESULT, Request, TOOL, VERSION};
+use super::{RESULT, RESULT_WITH_EDGES, RESULT_WITH_HOLDS, Request, TOOL, VERSION};
 use crate::parley;
 
 pub(super) fn comparison(
@@ -19,8 +22,8 @@ pub(super) fn comparison(
     let (after_graph, after_findings) = evaluated(after);
     let plans = before_graph.zip(after_graph).and_then(|(before, after)| {
         Some((
-            Snapshot::new(before, capacities)?,
-            Snapshot::new(after, capacities)?,
+            Snapshot::new(before, capacities, request.before)?,
+            Snapshot::new(after, capacities, request.after)?,
         ))
     });
     let ready = plans
@@ -29,8 +32,19 @@ pub(super) fn comparison(
     let blocked = plans
         .as_ref()
         .map(|(before, after)| difference(&before.ready, &after.ready));
-    json!({
-        "_schema": parley::schema_ref(RESULT),
+    let scope = |profile| profile == PlanningProfile::RepositoryHoldsPreview;
+    let compare_holds = scope(request.before) || scope(request.after);
+    let compare_edges =
+        [request.before, request.after].contains(&PlanningProfile::CompletedPrerequisitesPreview);
+    let schema = if compare_holds {
+        RESULT_WITH_HOLDS
+    } else if compare_edges {
+        RESULT_WITH_EDGES
+    } else {
+        RESULT
+    };
+    let mut result = json!({
+        "_schema": parley::schema_ref(schema),
         "event": "plan_comparison",
         "bundle_sha256": digest,
         "evaluator": {"name": TOOL, "version": VERSION},
@@ -43,7 +57,50 @@ pub(super) fn comparison(
         "rank_changes": plans.as_ref().map(|(before, after)| changes(&before.ranks, &after.ranks)),
         "resource_conflict_changes": plans.as_ref().map(|(before, after)| changes(&before.conflicts, &after.conflicts)),
         "finding_consequence_changes": finding_changes(before_findings, after_findings),
-    })
+    });
+    if compare_holds {
+        result["hold_conflict_changes"] =
+            json!(before_graph.zip(after_graph).map(|(before, after)| {
+                let removed = if !scope(request.before) && scope(request.after) {
+                    hold_conflicts(before)
+                } else {
+                    Vec::new()
+                };
+                let added = if scope(request.before) && !scope(request.after) {
+                    hold_conflicts(after)
+                } else {
+                    Vec::new()
+                };
+                json!({"removed": removed, "added": added})
+            }));
+    }
+    if compare_edges {
+        result["closed_prerequisite_changes"] = json!(before_graph.zip(after_graph).map(|(before, after)| {
+            let edge = |edge: &issue_dag_core::Edge| json!({
+                "blocker": edge.from.to_string(),
+                "task": edge.to.to_string(),
+            });
+            json!({
+                "newly_unsatisfied": after.closed_unsatisfied.difference(&before.closed_unsatisfied).map(edge).collect::<Vec<_>>(),
+                "newly_satisfied": before.closed_unsatisfied.difference(&after.closed_unsatisfied).map(edge).collect::<Vec<_>>(),
+            })
+        }));
+    }
+    result
+}
+
+fn hold_conflicts(graph: &Graph) -> Vec<Value> {
+    separated_hold_conflicts(graph)
+        .iter()
+        .map(|conflict| {
+            json!({
+                "first": conflict.first.to_string(),
+                "first_key": conflict.first_key,
+                "second": conflict.second.to_string(),
+                "second_key": conflict.second_key,
+            })
+        })
+        .collect()
 }
 
 const fn evaluated(outcome: &Outcome) -> (Option<&Graph>, Option<&BTreeSet<Finding>>) {
@@ -61,8 +118,12 @@ struct Snapshot {
 }
 
 impl Snapshot {
-    fn new(graph: &Graph, capacities: &BTreeMap<String, u64>) -> Option<Self> {
-        let ranking = rank(graph)?;
+    fn new(
+        graph: &Graph,
+        capacities: &BTreeMap<String, u64>,
+        profile: PlanningProfile,
+    ) -> Option<Self> {
+        let ranking = rank_with_profile(graph, profile)?;
         let ranks = ranking
             .order
             .iter()
@@ -74,7 +135,15 @@ impl Snapshot {
                 )
             })
             .collect();
-        let conflicts = select(graph, &ranking, capacities)
+        let dispatch_ranking;
+        let dispatch_profile = profile.dispatch_ranking_profile();
+        let batch_ranking = if dispatch_profile == profile {
+            &ranking
+        } else {
+            dispatch_ranking = rank_with_profile(graph, dispatch_profile)?;
+            &dispatch_ranking
+        };
+        let conflicts = select_with_profile(graph, batch_ranking, capacities, profile)
             .skipped
             .into_iter()
             .map(|(issue, skip)| {

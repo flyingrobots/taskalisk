@@ -812,7 +812,7 @@ fn help_with_no_command_lists_the_supported_commands() {
         .collect();
     assert_eq!(
         commands,
-        ["plan", "doctor", "compare-plans", "budget-plan"],
+        ["plan", "doctor", "compare-plans", "budget-plan", "create"],
         "{}",
         run.explain()
     );
@@ -821,19 +821,33 @@ fn help_with_no_command_lists_the_supported_commands() {
         .filter(|l| l["event"] == "schema")
         .filter_map(|l| l["id"].as_str())
         .collect();
-    for id in [
-        "taskalisk.plan",
-        "taskalisk.doctor",
-        "taskalisk.doctor.issue",
-        "taskalisk.plan_comparison",
-    ] {
-        assert_eq!(
-            described.iter().filter(|d| **d == id).count(),
-            1,
-            "{id}: {}",
-            run.explain()
-        );
-    }
+    let plan_versions: Vec<_> = lines
+        .iter()
+        .filter(|line| line["event"] == "schema" && line["id"] == "taskalisk.plan")
+        .filter_map(|line| line["version"].as_str())
+        .collect();
+    assert_eq!(plan_versions, ["1.0.0", "1.1.0", "1.2.0", "1.3.0"]);
+    let comparison_versions: Vec<_> = lines
+        .iter()
+        .filter(|line| line["event"] == "schema" && line["id"] == "taskalisk.plan_comparison")
+        .filter_map(|line| line["version"].as_str())
+        .collect();
+    assert_eq!(comparison_versions, ["1.0.0", "1.1.0", "1.2.0"]);
+    assert_eq!(
+        described
+            .iter()
+            .filter(|id| **id == "taskalisk.doctor")
+            .count(),
+        1,
+        "{}",
+        run.explain()
+    );
+    let issue_versions: Vec<_> = lines
+        .iter()
+        .filter(|line| line["event"] == "schema" && line["id"] == "taskalisk.doctor.issue")
+        .filter_map(|line| line["version"].as_str())
+        .collect();
+    assert_eq!(issue_versions, ["1.0.0", "1.1.0", "1.2.0", "1.3.0"]);
     run.validate();
 }
 

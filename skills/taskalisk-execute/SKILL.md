@@ -39,9 +39,9 @@ dispatch.
 
 A draft pull request is evidence of work in progress, never a cross-repository
 lock. Taskalisk does not reserve a task across repositories, does not enforce
-cross-repository pull request exclusion, and derives pull request status only
-for the home repository: in a cross-repository frontier, claimed tasks still
-appear unclaimed. Check the ledger and the target repository before every
+cross-repository pull request exclusion. The default live planner reads PR
+status for discovered task repositories and recoverable branches for the
+home repository. Check the ledger and the target repository before every
 assignment.
 
 Brief each worker with: the issue reference (`owner/repo#N`), the worktree to
@@ -102,9 +102,9 @@ Stop and report to the coordinator, changing nothing further, when:
 
 ## Coordinator rules
 
-- Pull request status is derived only for the home repository, so a
-  cross-repository frontier shows claimed tasks as unclaimed. The ledger is what
-  prevents duplicate dispatch.
+- Treat trusted PRs in the home repository and discovered task repositories
+  as evidence of in-flight work. Use the ledger to prevent duplicate dispatch
+  across repositories.
 - Recompile the DAG after every merge to refresh the frontier, and never choose
   the next task from a stale compile. Propose closing the merged issue under
   *Propose, then apply*.

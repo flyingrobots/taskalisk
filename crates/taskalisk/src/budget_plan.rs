@@ -3,7 +3,7 @@
 use std::io::Write;
 use std::path::Path;
 
-use issue_dag_core::{IssueRef, Outcome, rank};
+use issue_dag_core::{IssueRef, Outcome, rank_with_profile};
 use serde_json::{Value, json};
 
 use crate::cli::{self, SECRETS, TOOL, VERSION};
@@ -231,7 +231,8 @@ fn evaluate(
     let (Some(bundle_text), Some(catalog_text)) = (bundle_text, catalog_text) else {
         return;
     };
-    let Some((bundle, outcome)) = replay::planned(run, "--from-bundle", &bundle_text) else {
+    let Some((bundle, outcome, profile)) = replay::planned(run, "--from-bundle", &bundle_text)
+    else {
         return;
     };
     let Outcome::Planned { graph, .. } = outcome else {
@@ -244,7 +245,8 @@ fn evaluate(
         );
         return;
     };
-    let ranking = rank(&graph).expect("a planned graph is acyclic");
+    let ranking = rank_with_profile(&graph, profile.dispatch_ranking_profile())
+        .expect("a planned graph is acyclic");
     let inputs = input::catalog(&catalog_text).and_then(|catalog| {
         input::claims(&graph, &bundle.observations, &catalog).map(|claims| (catalog, claims))
     });

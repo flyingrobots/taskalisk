@@ -9,7 +9,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use issue_dag_core::{Edge, Graph, IssueRef, Outcome, Skip, rank, select};
+use issue_dag_core::{
+    Edge, Graph, IssueRef, Outcome, PlanningProfile, Skip, rank_with_profile, select,
+};
 use serde_json::{Map, Value, json};
 
 /// A list in a fixed order: objects by their `id`, or by `from`, `to` and
@@ -34,7 +36,7 @@ fn pairs(edges: &BTreeSet<Edge>) -> Value {
     )
 }
 
-fn graph_json(graph: &Graph, out: &mut Map<String, Value>) {
+fn graph_json(graph: &Graph, out: &mut Map<String, Value>, profile: PlanningProfile) {
     let nodes = graph
         .nodes
         .iter()
@@ -47,6 +49,24 @@ fn graph_json(graph: &Graph, out: &mut Map<String, Value>) {
             });
             if let Some(status) = n.status {
                 node["status"] = json!(status.as_str());
+            }
+            if matches!(
+                profile,
+                PlanningProfile::V3
+                    | PlanningProfile::V4
+                    | PlanningProfile::CrossRepositoryPullRequests
+            ) && !n.pull_requests.is_empty()
+            {
+                node["linked_pull_requests"] = json!(
+                    n.pull_requests
+                        .iter()
+                        .map(|pull| json!({
+                            "repository": pull.repository.to_string(),
+                            "number": pull.number,
+                            "draft": pull.draft,
+                        }))
+                        .collect::<Vec<_>>()
+                );
             }
             node
         })
@@ -80,18 +100,38 @@ fn graph_json(graph: &Graph, out: &mut Map<String, Value>) {
         "untrusted_pull_requests".into(),
         json!(graph.untrusted_pull_requests),
     );
+    if profile == PlanningProfile::CrossRepositoryPullRequests {
+        out.insert("repository_untrusted_pull_requests".into(), sorted(graph.untrusted_pull_request_reasons.iter().map(|pull| {
+            json!({"repository": pull.repository.to_string(), "number": pull.number})
+        }).collect()));
+    }
     out.insert("edges".into(), sorted(edges));
     out.insert("redundant".into(), pairs(&graph.redundant));
     out.insert("not_planned".into(), pairs(&graph.not_planned));
 }
 
 /// The ranking (K5 to K8) and the batch (B3, B5) of a graph.
-fn ranking_json(graph: &Graph, capacities: &BTreeMap<String, u64>, out: &mut Map<String, Value>) {
+fn ranking_json(
+    graph: &Graph,
+    capacities: &BTreeMap<String, u64>,
+    profile: PlanningProfile,
+    out: &mut Map<String, Value>,
+) {
     let ids = |list: &[IssueRef]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
-    let Some(ranking) = rank(graph) else {
+    let Some(ranking) = rank_with_profile(graph, profile) else {
         return;
     };
-    let batch = select(graph, &ranking, capacities);
+    let dispatch_profile = profile.dispatch_ranking_profile();
+    let dispatch_ranking = if dispatch_profile == profile {
+        None
+    } else {
+        rank_with_profile(graph, dispatch_profile)
+    };
+    let batch = select(
+        graph,
+        dispatch_ranking.as_ref().unwrap_or(&ranking),
+        capacities,
+    );
     let scores: Map<String, Value> = ranking
         .scores
         .iter()
@@ -115,6 +155,14 @@ fn ranking_json(graph: &Graph, capacities: &BTreeMap<String, u64>, out: &mut Map
         json!(ranking.waves.iter().map(|w| ids(w)).collect::<Vec<_>>()),
     );
     out.insert("critical_path".into(), json!(ids(&ranking.critical_path)));
+    if let Some(weighted) = &ranking.weighted_critical_path {
+        out.insert("weighted_critical_path".into(), json!(ids(&weighted.nodes)));
+        out.insert(
+            "weighted_critical_path_hours".into(),
+            json!(weighted.total_hours),
+        );
+        out.insert("default_size_hours".into(), json!(weighted.default_hours));
+    }
     out.insert("batch".into(), json!(ids(&batch.selected)));
     out.insert("skipped".into(), json!(skipped));
     out.insert("unknown_capacity".into(), json!(batch.unknown_capacity));
@@ -126,6 +174,14 @@ fn ranking_json(graph: &Graph, capacities: &BTreeMap<String, u64>, out: &mut Map
 /// An incomplete or rejected run has only `outcome` (profile rule F2).
 #[must_use]
 pub fn outcome_json(outcome: &Outcome, capacities: &BTreeMap<String, u64>) -> Map<String, Value> {
+    outcome_for_ranking(outcome, capacities, PlanningProfile::V2)
+}
+
+pub fn outcome_for_ranking(
+    outcome: &Outcome,
+    capacities: &BTreeMap<String, u64>,
+    profile: PlanningProfile,
+) -> Map<String, Value> {
     let mut out = Map::new();
     let (name, findings, graph) = match outcome {
         Outcome::Rejected(_) => ("rejected", None, None),
@@ -150,8 +206,8 @@ pub fn outcome_json(outcome: &Outcome, capacities: &BTreeMap<String, u64>) -> Ma
         out.insert("findings".into(), sorted(findings));
     }
     if let Some(graph) = graph {
-        graph_json(graph, &mut out);
-        ranking_json(graph, capacities, &mut out);
+        graph_json(graph, &mut out, profile);
+        ranking_json(graph, capacities, profile, &mut out);
     }
     out
 }

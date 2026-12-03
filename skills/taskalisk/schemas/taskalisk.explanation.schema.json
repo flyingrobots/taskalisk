@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.explanation/1.0.0",
+  "title": "Taskalisk issue explanation",
+  "description": "Why this live plan placed a single issue on the frontier or in its batch.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "_schema",
+    "event",
+    "run",
+    "t",
+    "seq",
+    "issue",
+    "status",
+    "on_frontier",
+    "in_batch"
+  ],
+  "properties": {
+    "_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "const": "taskalisk.explanation"
+        },
+        "version": {
+          "const": "1.0.0"
+        }
+      }
+    },
+    "event": {
+      "const": "explanation"
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "issue": {
+      "type": "string",
+      "pattern": "^[^/#\\s]+/[^/#\\s]+#[0-9]+$"
+    },
+    "status": {
+      "enum": [
+        "blocked",
+        "selected",
+        "holds_conflict",
+        "semaphore_full",
+        "not_dispatchable",
+        "container",
+        "opaque",
+        "closed",
+        "unmodeled",
+        "untrusted",
+        "outside_plan",
+        "unknown"
+      ]
+    },
+    "on_frontier": {
+      "type": "boolean"
+    },
+    "in_batch": {
+      "type": "boolean"
+    },
+    "blocker_edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "from",
+          "to",
+          "evidence"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "pattern": "^[^/#\\s]+/[^/#\\s]+#[0-9]+$"
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^[^/#\\s]+/[^/#\\s]+#[0-9]+$"
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "frontier_blockers": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[^/#\\s]+/[^/#\\s]+#[0-9]+$"
+      }
+    },
+    "hold_conflicts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "key",
+          "held_key",
+          "holder"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "held_key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "holder": {
+            "type": "string",
+            "pattern": "^[^/#\\s]+/[^/#\\s]+#[0-9]+$"
+          }
+        }
+      }
+    },
+    "semaphore_conflicts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "capacity",
+          "requested",
+          "holders"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "requested": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "holders": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "issue",
+                "slots"
+              ],
+              "properties": {
+                "issue": {
+                  "type": "string",
+                  "pattern": "^[^/#\\s]+/[^/#\\s]+#[0-9]+$"
+                },
+                "slots": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "dispatch_hold": {
+      "const": "status_blocked",
+      "description": "A ready task has an effective blocked status under this plan."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "blocked"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "blocker_edges",
+          "frontier_blockers"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "holds_conflict"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "hold_conflicts"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "semaphore_full"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "semaphore_conflicts"
+        ]
+      }
+    }
+  ]
+}

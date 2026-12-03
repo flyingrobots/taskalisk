@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.create/1.0.0",
+  "title": "Taskalisk issue creation",
+  "description": "A draft awaiting approval or the issue successfully created and given its self ID.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["_schema", "event", "t", "seq", "run", "status", "repository"],
+  "properties": {
+    "_schema": {
+      "type": "object",
+      "required": ["id", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"const": "taskalisk.create"},
+        "version": {"const": "1.0.0"}
+      }
+    },
+    "event": {"const": "create"},
+    "t": {"type": "integer", "minimum": 0},
+    "seq": {"type": "integer", "minimum": 1},
+    "run": {"type": "string", "minLength": 1},
+    "status": {"enum": ["approval_required", "created"]},
+    "repository": {"type": "string", "pattern": "^[^/#\\s]+/[^/#\\s]+$"},
+    "title": {"type": "string", "minLength": 1},
+    "body": {"type": "string", "minLength": 1},
+    "approval": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "issue": {"type": "string", "pattern": "^[^/#\\s]+/[^/#\\s]+#[1-9][0-9]*$"}
+  },
+  "oneOf": [
+    {
+      "properties": {"status": {"const": "approval_required"}},
+      "required": ["title", "body", "approval"],
+      "not": {"required": ["issue"]}
+    },
+    {
+      "properties": {"status": {"const": "created"}},
+      "required": ["issue"],
+      "not": {"anyOf": [{"required": ["title"]}, {"required": ["body"]}, {"required": ["approval"]}]}
+    }
+  ]
+}

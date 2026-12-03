@@ -129,14 +129,11 @@ An issue is **trusted** only when all of the following hold:
 - Owner, repository and login names compare case-insensitively, as GitHub
   treats them.
 
-Order and cost: the author is checked first, from the REST issue object that
-discovery already holds. An author whose association is not `OWNER`,
+Discovery checks the author first. It uses the cached home listing or metadata from a bounded GraphQL discovery wave. A missing or redirected result is verified through the REST issue lookup. A GraphQL field error tied to one metadata alias leaves that slot unavailable while valid siblings can still proceed through author and editor checks. An author whose association is not `OWNER`,
 `MEMBER` or `COLLABORATOR` has no collaborator standing by GitHub's own
 account, so a stranger's issue costs no further query (see C15); a `MEMBER`
 or `COLLABORATOR` author costs one cached permission lookup per login.
-Bot logins are compared in one normalised spelling (`x[bot]`, `app/x`, GraphQL `x` typed Bot), distinct from any human `x`. Only an issue whose author passes is looked up in GitHub's edit history
-(GraphQL `userContentEdits`), and that query also returns the body, so the
-editors checked are the editors of the body that is parsed.
+Bot logins are compared in one normalised spelling (`x[bot]`, `app/x`, GraphQL `x` typed Bot), distinct from any human `x`. Only issues whose authors pass enter the edit-history batch (GraphQL `userContentEdits`). Each alias returns the issue body and the edit history. Follow-up pages include only unfinished histories. A failed page leaves affected observations unavailable and preserves complete sibling observations.
 
 Any trust lookup that cannot run (the edit-history query, the permission
 endpoint, a CODEOWNERS fetch that is not a 404) exits `2` and no graph is
@@ -214,12 +211,11 @@ stays text), escape `|`, `[` and `]`, turn `<` and `>` into entities, and keep
 text from linking with a zero-width space after the colon of every
 `scheme://`, the `www` of every `www.` and an `@` before any non-space
 character (an email address, `mailto:` or a mention), whatever precedes them.
-A resource key is a code span: shown as written, with only `|` escaped inside
-a table and a fence longer than any backtick run in it. One limit
-remains: cmark-gfm does not take a run of 80 or more backticks as a delimiter,
-so a key with such a run is not a code span there, and is read as Markdown and
-HTML. It needs a trusted author's key. flyingrobots/taskalisk#151 makes a
-backtick in a resource key invalid. Mermaid labels replace
+A resource key is rendered as a code span, with `|` escaped inside a table
+and a delimiter longer than any backtick run in the key. A version-four
+resource key cannot contain a backtick. The [frontmatter model](frontmatter-model.md#version-four-resource-keys)
+describes the Markdown delimiter limit for keys admitted under earlier
+declarations. Mermaid labels replace
 quotes, angle brackets and square brackets, and fold line breaks into spaces.
 The Rust renderer (`crates/taskalisk/src/views.rs`, flyingrobots/taskalisk#68)
 also escapes a backtick in a Markdown cell, so no title can open, close or
@@ -487,9 +483,7 @@ the file. It never widens the scope (C2).
   Allowlist that repository's editors with `--trust`, which skips the lookup.
 - **Titles** are outside the edit-history gate (C1). A `RenamedTitleEvent`
   actor check is a follow-up.
-- **One GraphQL query per trusted issue** for edit history (none for a
-  stranger's). flyingrobots/taskalisk#7 batches reads once a real graph is
-  measured slow; the batched query must keep the same fail-closed behavior.
+- **Issue discovery batches** fetch metadata and admitted edit histories in separate requests of up to 20 issues per discovery wave. Missing or malformed evidence withholds the graph.
 - **Executor writes.** When the executor lands, SKILL.md doctrine 8 must say
   so: the compiler's only GitHub write stays the `.blocked_by` edit; the
   executor adds pushes to its own task branches (and, in Stage 2, its approval

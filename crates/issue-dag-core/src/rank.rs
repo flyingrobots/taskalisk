@@ -2,9 +2,9 @@
 //! open node, the rank order, the waves and the critical path of a graph a
 //! run reported.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use crate::plan::{Graph, Indexed, NodeStatus};
+use crate::plan::{Graph, Indexed, NodeStatus, PlanningProfile};
 use crate::reference::IssueRef;
 
 /// The ranking of a graph's open nodes (rules K1 to K8).
@@ -19,12 +19,28 @@ pub struct Ranking {
     /// The ready set in rank order (rules Q1 and K6).
     pub ready: Vec<IssueRef>,
     /// The waves (rule K7): wave `k` holds the nodes of level `k`, each in
-    /// rank order. Wave 0 is the ready set.
+    /// rank order. Wave 0 is the ready set. Tasks waiting on an unsatisfied
+    /// closed prerequisite, directly or transitively, have no forecast wave.
     pub waves: Vec<Vec<IssueRef>>,
     /// The critical path (rule K8), from its first node to its last; empty
     /// when the graph has no open node.
     pub critical_path: Vec<IssueRef>,
+    /// Estimated critical path when the planning profile uses hours for depth.
+    pub weighted_critical_path: Option<WeightedCriticalPath>,
 }
+
+/// The estimated-hours critical path and the effective cost of a missing estimate.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WeightedCriticalPath {
+    /// Open tasks on the path, starting with the prerequisite.
+    pub nodes: Vec<IssueRef>,
+    /// Sum of their effective estimates, or zero for an empty path.
+    pub total_hours: u64,
+    /// Effective estimate for an open task without a size.
+    pub default_hours: u64,
+}
+
+const DEFAULT_ESTIMATE_HOURS: u64 = 1;
 
 /// The terms of a score (rules K1 to K5): the value of each. The score is
 /// the sum of each value times its weight, [`Terms::WEIGHTS`].
@@ -36,7 +52,8 @@ pub struct Terms {
     pub parked: u64,
     /// K1: the open nodes it transitively unblocks.
     pub descendants: u64,
-    /// K2: the longest remaining chain from it, itself counted.
+    /// The longest remaining chain, including this task, measured in nodes
+    /// under K2 or estimated hours under the weighted profile.
     pub critical_path_depth: u64,
     /// K3: its children in the reduced graph.
     pub out_degree: u64,
@@ -84,6 +101,13 @@ impl Terms {
 /// (rule G4), where no rank is defined; a graph a run reports never does.
 #[must_use]
 pub fn rank(graph: &Graph) -> Option<Ranking> {
+    rank_with_profile(graph, PlanningProfile::V2)
+}
+
+/// Ranks open nodes under the ranking rules of the selected planning profile.
+/// A cyclic graph has no ranking.
+#[must_use]
+pub fn rank_with_profile(graph: &Graph, profile: PlanningProfile) -> Option<Ranking> {
     let indexed = Indexed::of(graph);
     let (topological, cyclic) = indexed.kahn();
     if !cyclic.is_empty() {
@@ -91,6 +115,15 @@ pub fn rank(graph: &Graph) -> Option<Ranking> {
     }
     let ids = &indexed.ids;
     let n = ids.len();
+    let hours = (profile == PlanningProfile::WeightedCriticalPath).then(|| {
+        ids.iter()
+            .map(|id| {
+                graph.nodes[id]
+                    .size_hours
+                    .map_or(DEFAULT_ESTIMATE_HOURS, u64::from)
+            })
+            .collect::<Vec<_>>()
+    });
     // K6 compares identifiers as text: the canonical form, by code point,
     // which is the byte order of its UTF-8.
     let text: Vec<String> = ids.iter().map(ToString::to_string).collect();
@@ -110,7 +143,7 @@ pub fn rank(graph: &Graph) -> Option<Ranking> {
     // K1 and K2, in reverse topological order: descendant sets as bit sets.
     let words = n.div_ceil(64);
     let mut below = vec![Vec::new(); n];
-    let mut depth = vec![1_u64; n];
+    let mut depth = hours.clone().unwrap_or_else(|| vec![1; n]);
     for &u in topological.iter().rev() {
         let mut set = vec![0_u64; words];
         for &c in &children[u] {
@@ -118,7 +151,8 @@ pub fn rank(graph: &Graph) -> Option<Ranking> {
             for (word, child_word) in set.iter_mut().zip(&below[c]) {
                 *word |= child_word;
             }
-            depth[u] = depth[u].max(depth[c] + 1);
+            let cost = hours.as_ref().map_or(1, |hours| hours[u]);
+            depth[u] = depth[u].max(depth[c] + cost);
         }
         below[u] = set;
     }
@@ -130,13 +164,14 @@ pub fn rank(graph: &Graph) -> Option<Ranking> {
         }
     }
 
-    // K3 to K5.
+    // K3 to K5, with the version-three K9 ranking inputs.
+    let declared_bonuses = !matches!(profile, PlanningProfile::V3 | PlanningProfile::V4);
     let terms: Vec<Terms> = (0..n)
         .map(|u| {
             let status = graph.nodes.get(&ids[u]).and_then(|node| node.status);
             Terms {
-                in_flight: u64::from(in_flight(status)),
-                parked: u64::from(status == Some(NodeStatus::Parked)),
+                in_flight: u64::from(in_flight(status, declared_bonuses)),
+                parked: u64::from(declared_bonuses && status == Some(NodeStatus::Parked)),
                 descendants: below[u].iter().map(|w| u64::from(w.count_ones())).sum(),
                 critical_path_depth: depth[u],
                 out_degree: children[u].len() as u64,
@@ -150,21 +185,27 @@ pub fn rank(graph: &Graph) -> Option<Ranking> {
     order.sort_by(|&a, &b| score[b].cmp(&score[a]).then_with(|| text[a].cmp(&text[b])));
 
     // K7: each wave in rank order.
-    let mut waves: Vec<Vec<IssueRef>> = vec![Vec::new(); level.iter().max().map_or(0, |l| l + 1)];
-    for &u in &order {
-        waves[level[u]].push(ids[u].clone());
-    }
+    let waves = forecast_waves(graph, ids, &topological, &children, &level, &order);
 
     // K8: from the open node with the greatest (level, identifier), back
     // through the reduced predecessor with the greatest pair.
     let key = |u: &usize| (level[*u], &text[*u]);
-    let mut critical_path = Vec::new();
-    let mut current = (0..n).max_by_key(key);
-    while let Some(u) = current {
-        critical_path.push(ids[u].clone());
-        current = parents[u].iter().copied().max_by_key(key);
-    }
-    critical_path.reverse();
+    let critical_path = trace_path(ids, &parents, (0..n).max_by_key(key), key);
+
+    let weighted_critical_path = hours.map(|mut totals| {
+        for &u in &topological {
+            if let Some(longest) = parents[u].iter().map(|&p| totals[p]).max() {
+                totals[u] += longest;
+            }
+        }
+        let key = |u: &usize| (totals[*u], level[*u], &text[*u]);
+        let end = (0..n).max_by_key(key);
+        WeightedCriticalPath {
+            nodes: trace_path(ids, &parents, end, key),
+            total_hours: end.map_or(0, |u| totals[u]),
+            default_hours: DEFAULT_ESTIMATE_HOURS,
+        }
+    });
 
     Some(Ranking {
         scores: (0..n).map(|u| (ids[u].clone(), score[u])).collect(),
@@ -177,23 +218,78 @@ pub fn rank(graph: &Graph) -> Option<Ranking> {
         order: order.iter().map(|&u| ids[u].clone()).collect(),
         waves,
         critical_path,
+        weighted_critical_path,
     })
 }
 
+fn forecast_waves(
+    graph: &Graph,
+    ids: &[IssueRef],
+    topological: &[usize],
+    children: &[Vec<usize>],
+    levels: &[usize],
+    order: &[usize],
+) -> Vec<Vec<IssueRef>> {
+    let mut held = Vec::new();
+    if !graph.closed_unsatisfied.is_empty() {
+        let targets: BTreeSet<_> = graph
+            .closed_unsatisfied
+            .iter()
+            .map(|edge| &edge.to)
+            .collect();
+        held = ids.iter().map(|id| targets.contains(id)).collect();
+        for &issue in topological {
+            if held[issue] {
+                for &child in &children[issue] {
+                    held[child] = true;
+                }
+            }
+        }
+    }
+    let scheduled = || {
+        order
+            .iter()
+            .copied()
+            .filter(|&i| held.is_empty() || !held[i])
+    };
+    let count = scheduled()
+        .map(|i| levels[i] + 1)
+        .max()
+        .unwrap_or_else(|| usize::from(!ids.is_empty()));
+    let mut waves = vec![Vec::new(); count];
+    for issue in scheduled() {
+        waves[levels[issue]].push(ids[issue].clone());
+    }
+    waves
+}
+
+fn trace_path<K: Ord>(
+    ids: &[IssueRef],
+    parents: &[Vec<usize>],
+    mut current: Option<usize>,
+    key: impl Fn(&usize) -> K,
+) -> Vec<IssueRef> {
+    let mut nodes = Vec::new();
+    while let Some(u) = current {
+        nodes.push(ids[u].clone());
+        current = parents[u].iter().copied().max_by_key(&key);
+    }
+    nodes.reverse();
+    nodes
+}
+
 /// K4: whether a status is in flight.
-const fn in_flight(status: Option<NodeStatus>) -> bool {
-    matches!(
-        status,
-        Some(NodeStatus::InProgress | NodeStatus::Wip | NodeStatus::InReview)
-    )
+const fn in_flight(status: Option<NodeStatus>, declared_bonuses: bool) -> bool {
+    matches!(status, Some(NodeStatus::Wip | NodeStatus::InReview))
+        || (declared_bonuses && matches!(status, Some(NodeStatus::InProgress)))
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
 
-    use super::{Ranking, Terms, rank};
-    use crate::plan::{Edge, Graph, Node, NodeStatus};
+    use super::{Ranking, Terms, rank, rank_with_profile};
+    use crate::plan::{Edge, Graph, Node, NodeStatus, PlanningProfile};
     use crate::reference::IssueRef;
 
     fn r(n: u32) -> IssueRef {
@@ -232,6 +328,28 @@ mod tests {
 
     fn ids(items: &[u32]) -> Vec<IssueRef> {
         items.iter().copied().map(r).collect()
+    }
+
+    #[test]
+    fn waves_do_not_forecast_tasks_held_by_an_unsatisfied_closed_prerequisite() {
+        let mut graph = graph(4, &[(1, 2), (3, 4)], &[]);
+        graph.nodes.insert(
+            r(5),
+            Node {
+                complete: true,
+                ..Node::default()
+            },
+        );
+        graph.closed_unsatisfied.insert(Edge {
+            from: r(5),
+            to: r(1),
+        });
+        graph.ready.remove(&r(1));
+
+        let ranking = ranked(&graph);
+        assert_eq!(ranking.ready, ids(&[3]));
+        assert_eq!(ranking.waves, [ids(&[3]), ids(&[4])]);
+        assert_eq!(ranking.order.len(), 4);
     }
 
     fn ranked(graph: &Graph) -> Ranking {
@@ -338,6 +456,44 @@ mod tests {
         let g = graph(6, &[(1, 2), (2, 6), (5, 6), (3, 4)], &[]);
         let ranking = ranked(&g);
         assert_eq!(ranking.critical_path, ids(&[1, 2, 6]));
+    }
+
+    #[test]
+    fn weighted_path_keeps_the_hop_path_and_uses_hours_for_score_depth() {
+        let mut g = graph(5, &[(1, 2), (2, 3), (1, 3)], &[(1, 3)]);
+        for issue in 1..=5 {
+            g.nodes.get_mut(&r(issue)).expect("node").size_hours =
+                Some(if issue == 5 { 8 } else { 1 });
+        }
+
+        let baseline = ranked(&g);
+        let weighted =
+            rank_with_profile(&g, PlanningProfile::WeightedCriticalPath).expect("an acyclic graph");
+        assert_eq!(weighted.critical_path, ids(&[1, 2, 3]));
+        let hours = weighted.weighted_critical_path.expect("weighted profile");
+        assert_eq!(hours.nodes, ids(&[5]));
+        assert_eq!(hours.total_hours, 8);
+        assert_eq!(hours.default_hours, 1);
+        assert_eq!(baseline.terms[&r(5)].critical_path_depth, 1);
+        assert_eq!(weighted.terms[&r(5)].critical_path_depth, 8);
+        assert_eq!(weighted.terms[&r(1)].critical_path_depth, 3);
+        assert_eq!(baseline.ready, ids(&[1, 4, 5]));
+        assert_eq!(weighted.ready, ids(&[1, 5, 4]));
+    }
+
+    #[test]
+    fn weighted_path_without_estimates_preserves_ranking_and_ties() {
+        let g = graph(6, &[(1, 2), (2, 6), (5, 6), (3, 4)], &[]);
+        let baseline = ranked(&g);
+        let mut weighted =
+            rank_with_profile(&g, PlanningProfile::WeightedCriticalPath).expect("an acyclic graph");
+        let hours = weighted
+            .weighted_critical_path
+            .take()
+            .expect("weighted profile");
+        assert_eq!(hours.nodes, baseline.critical_path);
+        assert_eq!(hours.total_hours, 3);
+        assert_eq!(weighted, baseline);
     }
 
     #[test]

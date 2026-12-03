@@ -4,7 +4,7 @@
 //! (F1 to F5). Ranking and batch selection (K and B rules) are in `rank` and
 //! `batch`.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::admission::{
     Admission, Distrusted, Gaps, NotAdmitted, PullNotAdmitted, Undecided, lookup,
@@ -14,11 +14,12 @@ use crate::finding::{Finding, Rule, Severity};
 use crate::forge::Forge;
 use crate::label::Label;
 use crate::observation::{
-    Cause, Issue, IssueState, Missing, Observed, Parameters, Repo, TRUST_POLICY,
+    Cause, Issue, IssueState, Lookup, Missing, Observed, Parameters, PullRequest, Repo,
+    TRUST_POLICY,
 };
-use crate::record::{Kind, MeterClaim, Status, TaskType};
+use crate::record::{FormatVersion, Kind, MeterClaim, Status, TaskType};
 use crate::reference::{IssueRef, MAX_NUMBER};
-use crate::{Judgement, judge};
+use crate::{Judgement, judge_through};
 
 /// The status of an open node (rule S2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -63,6 +64,8 @@ pub struct Node {
     pub untrusted: bool,
     /// Its status (rule S2); `None` for a complete node.
     pub status: Option<NodeStatus>,
+    /// The `.status` declared by an admitted open node, before planning applies precedence.
+    pub declared_status: Option<Status>,
     /// Its `.holds` keys; empty for an opaque node (rule T2).
     pub holds: BTreeSet<String>,
     /// Its `.meters` claims; empty for an opaque node.
@@ -114,8 +117,10 @@ pub struct UntrustedPullRequest {
 }
 
 /// An admitted open pull request that closes a node (rules S1, S2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LinkedPullRequest {
+    /// Repository whose open inventory observed the pull request.
+    pub repository: Repo,
     /// Its number.
     pub number: u64,
     /// Whether it is a draft.
@@ -151,6 +156,8 @@ pub struct Graph {
     pub edges: BTreeSet<Edge>,
     /// The satisfied edges: each completed prerequisite of an open task.
     pub satisfied: BTreeSet<Edge>,
+    /// Edges held by closed prerequisites without completed closure in the preview.
+    pub closed_unsatisfied: BTreeSet<Edge>,
     /// The satisfied edges whose prerequisite was closed as `not_planned`.
     pub not_planned: BTreeSet<Edge>,
     /// The edges the reduction removes (rule G5).
@@ -282,32 +289,78 @@ pub enum Outcome {
     },
 }
 
-/// Planning rules available to the evaluator. Live planning uses [`Self::V2`].
+/// Planning rules available to the evaluator. The published profile is the core default.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PlanningProfile {
     /// The published issue-dag planning profile.
     #[default]
     V2,
+    /// The published mixed-format profile with unconditional deferral.
+    V3,
+    /// The same graph rules as version three, with version-four document support.
+    V4,
     /// The published rules with explicit blocked status taking precedence over PR status.
     UnconditionalHoldPreview,
+    /// The published rules with only completed closure satisfying a closed prerequisite.
+    CompletedPrerequisitesPreview,
+    /// The published graph rules with repository-scoped exclusive holds.
+    RepositoryHoldsPreview,
+    /// The published graph rules, with estimated hours as the ranking depth.
+    WeightedCriticalPath,
+    /// Uses the published graph rules with PR inventory across the discovered task repositories.
+    CrossRepositoryPullRequests,
 }
 
 impl PlanningProfile {
+    /// The latest document format this profile admits.
+    #[must_use]
+    pub const fn latest_format(self) -> FormatVersion {
+        match self {
+            Self::V3 => FormatVersion::V3,
+            Self::V4 => FormatVersion::V4,
+            _ => FormatVersion::V2,
+        }
+    }
+
+    /// The ranking profile used to select the dispatch batch.
+    #[must_use]
+    pub const fn dispatch_ranking_profile(self) -> Self {
+        match self {
+            Self::WeightedCriticalPath => Self::V2,
+            _ => self,
+        }
+    }
+
     /// The exact identity written by a comparison.
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
             Self::V2 => "issue-dag-planning/2",
+            Self::V3 => "issue-dag-planning/3",
+            Self::V4 => "issue-dag-planning/4",
             Self::UnconditionalHoldPreview => "taskalisk/unconditional-hold-preview/1",
+            Self::CompletedPrerequisitesPreview => "taskalisk/completed-prerequisites-preview/1",
+            Self::RepositoryHoldsPreview => "taskalisk/repository-holds-preview/1",
+            Self::WeightedCriticalPath => "taskalisk/weighted-critical-path/1",
+            Self::CrossRepositoryPullRequests => "taskalisk/cross-repository-pull-requests/1",
         }
     }
 
     /// Resolves a supported exact identity.
     #[must_use]
     pub fn named(id: &str) -> Option<Self> {
-        [Self::V2, Self::UnconditionalHoldPreview]
-            .into_iter()
-            .find(|profile| profile.id() == id)
+        [
+            Self::V2,
+            Self::V3,
+            Self::V4,
+            Self::UnconditionalHoldPreview,
+            Self::CompletedPrerequisitesPreview,
+            Self::RepositoryHoldsPreview,
+            Self::WeightedCriticalPath,
+            Self::CrossRepositoryPullRequests,
+        ]
+        .into_iter()
+        .find(|profile| profile.id() == id)
     }
 }
 
@@ -373,12 +426,14 @@ fn value<T>(slot: Observed<T>) -> Result<T, Undecided> {
 #[derive(Clone, Debug, Default)]
 struct Reading {
     kind: Option<Kind>,
+    declared_format: Option<FormatVersion>,
     /// `.blocked_by` of a task: its references, without the issue's own
     /// address, in written order.
     blocked_by: Vec<IssueRef>,
     /// `.children` of a container, likewise.
     children: Vec<IssueRef>,
     status: Option<Status>,
+    deferred: bool,
     holds: BTreeSet<String>,
     meters: Vec<MeterClaim>,
     task_type: Option<TaskType>,
@@ -432,6 +487,7 @@ impl Reading {
         };
         Self {
             kind,
+            declared_format: FormatVersion::declared(parsed),
             blocked_by: if kind == Some(Kind::Task) {
                 refs(".blocked_by")
             } else {
@@ -443,6 +499,7 @@ impl Reading {
                 Vec::new()
             },
             status,
+            deferred: false,
             holds,
             meters,
             task_type,
@@ -472,6 +529,11 @@ enum Visit {
     Document(Box<Document>),
 }
 
+enum IssueHeader {
+    Visited(Visit),
+    Trusted(Box<Issue>),
+}
+
 /// An admitted issue that holds a document.
 struct Document {
     issue: Issue,
@@ -481,7 +543,7 @@ struct Document {
 
 /// For each issue, the number and draft slot of each admitted pull request
 /// that closes it (S1). A slot is read only where S2 needs it (I5).
-type Linked = BTreeMap<IssueRef, Vec<(u64, Observed<bool>)>>;
+type Linked = BTreeMap<IssueRef, Vec<(Repo, u64, Observed<bool>)>>;
 
 /// The closure of a run (D2): every reference visited, and the documents
 /// that name each one.
@@ -497,6 +559,21 @@ struct Closure {
 }
 
 impl Closure {
+    fn open_task_repositories(&self) -> BTreeSet<Repo> {
+        self.visits
+            .iter()
+            .filter_map(|(reference, visit)| match visit {
+                Visit::Document(document)
+                    if document.issue.state == IssueState::Open
+                        && document.reading.kind == Some(Kind::Task) =>
+                {
+                    Some(Repo::of(reference))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// A seed that no document read in the run names (D6, D7).
     fn unnamed_seed(&self, reference: &IssueRef) -> bool {
         self.seeds.contains(reference) && self.naming.get(reference).is_none_or(Vec::is_empty)
@@ -559,11 +636,38 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             gaps.note(lookup(self.forge.home_open_issues()))
                 .unwrap_or_default()
         };
-        let (linked, untrusted_pull_requests) = self.pull_requests(&mut gaps);
-        let closure = self.closure(seeds, has_roots, &mut gaps);
+        let home = self.parameters.home.clone();
+        let mut linked = Linked::new();
+        let mut untrusted_pull_requests = Vec::new();
+        let home_pulls = self.forge.home_open_pull_requests();
+        self.link_pull_requests(
+            home_pulls,
+            &home,
+            &mut linked,
+            &mut untrusted_pull_requests,
+            &mut gaps,
+        );
+        let closure = self.closure(seeds, has_roots, &mut gaps, profile.latest_format());
+        if profile == PlanningProfile::CrossRepositoryPullRequests {
+            for repo in closure
+                .open_task_repositories()
+                .into_iter()
+                .filter(|repo| *repo != home)
+            {
+                let pulls = self.forge.repository_open_pull_requests(&repo);
+                self.link_pull_requests(
+                    pulls,
+                    &repo,
+                    &mut linked,
+                    &mut untrusted_pull_requests,
+                    &mut gaps,
+                );
+            }
+        }
         gaps.check()?;
-        let mut assembly = Assembly::new(&closure, untrusted_pull_requests);
-        assembly.prerequisites();
+        let mut assembly =
+            Assembly::new(&closure, untrusted_pull_requests, profile.latest_format());
+        assembly.prerequisites(profile);
         assembly.statuses(&linked, &self.parameters.home, profile)?;
         Ok(assembly.outcome())
     }
@@ -571,27 +675,34 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
     /// I4 and AD9: for each issue, the draft slots of the admitted pull
     /// requests that close it; and those not admitted, with why, each once,
     /// in the order observed.
-    fn pull_requests(&mut self, gaps: &mut Gaps) -> (Linked, Vec<UntrustedPullRequest>) {
-        let mut linked = Linked::new();
-        let mut untrusted: Vec<UntrustedPullRequest> = Vec::new();
-        let home = &self.parameters.home;
-        let pulls = gaps
-            .note(lookup(self.forge.home_open_pull_requests()))
-            .unwrap_or_default();
+    fn link_pull_requests(
+        &mut self,
+        pulls: Lookup<Vec<PullRequest>>,
+        repository: &Repo,
+        linked: &mut Linked,
+        untrusted: &mut Vec<UntrustedPullRequest>,
+        gaps: &mut Gaps,
+    ) {
+        let pulls = gaps.note(lookup(pulls)).unwrap_or_default();
         for pull in pulls {
             if pull.closes.is_empty() {
                 continue;
             }
-            match gaps.note(self.admission.pull_request_not_admitted(&pull, home)) {
+            match gaps.note(self.admission.pull_request_not_admitted(&pull, repository)) {
                 Some(None) => {
                     for closed in pull.closes {
-                        linked
-                            .entry(closed)
-                            .or_default()
-                            .push((pull.number, pull.draft.clone()));
+                        linked.entry(closed).or_default().push((
+                            repository.clone(),
+                            pull.number,
+                            pull.draft.clone(),
+                        ));
                     }
                 }
-                Some(Some(reason)) if !untrusted.iter().any(|u| u.number == pull.number) => {
+                Some(Some(reason))
+                    if !untrusted
+                        .iter()
+                        .any(|u| u.repository == *repository && u.number == pull.number) =>
+                {
                     untrusted.push(UntrustedPullRequest {
                         repository: pull.repository.clone(),
                         number: pull.number,
@@ -604,13 +715,18 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
                 Some(Some(_)) | None => {}
             }
         }
-        (linked, untrusted)
     }
 
     /// D2: visits the seeds and every reference D8 adds, each once. A
     /// reference whose visit cannot be decided is noted in `gaps` and adds
     /// nothing; discovery goes on with the rest.
-    fn closure(&mut self, seeds: Vec<IssueRef>, has_roots: bool, gaps: &mut Gaps) -> Closure {
+    fn closure(
+        &mut self,
+        seeds: Vec<IssueRef>,
+        has_roots: bool,
+        gaps: &mut Gaps,
+        latest: FormatVersion,
+    ) -> Closure {
         let mut closure = Closure {
             has_roots,
             seeds: seeds.iter().cloned().collect(),
@@ -618,37 +734,65 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             order: Vec::new(),
             naming: BTreeMap::new(),
         };
-        let mut undecided = BTreeSet::new();
-        let mut queue: VecDeque<IssueRef> = seeds.into_iter().collect();
-        while let Some(reference) = queue.pop_front() {
-            if closure.visits.contains_key(&reference) || undecided.contains(&reference) {
-                continue;
-            }
-            let Some(visit) = gaps.note(self.visit(&reference)) else {
-                undecided.insert(reference);
-                continue;
-            };
-            if let Visit::Document(document) = &visit {
-                for name in document.reading.names() {
-                    closure
-                        .naming
-                        .entry(name.clone())
-                        .or_default()
-                        .push(reference.clone());
-                    queue.push_back(name.clone());
+        let mut seen = BTreeSet::new();
+        let mut next_wave = seeds;
+        while !next_wave.is_empty() {
+            let wave: Vec<_> = std::mem::take(&mut next_wave)
+                .into_iter()
+                .filter(|reference| seen.insert(reference.clone()))
+                .collect();
+            let in_scope: Vec<_> = wave
+                .iter()
+                .filter(|reference| self.parameters.read_scope.contains(&Repo::of(reference)))
+                .cloned()
+                .collect();
+            self.forge.prepare_issues(&in_scope);
+            let headers: Vec<_> = wave
+                .into_iter()
+                .filter_map(|reference| {
+                    gaps.note(self.visit_header(&reference))
+                        .map(|header| (reference, header))
+                })
+                .collect();
+            let trusted: Vec<_> = headers
+                .iter()
+                .filter(|(_, header)| matches!(header, IssueHeader::Trusted(_)))
+                .map(|(reference, _)| reference.clone())
+                .collect();
+            self.forge.prepare_bodies(&trusted);
+            for (reference, header) in headers {
+                let visit = match header {
+                    IssueHeader::Visited(visit) => visit,
+                    IssueHeader::Trusted(issue) => {
+                        let Some(visit) = gaps.note(self.visit_body(&reference, *issue, latest))
+                        else {
+                            continue;
+                        };
+                        visit
+                    }
+                };
+                if let Visit::Document(document) = &visit {
+                    for name in document.reading.names() {
+                        closure
+                            .naming
+                            .entry(name.clone())
+                            .or_default()
+                            .push(reference.clone());
+                        next_wave.push(name.clone());
+                    }
                 }
+                closure.order.push(reference.clone());
+                closure.visits.insert(reference, visit);
             }
-            closure.order.push(reference.clone());
-            closure.visits.insert(reference, visit);
         }
         closure
     }
 
-    /// D3 to D8 for one reference.
-    fn visit(&mut self, reference: &IssueRef) -> Result<Visit, Undecided> {
+    /// D3 to D6 for one reference, through the author trust check.
+    fn visit_header(&mut self, reference: &IssueRef) -> Result<IssueHeader, Undecided> {
         let repo = Repo::of(reference);
         if !self.parameters.read_scope.contains(&repo) {
-            return Ok(Visit::OutOfScope);
+            return Ok(IssueHeader::Visited(Visit::OutOfScope));
         }
         // D10 to D13: a reference that resolves to no issue is unavailable,
         // with the cause its slot records, if any (OB17).
@@ -668,10 +812,10 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             }
         };
         if issue.pull_request {
-            return Ok(Visit::PullRequest);
+            return Ok(IssueHeader::Visited(Visit::PullRequest));
         }
         if issue.address != *reference {
-            return Ok(Visit::Transferred);
+            return Ok(IssueHeader::Visited(Visit::Transferred));
         }
         let author = issue.author.as_ref();
         if let Some(why) =
@@ -682,11 +826,25 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
                 login: author.map(|a| a.login.clone()),
                 why,
             });
-            return Ok(Visit::Untrusted(Box::new(issue), reason));
+            return Ok(IssueHeader::Visited(Visit::Untrusted(
+                Box::new(issue),
+                reason,
+            )));
         }
-        // C15: the body is read only once the author is trusted.
+        Ok(IssueHeader::Trusted(Box::new(issue)))
+    }
+
+    /// D6 to D8 after trusted author admission (C15).
+    fn visit_body(
+        &mut self,
+        reference: &IssueRef,
+        issue: Issue,
+        latest: FormatVersion,
+    ) -> Result<Visit, Undecided> {
         let body = value(self.forge.body(reference)?)?;
-        let editors = self.admission.untrusted_editors(author, &body, &repo)?;
+        let editors =
+            self.admission
+                .untrusted_editors(issue.author.as_ref(), &body, &Repo::of(reference))?;
         if !editors.is_empty() {
             return Ok(Visit::Untrusted(
                 Box::new(issue),
@@ -695,11 +853,13 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
         }
         // One parse serves both the judgement and the reading.
         let parsed = parse(&body.text);
-        let judgement = judge(&parsed, Some(&issue.address));
+        let judgement = judge_through(&parsed, Some(&issue.address), latest);
         if judgement == Judgement::NoDocument {
             return Ok(Visit::NoDocument(Box::new(issue)));
         }
-        let reading = Reading::of(&parsed, &issue.address);
+        let mut reading = Reading::of(&parsed, &issue.address);
+        reading.deferred =
+            matches!(&judgement, Judgement::Valid { record, .. } if record.deferred.is_some());
         Ok(Visit::Document(Box::new(Document {
             issue,
             judgement,
@@ -722,7 +882,11 @@ struct Assembly<'c> {
 impl<'c> Assembly<'c> {
     /// D3 to D9 and G1: the nodes, containers and lists, and the findings
     /// of discovery and of each document.
-    fn new(closure: &'c Closure, untrusted_pull_requests: Vec<UntrustedPullRequest>) -> Self {
+    fn new(
+        closure: &'c Closure,
+        untrusted_pull_requests: Vec<UntrustedPullRequest>,
+        latest: FormatVersion,
+    ) -> Self {
         let mut a = Self {
             graph: Graph {
                 untrusted_pull_requests: untrusted_pull_requests.iter().map(|p| p.number).collect(),
@@ -765,7 +929,7 @@ impl<'c> Assembly<'c> {
                         a.opaque(closure, reference, issue, false);
                     }
                 }
-                Visit::Document(document) => a.document(reference, document),
+                Visit::Document(document) => a.document(reference, document, latest),
             }
         }
         a
@@ -803,14 +967,19 @@ impl<'c> Assembly<'c> {
         self.issues.insert(reference.clone(), issue);
     }
 
-    fn document(&mut self, reference: &IssueRef, document: &'c Document) {
+    fn document(&mut self, reference: &IssueRef, document: &'c Document, latest: FormatVersion) {
         let labels: Vec<Label> = match &document.judgement {
             Judgement::NoDocument => Vec::new(),
             Judgement::Valid { warnings, .. } => warnings.iter().copied().collect(),
             Judgement::Invalid(v) => v.violations.iter().copied().collect(),
         };
         for label in labels {
-            self.finding(reference, Rule::Document(label), None);
+            self.findings.insert(Finding::document(
+                reference.clone(),
+                label,
+                latest,
+                document.reading.declared_format,
+            ));
         }
         let reading = &document.reading;
         if reading.kind == Some(Kind::Container) {
@@ -829,6 +998,7 @@ impl<'c> Assembly<'c> {
                 opaque: false,
                 untrusted: false,
                 status: None,
+                declared_status: None,
                 holds: reading.holds.clone(),
                 meters: reading.meters.clone(),
                 task_type: reading.task_type,
@@ -842,7 +1012,7 @@ impl<'c> Assembly<'c> {
     }
 
     /// X2, X3 and G3, for each open task.
-    fn prerequisites(&mut self) {
+    fn prerequisites(&mut self, profile: PlanningProfile) {
         let tasks: Vec<(IssueRef, &Reading)> = self
             .readings
             .iter()
@@ -853,7 +1023,7 @@ impl<'c> Assembly<'c> {
             let mut distinct = BTreeSet::new();
             for prerequisite in &reading.blocked_by {
                 if distinct.insert(prerequisite) {
-                    self.prerequisite(prerequisite, &task);
+                    self.prerequisite(prerequisite, &task, profile);
                 }
             }
         }
@@ -873,7 +1043,7 @@ impl<'c> Assembly<'c> {
         self.unknown.sort_by_key(key);
     }
 
-    fn prerequisite(&mut self, prerequisite: &IssueRef, task: &IssueRef) {
+    fn prerequisite(&mut self, prerequisite: &IssueRef, task: &IssueRef, profile: PlanningProfile) {
         if self.graph.containers.contains_key(prerequisite) {
             self.finding(task, Rule::X2, Some(prerequisite));
             return;
@@ -894,11 +1064,17 @@ impl<'c> Assembly<'c> {
             self.graph.edges.insert(edge);
             return;
         }
-        let not_planned = self
+        let close_reason = self
             .issues
             .get(prerequisite)
-            .is_some_and(|i| i.state_reason.as_deref() == Some("not_planned"));
-        if not_planned && self.graph.not_planned.insert(edge.clone()) {
+            .and_then(|issue| issue.state_reason.as_deref());
+        if profile == PlanningProfile::CompletedPrerequisitesPreview
+            && close_reason != Some("completed")
+        {
+            self.graph.closed_unsatisfied.insert(edge);
+            return;
+        }
+        if close_reason == Some("not_planned") && self.graph.not_planned.insert(edge.clone()) {
             self.graph.not_planned_order.push(edge.clone());
         }
         self.graph.satisfied.insert(edge);
@@ -907,8 +1083,8 @@ impl<'c> Assembly<'c> {
     /// S1 and S2: the status of each open node, from the draft flags of the
     /// admitted pull requests that close it. Those flags are read here, and
     /// only here: an unavailable one makes the run incomplete (I5).
-    /// Every draft flag S2 reaches is read: of those unavailable, the least
-    /// reason is reported, whatever the order of the nodes (OB16).
+    /// Every linked draft flag is read, including when v3 defers the task (I8).
+    /// Of those unavailable, the least reason is reported (OB16).
     fn statuses(
         &mut self,
         linked: &Linked,
@@ -921,10 +1097,20 @@ impl<'c> Assembly<'c> {
                 continue;
             }
             let mut pulls = Vec::new();
-            if Repo::of(id) == *home && !node.untrusted {
-                for (number, slot) in linked.get(id).into_iter().flatten() {
+            let is_task = self
+                .readings
+                .get(id)
+                .is_some_and(|r| r.kind == Some(Kind::Task));
+            let in_pr_scope = Repo::of(id) == *home
+                || (profile == PlanningProfile::CrossRepositoryPullRequests && is_task);
+            if in_pr_scope && !node.untrusted {
+                for (repository, number, slot) in linked.get(id).into_iter().flatten() {
+                    if repository != home && !is_task {
+                        continue;
+                    }
                     if let Some(draft) = gaps.note(value(slot.clone())) {
                         pulls.push(LinkedPullRequest {
+                            repository: repository.clone(),
                             number: *number,
                             draft,
                         });
@@ -933,27 +1119,33 @@ impl<'c> Assembly<'c> {
             }
             let drafts: Vec<bool> = pulls.iter().map(|p| p.draft).collect();
             node.pull_requests = pulls;
-            let declared = self.readings.get(id).and_then(|r| r.status);
-            node.status = Some(
-                if profile == PlanningProfile::UnconditionalHoldPreview
-                    && declared == Some(Status::Blocked)
-                {
-                    NodeStatus::Blocked
-                } else if drafts.iter().any(|draft| !draft) {
-                    NodeStatus::InReview
-                } else if !drafts.is_empty() {
-                    NodeStatus::Wip
-                } else if node.opaque {
-                    NodeStatus::Blocked
-                } else {
-                    match declared {
-                        Some(Status::Active) => NodeStatus::InProgress,
-                        Some(Status::Parked) => NodeStatus::Parked,
-                        Some(Status::Blocked) => NodeStatus::Blocked,
-                        None => NodeStatus::Open,
-                    }
-                },
-            );
+            let reading = self.readings.get(id);
+            let declared = reading.and_then(|r| r.status);
+            node.declared_status = declared;
+            let held = match profile {
+                PlanningProfile::V3 | PlanningProfile::V4 => {
+                    is_task
+                        && reading.is_some_and(|r| r.deferred || r.status == Some(Status::Blocked))
+                }
+                PlanningProfile::UnconditionalHoldPreview => declared == Some(Status::Blocked),
+                _ => false,
+            };
+            node.status = Some(if held {
+                NodeStatus::Blocked
+            } else if drafts.iter().any(|draft| !draft) {
+                NodeStatus::InReview
+            } else if !drafts.is_empty() {
+                NodeStatus::Wip
+            } else if node.opaque {
+                NodeStatus::Blocked
+            } else {
+                match declared {
+                    Some(Status::Active) => NodeStatus::InProgress,
+                    Some(Status::Parked) => NodeStatus::Parked,
+                    Some(Status::Blocked) => NodeStatus::Blocked,
+                    None => NodeStatus::Open,
+                }
+            });
         }
         gaps.check()
     }
@@ -976,7 +1168,12 @@ impl<'c> Assembly<'c> {
         };
         let mut graph = self.graph;
         graph.redundant = redundant;
-        let targets: BTreeSet<&IssueRef> = graph.edges.iter().map(|e| &e.to).collect();
+        let targets: BTreeSet<&IssueRef> = graph
+            .edges
+            .iter()
+            .chain(&graph.closed_unsatisfied)
+            .map(|edge| &edge.to)
+            .collect();
         graph.ready = graph
             .nodes
             .iter()
@@ -1667,6 +1864,30 @@ mod tests {
     }
 
     #[test]
+    fn version_three_requires_the_draft_flag_of_a_pull_request_linked_to_a_deferred_task() {
+        let deferred =
+            task(1, &[]).replace(".dag: issue-dag/2", ".dag: issue-dag/3\n.deferred: Waiting");
+        let mut observations = tasks(vec![(1, deferred)]);
+        observations.home_open_pull_requests = Some(Observed::Value(vec![pull(
+            "o/r#1",
+            Observed::Unavailable("draft status is unavailable".to_owned()),
+        )]));
+        observations.permissions.insert(
+            Repo::parse("o/r").expect("repo"),
+            BTreeMap::from([("o".to_owned(), Observed::Value(Some("admin".to_owned())))]),
+        );
+        let outcome = super::plan_with_profile(
+            &parameters(&["o/r#1"]),
+            &RecordedForge::new(&observations),
+            super::PlanningProfile::V3,
+        );
+        assert!(
+            matches!(&outcome, Ok(Outcome::Incomplete { unavailable, .. }) if unavailable == "draft status is unavailable"),
+            "got {outcome:?}"
+        );
+    }
+
+    #[test]
     fn a_node_carries_its_type_and_size() {
         let sized = "```yaml\n.dag: issue-dag/2\n.id: o/r#2\n.kind: task\n.type: bug\n.blocked_by: []\n.size_hours: 3\n```\n";
         let observations = tasks(vec![(1, task(1, &[])), (2, sized.to_owned())]);
@@ -1742,6 +1963,56 @@ mod tests {
     }
 
     #[test]
+    fn v3_holds_deferred_tasks_even_with_linked_prs_and_removes_declared_ranking_bonuses() {
+        let with_status = |number, state| {
+            task(number, &[]).replace(
+                ".blocked_by: []",
+                &format!(".blocked_by: []\n.status: {state}"),
+            )
+        };
+        let deferred = task(2, &[])
+            .replace("issue-dag/2", "issue-dag/3")
+            .replace(".blocked_by: []", ".blocked_by: []\n.deferred: Waiting");
+        let mut observations = tasks(vec![
+            (1, with_status(1, "blocked")),
+            (2, deferred),
+            (3, with_status(3, "active")),
+            (4, with_status(4, "parked")),
+            (5, task(5, &[2])),
+        ]);
+        let draft = pull("o/r#1", Observed::Value(true));
+        let mut ready = pull("o/r#2", Observed::Value(false));
+        ready.number = 9;
+        observations.home_open_pull_requests = Some(Observed::Value(vec![draft, ready]));
+        let repo = Repo::parse("o/r").expect("repo");
+        observations.permissions.insert(
+            repo,
+            BTreeMap::from([("o".to_owned(), Observed::Value(Some("admin".to_owned())))]),
+        );
+        let params = parameters(&["o/r#1", "o/r#2", "o/r#3", "o/r#4", "o/r#5"]);
+        let profile =
+            super::PlanningProfile::named("issue-dag-planning/3").expect("version-three profile");
+        let outcome =
+            super::plan_with_profile(&params, &RecordedForge::new(&observations), profile);
+        let Ok(Outcome::Planned { graph, .. }) = outcome else {
+            panic!("expected a mixed-version plan, got {outcome:?}");
+        };
+        for id in [reference("o/r#1"), reference("o/r#2")] {
+            assert_eq!(graph.nodes[&id].status, Some(NodeStatus::Blocked));
+            assert_eq!(graph.nodes[&id].pull_requests.len(), 1);
+            assert!(graph.ready.contains(&id));
+        }
+        assert!(!graph.ready.contains(&reference("o/r#5")));
+        let ranking = crate::rank_with_profile(&graph, profile).expect("acyclic graph");
+        assert_eq!(ranking.terms[&reference("o/r#3")].in_flight, 0);
+        assert_eq!(ranking.terms[&reference("o/r#4")].parked, 0);
+        assert_eq!(
+            crate::select(&graph, &ranking, &params.capacities).selected,
+            [reference("o/r#3"), reference("o/r#4")]
+        );
+    }
+
+    #[test]
     fn s2_a_node_carries_the_admitted_pull_requests_that_close_it() {
         let mut observations = tasks(vec![(1, task(1, &[])), (2, task(2, &[]))]);
         let mut ready = pull("o/r#1", Observed::Value(false));
@@ -1765,10 +2036,12 @@ mod tests {
             one.pull_requests,
             vec![
                 LinkedPullRequest {
+                    repository: Repo::parse("o/r").expect("repo"),
                     number: 8,
                     draft: true
                 },
                 LinkedPullRequest {
+                    repository: Repo::parse("o/r").expect("repo"),
                     number: 9,
                     draft: false
                 },

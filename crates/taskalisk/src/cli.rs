@@ -12,7 +12,7 @@
 //! `plan`, as in 1.x), `--emit-roadmap` and `--emit-mermaid` (a view of the
 //! plan, [`crate::views`]; `--emit-mermaid` is the status-coloured diagram
 //! with its legend, flyingrobots/taskalisk#68), `edit`'s `--add-edge`,
-//! `--remove-edge` and `--reason`, and the writer's `--human` and `--help`.
+//! `--remove-edge`, and the writer's `--human` and `--help`.
 //! Other legacy flags and unsupported commands are refused before the run
 //! starts (exit 3). The binary's own `doctor` command, named
 //! first, is handed to its own module (flyingrobots/taskalisk#49).
@@ -33,10 +33,11 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
-use issue_dag_bundle::{Evaluator, unretained};
+use issue_dag_bundle::{Evaluator, unretained_for_profile};
 use issue_dag_core::{
-    Cause, Identity, IssueRef, IssueState, Observations, Observed, Outcome, Parameters, ReadScope,
-    Rejection, Repo, TRUST_POLICY, TrustParameters, codeowners_persons, is_name, plan,
+    Cause, Forge, Identity, IssueRef, IssueState, Observations, Observed, Outcome, Parameters,
+    PlanningProfile, ReadScope, Rejection, Repo, Severity, TRUST_POLICY, TrustParameters,
+    codeowners_persons, is_name, plan_with_profile,
 };
 use issue_dag_gh::{GhError, GhForge, Shown, repository_of};
 use issue_dag_git::{GitError, GitRepository};
@@ -47,7 +48,7 @@ use crate::parley::{self, Run, Start, StartupFailure, schemas};
 use crate::render::{self, Display};
 use crate::replay::{self, Source};
 use crate::views::{self, View};
-use crate::{human, not_found, sha256};
+use crate::{human, not_found, sha256, task_body};
 
 /// The tool's name in every line and receipt: the Python's, because this
 /// binary is the same tool under the same output contract (decision 0002).
@@ -65,7 +66,7 @@ pub(crate) const SECRETS: [&str; 4] = [
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
 ];
-const INTENT: &str = "Compile issue-dag/2 frontmatter from GitHub into a reduced DAG, rank the open frontier and propose a conflict-free batch (read-only; --from-github)";
+const INTENT: &str = "Compile issue-dag frontmatter into a reduced DAG, rank the open frontier and propose a conflict-free batch (read-only). Select --profile issue-dag-planning/4 to admit versions two through four, or use --explain OWNER/REPO#N to explain one issue.";
 pub(crate) const GITHUB_FINDING_READS: [&str; 3] = [
     "github:issues and their body edit history",
     "github:pull-requests",
@@ -80,7 +81,9 @@ const READS: [&str; 5] = [
 ];
 const COMMANDS: [&str; 4] = ["plan", "edit", "verify", "inventory"];
 /// The Python's flags that take a value.
-const VALUE_FLAGS: [&str; 12] = [
+const VALUE_FLAGS: [&str; 13] = [
+    "--profile",
+    "--explain",
     "--repo",
     "--milestone",
     "--root",
@@ -89,7 +92,6 @@ const VALUE_FLAGS: [&str; 12] = [
     "--min-confidence",
     "--add-edge",
     "--remove-edge",
-    "--reason",
     "--trust",
     "--trust-owner",
     "--trust-repo",
@@ -98,7 +100,8 @@ const VALUE_FLAGS: [&str; 12] = [
 /// replay (flyingrobots/taskalisk#59). The Python has none.
 const OWN_VALUE_FLAGS: [&str; 2] = ["--from-bundle", "--from-record"];
 /// The flags whose values a bundle already records, refused in a replay.
-const ANSWERED_BY_THE_BUNDLE: [&str; 9] = [
+const ANSWERED_BY_THE_BUNDLE: [&str; 10] = [
+    "--profile",
     "--repo",
     "--root",
     "--sem-capacity",
@@ -123,10 +126,22 @@ const REFUSED: [&str; 7] = [
 
 /// The message schemas `plan --help` describes: the result lines it writes
 /// and the errors it can report.
-const DESCRIBED: [(&str, &str); 10] = [
+const DESCRIBED: [(&str, &str); 13] = [
+    (
+        "taskalisk.explanation",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.explanation.schema.json"),
+    ),
     (
         "taskalisk.plan",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.schema.json"),
+    ),
+    (
+        "taskalisk.plan",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.2.0.schema.json"),
+    ),
+    (
+        "taskalisk.plan",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.3.0.schema.json"),
     ),
     (
         "taskalisk.frontier_node",
@@ -196,10 +211,10 @@ pub(crate) struct Arguments {
     trust_codeowners: bool,
     /// `edit`: the edge to add or remove (`--add-edge`, `--remove-edge`).
     pub(crate) edge: Option<edit::Request>,
-    /// `--reason`, recorded with an edit.
-    pub(crate) reason: Option<String>,
     /// `--from-bundle` or `--from-record`, and its file.
     replay: Option<(Source, String)>,
+    pub(crate) profile: PlanningProfile,
+    explain: Option<IssueRef>,
     /// `--emit-roadmap` or `--emit-mermaid`: the view written after the
     /// plan's other result lines (flyingrobots/taskalisk#68).
     emit: Option<View>,
@@ -220,7 +235,7 @@ impl Arguments {
     }
 }
 
-fn usage(problem: impl Into<String>) -> StartupFailure {
+pub(crate) fn usage(problem: impl Into<String>) -> StartupFailure {
     StartupFailure {
         code: "startup.arguments_invalid",
         problem: problem.into(),
@@ -285,6 +300,7 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
     let mut parsed = Arguments {
         inferred,
         unnamed: name.is_none(),
+        profile: PlanningProfile::CrossRepositoryPullRequests,
         ..Arguments::default()
     };
     parsed.command = match name.as_deref() {
@@ -294,6 +310,9 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
             return Err(unsupported(&format!("the {other} command")));
         }
     };
+    if parsed.command == "edit" {
+        parsed.profile = PlanningProfile::V2;
+    }
     parsed.argv = std::iter::once(parsed.command.to_owned())
         .chain(rest.iter().cloned())
         .collect();
@@ -316,7 +335,9 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
         if REFUSED.contains(&flag) {
             return Err(unsupported(flag));
         }
-        parsed.given.insert(flag.to_owned());
+        if !parsed.given.insert(flag.to_owned()) && matches!(flag, "--profile" | "--explain") {
+            return Err(usage(format!("give {flag} once")));
+        }
         if switch(&mut parsed, flag, inline)? {
             continue;
         }
@@ -337,18 +358,7 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
             i += 1;
             value.clone()
         };
-        match flag {
-            "--repo" => parsed.repo = Some(value),
-            "--root" => parsed.roots.push(value),
-            "--sem-capacity" => parsed.capacities.push(value),
-            "--trust" => parsed.trust.push(value),
-            "--trust-owner" => parsed.trust_owners.push(value),
-            "--add-edge" | "--remove-edge" => edges.push((flag == "--add-edge", value)),
-            "--reason" => parsed.reason = Some(value),
-            "--from-bundle" => parsed.replay = Some((Source::Bundle, value)),
-            "--from-record" => parsed.replay = Some((Source::Record, value)),
-            _ => parsed.trust_repos.push(value),
-        }
+        value_flag(&mut parsed, &mut edges, flag, value)?;
     }
     edge_arguments(&mut parsed, &edges)?;
     if parsed.writer.help {
@@ -371,6 +381,46 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
         )));
     }
     Ok(parsed)
+}
+
+/// Record the validated value of a flag.
+fn value_flag(
+    parsed: &mut Arguments,
+    edges: &mut Vec<(bool, String)>,
+    flag: &str,
+    value: String,
+) -> Result<(), StartupFailure> {
+    match flag {
+        "--profile" => {
+            parsed.profile = PlanningProfile::named(&value)
+                .filter(|profile| {
+                    matches!(
+                        profile,
+                        PlanningProfile::V2
+                            | PlanningProfile::V3
+                            | PlanningProfile::V4
+                            | PlanningProfile::WeightedCriticalPath
+                            | PlanningProfile::CrossRepositoryPullRequests
+                    )
+                })
+                .ok_or_else(|| usage(format!("unsupported plan profile {value}")))?;
+        }
+        "--repo" => parsed.repo = Some(value),
+        "--root" => parsed.roots.push(value),
+        "--explain" => {
+            parsed.explain = Some(
+                IssueRef::parse(&value).ok_or_else(|| usage("--explain expects OWNER/REPO#N"))?,
+            );
+        }
+        "--sem-capacity" => parsed.capacities.push(value),
+        "--trust" => parsed.trust.push(value),
+        "--trust-owner" => parsed.trust_owners.push(value),
+        "--add-edge" | "--remove-edge" => edges.push((flag == "--add-edge", value)),
+        "--from-bundle" => parsed.replay = Some((Source::Bundle, value)),
+        "--from-record" => parsed.replay = Some((Source::Record, value)),
+        _ => parsed.trust_repos.push(value),
+    }
+    Ok(())
 }
 
 /// A flag that takes no value, recorded in `parsed`: `true` when `flag` is
@@ -396,12 +446,12 @@ fn switch(
     Ok(true)
 }
 
-/// `--add-edge`, `--remove-edge` and `--reason`: only `edit` takes them, and
+/// Only `edit` takes `--add-edge` or `--remove-edge`, and
 /// it needs exactly one edge (checked unless `--help` is given).
 fn edge_arguments(parsed: &mut Arguments, edges: &[(bool, String)]) -> Result<(), StartupFailure> {
-    if parsed.command != "edit" && (!edges.is_empty() || parsed.reason.is_some()) {
+    if parsed.command != "edit" && !edges.is_empty() {
         return Err(usage(
-            "--add-edge, --remove-edge and --reason belong to the edit command",
+            "--add-edge and --remove-edge belong to the edit command",
         ));
     }
     if parsed.command == "edit" && !parsed.writer.help {
@@ -419,6 +469,16 @@ fn edge_arguments(parsed: &mut Arguments, edges: &[(bool, String)]) -> Result<()
 /// parameters a recorded bundle already holds (flyingrobots/taskalisk#59).
 /// An edit reads GitHub live, so it takes none of them.
 fn contradictions(parsed: &Arguments, rest: &[String]) -> Result<(), StartupFailure> {
+    if parsed.explain.is_some()
+        && (parsed.command != "plan"
+            || parsed.replay.is_some()
+            || parsed.offline()
+            || parsed.emit.is_some())
+    {
+        return Err(usage(
+            "--explain requires a live plan and cannot be combined with a view",
+        ));
+    }
     if parsed.command == "edit"
         && (parsed.replay.is_some() || parsed.offline() || parsed.capture_bundle())
     {
@@ -444,6 +504,16 @@ fn contradictions(parsed: &Arguments, rest: &[String]) -> Result<(), StartupFail
             "{flag} cannot be given with {}: the recorded bundle holds the run's repository, roots, trust and capacities, and a replay reads nothing live",
             source.flag()
         )));
+    }
+    if parsed.command == "edit"
+        && !matches!(
+            parsed.profile,
+            PlanningProfile::V2 | PlanningProfile::V3 | PlanningProfile::V4
+        )
+    {
+        return Err(usage(
+            "edit supports issue-dag-planning/2, issue-dag-planning/3 and issue-dag-planning/4",
+        ));
     }
     if parsed.command == "edit" && parsed.emit.is_some() {
         return Err(usage(
@@ -502,6 +572,9 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
     if args.iter().skip(1).any(|a| a.to_str().is_none()) {
         let failure = usage("an argument is not UTF-8");
         return parley::startup_failed(TOOL, VERSION, &failure, human_asked, &secrets, stderr);
+    }
+    if raw.first().is_some_and(|c| c == "create") {
+        return crate::create::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
     }
     if raw.first().is_some_and(|c| c == "doctor") {
         return crate::doctor::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
@@ -574,14 +647,19 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
     if arguments.writer.help {
         help(&mut run, arguments.command);
         if arguments.unnamed {
-            crate::doctor::list(&mut run);
-            crate::compare::describe(&mut run, false);
-            crate::budget_plan::describe(&mut run, false);
+            list_subcommands(&mut run);
         }
-    } else {
-        execute(&mut run, &arguments, recorded, &repo_dir);
+        return run.end();
     }
-    run.end()
+    let status = execute(&mut run, &arguments, recorded, &repo_dir);
+    run.end_with(status)
+}
+
+fn list_subcommands(run: &mut Run<'_>) {
+    crate::doctor::list(run);
+    crate::compare::describe(run, false);
+    crate::budget_plan::describe(run, false);
+    crate::create::describe(run, false);
 }
 
 /// The command of a started run that is not `--help`: a replay of the
@@ -591,7 +669,7 @@ fn execute(
     arguments: &Arguments,
     recorded: Option<(Source, PathBuf)>,
     repo_dir: &Path,
-) {
+) -> u8 {
     if arguments.inferred {
         run.step(
             &format!("command {} inferred from the 1.x mode flags", arguments.command),
@@ -610,9 +688,10 @@ fn execute(
         ),
         None => match &arguments.edge {
             Some(request) => edit::edit_live(run, arguments, request, repo_dir),
-            None => plan_live(run, arguments, repo_dir),
+            None => return plan_live(run, arguments, repo_dir),
         },
     }
+    0
 }
 
 /// What the run reads and writes: a live plan reads GitHub and git, and
@@ -666,8 +745,23 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
     let mut capacities = arguments.capacities.clone();
     capacities.sort();
     let mut options = json!({"emit": arguments.emit.map(View::format), "compare_relationships": false, "since_last": false, "sem_capacity": capacities});
+    let live_repository_pulls = arguments.profile == PlanningProfile::CrossRepositoryPullRequests
+        && arguments.command == "plan"
+        && arguments.replay.is_none()
+        && !arguments.offline();
+    if live_repository_pulls
+        || matches!(
+            arguments.profile,
+            PlanningProfile::V3 | PlanningProfile::V4 | PlanningProfile::WeightedCriticalPath
+        )
+    {
+        options["planning_profile"] = json!(arguments.profile.id());
+    }
+    if let Some(reference) = &arguments.explain {
+        options["explain"] = json!(reference.to_string());
+    }
     if let Some(request) = &arguments.edge {
-        options["edge"] = request.resolved(arguments.reason.as_deref());
+        options["edge"] = request.resolved();
     }
     json!({
         "command": arguments.command,
@@ -709,17 +803,52 @@ pub(crate) fn relative(path: &Path, base: &Path) -> String {
 /// `plan --help` or `edit --help`: the command and the schemas of its
 /// results and errors.
 fn help(run: &mut Run<'_>, command: &str) {
-    let described: Vec<(&str, &str)> = if command == "edit" {
+    let mut described: Vec<(&str, &str)> = if command == "edit" {
         // `edit` refuses both view flags, so it writes no rendering.
         edit::DESCRIBED
             .iter()
             .chain(DESCRIBED.iter())
-            .filter(|(id, _)| *id != "taskalisk.rendering")
+            .filter(|(id, _)| !matches!(*id, "taskalisk.rendering" | "taskalisk.explanation"))
             .copied()
             .collect()
     } else {
         DESCRIBED.to_vec()
     };
+    if command == "plan" {
+        described.insert(
+            2,
+            (
+                "taskalisk.plan",
+                include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.1.0.schema.json"),
+            ),
+        );
+    }
+    if command == "plan" {
+        described.extend([
+            (
+                "taskalisk.frontier_node",
+                include_str!(
+                    "../../../skills/taskalisk/schemas/taskalisk.frontier_node.v1.1.0.schema.json"
+                ),
+            ),
+            (
+                "taskalisk.node",
+                include_str!("../../../skills/taskalisk/schemas/taskalisk.node.v1.1.0.schema.json"),
+            ),
+            (
+                "taskalisk.finding",
+                include_str!(
+                    "../../../skills/taskalisk/schemas/taskalisk.finding.v1.1.0.schema.json"
+                ),
+            ),
+            (
+                "taskalisk.finding",
+                include_str!(
+                    "../../../skills/taskalisk/schemas/taskalisk.finding.v1.2.0.schema.json"
+                ),
+            ),
+        ]);
+    }
     let emits: Vec<Value> = described
         .iter()
         .map(|(id, text)| {
@@ -772,7 +901,10 @@ impl Failure {
     pub(crate) fn gh(error: &GhError) -> Self {
         let (source, text) = match error {
             GhError::CommandFailed { source, detail }
-            | GhError::ResponseInvalid { source, detail } => (source.clone(), detail.clone()),
+            | GhError::ResponseInvalid { source, detail }
+            | GhError::RelationshipPagesChanged { source, detail } => {
+                (source.clone(), detail.clone())
+            }
             GhError::ListLimitReached { source, limit } => (
                 source.clone(),
                 format!("the result filled --limit {limit}; possible truncation"),
@@ -782,7 +914,10 @@ impl Failure {
             code: error.code(),
             source,
             error: text,
-            retryable: matches!(error, GhError::CommandFailed { .. }),
+            retryable: matches!(
+                error,
+                GhError::CommandFailed { .. } | GhError::RelationshipPagesChanged { .. }
+            ),
         }
     }
 
@@ -816,7 +951,10 @@ impl Failure {
                 "check `gh auth status` and the network, then rerun; nothing was compiled from a partial read"
             }
             "gh.list_limit_reached" => {
-                "narrow the seeds with --root; a list that fills its limit may be truncated (threat model C15)"
+                "narrow repository discovery with --root, or report the receipt if a single issue relationship list filled its limit"
+            }
+            "gh.response_invalid" if self.retryable => {
+                "rerun when relationship updates settle; the pages may have shifted during the read"
             }
             "gh.response_invalid" => {
                 "report the gh version with the receipt; a malformed answer is not fixed by running again"
@@ -908,6 +1046,8 @@ pub(crate) fn display(
         titles: shown.titles,
         urls: shown.urls,
         pull_request_urls: shown.pull_request_urls,
+        remote_pull_request_urls: shown.remote_pull_request_urls,
+        home: Some(parameters.home.clone()),
         ..Display::default()
     };
     let home = &parameters.home;
@@ -954,6 +1094,9 @@ pub(crate) fn observed(run: &mut Run<'_>, observations: &Observations, display: 
             Observed::Unavailable(_) => None,
         })
         .map(|(reference, issue)| {
+            if issue.address != *reference {
+                return json!({"id": reference.to_string(), "lookup": "transferred"});
+            }
             let body = match observations.bodies.get(reference) {
                 Some(Observed::Value(body)) => json!(digest(Some(&body.text))),
                 _ => Value::Null,
@@ -1058,10 +1201,13 @@ pub(crate) fn parameters(arguments: &Arguments, home: Repo) -> Parameters {
 }
 
 /// Reads the backlog, plans it, and writes the result lines and errors.
-fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
+fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
     let home = match repository_of("gh", &[], repo_dir) {
         Ok(home) => home,
-        Err(error) => return Failure::gh(&error).report(run),
+        Err(error) => {
+            Failure::gh(&error).report(run);
+            return 0;
+        }
     };
     run.step(
         &format!("the home repository is {home}"),
@@ -1070,30 +1216,51 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
     );
     let branches = match branch_names(repo_dir) {
         Ok(branches) => branches,
-        Err(error) => return Failure::git(&error).report(run),
+        Err(error) => {
+            Failure::git(&error).report(run);
+            return 0;
+        }
     };
     run.step(
         &format!("listed {} branch(es)", branches.len()),
-        "a branch whose name carries an issue number is recoverable work for that issue",
+        "recoverable branches are reported only for issues in the home repository",
         None,
     );
     let parameters = parameters(arguments, home.clone());
     let forge = GhForge::new(home).current_dir(repo_dir);
-    let outcome = plan(&parameters, &forge);
+    let profile = arguments.profile;
+    let outcome = plan_with_profile(&parameters, &forge, profile);
+    let target = match (&outcome, &arguments.explain) {
+        (Ok(Outcome::Planned { graph, findings }), Some(target))
+            if !findings.iter().any(|finding| {
+                finding.severity() == Severity::Error && finding.label() != "X3"
+            }) =>
+        {
+            if forge.failures().is_empty()
+                && !crate::explain::known(graph, target)
+                && parameters.read_scope.contains(&Repo::of(target))
+            {
+                let _ = forge.issue(target);
+            }
+            Some((graph, target))
+        }
+        _ => None,
+    };
     let failures = forge.failures();
     let observations = forge.observations();
     if let Some(Observed::Value(pulls)) = &observations.home_open_pull_requests {
         run.step(
-            &format!("listed {} open pull request(s)", pulls.len()),
+            &format!("listed {} open pull request(s) in the home repository", pulls.len()),
             "a pull request marks a task in flight only from a same-repository branch by a trusted author (C4)",
             None,
         );
     }
-    let display = display(forge.shown(), &observations, &parameters, &branches);
+    let mut display = display(forge.shown(), &observations, &parameters, &branches);
+    display.profile = profile;
     if failures.is_empty() {
         observed(run, &observations, &display);
     }
-    let outcome = match outcome {
+    let outcome = match &outcome {
         Ok(outcome) => outcome,
         Err(missing) => {
             // The gh forge records every slot it reads; a missing one is a defect.
@@ -1104,22 +1271,38 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
                 Some(false),
                 None,
             );
-            return;
+            return 0;
         }
     };
     if arguments.capture_bundle() {
-        replay::capture(run, &parameters, &observations);
+        replay::capture(run, &parameters, &observations, profile);
     } else {
-        record(run, &parameters, &outcome);
+        record_with_profile(run, &parameters, outcome, profile);
     }
+    if let Some((graph, target)) = target
+        && failures.is_empty()
+    {
+        let observed = match observations.issues.get(target) {
+            Some(Observed::Value(issue)) => Some(issue),
+            _ => None,
+        };
+        let line = crate::explain::line(graph, &parameters, target, observed, profile);
+        let status = u8::from(line["status"] == "unknown");
+        run.result(line);
+        return status;
+    }
+    let titles = Some(&display.titles);
+    let latest = profile.latest_format();
+    display.body_findings = task_body::for_plan(&observations, outcome, titles, latest);
     conclude(
         run,
         &parameters,
-        &outcome,
+        outcome,
         &failures,
         &display,
         arguments.emit,
     );
+    0
 }
 
 /// A reference that resolves to nothing, for the recorded cause (profile
@@ -1235,14 +1418,20 @@ pub(crate) fn conclude(
 /// retained, so its replay is unavailable; with it, the retained record is
 /// written beside the receipt instead ([`replay::capture`]), because it
 /// holds issue bodies, which a receipt never does.
-pub(crate) fn record(run: &mut Run<'_>, parameters: &Parameters, outcome: &Outcome) {
-    let record = unretained(
+pub(crate) fn record_with_profile(
+    run: &mut Run<'_>,
+    parameters: &Parameters,
+    outcome: &Outcome,
+    profile: PlanningProfile,
+) {
+    let record = unretained_for_profile(
         parameters,
         outcome,
         &Evaluator {
             name: TOOL.to_owned(),
             version: VERSION.to_owned(),
         },
+        profile,
         "the observation bundle was not captured; plan --capture-bundle captures it (flyingrobots/taskalisk#59)",
     );
     let value: Value = serde_json::from_str(&record.to_json()).unwrap_or(Value::Null);

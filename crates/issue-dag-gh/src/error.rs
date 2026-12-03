@@ -28,6 +28,13 @@ pub enum GhError {
         /// What is wrong with the answer.
         detail: String,
     },
+    /// A native relationship appeared twice while paginating: `gh.response_invalid`.
+    RelationshipPagesChanged {
+        /// The request.
+        source: String,
+        /// What could have changed during the read.
+        detail: String,
+    },
     /// A list filled its limit, so it may have been truncated (threat model
     /// C15, profile rule I5): `gh.list_limit_reached`.
     ListLimitReached {
@@ -50,7 +57,9 @@ impl GhError {
     pub const fn code(&self) -> &'static str {
         match self {
             Self::CommandFailed { .. } => "gh.command_failed",
-            Self::ResponseInvalid { .. } => "gh.response_invalid",
+            Self::ResponseInvalid { .. } | Self::RelationshipPagesChanged { .. } => {
+                "gh.response_invalid"
+            }
             Self::ListLimitReached { .. } => "gh.list_limit_reached",
         }
     }
@@ -66,9 +75,9 @@ impl GhError {
 impl fmt::Display for GhError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::CommandFailed { source, detail } | Self::ResponseInvalid { source, detail } => {
-                write!(f, "{source}: {detail}")
-            }
+            Self::CommandFailed { source, detail }
+            | Self::ResponseInvalid { source, detail }
+            | Self::RelationshipPagesChanged { source, detail } => write!(f, "{source}: {detail}"),
             Self::ListLimitReached { source, limit } => write!(
                 f,
                 "{source}: the result filled --limit {limit}; possible truncation"

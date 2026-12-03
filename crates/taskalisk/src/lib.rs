@@ -14,12 +14,15 @@
 mod budget_plan;
 pub mod cli;
 mod compare;
+mod create;
 mod doctor;
 mod edit;
+mod explain;
 mod human;
 mod not_found;
 pub mod parley;
 pub mod render;
 mod replay;
 mod sha256;
+mod task_body;
 pub mod views;

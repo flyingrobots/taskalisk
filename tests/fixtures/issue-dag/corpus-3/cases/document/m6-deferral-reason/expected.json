@@ -1,0 +1,17 @@
+{
+  "record": {
+    "blocked_by": [],
+    "children": null,
+    "deferred": "Waiting on the build",
+    "holds": [],
+    "id": "o/r#1",
+    "kind": "task",
+    "meters": [],
+    "size_hours": null,
+    "status": null,
+    "type": "feature",
+    "version": "issue-dag/3"
+  },
+  "result": "valid",
+  "warnings": []
+}

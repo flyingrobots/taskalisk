@@ -23,6 +23,20 @@ fn address() -> IssueRef {
     IssueRef::parse(ADDRESS).expect("the address is a reference")
 }
 
+#[test]
+fn the_public_unknown_key_finding_matches_the_declared_format() {
+    let body = "```yaml\n.dag: issue-dag/2\n.id: o/r#1\n.kind: task\n.type: task\n.blocked_by: []\n.bogus: x\n```\n";
+    let v2 = findings(body, &address());
+    let v3 = findings(&body.replace("issue-dag/2", "issue-dag/3"), &address());
+    assert_eq!(v2[0].code().as_str(), "format.V2");
+    assert_eq!(v3[0].code().as_str(), "format.V2");
+    assert_eq!(v2[0].message, "a format key is not a key of issue-dag/2");
+    assert_eq!(
+        v3[0].message,
+        "a key is not defined by the declared frontmatter format"
+    );
+}
+
 /// A body whose frontmatter block holds `lines`.
 fn body(lines: &[&str]) -> String {
     format!(
@@ -124,6 +138,14 @@ fn fixtures() -> Vec<Fixture> {
             task(&[(".size_hours", Some(".size_hours: 1"))]),
         ),
         fx(
+            Label::L5,
+            task(&[
+                (".dag", Some(".dag: issue-dag/4")),
+                (".holds", Some(".holds: [ZQX`MARK]")),
+            ]),
+            task(&[(".holds", Some(".holds: [ZQX`MARK]"))]),
+        ),
+        fx(
             Label::P3,
             task(&[(".dag", Some(".dag: issue-dag/1"))]),
             task(&[(".dag", Some(".dag: issue-dag/ZQXMARK"))]),
@@ -137,6 +159,17 @@ fn fixtures() -> Vec<Fixture> {
             Label::V10,
             task(&[(".size_hours", Some(".size_hours: 9"))]),
             task(&[(".size_hours", Some(".size_hours: 8"))]),
+        ),
+        fx(
+            Label::V13,
+            task(&[
+                (".dag", Some(".dag: issue-dag/3")),
+                (".deferred", Some(".deferred: [waiting]")),
+            ]),
+            task(&[
+                (".dag", Some(".dag: issue-dag/3")),
+                (".deferred", Some(".deferred: Waiting")),
+            ]),
         ),
         fx(
             Label::V2,
@@ -224,9 +257,11 @@ fn codes_are_stable_strings_one_per_label() {
         "format.L2",
         "format.L3",
         "format.L4",
+        "format.L5",
         "version.P3",
         "format.V1",
         "format.V10",
+        "format.V13",
         "format.V2",
         "format.V3",
         "format.V4",
@@ -270,6 +305,7 @@ fn codes_catalogue_registers_every_finding_family() {
         .chain(SHAPE_WARNINGS.iter().map(|w| (w.code(), Severity::Warning)))
         .chain(PLAN_WARNINGS.iter().map(|c| (*c, Severity::Warning)))
         .chain(TRUST_WARNINGS.iter().map(|c| (*c, Severity::Warning)))
+        .chain([(issue_dag_core::RELATIONSHIP_DRIFT, Severity::Warning)])
         .collect();
     assert_eq!(CODES, expected.as_slice());
     let mut distinct: Vec<&str> = CODES.iter().map(|(c, _)| *c).collect();
