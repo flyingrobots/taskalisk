@@ -12,6 +12,8 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **Batch lock arguments** (flyingrobots/taskalisk#6). Batch schema 1.1.0 adds `members[].lock_args` for Git Locks 0.9.0 atomic admission of resource-bearing tasks. A null projection asks the caller to resolve an unrepresentable claim before admission.
+
 - **Version-four resource keys** (flyingrobots/taskalisk#151). `issue-dag-planning/4` admits all three published document formats. A version-four `.holds` key with a backtick fails `format.L5` and prevents roadmap rendering. The plan and doctor use versioned output schemas for the new format and finding.
 
 - `taskalisk budget-plan` (flyingrobots/taskalisk#18) evaluates cumulative merge budgets offline, reports headroom, and flags unsafe merge orders and batches.
