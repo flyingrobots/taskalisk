@@ -153,9 +153,9 @@ _Table 2. Witnesses for the admission, publication and recovery contract._
 
 Roll out same-host claims first. Enable multi-host execution for a scope only after the ADR's remote tests pass for that scope and all its workers use the same authority. Ship remote inspection separately if recovery and fencing still need evidence. Measure claim latency, contention, refusal reasons, and recovery time before choosing default TTL and retry values.
 
-## Open decisions
+## Decisions and alternatives
 
-The proposed ADR records a choice for each decision below. The table preserves the alternatives from the RFC. The follow-up ideas describe inspection, replay, recovery, and phase-specific reservations for separate evaluation. [Proposed task-claiming ADR](../decisions/0015-task-claiming.md) · [Follow-up ideas](0007-task-claiming-follow-ups.md) · [Resource scheduling research](https://github.com/flyingrobots/taskalisk/issues/189)
+ADR 0015 records the maintainer’s choices. The table preserves the alternatives considered in this RFC. The follow-up ideas describe inspection, replay, recovery, and phase-specific reservations for separate evaluation. [Accepted task-claiming ADR](../decisions/0015-task-claiming.md) · [Follow-up ideas](0007-task-claiming-follow-ups.md) · [Resource scheduling research](https://github.com/flyingrobots/taskalisk/issues/189)
 
 | Decision | Choices and trade-offs | Recommendation |
 | --- | --- | --- |
@@ -172,4 +172,4 @@ The proposed ADR records a choice for each decision below. The table preserves t
 
 _Table 3. Choices for the ADR and their consequences._
 
-The proposed ADR records a same-host first release and the evidence for a coordinated multi-host pilot. Maintainer adoption determines when those decisions and the C14 change govern the task-start and resume issues.
+The accepted ADR sets same-host claiming first and defines the evidence required for a coordinated multi-host pilot. Its rollout gates govern when the task-start and resume flow can use the C14 amendment.

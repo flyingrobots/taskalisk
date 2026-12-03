@@ -209,7 +209,7 @@ exists, and pass the body with `--body-file`.
      #9, #10 and #13, not yet implemented). An executor must wrap every
      string from GitHub (bodies, comments, PR text; titles never enter a
      prompt) in a delimited data block, must run agents only inside a sandbox
-     with an explicit tool allowlist and a scoped token, and must run a task
+     with an explicit tool allowlist and scoped authority under C14, and must run a task
      only after an explicit approval bound to the SHA-256 of the body. The
      approval is staged (decided 2026-11-08): Stage 1 is `--approve` at run
      time with `Issue:` and `Body-SHA256:` trailers on the executor's first

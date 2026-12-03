@@ -12,7 +12,7 @@ test. A control marked *planned* names the issue that must implement it; that
 issue is not done until the control has a test. A control marked *policy*
 binds operators and executor issues through review rather than through
 code: C8 and C14 are owed by #13 (the runner enforces the sandbox, the
-allowlist and the scoped token, and refuses to start without them), C17 by
+allowlist and the scoped authority required by C14, and refuses to start without them), C17 by
 every change to `docs/frontmatter-model.md`.
 
 ## 1. The execution path
@@ -253,8 +253,7 @@ permission checks" would stop a headless agent from editing a file or running
 a test. The rule is bounded authority instead: an agent runs **inside a
 sandbox** that limits the filesystem to its worktree and owned temporary
 storage, limits the network to GitHub and the registries the repository's
-build needs, and uses a scoped token (C14); within that sandbox it runs with
-an **explicit tool allowlist**. A flag that disables permission checks is
+build needs, and uses the scoped authority in C14. The sandbox applies an **explicit tool allowlist**. A flag that disables permission checks is
 permitted only inside such a sandbox, never on the operator's bare machine.
 Without a sandbox the executor refuses to run.
 
@@ -359,10 +358,7 @@ to verify against the allowed-signers file. Agents sign with a dedicated agent
 key, so human and agent commits are distinguishable in the audit trail, and
 no GitHub metadata is needed for the decision.
 
-Optionally, leases become refs too: `refs/issue-dag/leases/<owner>/<repo>/<N>`
-pointing at a signed empty commit with an `Expires:` trailer, claimed with
-`git push --force-with-lease`. That gives an atomic claim visible from every
-machine, which the machine-local `git-locks` lease cannot.
+The multi-host pilot uses a coordinator-signed claim journal on a protected branch per stable task identity. The coordinator advances refs with ordinary fast-forward pushes and validates each transition. The journal governs ownership. The provenance checks above still govern the task branch. [ADR 0015](decisions/0015-task-claiming.md)
 
 ### C11. Agent instructions come from `main` — planned (#10, #15)
 
@@ -388,8 +384,8 @@ only for same-repository heads.
 
 ### C14. Small authority for agents — policy
 
-- Agents receive a token scoped to the repositories in the closure, with
-  contents, pull-requests and issues write, and no admin.
+- In scopes enabled under ADR 0015, the trusted publisher retains write credentials scoped to the repositories in the closure, with contents, pull-request and issue writes and no admin. Workers submit protected effects through the publisher. The executor checks the current acquisition and deadline at each protected setup or launch. The publisher serializes write admission and lease transfer for the task, records intent before sending a write, and retains the handoff barrier until its outcome is reconciled. [ADR 0015](decisions/0015-task-claiming.md)
+- The operator enables an ADR 0015 scope only after its rollout gate passes. Scopes still using the previous authority model give agents a token with contents, pull-request and issue writes on the repositories in the closure, with no admin authority.
 - Every repository in the scope protects `main` with a ruleset: pull request
   required, no direct push, signed commits required, code-owner review where
   CODEOWNERS exists.
@@ -442,7 +438,7 @@ the file. It never widens the scope (C2).
 | Approval comment bound to body hash | A display mirror for people. Anyone can comment, so never the truth. |
 | Signed first commit with `Approval:` trailer | Stage 2 of C10. Needs no GitHub metadata. |
 | Signed commits on `main` | A ruleset (C14). Agents get their own key. |
-| Lease refs claimed with `--force-with-lease` | Optional cross-machine lease (C10). `git-locks` stays machine-local. |
+| Signed claim journal with fast-forward updates | Cross-machine lease authority in the ADR 0015 pilot (C10). Same-host scopes use a shared Git Locks store. |
 | Labels | A write-gated seed filter (C15). Never state, never edges. |
 | Native `blocked_by` relationships | A mirror; drift report only. Never a source of edges. |
 | Frontmatter trust fields | Never (C17). |

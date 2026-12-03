@@ -1,6 +1,6 @@
 # ADR · Taskalisk task claiming
 
-**Status** — Proposed for maintainer adoption\
+**Status** — Accepted by the Taskalisk maintainer\
 **Ruling** — ENHANCE RFC 0007\
 **Date** — 2026-12-03\
 **Related** — Taskalisk #9, #10, #15, #187
