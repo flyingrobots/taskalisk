@@ -146,6 +146,21 @@ fn comparable(lines: Vec<Value>) -> (Vec<Value>, BTreeSet<(String, String)>) {
     (ordered, frontmatter)
 }
 
+/// Compare the released batch payload with the Python recording. The Rust
+/// recording still exercises the full, versioned lock projection.
+fn python_batch_payload(line: &mut Value) {
+    if line["_schema"]["id"] != "taskalisk.batch" || line["_schema"]["version"] != "1.1.0" {
+        return;
+    }
+    line["_schema"]["version"] = serde_json::json!("1.0.0");
+    for member in line["members"].as_array_mut().expect("batch members") {
+        member
+            .as_object_mut()
+            .expect("batch member")
+            .remove("lock_args");
+    }
+}
+
 fn compare(want: Vec<Value>, got: Vec<Value>, what: &str, problems: &mut Vec<String>) {
     let ((want, want_frontmatter), (got, got_frontmatter)) = (comparable(want), comparable(got));
     if want_frontmatter != got_frontmatter {
@@ -205,6 +220,7 @@ fn every_agreed_case_renders_as_the_python_does() {
         } else {
             equal_hashes += 1;
         }
+        theirs.iter_mut().for_each(python_batch_payload);
         compare(want, theirs, "python", &mut problems);
 
         // Without one, against the rendering with one. The hash digests a

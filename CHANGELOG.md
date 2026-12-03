@@ -12,6 +12,10 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **Batch lock arguments** (flyingrobots/taskalisk#6). Batch schema 1.1.0 adds `members[].lock_args` for Git Locks 0.9.0 atomic admission of resource-bearing tasks. A null projection asks the caller to resolve an unrepresentable claim before admission.
+
+- **Version-four resource keys** (flyingrobots/taskalisk#151). `issue-dag-planning/4` admits all three published document formats. A version-four `.holds` key with a backtick fails `format.L5` and prevents roadmap rendering. The plan and doctor use versioned output schemas for the new format and finding.
+
 - `taskalisk budget-plan` (flyingrobots/taskalisk#18) evaluates cumulative merge budgets offline, reports headroom, and flags unsafe merge orders and batches.
 
 - **Mermaid fixture validation** (flyingrobots/taskalisk#152) runs in CI with a pinned CLI and Chrome build and names any failed diagrams.
@@ -57,9 +61,11 @@ schema version under `Unreleased` is a draft and may change in place.
   diagram on a pinned container issue. Tests check that no view shows the title of an untrusted
   issue (C3). The Mermaid CLI check in CI is tracked separately by flyingrobots/taskalisk#152.
 
+- **Edge edit reason removed** (flyingrobots/taskalisk#5). `edit --reason` is no longer accepted. The edge edit result uses schema 2.0.0, and the published 1.0.0 schema remains available for old receipts.
+
 - **The Rust binary's `edit`: an edge edit checked before its write** (flyingrobots/taskalisk#1;
-  supersedes the Python draft #19). `taskalisk edit --add-edge|--remove-edge "<parent>-><child>"
-  [--reason ...]` follows the vendored edge-edit contract (E1 to E10). `issue-dag-core` gains the
+  supersedes the Python draft #19). `taskalisk edit --add-edge|--remove-edge "<parent>-><child>"`
+  follows the vendored edge-edit contract (E1 to E10). `issue-dag-core` gains the
   forge write port `ForgeWrite` (`writer`, `replace_body`), the overlay `Proposed`, `check_edit`
   (the scope, the child's admission and task document, the rewrite, and the plan with the edit
   compiled in memory against the plan without it, the child seeded when `--root` does not reach

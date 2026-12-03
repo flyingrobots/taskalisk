@@ -26,4 +26,5 @@ pub mod render;
 mod replay;
 pub mod runner;
 mod sha256;
+mod task_body;
 pub mod views;

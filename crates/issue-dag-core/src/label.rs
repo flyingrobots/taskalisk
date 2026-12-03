@@ -52,12 +52,16 @@ labels! {
     L3,
     /// L4: an integer out of bounds.
     L4,
+    /// L5: a version-four resource key contains a backtick.
+    L5,
     /// P3: a `.dag` that names another format version.
     P3,
     /// V1: an absent or malformed `.dag`.
     V1,
     /// V10: the advisory on `.size_hours` above 8. A warning, never a violation.
     V10,
+    /// V13: a version-three deferral reason is blank or is not a string.
+    V13,
     /// V2: an unknown format key.
     V2,
     /// V3: an absent `.id`, or one that is not a string.

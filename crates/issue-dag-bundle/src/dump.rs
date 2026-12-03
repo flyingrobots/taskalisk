@@ -14,7 +14,8 @@ use issue_dag_core::{
 use serde_json::{Map, Value, json};
 
 use crate::{
-    BUNDLE_VERSION, FORMAT, REPOSITORY_PULLS_BUNDLE_VERSION, Read, WEIGHTED_BUNDLE_VERSION, fail,
+    BUNDLE_VERSION, MIXED_FORMAT_BUNDLE_VERSION, REPOSITORY_PULLS_BUNDLE_VERSION, Read,
+    WEIGHTED_BUNDLE_VERSION, fail,
 };
 
 /// The bundle as compact JSON, members in ascending order.
@@ -43,6 +44,7 @@ pub fn dump_for_ranking(bundle: &Bundle, weighted: bool) -> String {
 pub fn envelope_for_profile(bundle: &Bundle, profile: PlanningProfile) -> Read<Value> {
     let version = match profile {
         PlanningProfile::V2 => BUNDLE_VERSION,
+        PlanningProfile::V3 | PlanningProfile::V4 => MIXED_FORMAT_BUNDLE_VERSION,
         PlanningProfile::WeightedCriticalPath => WEIGHTED_BUNDLE_VERSION,
         PlanningProfile::CrossRepositoryPullRequests => REPOSITORY_PULLS_BUNDLE_VERSION,
         _ => {
@@ -58,7 +60,7 @@ pub fn envelope_for_profile(bundle: &Bundle, profile: PlanningProfile) -> Read<V
 fn envelope(bundle: &Bundle, version: &str, profile: PlanningProfile) -> Value {
     json!({
         "bundle": version,
-        "format": FORMAT,
+        "format": profile.latest_format().as_str(),
         "profile": profile.id(),
         "parameters": parameters(&bundle.parameters),
         "observations": observations(&bundle.observations, profile),

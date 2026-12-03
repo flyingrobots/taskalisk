@@ -41,9 +41,9 @@ use std::fmt::Write as _;
 
 use issue_dag_core::{
     Batch, DENSITY_BAND, Discovered, Distrust, Distrusted, Edge, Finding, Graph, Identity,
-    IssueRef, NodeStatus, NotAdmitted, Outcome, Parameters, PlanningProfile, PullNotAdmitted,
-    Ranking, Repo, Severity, Skip, Terms, UntrustedIssue, UntrustedPullRequest, edge_density, rank,
-    rank_with_profile, select,
+    IssueRef, MeterClaim, NodeStatus, NotAdmitted, Outcome, Parameters, PlanningProfile,
+    PullNotAdmitted, Ranking, Repo, Severity, Skip, Terms, UntrustedIssue, UntrustedPullRequest,
+    edge_density, meter_needs, rank_with_profile, select,
 };
 use serde_json::{Map, Value, json};
 
@@ -82,6 +82,8 @@ pub struct Display {
     /// For each repository, the teams its CODEOWNERS file named, which are
     /// not expanded.
     pub codeowners_teams_not_expanded: BTreeMap<String, Vec<String>>,
+    /// Task-writing warnings from observed bodies and, when available, titles.
+    pub body_findings: Vec<Finding>,
 }
 
 /// Why a run has no result lines.
@@ -174,10 +176,12 @@ fn built(
         Some(graph) => {
             let profile = display.map_or(PlanningProfile::V2, |display| display.profile);
             let ranking = rank_with_profile(graph, profile).ok_or(NotRendered::Unranked)?;
-            let dispatch_ranking = ranking
-                .weighted_critical_path
-                .as_ref()
-                .and_then(|_| rank(graph));
+            let dispatch_profile = profile.dispatch_ranking_profile();
+            let dispatch_ranking = if dispatch_profile == profile {
+                None
+            } else {
+                Some(rank_with_profile(graph, dispatch_profile).ok_or(NotRendered::Unranked)?)
+            };
             let batch = select(
                 graph,
                 dispatch_ranking.as_ref().unwrap_or(&ranking),
@@ -207,6 +211,20 @@ fn built(
         out.extend(c.edge_lines());
     }
     out.extend(finding_lines(&report, &discovery, compiled.as_ref()));
+    if let Some(display) = display {
+        out.extend(display.body_findings.iter().map(|warning| {
+            message_at(
+                "finding",
+                "1.2.0",
+                object(json!({
+                    "code": warning.code().as_str(),
+                    "subject": warning.subject.to_string(),
+                    "severity": "warning",
+                    "message": warning.message,
+                })),
+            )
+        }));
+    }
 
     let mut document = document(&plan, &report, &discovery, compiled.as_ref());
     let hash = sha256::hex(canonical(&document).as_bytes());
@@ -420,15 +438,19 @@ fn plan_line(
         fields.insert("frontier".into(), json!(texts(&c.ranking.ready)));
         fields.insert("batch".into(), json!(texts(&c.batch.selected)));
     }
-    if display.is_some_and(|display| display.profile == PlanningProfile::WeightedCriticalPath) {
-        fields.insert(
-            "planning_profile".into(),
-            json!(PlanningProfile::WeightedCriticalPath.id()),
-        );
-        message_at("plan", "1.1.0", fields)
-    } else {
-        message("plan", fields)
+    let profile = display.map_or(PlanningProfile::V2, |display| display.profile);
+    let version = match profile {
+        PlanningProfile::WeightedCriticalPath => "1.1.0",
+        PlanningProfile::V3 => "1.2.0",
+        PlanningProfile::V4 => "1.3.0",
+        _ => return message("plan", fields),
+    };
+    fields.insert("planning_profile".into(), json!(profile.id()));
+    if matches!(profile, PlanningProfile::V3 | PlanningProfile::V4) {
+        fields["source"]["schema"] = json!(profile.latest_format().as_str());
+        fields["source"]["formats"] = json!(profile.latest_format().admitted());
     }
+    message_at("plan", version, fields)
 }
 
 /// The plan line's `source`: the home repository, the roots as given and
@@ -476,6 +498,53 @@ fn login(entry: &str) -> String {
     } else {
         identity.name
     }
+}
+
+fn lock_args(holds: &BTreeSet<String>, meters: &[MeterClaim]) -> Option<Vec<String>> {
+    let mut args = Vec::new();
+    for (name, slots) in meter_needs(meters) {
+        let slots = u32::try_from(slots).ok()?;
+        let name = lock_meter_name(&name);
+        args.push("--sem".to_owned());
+        args.push(if slots == 1 {
+            name
+        } else {
+            format!("{name}*{slots}")
+        });
+    }
+    let mut hold_args = BTreeSet::new();
+    for hold in holds {
+        let path = hold.strip_suffix('/').unwrap_or(hold);
+        // Reject keys that would change identity in the lock store.
+        if path.split('/').any(|part| matches!(part, "" | "." | ".."))
+            || path.bytes().any(|byte| byte.is_ascii_control())
+        {
+            return None;
+        }
+        let prefix = if path.starts_with('-') { "./" } else { "" };
+        hold_args.insert(format!("{prefix}{path}/"));
+    }
+    args.extend(hold_args);
+    Some(args)
+}
+
+fn lock_meter_name(name: &str) -> String {
+    const ENCODED_PREFIX: &str = "taskalisk-hex-";
+    let plain = name
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphanumeric)
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
+    if plain && !name.starts_with(ENCODED_PREFIX) {
+        return name.to_owned();
+    }
+    let mut encoded = ENCODED_PREFIX.to_owned();
+    for byte in name.bytes() {
+        let _ = write!(encoded, "{byte:02x}");
+    }
+    encoded
 }
 
 /// A reported graph with its ranking, its batch and what the lines derive
@@ -714,8 +783,8 @@ impl<'a> Compiled<'a> {
             .collect()
     }
 
-    /// The batch's members, as 1.x writes them.
-    fn members(&self) -> Vec<Value> {
+    /// Selected members, with lock arguments on the versioned batch line only.
+    fn members(&self, include_lock_args: bool) -> Vec<Value> {
         self.batch
             .selected
             .iter()
@@ -742,6 +811,15 @@ impl<'a> Compiled<'a> {
                 {
                     member.insert("priority_score".into(), json!(score));
                 }
+                if include_lock_args
+                    && let Some(node) = self.graph.nodes.get(id)
+                    && (!node.holds.is_empty() || !node.meters.is_empty())
+                {
+                    member.insert(
+                        "lock_args".into(),
+                        json!(lock_args(&node.holds, &node.meters)),
+                    );
+                }
                 Value::Object(member)
             })
             .collect()
@@ -766,10 +844,20 @@ impl<'a> Compiled<'a> {
     }
 
     fn batch_line(&self) -> Value {
-        message(
+        let members = self.members(true);
+        let version = if members
+            .iter()
+            .any(|member| member.get("lock_args").is_some())
+        {
+            "1.1.0"
+        } else {
+            SCHEMA_VERSION
+        };
+        message_at(
             "batch",
+            version,
             object(json!({
-                "members": self.members(),
+                "members": members,
                 "skipped": self.skipped(),
                 "semaphores_with_unknown_capacity_treated_as_1": self.batch.unknown_capacity,
             })),
@@ -855,7 +943,7 @@ impl<'a> Compiled<'a> {
             "stale_merged_hints": [],
             "open_frontier_count": self.ranking.ready.len(),
             "open_frontier_ranked": ranked(&self.ranking.ready),
-            "conflict_free_frontier_batch": self.members(),
+            "conflict_free_frontier_batch": self.members(false),
             "batch_skipped": self.skipped(),
             "semaphores_with_unknown_capacity_treated_as_1": self.batch.unknown_capacity,
             "waves": waves,

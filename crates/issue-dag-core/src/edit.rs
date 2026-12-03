@@ -21,10 +21,10 @@ use crate::observation::{
     Actor, Body, Cause, CodeownersFile, Issue, IssueState, Lookup, Missing, NotFound, Observed,
     Parameters, PullRequest, Repo,
 };
-use crate::plan::{Outcome, Rejection, plan};
+use crate::plan::{Outcome, PlanningProfile, Rejection, plan_with_profile};
 use crate::record::Kind;
 use crate::reference::IssueRef;
-use crate::rewrite::{EdgeEdit, Refusal, Rewrite, rewrite_blocked_by};
+use crate::rewrite::{EdgeEdit, Refusal, Rewrite, rewrite_blocked_by_through};
 
 mod incomplete_baseline;
 #[cfg(test)]
@@ -299,6 +299,20 @@ pub fn check_edit<F: Forge + ?Sized>(
     child: &IssueRef,
     edit: &EdgeEdit,
 ) -> Result<Checked, EditRefusal> {
+    check_edit_with_profile(parameters, forge, child, edit, PlanningProfile::V2)
+}
+
+/// Checks an edit using the same profile for the child rewrite and both graph evaluations.
+///
+/// # Errors
+/// Returns [`EditRefusal`] before any write when the edit cannot be validated.
+pub fn check_edit_with_profile<F: Forge + ?Sized>(
+    parameters: &Parameters,
+    forge: &F,
+    child: &IssueRef,
+    edit: &EdgeEdit,
+    profile: PlanningProfile,
+) -> Result<Checked, EditRefusal> {
     // E2: removing a reference outside the scope is how it is repaired, so
     // only an added parent must be in the scope.
     let mut needed = vec![child];
@@ -313,7 +327,8 @@ pub fn check_edit<F: Forge + ?Sized>(
     }
     let (_, body) = admitted_child(parameters, forge, child)?;
     let body = body?;
-    let rewrite = rewrite_blocked_by(&body.text, child, edit).map_err(EditRefusal::Document)?;
+    let rewrite = rewrite_blocked_by_through(&body.text, child, edit, profile.latest_format())
+        .map_err(EditRefusal::Document)?;
     let checked = Checked {
         child: child.clone(),
         body,
@@ -323,7 +338,7 @@ pub fn check_edit<F: Forge + ?Sized>(
         // E5: nothing is written, so there is nothing to validate.
         return Ok(checked);
     }
-    validate(parameters, forge, &checked, edit)?;
+    validate(parameters, forge, &checked, edit, profile)?;
     Ok(checked)
 }
 
@@ -333,22 +348,24 @@ fn validate<F: Forge + ?Sized>(
     forge: &F,
     checked: &Checked,
     edit: &EdgeEdit,
+    profile: PlanningProfile,
 ) -> Result<(), EditRefusal> {
     let child = &checked.child;
     let seeded = seeded(parameters, child);
     let without = Proposed::new(forge, child, None).seeding();
     let with = Proposed::new(forge, child, Some(checked.rewrite.body.clone())).seeding();
     // E6: only the plan with the edit must be complete.
-    let after = settled(plan(&seeded, &with)?)?;
+    let after = settled(plan_with_profile(&seeded, &with, profile)?)?;
     let errors = findings(&after).filter(|f| f.severity() == Severity::Error);
-    let known: BTreeSet<(IssueRef, Code, Option<IssueRef>)> = match plan(&seeded, &without)? {
-        Outcome::Rejected(rejection) => return Err(EditRefusal::Rejected(rejection)),
-        Outcome::Incomplete { .. } => {
-            let errors = errors.cloned().collect();
-            return without_a_baseline(parameters, &with, child, edit, errors);
-        }
-        before => findings(&before).map(identity).collect(),
-    };
+    let known: BTreeSet<(IssueRef, Code, Option<IssueRef>)> =
+        match plan_with_profile(&seeded, &without, profile)? {
+            Outcome::Rejected(rejection) => return Err(EditRefusal::Rejected(rejection)),
+            Outcome::Incomplete { .. } => {
+                let errors = errors.cloned().collect();
+                return without_a_baseline(parameters, &with, child, edit, errors);
+            }
+            before => findings(&before).map(identity).collect(),
+        };
     let new: Vec<Finding> = errors
         .filter(|f| !known.contains(&identity(f)))
         .cloned()

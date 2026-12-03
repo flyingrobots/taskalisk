@@ -1,0 +1,33 @@
+# Laws of the typepack issue-dag@4.
+#
+# Validated with Wesley 0.3.0-alpha.1 (commit 280d3d7b1abbaf40dbf5663ab3c5c1d6e58abbed):
+# `wesley law lint` accepts these laws, and schema.hash is the hash of shape.graphql
+# (see WESLEY.json and scripts/check_typepack.py). It is not normative:
+# formats/issue-dag-4.md governs where they differ.
+#
+# Rules of the format that these laws do not express:
+#   - .dag is exactly "issue-dag/4" (format rule V1);
+#   - no item of .blocked_by or .children equals .id (V7);
+#   - the forms of IssueRef, ResourceKey and MeterClaim (L1 to L3 and L5).
+# A law for V7 would be an invariant with an external verifier, which must be
+# pinned (versions.md, rule A7) before a verdict can depend on it.
+apiVersion: weslaw/v1
+schema: { family: issue-dag, hash: "sha256:72d640fbbf7805aa3cfef138083c6cd46942d11f430cf6f2a59ba4e9daf8c70b", source: shape.graphql }
+laws:
+  - id: issue-dag.frontmatter.kind
+    status: active
+    kind: variantLaw
+    subject: input:Frontmatter
+    discriminator: { field: kind, enum: Kind }
+    cases:
+      - value: task
+        requires: [type, blocked_by]
+        forbids: [children]
+      - value: container
+        requires: [children]
+        forbids: [blocked_by]
+  - id: issue-dag.scalar.positive-int
+    status: active
+    kind: scalarSemantics
+    subject: scalar:PositiveInt
+    semantics: { representation: integer, minInclusive: 1, maxInclusive: 2147483647 }

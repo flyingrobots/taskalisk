@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.edge_edit/2.0.0",
+  "title": "Taskalisk edge edit",
+  "description": "The result of editing one issue dependency and whether the dependency changed. This is the first result of an edit run.",
+  "type": "object",
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "type",
+    "parent",
+    "child",
+    "changed",
+    "recorded_in",
+    "_schema"
+  ],
+  "properties": {
+    "event": {
+      "const": "edge_edit"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "POSIX time in milliseconds (Parley spec 1.3)."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The run's single counter (Parley spec 1.3)."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The execution this line belongs to (Parley spec 2.1)."
+    },
+    "type": {
+      "enum": [
+        "add_blocked_by",
+        "remove_blocked_by"
+      ]
+    },
+    "parent": {
+      "type": "string",
+      "minLength": 1
+    },
+    "child": {
+      "type": "string",
+      "minLength": 1
+    },
+    "changed": {
+      "type": "boolean",
+      "description": "Whether the child's dependency line changed."
+    },
+    "recorded_in": {
+      "type": "string",
+      "minLength": 1
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "taskalisk.edge_edit"
+        },
+        "version": {
+          "const": "2.0.0",
+          "description": "Full validation is against the schema for this exact id and version (Parley spec 4.5)."
+        }
+      }
+    }
+  },
+  "not": {
+    "anyOf": [
+      {
+        "required": [
+          "reason"
+        ]
+      },
+      {
+        "required": [
+          "dry_run"
+        ]
+      },
+      {
+        "required": [
+          "rolled_back"
+        ]
+      },
+      {
+        "required": [
+          "rollback_errors"
+        ]
+      }
+    ]
+  }
+}

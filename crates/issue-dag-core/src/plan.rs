@@ -17,9 +17,9 @@ use crate::observation::{
     Cause, Issue, IssueState, Lookup, Missing, Observed, Parameters, PullRequest, Repo,
     TRUST_POLICY,
 };
-use crate::record::{Kind, MeterClaim, Status, TaskType};
+use crate::record::{FormatVersion, Kind, MeterClaim, Status, TaskType};
 use crate::reference::{IssueRef, MAX_NUMBER};
-use crate::{Judgement, judge};
+use crate::{Judgement, judge_through};
 
 /// The status of an open node (rule S2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -64,6 +64,8 @@ pub struct Node {
     pub untrusted: bool,
     /// Its status (rule S2); `None` for a complete node.
     pub status: Option<NodeStatus>,
+    /// The `.status` declared by an admitted open node, before planning applies precedence.
+    pub declared_status: Option<Status>,
     /// Its `.holds` keys; empty for an opaque node (rule T2).
     pub holds: BTreeSet<String>,
     /// Its `.meters` claims; empty for an opaque node.
@@ -293,6 +295,10 @@ pub enum PlanningProfile {
     /// The published issue-dag planning profile.
     #[default]
     V2,
+    /// The published mixed-format profile with unconditional deferral.
+    V3,
+    /// The same graph rules as version three, with version-four document support.
+    V4,
     /// The published rules with explicit blocked status taking precedence over PR status.
     UnconditionalHoldPreview,
     /// The published rules with only completed closure satisfying a closed prerequisite.
@@ -306,11 +312,32 @@ pub enum PlanningProfile {
 }
 
 impl PlanningProfile {
+    /// The latest document format this profile admits.
+    #[must_use]
+    pub const fn latest_format(self) -> FormatVersion {
+        match self {
+            Self::V3 => FormatVersion::V3,
+            Self::V4 => FormatVersion::V4,
+            _ => FormatVersion::V2,
+        }
+    }
+
+    /// The ranking profile used to select the dispatch batch.
+    #[must_use]
+    pub const fn dispatch_ranking_profile(self) -> Self {
+        match self {
+            Self::WeightedCriticalPath => Self::V2,
+            _ => self,
+        }
+    }
+
     /// The exact identity written by a comparison.
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
             Self::V2 => "issue-dag-planning/2",
+            Self::V3 => "issue-dag-planning/3",
+            Self::V4 => "issue-dag-planning/4",
             Self::UnconditionalHoldPreview => "taskalisk/unconditional-hold-preview/1",
             Self::CompletedPrerequisitesPreview => "taskalisk/completed-prerequisites-preview/1",
             Self::RepositoryHoldsPreview => "taskalisk/repository-holds-preview/1",
@@ -324,6 +351,8 @@ impl PlanningProfile {
     pub fn named(id: &str) -> Option<Self> {
         [
             Self::V2,
+            Self::V3,
+            Self::V4,
             Self::UnconditionalHoldPreview,
             Self::CompletedPrerequisitesPreview,
             Self::RepositoryHoldsPreview,
@@ -397,12 +426,14 @@ fn value<T>(slot: Observed<T>) -> Result<T, Undecided> {
 #[derive(Clone, Debug, Default)]
 struct Reading {
     kind: Option<Kind>,
+    declared_format: Option<FormatVersion>,
     /// `.blocked_by` of a task: its references, without the issue's own
     /// address, in written order.
     blocked_by: Vec<IssueRef>,
     /// `.children` of a container, likewise.
     children: Vec<IssueRef>,
     status: Option<Status>,
+    deferred: bool,
     holds: BTreeSet<String>,
     meters: Vec<MeterClaim>,
     task_type: Option<TaskType>,
@@ -456,6 +487,7 @@ impl Reading {
         };
         Self {
             kind,
+            declared_format: FormatVersion::declared(parsed),
             blocked_by: if kind == Some(Kind::Task) {
                 refs(".blocked_by")
             } else {
@@ -467,6 +499,7 @@ impl Reading {
                 Vec::new()
             },
             status,
+            deferred: false,
             holds,
             meters,
             task_type,
@@ -614,7 +647,7 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             &mut untrusted_pull_requests,
             &mut gaps,
         );
-        let closure = self.closure(seeds, has_roots, &mut gaps);
+        let closure = self.closure(seeds, has_roots, &mut gaps, profile.latest_format());
         if profile == PlanningProfile::CrossRepositoryPullRequests {
             for repo in closure
                 .open_task_repositories()
@@ -632,7 +665,8 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             }
         }
         gaps.check()?;
-        let mut assembly = Assembly::new(&closure, untrusted_pull_requests);
+        let mut assembly =
+            Assembly::new(&closure, untrusted_pull_requests, profile.latest_format());
         assembly.prerequisites(profile);
         assembly.statuses(&linked, &self.parameters.home, profile)?;
         Ok(assembly.outcome())
@@ -686,7 +720,13 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
     /// D2: visits the seeds and every reference D8 adds, each once. A
     /// reference whose visit cannot be decided is noted in `gaps` and adds
     /// nothing; discovery goes on with the rest.
-    fn closure(&mut self, seeds: Vec<IssueRef>, has_roots: bool, gaps: &mut Gaps) -> Closure {
+    fn closure(
+        &mut self,
+        seeds: Vec<IssueRef>,
+        has_roots: bool,
+        gaps: &mut Gaps,
+        latest: FormatVersion,
+    ) -> Closure {
         let mut closure = Closure {
             has_roots,
             seeds: seeds.iter().cloned().collect(),
@@ -724,7 +764,8 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
                 let visit = match header {
                     IssueHeader::Visited(visit) => visit,
                     IssueHeader::Trusted(issue) => {
-                        let Some(visit) = gaps.note(self.visit_body(&reference, *issue)) else {
+                        let Some(visit) = gaps.note(self.visit_body(&reference, *issue, latest))
+                        else {
                             continue;
                         };
                         visit
@@ -794,7 +835,12 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
     }
 
     /// D6 to D8 after trusted author admission (C15).
-    fn visit_body(&mut self, reference: &IssueRef, issue: Issue) -> Result<Visit, Undecided> {
+    fn visit_body(
+        &mut self,
+        reference: &IssueRef,
+        issue: Issue,
+        latest: FormatVersion,
+    ) -> Result<Visit, Undecided> {
         let body = value(self.forge.body(reference)?)?;
         let editors =
             self.admission
@@ -807,11 +853,13 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
         }
         // One parse serves both the judgement and the reading.
         let parsed = parse(&body.text);
-        let judgement = judge(&parsed, Some(&issue.address));
+        let judgement = judge_through(&parsed, Some(&issue.address), latest);
         if judgement == Judgement::NoDocument {
             return Ok(Visit::NoDocument(Box::new(issue)));
         }
-        let reading = Reading::of(&parsed, &issue.address);
+        let mut reading = Reading::of(&parsed, &issue.address);
+        reading.deferred =
+            matches!(&judgement, Judgement::Valid { record, .. } if record.deferred.is_some());
         Ok(Visit::Document(Box::new(Document {
             issue,
             judgement,
@@ -834,7 +882,11 @@ struct Assembly<'c> {
 impl<'c> Assembly<'c> {
     /// D3 to D9 and G1: the nodes, containers and lists, and the findings
     /// of discovery and of each document.
-    fn new(closure: &'c Closure, untrusted_pull_requests: Vec<UntrustedPullRequest>) -> Self {
+    fn new(
+        closure: &'c Closure,
+        untrusted_pull_requests: Vec<UntrustedPullRequest>,
+        latest: FormatVersion,
+    ) -> Self {
         let mut a = Self {
             graph: Graph {
                 untrusted_pull_requests: untrusted_pull_requests.iter().map(|p| p.number).collect(),
@@ -877,7 +929,7 @@ impl<'c> Assembly<'c> {
                         a.opaque(closure, reference, issue, false);
                     }
                 }
-                Visit::Document(document) => a.document(reference, document),
+                Visit::Document(document) => a.document(reference, document, latest),
             }
         }
         a
@@ -915,14 +967,19 @@ impl<'c> Assembly<'c> {
         self.issues.insert(reference.clone(), issue);
     }
 
-    fn document(&mut self, reference: &IssueRef, document: &'c Document) {
+    fn document(&mut self, reference: &IssueRef, document: &'c Document, latest: FormatVersion) {
         let labels: Vec<Label> = match &document.judgement {
             Judgement::NoDocument => Vec::new(),
             Judgement::Valid { warnings, .. } => warnings.iter().copied().collect(),
             Judgement::Invalid(v) => v.violations.iter().copied().collect(),
         };
         for label in labels {
-            self.finding(reference, Rule::Document(label), None);
+            self.findings.insert(Finding::document(
+                reference.clone(),
+                label,
+                latest,
+                document.reading.declared_format,
+            ));
         }
         let reading = &document.reading;
         if reading.kind == Some(Kind::Container) {
@@ -941,6 +998,7 @@ impl<'c> Assembly<'c> {
                 opaque: false,
                 untrusted: false,
                 status: None,
+                declared_status: None,
                 holds: reading.holds.clone(),
                 meters: reading.meters.clone(),
                 task_type: reading.task_type,
@@ -1025,8 +1083,8 @@ impl<'c> Assembly<'c> {
     /// S1 and S2: the status of each open node, from the draft flags of the
     /// admitted pull requests that close it. Those flags are read here, and
     /// only here: an unavailable one makes the run incomplete (I5).
-    /// Every draft flag S2 reaches is read: of those unavailable, the least
-    /// reason is reported, whatever the order of the nodes (OB16).
+    /// Every linked draft flag is read, including when v3 defers the task (I8).
+    /// Of those unavailable, the least reason is reported (OB16).
     fn statuses(
         &mut self,
         linked: &Linked,
@@ -1061,27 +1119,33 @@ impl<'c> Assembly<'c> {
             }
             let drafts: Vec<bool> = pulls.iter().map(|p| p.draft).collect();
             node.pull_requests = pulls;
-            let declared = self.readings.get(id).and_then(|r| r.status);
-            node.status = Some(
-                if profile == PlanningProfile::UnconditionalHoldPreview
-                    && declared == Some(Status::Blocked)
-                {
-                    NodeStatus::Blocked
-                } else if drafts.iter().any(|draft| !draft) {
-                    NodeStatus::InReview
-                } else if !drafts.is_empty() {
-                    NodeStatus::Wip
-                } else if node.opaque {
-                    NodeStatus::Blocked
-                } else {
-                    match declared {
-                        Some(Status::Active) => NodeStatus::InProgress,
-                        Some(Status::Parked) => NodeStatus::Parked,
-                        Some(Status::Blocked) => NodeStatus::Blocked,
-                        None => NodeStatus::Open,
-                    }
-                },
-            );
+            let reading = self.readings.get(id);
+            let declared = reading.and_then(|r| r.status);
+            node.declared_status = declared;
+            let held = match profile {
+                PlanningProfile::V3 | PlanningProfile::V4 => {
+                    is_task
+                        && reading.is_some_and(|r| r.deferred || r.status == Some(Status::Blocked))
+                }
+                PlanningProfile::UnconditionalHoldPreview => declared == Some(Status::Blocked),
+                _ => false,
+            };
+            node.status = Some(if held {
+                NodeStatus::Blocked
+            } else if drafts.iter().any(|draft| !draft) {
+                NodeStatus::InReview
+            } else if !drafts.is_empty() {
+                NodeStatus::Wip
+            } else if node.opaque {
+                NodeStatus::Blocked
+            } else {
+                match declared {
+                    Some(Status::Active) => NodeStatus::InProgress,
+                    Some(Status::Parked) => NodeStatus::Parked,
+                    Some(Status::Blocked) => NodeStatus::Blocked,
+                    None => NodeStatus::Open,
+                }
+            });
         }
         gaps.check()
     }
@@ -1800,6 +1864,30 @@ mod tests {
     }
 
     #[test]
+    fn version_three_requires_the_draft_flag_of_a_pull_request_linked_to_a_deferred_task() {
+        let deferred =
+            task(1, &[]).replace(".dag: issue-dag/2", ".dag: issue-dag/3\n.deferred: Waiting");
+        let mut observations = tasks(vec![(1, deferred)]);
+        observations.home_open_pull_requests = Some(Observed::Value(vec![pull(
+            "o/r#1",
+            Observed::Unavailable("draft status is unavailable".to_owned()),
+        )]));
+        observations.permissions.insert(
+            Repo::parse("o/r").expect("repo"),
+            BTreeMap::from([("o".to_owned(), Observed::Value(Some("admin".to_owned())))]),
+        );
+        let outcome = super::plan_with_profile(
+            &parameters(&["o/r#1"]),
+            &RecordedForge::new(&observations),
+            super::PlanningProfile::V3,
+        );
+        assert!(
+            matches!(&outcome, Ok(Outcome::Incomplete { unavailable, .. }) if unavailable == "draft status is unavailable"),
+            "got {outcome:?}"
+        );
+    }
+
+    #[test]
     fn a_node_carries_its_type_and_size() {
         let sized = "```yaml\n.dag: issue-dag/2\n.id: o/r#2\n.kind: task\n.type: bug\n.blocked_by: []\n.size_hours: 3\n```\n";
         let observations = tasks(vec![(1, task(1, &[])), (2, sized.to_owned())]);
@@ -1872,6 +1960,56 @@ mod tests {
         let node = &graph.nodes[&reference("o/r#1")];
         assert_eq!((node.task_type, node.size_hours), (None, None));
         assert_eq!(node.pull_requests, Vec::new());
+    }
+
+    #[test]
+    fn v3_holds_deferred_tasks_even_with_linked_prs_and_removes_declared_ranking_bonuses() {
+        let with_status = |number, state| {
+            task(number, &[]).replace(
+                ".blocked_by: []",
+                &format!(".blocked_by: []\n.status: {state}"),
+            )
+        };
+        let deferred = task(2, &[])
+            .replace("issue-dag/2", "issue-dag/3")
+            .replace(".blocked_by: []", ".blocked_by: []\n.deferred: Waiting");
+        let mut observations = tasks(vec![
+            (1, with_status(1, "blocked")),
+            (2, deferred),
+            (3, with_status(3, "active")),
+            (4, with_status(4, "parked")),
+            (5, task(5, &[2])),
+        ]);
+        let draft = pull("o/r#1", Observed::Value(true));
+        let mut ready = pull("o/r#2", Observed::Value(false));
+        ready.number = 9;
+        observations.home_open_pull_requests = Some(Observed::Value(vec![draft, ready]));
+        let repo = Repo::parse("o/r").expect("repo");
+        observations.permissions.insert(
+            repo,
+            BTreeMap::from([("o".to_owned(), Observed::Value(Some("admin".to_owned())))]),
+        );
+        let params = parameters(&["o/r#1", "o/r#2", "o/r#3", "o/r#4", "o/r#5"]);
+        let profile =
+            super::PlanningProfile::named("issue-dag-planning/3").expect("version-three profile");
+        let outcome =
+            super::plan_with_profile(&params, &RecordedForge::new(&observations), profile);
+        let Ok(Outcome::Planned { graph, .. }) = outcome else {
+            panic!("expected a mixed-version plan, got {outcome:?}");
+        };
+        for id in [reference("o/r#1"), reference("o/r#2")] {
+            assert_eq!(graph.nodes[&id].status, Some(NodeStatus::Blocked));
+            assert_eq!(graph.nodes[&id].pull_requests.len(), 1);
+            assert!(graph.ready.contains(&id));
+        }
+        assert!(!graph.ready.contains(&reference("o/r#5")));
+        let ranking = crate::rank_with_profile(&graph, profile).expect("acyclic graph");
+        assert_eq!(ranking.terms[&reference("o/r#3")].in_flight, 0);
+        assert_eq!(ranking.terms[&reference("o/r#4")].parked, 0);
+        assert_eq!(
+            crate::select(&graph, &ranking, &params.capacities).selected,
+            [reference("o/r#3"), reference("o/r#4")]
+        );
     }
 
     #[test]

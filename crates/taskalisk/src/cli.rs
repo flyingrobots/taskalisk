@@ -12,7 +12,7 @@
 //! `plan`, as in 1.x), `--emit-roadmap` and `--emit-mermaid` (a view of the
 //! plan, [`crate::views`]; `--emit-mermaid` is the status-coloured diagram
 //! with its legend, flyingrobots/taskalisk#68), `edit`'s `--add-edge`,
-//! `--remove-edge` and `--reason`, and the writer's `--human` and `--help`.
+//! `--remove-edge`, and the writer's `--human` and `--help`.
 //! Other legacy flags and unsupported commands are refused before the run
 //! starts (exit 3). The binary's own `doctor` command, named
 //! first, is handed to its own module (flyingrobots/taskalisk#49).
@@ -48,7 +48,7 @@ use crate::parley::{self, Run, Start, StartupFailure, schemas};
 use crate::render::{self, Display};
 use crate::replay::{self, Source};
 use crate::views::{self, View};
-use crate::{human, not_found, sha256};
+use crate::{human, not_found, sha256, task_body};
 
 /// The tool's name in every line and receipt: the Python's, because this
 /// binary is the same tool under the same output contract (decision 0002).
@@ -66,7 +66,7 @@ pub(crate) const SECRETS: [&str; 4] = [
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
 ];
-const INTENT: &str = "Compile issue-dag/2 frontmatter from GitHub into a reduced DAG, rank the open frontier and propose a conflict-free batch, or use --explain OWNER/REPO#N to explain one issue (read-only)";
+const INTENT: &str = "Compile issue-dag frontmatter into a reduced DAG, rank the open frontier and propose a conflict-free batch (read-only). Select --profile issue-dag-planning/4 to admit versions two through four, or use --explain OWNER/REPO#N to explain one issue.";
 pub(crate) const GITHUB_FINDING_READS: [&str; 3] = [
     "github:issues and their body edit history",
     "github:pull-requests",
@@ -81,7 +81,7 @@ const READS: [&str; 5] = [
 ];
 const COMMANDS: [&str; 4] = ["plan", "edit", "verify", "inventory"];
 /// The Python's flags that take a value.
-const VALUE_FLAGS: [&str; 14] = [
+const VALUE_FLAGS: [&str; 13] = [
     "--profile",
     "--explain",
     "--repo",
@@ -92,7 +92,6 @@ const VALUE_FLAGS: [&str; 14] = [
     "--min-confidence",
     "--add-edge",
     "--remove-edge",
-    "--reason",
     "--trust",
     "--trust-owner",
     "--trust-repo",
@@ -127,7 +126,7 @@ const REFUSED: [&str; 7] = [
 
 /// The message schemas `plan --help` describes: the result lines it writes
 /// and the errors it can report.
-const DESCRIBED: [(&str, &str); 11] = [
+const DESCRIBED: [(&str, &str); 14] = [
     (
         "taskalisk.explanation",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.explanation.schema.json"),
@@ -137,12 +136,24 @@ const DESCRIBED: [(&str, &str); 11] = [
         include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.schema.json"),
     ),
     (
+        "taskalisk.plan",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.2.0.schema.json"),
+    ),
+    (
+        "taskalisk.plan",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.3.0.schema.json"),
+    ),
+    (
         "taskalisk.frontier_node",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.frontier_node.schema.json"),
     ),
     (
         "taskalisk.batch",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.batch.schema.json"),
+    ),
+    (
+        "taskalisk.batch",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.batch.v1.1.0.schema.json"),
     ),
     (
         "taskalisk.node",
@@ -204,11 +215,9 @@ pub(crate) struct Arguments {
     trust_codeowners: bool,
     /// `edit`: the edge to add or remove (`--add-edge`, `--remove-edge`).
     pub(crate) edge: Option<edit::Request>,
-    /// `--reason`, recorded with an edit.
-    pub(crate) reason: Option<String>,
     /// `--from-bundle` or `--from-record`, and its file.
     replay: Option<(Source, String)>,
-    profile: PlanningProfile,
+    pub(crate) profile: PlanningProfile,
     explain: Option<IssueRef>,
     /// `--emit-roadmap` or `--emit-mermaid`: the view written after the
     /// plan's other result lines (flyingrobots/taskalisk#68).
@@ -305,6 +314,9 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
             return Err(unsupported(&format!("the {other} command")));
         }
     };
+    if parsed.command == "edit" {
+        parsed.profile = PlanningProfile::V2;
+    }
     parsed.argv = std::iter::once(parsed.command.to_owned())
         .chain(rest.iter().cloned())
         .collect();
@@ -389,6 +401,8 @@ fn value_flag(
                     matches!(
                         profile,
                         PlanningProfile::V2
+                            | PlanningProfile::V3
+                            | PlanningProfile::V4
                             | PlanningProfile::WeightedCriticalPath
                             | PlanningProfile::CrossRepositoryPullRequests
                     )
@@ -406,7 +420,6 @@ fn value_flag(
         "--trust" => parsed.trust.push(value),
         "--trust-owner" => parsed.trust_owners.push(value),
         "--add-edge" | "--remove-edge" => edges.push((flag == "--add-edge", value)),
-        "--reason" => parsed.reason = Some(value),
         "--from-bundle" => parsed.replay = Some((Source::Bundle, value)),
         "--from-record" => parsed.replay = Some((Source::Record, value)),
         _ => parsed.trust_repos.push(value),
@@ -437,12 +450,12 @@ fn switch(
     Ok(true)
 }
 
-/// `--add-edge`, `--remove-edge` and `--reason`: only `edit` takes them, and
+/// Only `edit` takes `--add-edge` or `--remove-edge`, and
 /// it needs exactly one edge (checked unless `--help` is given).
 fn edge_arguments(parsed: &mut Arguments, edges: &[(bool, String)]) -> Result<(), StartupFailure> {
-    if parsed.command != "edit" && (!edges.is_empty() || parsed.reason.is_some()) {
+    if parsed.command != "edit" && !edges.is_empty() {
         return Err(usage(
-            "--add-edge, --remove-edge and --reason belong to the edit command",
+            "--add-edge and --remove-edge belong to the edit command",
         ));
     }
     if parsed.command == "edit" && !parsed.writer.help {
@@ -496,8 +509,15 @@ fn contradictions(parsed: &Arguments, rest: &[String]) -> Result<(), StartupFail
             source.flag()
         )));
     }
-    if parsed.command == "edit" && parsed.given.contains("--profile") {
-        return Err(usage("--profile belongs to plan"));
+    if parsed.command == "edit"
+        && !matches!(
+            parsed.profile,
+            PlanningProfile::V2 | PlanningProfile::V3 | PlanningProfile::V4
+        )
+    {
+        return Err(usage(
+            "edit supports issue-dag-planning/2, issue-dag-planning/3 and issue-dag-planning/4",
+        ));
     }
     if parsed.command == "edit" && parsed.emit.is_some() {
         return Err(usage(
@@ -736,14 +756,19 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
         && arguments.command == "plan"
         && arguments.replay.is_none()
         && !arguments.offline();
-    if live_repository_pulls || arguments.profile == PlanningProfile::WeightedCriticalPath {
+    if live_repository_pulls
+        || matches!(
+            arguments.profile,
+            PlanningProfile::V3 | PlanningProfile::V4 | PlanningProfile::WeightedCriticalPath
+        )
+    {
         options["planning_profile"] = json!(arguments.profile.id());
     }
     if let Some(reference) = &arguments.explain {
         options["explain"] = json!(reference.to_string());
     }
     if let Some(request) = &arguments.edge {
-        options["edge"] = request.resolved(arguments.reason.as_deref());
+        options["edge"] = request.resolved();
     }
     json!({
         "command": arguments.command,
@@ -821,6 +846,12 @@ fn help(run: &mut Run<'_>, command: &str) {
                 "taskalisk.finding",
                 include_str!(
                     "../../../skills/taskalisk/schemas/taskalisk.finding.v1.1.0.schema.json"
+                ),
+            ),
+            (
+                "taskalisk.finding",
+                include_str!(
+                    "../../../skills/taskalisk/schemas/taskalisk.finding.v1.2.0.schema.json"
                 ),
             ),
         ]);
@@ -1267,11 +1298,14 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
             Some(Observed::Value(issue)) => Some(issue),
             _ => None,
         };
-        let line = crate::explain::line(graph, &parameters, target, observed);
+        let line = crate::explain::line(graph, &parameters, target, observed, profile);
         let status = u8::from(line["status"] == "unknown");
         run.result(line);
         return status;
     }
+    let titles = Some(&display.titles);
+    let latest = profile.latest_format();
+    display.body_findings = task_body::for_plan(&observations, outcome, titles, latest);
     conclude(
         run,
         &parameters,
@@ -1396,11 +1430,7 @@ pub(crate) fn conclude(
 /// retained, so its replay is unavailable; with it, the retained record is
 /// written beside the receipt instead ([`replay::capture`]), because it
 /// holds issue bodies, which a receipt never does.
-pub(crate) fn record(run: &mut Run<'_>, parameters: &Parameters, outcome: &Outcome) {
-    record_with_profile(run, parameters, outcome, PlanningProfile::V2);
-}
-
-fn record_with_profile(
+pub(crate) fn record_with_profile(
     run: &mut Run<'_>,
     parameters: &Parameters,
     outcome: &Outcome,

@@ -142,7 +142,10 @@ pub fn view(
         return Ok(None);
     }
     Ok(Some(match which {
-        View::Roadmap => roadmap_block(&document),
+        View::Roadmap => roadmap_block(
+            &document,
+            display.map_or(PlanningProfile::V2, |display| display.profile),
+        ),
         View::Mermaid => flowchart(&document),
         View::StatusMermaid => status_flowchart(&document),
     }))
@@ -653,9 +656,9 @@ fn issue_link(node: &Value) -> String {
 }
 
 /// The Python's `--emit-roadmap` block.
-fn roadmap_block(document: &Value) -> String {
+fn roadmap_block(document: &Value, profile: PlanningProfile) -> String {
     let mut out: Vec<String> = vec![ROADMAP_BEGIN.to_owned(), String::new()];
-    out.extend(health(document));
+    out.extend(health(document, profile));
     out.extend(frontier_table(document));
     out.extend(checklists(document));
     out.extend(dag_and_edges(document));
@@ -665,7 +668,7 @@ fn roadmap_block(document: &Value) -> String {
 }
 
 /// The block's provenance line and its structural health table.
-fn health(document: &Value) -> Vec<String> {
+fn health(document: &Value, profile: PlanningProfile) -> Vec<String> {
     let m = &document["metrics"];
     let src = &document["source"];
     let hash: String = str_of(&document["meta"]["artifact_hash"])
@@ -688,10 +691,11 @@ fn health(document: &Value) -> Vec<String> {
         "outside"
     };
     let mut out: Vec<String> = Vec::new();
-    let profile = if m["weighted_critical_path_hours"].is_number() {
-        PlanningProfile::WeightedCriticalPath.id()
-    } else {
-        ""
+    let profile = match profile {
+        PlanningProfile::V3 | PlanningProfile::V4 | PlanningProfile::WeightedCriticalPath => {
+            profile.id()
+        }
+        _ => "",
     };
     let profile_summary = if profile.is_empty() {
         String::new()
@@ -741,7 +745,7 @@ fn health(document: &Value) -> Vec<String> {
         scalar(&m["critical_path_length"]),
         joined(list(&m["critical_path"]), " \u{2192} ")
     ));
-    if !profile.is_empty() {
+    if m["weighted_critical_path_hours"].is_number() {
         out.push(format!(
             "| Estimated critical path ({} hours) | {} |",
             scalar(&m["weighted_critical_path_hours"]),

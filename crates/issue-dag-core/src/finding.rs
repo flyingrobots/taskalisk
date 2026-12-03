@@ -19,7 +19,7 @@ use crate::plan_warning::PLAN_CODES;
 use crate::reference::IssueRef;
 use crate::shape::SHAPE_CODES;
 use crate::trust::TRUST_CODES;
-use crate::{Judgement, admit};
+use crate::{FormatVersion, Judgement, judge_through, parse};
 
 /// Every label a document judgement can carry, once each, in the order of
 /// its text. Declared with [`Label`] itself, so no label can be missing.
@@ -334,7 +334,7 @@ pub struct Finding {
     /// The severity of its code, [`Code::severity`]; read with
     /// [`Finding::severity`].
     severity: Severity,
-    /// Fixed text for the code. It may name a key, never a value or a line.
+    /// Fixed text for the code and planning profile. It may name a key.
     pub message: &'static str,
 }
 
@@ -376,6 +376,33 @@ impl Finding {
     #[must_use]
     pub const fn new(subject: IssueRef, rule: Rule, concerns: Option<IssueRef>) -> Self {
         Self::coded(subject, Code::of(rule.code()), concerns, rule.message())
+    }
+
+    pub(crate) const fn document(
+        subject: IssueRef,
+        label: Label,
+        latest: FormatVersion,
+        declared: Option<FormatVersion>,
+    ) -> Self {
+        let message = match (latest, label) {
+            (_, Label::P3) if matches!(declared, Some(FormatVersion::V3)) => {
+                "the selected profile does not admit issue-dag/3. Use issue-dag-planning/3 to plan this document"
+            }
+            (_, Label::P3) if matches!(declared, Some(FormatVersion::V4)) => {
+                "the selected profile does not admit issue-dag/4. Use issue-dag-planning/4 to plan this document"
+            }
+            (FormatVersion::V3 | FormatVersion::V4, Label::P3) => {
+                ".dag names a version this planner does not admit. Use a compatible planning profile"
+            }
+            (FormatVersion::V3 | FormatVersion::V4, Label::V1) => {
+                ".dag is absent or does not declare an issue-dag format"
+            }
+            (FormatVersion::V3 | FormatVersion::V4, Label::V2) => {
+                "a key is not defined by the declared frontmatter format"
+            }
+            _ => message(label),
+        };
+        Self::coded(subject, Code::of(code(label)), None, message)
     }
 
     /// The finding of the catalogued `code` for `subject`, about `concerns`,
@@ -554,9 +581,11 @@ impl fmt::Display for Rule {
 /// | `format.L2` | an empty resource key | error |
 /// | `format.L3` | an item that is not a meter claim | error |
 /// | `format.L4` | a `.size_hours` out of bounds | error |
+/// | `format.L5` | a backtick in a version-four resource key | error |
 /// | `version.P3` | a `.dag` naming another format version | error |
 /// | `format.V1` | an absent or malformed `.dag` | error |
 /// | `format.V10` | a `.size_hours` above 8 | warning |
+/// | `format.V13` | a blank or non-text deferral reason | error |
 /// | `format.V2` | an unknown format key | error |
 /// | `format.V3` | an absent `.id`, or one that is not a string | error |
 /// | `format.V4` | an absent or wrong `.kind` | error |
@@ -600,9 +629,11 @@ pub const fn code(label: Label) -> &'static str {
         Label::L2 => "format.L2",
         Label::L3 => "format.L3",
         Label::L4 => "format.L4",
+        Label::L5 => "format.L5",
         Label::P3 => "version.P3",
         Label::V1 => "format.V1",
         Label::V10 => "format.V10",
+        Label::V13 => "format.V13",
         Label::V2 => "format.V2",
         Label::V3 => "format.V3",
         Label::V4 => "format.V4",
@@ -629,12 +660,14 @@ const fn message(label: Label) -> &'static str {
         Label::L2 => "an item of .holds is an empty resource key",
         Label::L3 => "an item of .meters is not a meter claim (name or name*N)",
         Label::L4 => ".size_hours is not between 1 and 2147483647",
+        Label::L5 => "an item of .holds contains a backtick (U+0060)",
         Label::P3 => {
             ".dag names a format version other than issue-dag/2; issue-dag/1 is retired: write \
              every reference as owner/repo#N and set .dag to issue-dag/2"
         }
         Label::V1 => ".dag is absent or is not the string issue-dag/2",
         Label::V10 => ".size_hours is above 8: the task is probably not atomic",
+        Label::V13 => ".deferred must be a non-blank string",
         Label::V2 => "a format key is not a key of issue-dag/2",
         Label::V3 => ".id is absent or is not a string",
         Label::V4 => ".kind is absent or is neither task nor container",
@@ -661,10 +694,12 @@ const fn message(label: Label) -> &'static str {
 /// warning label, and every violation's label is an error.
 #[must_use]
 pub fn findings(body: &str, address: &IssueRef) -> Vec<Finding> {
-    match admit(body, Some(address)) {
+    let parsed = parse(body);
+    let format = FormatVersion::declared(&parsed).unwrap_or(FormatVersion::V2);
+    match judge_through(&parsed, Some(address), FormatVersion::V4) {
         Judgement::NoDocument => Vec::new(),
-        Judgement::Valid { warnings, .. } => from_labels(address, &warnings),
-        Judgement::Invalid(validation) => from_labels(address, &validation.violations),
+        Judgement::Valid { warnings, .. } => from_labels(address, &warnings, format),
+        Judgement::Invalid(validation) => from_labels(address, &validation.violations, format),
     }
 }
 
@@ -672,10 +707,11 @@ pub fn findings(body: &str, address: &IssueRef) -> Vec<Finding> {
 fn from_labels<'a>(
     subject: &IssueRef,
     labels: impl IntoIterator<Item = &'a Label>,
+    format: FormatVersion,
 ) -> Vec<Finding> {
     let mut found: Vec<Finding> = labels
         .into_iter()
-        .map(|&label| Finding::new(subject.clone(), Rule::Document(label), None))
+        .map(|&label| Finding::document(subject.clone(), label, format, None))
         .collect();
     found.sort();
     found
@@ -686,9 +722,9 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::{Finding, PROFILE_RULES, Rule, Severity, from_labels};
-    use crate::LABELS;
     use crate::label::Label;
     use crate::reference::IssueRef;
+    use crate::{FormatVersion, LABELS};
 
     /// F5: a finding is its subject, its rule and the reference it concerns.
     /// Wording and severity are not part of its identity.
@@ -723,7 +759,7 @@ mod tests {
     #[test]
     fn findings_come_out_in_code_text_order() {
         let subject = IssueRef::parse("o/r#1").expect("a reference");
-        let found = from_labels(&subject, &[Label::P3, Label::V1]);
+        let found = from_labels(&subject, &[Label::P3, Label::V1], FormatVersion::V2);
         let codes: Vec<&str> = found.iter().map(|f| f.code.as_str()).collect();
         assert_eq!(codes, ["format.V1", "version.P3"]);
     }

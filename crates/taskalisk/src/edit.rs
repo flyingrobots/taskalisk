@@ -18,8 +18,9 @@
 //! the checks can make the graph invalid; the next plan reports it.
 
 use issue_dag_core::{
-    Cause, Checked, Conflict, EdgeEdit, EditRefusal, Finding, ForgeWrite, IssueRef, Observed,
-    Parameters, Proposed, Refusal, check_edit, plan, recheck, writer_admitted,
+    Cause, Checked, Conflict, EdgeEdit, EditRefusal, Finding, ForgeWrite, IssueRef, Label,
+    Observed, Parameters, Proposed, Refusal, check_edit_with_profile, plan_with_profile, recheck,
+    writer_admitted,
 };
 use issue_dag_gh::{GhForge, WriteFailure, repository_of};
 use serde_json::{Value, json};
@@ -29,16 +30,13 @@ use crate::not_found;
 use crate::parley::Run;
 
 /// What `edit --help` says the command does.
-pub const INTENT: &str = "Apply one prerequisite edit after checking the candidate graph and rereading the child. Choose --add-edge or --remove-edge exactly once. Repeated flags are rejected before GitHub is read. A failed write is never retried or restored.";
+pub const INTENT: &str = "Apply one prerequisite edit after checking the candidate graph and rereading the child. Choose --add-edge or --remove-edge exactly once. Use a compatible --profile for version-three and version-four documents. Repeated edit flags are rejected before GitHub is read. A failed write is never retried or restored.";
 
 /// The result schema `edit --help` describes besides the plan's.
 pub const DESCRIBED: [(&str, &str); 1] = [(
     "taskalisk.edge_edit",
-    include_str!("../../../skills/taskalisk/schemas/taskalisk.edge_edit.schema.json"),
+    include_str!("../../../skills/taskalisk/schemas/taskalisk.edge_edit.v2.0.0.schema.json"),
 )];
-
-/// The `--reason` of an edit that gives none, as in 1.x.
-const DEFAULT_REASON: &str = "taskalisk edge update";
 
 /// The phase of every error of an edit, before or at the write.
 const PHASE: &str = "edge_edit";
@@ -117,11 +115,10 @@ impl Request {
     }
 
     /// The edit, as the resolved question's `options.edge` records it.
-    pub fn resolved(&self, reason: Option<&str>) -> Value {
+    pub fn resolved(&self) -> Value {
         json!({
             "op": if self.add { "add" } else { "remove" },
             "edge": self.text,
-            "reason": reason.unwrap_or(DEFAULT_REASON),
         })
     }
 
@@ -187,7 +184,14 @@ pub fn edit_live(
     };
     let parameters = cli::parameters(arguments, home.clone());
     let forge = GhForge::new(home.clone()).current_dir(repo_dir);
-    let checked = check_edit(&parameters, &forge, &request.child, &request.edit());
+    let profile = arguments.profile;
+    let checked = check_edit_with_profile(
+        &parameters,
+        &forge,
+        &request.child,
+        &request.edit(),
+        profile,
+    );
     // A failed read is never an answer: the edit stops before any write.
     if failed(run, &forge) {
         return;
@@ -215,21 +219,21 @@ pub fn edit_live(
     }
     run.result(json!({
         "event": "edge_edit",
-        "_schema": {"id": "taskalisk.edge_edit", "version": "1.0.0"},
+        "_schema": {"id": "taskalisk.edge_edit", "version": "2.0.0"},
         "type": if request.add { "add_blocked_by" } else { "remove_blocked_by" },
         "parent": request.parent.to_string(),
         "child": request.child.to_string(),
         "changed": checked.rewrite.changed,
-        "reason": arguments.reason.as_deref().unwrap_or(DEFAULT_REASON),
         "recorded_in": format!("frontmatter of {} (the issue edit history is the ledger)", request.child),
     }));
     // The plan of the run's own roots, over the proposal that was checked
     // and written: not a new observation of GitHub after the write.
     let proposed = Proposed::new(&forge, &request.child, Some(checked.rewrite.body.clone()));
-    let outcome = plan(&parameters, &proposed);
+    let outcome = plan_with_profile(&parameters, &proposed, profile);
     let failures = forge.failures();
     let observations = forge.observations();
-    let display = cli::display(forge.shown(), &observations, &parameters, &branches);
+    let mut display = cli::display(forge.shown(), &observations, &parameters, &branches);
+    display.profile = profile;
     if failures.is_empty() {
         cli::observed(run, &observations, &display);
     }
@@ -240,7 +244,7 @@ pub fn edit_live(
     );
     match outcome {
         Ok(outcome) => {
-            cli::record(run, &parameters, &outcome);
+            cli::record_with_profile(run, &parameters, &outcome, profile);
             cli::conclude(run, &parameters, &outcome, &failures, &display, None);
         }
         Err(missing) => run.error(
@@ -482,7 +486,11 @@ fn document(run: &mut Run<'_>, request: &Request, refusal: &Refusal) {
         Refusal::Invalid(labels) => (
             "edge.child_frontmatter_invalid",
             format!("{child} has invalid task frontmatter"),
-            "fix the child's frontmatter first; a plan's frontmatter.violation findings say how",
+            if labels.contains(&Label::P3) {
+                "for issue-dag/3 use --profile issue-dag-planning/3. For issue-dag/4 use --profile issue-dag-planning/4. For other versions, check the version policy before editing the document"
+            } else {
+                "fix the child's frontmatter first; a plan's frontmatter.violation findings say how"
+            },
             json!({"rules": labels.iter().map(ToString::to_string).collect::<Vec<_>>()}),
         ),
         Refusal::NotATask => (
@@ -503,6 +511,8 @@ fn document(run: &mut Run<'_>, request: &Request, refusal: &Refusal) {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::Request;
 
     fn parse(edges: &[(bool, &str)]) -> Result<Request, String> {
@@ -515,7 +525,10 @@ mod tests {
         let request = parse(&[(true, "O/R#1->o/r#5")]).expect("an edge");
         assert_eq!(request.parent.to_string(), "o/r#1");
         assert_eq!(request.child.to_string(), "o/r#5");
-        assert_eq!(request.resolved(None)["reason"], "taskalisk edge update");
+        assert_eq!(
+            request.resolved(),
+            json!({"op": "add", "edge": "O/R#1->o/r#5"})
+        );
         assert!(parse(&[]).is_err());
         assert!(parse(&[(true, "o/r#1->o/r#5"), (false, "o/r#1->o/r#5")]).is_err());
         assert!(parse(&[(true, "1->5")]).is_err());
