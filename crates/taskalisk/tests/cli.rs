@@ -905,16 +905,24 @@ fn executor_reads_required_commit_status_contexts_on_later_pages() {
                         "statuses": [{"state": "success", "context": name}]
                     })
                 };
-                let mut pages = vec![page("other")];
-                if complete {
-                    pages.push(page("required"));
-                }
+                let pages = if complete {
+                    vec![page("other"), page("required")]
+                } else {
+                    vec![page("required")]
+                };
                 state["commit_status_pages"] = json!(pages);
             },
             None,
         );
         let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
         assert_eq!(run.status() == 0, complete, "{}", run.explain());
+        if !complete {
+            assert!(
+                run.stderr()
+                    .iter()
+                    .any(|line| line["code"] == "preflight.main")
+            );
+        }
     }
 }
 

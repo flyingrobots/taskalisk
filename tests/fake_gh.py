@@ -340,6 +340,8 @@ def main(argv):
         print(json.dumps([{"total_count": len(checks), "check_runs": checks}]))
         return
     if "main_ci" in state and path == f"repos/{state['home']}/commits/{'a' * 40}/status?per_page=100":
+        if "--paginate" not in argv or "--slurp" not in argv:
+            fail("fake gh: expected paginated and slurped commit statuses")
         reported = state.get("commit_status")
         if "commit_status_pages" in state:
             print(json.dumps(state["commit_status_pages"]))
