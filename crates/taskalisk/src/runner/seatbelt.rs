@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 
 use super::process::supervise;
 use super::settings::path_within;
-use super::{AgentOutcome, AgentSandbox, AgentTarget, SandboxCommand, SandboxOperation};
+use super::{
+    AgentOutcome, AgentSandbox, AgentTarget, CodexModelEndpoint, SandboxCommand, SandboxOperation,
+};
 
 const SEATBELT: &str = "/usr/bin/sandbox-exec";
 const ENV: &str = "/usr/bin/env";
@@ -43,11 +45,12 @@ pub struct SeatbeltGrant {
     pub credential_valid_until: Instant,
 }
 
-/// Enforces macOS filesystem, execution, and Unix socket policy.
+/// Enforces macOS filesystem, execution, and scoped socket policy.
 pub struct SeatbeltSandbox<'a> {
     broker: &'a dyn SeatbeltBroker,
     tools: BTreeSet<PathBuf>,
     read_only_files: BTreeSet<PathBuf>,
+    model: Option<&'a CodexModelEndpoint>,
 }
 
 impl<'a> SeatbeltSandbox<'a> {
@@ -76,7 +79,16 @@ impl<'a> SeatbeltSandbox<'a> {
             broker,
             tools,
             read_only_files: BTreeSet::new(),
+            model: None,
         })
+    }
+
+    /// Admit the operator-owned model endpoint for this sandbox's invocation.
+    /// The default sandbox denies all TCP egress.
+    #[must_use]
+    pub const fn with_codex_model_endpoint(mut self, endpoint: &'a CodexModelEndpoint) -> Self {
+        self.model = Some(endpoint);
+        self
     }
 
     /// Admit exact read-only data files required by the operator's tools.
@@ -161,6 +173,14 @@ impl<'a> SeatbeltSandbox<'a> {
                 "(allow network-outbound (remote unix-socket (path-literal (param \"BROKER_SOCKET\"))))\n",
             ));
             add_parameter(&mut parameters, "BROKER_SOCKET", socket);
+            if let Some(model) = self.model {
+                source.push_str(concat!(
+                    "(allow system-socket (socket-domain AF_INET))\n",
+                    "(allow network-outbound (remote tcp4 (param \"MODEL_ADDRESS\")))\n",
+                ));
+                let address = format!("localhost:{}", model.port());
+                add_parameter(&mut parameters, "MODEL_ADDRESS", Path::new(&address));
+            }
         }
         let mut args = vec!["-p".into(), source.into()];
         args.extend(parameters);
@@ -260,6 +280,16 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
                 arguments.extend_from_slice(rest);
                 let path = std::env::join_paths(self.tools.iter().filter_map(|tool| tool.parent()))
                     .map_err(io::Error::other)?;
+                if let Some(model) = self.model {
+                    model.configure(&temporary)?;
+                    environment.extend([
+                        ("CODEX_HOME".into(), temporary.as_os_str().into()),
+                        (
+                            CodexModelEndpoint::TOKEN_ENVIRONMENT.into(),
+                            model.token().into(),
+                        ),
+                    ]);
+                }
                 environment.extend([
                     ("PATH".into(), path),
                     ("HOME".into(), temporary.as_os_str().into()),

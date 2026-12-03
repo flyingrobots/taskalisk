@@ -10,6 +10,8 @@ mod github_signer;
 mod host_broker;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod invocation;
+#[cfg(target_os = "macos")]
+mod model_endpoint;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod process;
 #[cfg(unix)]
@@ -36,6 +38,8 @@ pub use invocation::{
     AgentOutcome, AgentRun, AgentRunner, AgentSandbox, AgentTarget, RunError, SandboxCommand,
     SandboxOperation,
 };
+#[cfg(target_os = "macos")]
+pub use model_endpoint::CodexModelEndpoint;
 #[cfg(unix)]
 pub use prompt::PromptFile;
 #[cfg(target_os = "macos")]

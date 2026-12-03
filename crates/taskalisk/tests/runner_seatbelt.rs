@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream, UdpSocket};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -383,6 +383,25 @@ fn configured_model_egress_opens_only_the_owned_ipv4_listener() {
         drop(listener.accept().expect("negative control host connection"));
         listener.set_nonblocking(true).expect("bounded listener");
     }
+    let same_port_udp =
+        UdpSocket::bind((Ipv4Addr::LOCALHOST, endpoint.port())).expect("same port on UDP");
+    let datagram = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).expect("host UDP sender");
+    datagram
+        .send_to(
+            b"host",
+            same_port_udp.local_addr().expect("IPv4 UDP address"),
+        )
+        .expect("host can reach the UDP negative control");
+    same_port_udp
+        .set_read_timeout(Some(Duration::from_secs(1)))
+        .expect("bounded UDP read");
+    let (bytes, _) = same_port_udp
+        .recv_from(&mut [0; 16])
+        .expect("host UDP packet");
+    assert_eq!(bytes, 4);
+    same_port_udp
+        .set_nonblocking(true)
+        .expect("bounded UDP listener");
     fs::write(
         worktree.join("other-port"),
         unrelated
@@ -392,10 +411,49 @@ fn configured_model_egress_opens_only_the_owned_ipv4_listener() {
             .to_string(),
     )
     .expect("record the negative control");
+    run_native_model_client(&provider, &endpoint, &worktree);
+    endpoint
+        .listener()
+        .set_nonblocking(true)
+        .expect("bounded accept");
+    let (mut stream, _) = endpoint
+        .listener()
+        .accept()
+        .expect("admitted model connection");
+    stream
+        .set_nonblocking(false)
+        .expect("blocking accepted stream");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .expect("bounded bearer read");
+    let mut observed = String::new();
+    stream
+        .read_to_string(&mut observed)
+        .expect("read session bearer");
+    assert!(
+        observed == endpoint.token(),
+        "confined client used a different session token"
+    );
+    assert_eq!(
+        same_port_udp
+            .recv_from(&mut [0; 16])
+            .expect_err("UDP endpoint is denied")
+            .kind(),
+        ErrorKind::WouldBlock
+    );
+    for listener in [&unrelated, &same_port_ipv6] {
+        assert_eq!(
+            listener.accept().expect_err("endpoint is denied").kind(),
+            ErrorKind::WouldBlock
+        );
+    }
+}
+
+fn run_native_model_client(provider: &LocalBroker, endpoint: &CodexModelEndpoint, worktree: &Path) {
     let client = std::env::current_exe().expect("test agent executable");
-    let sandbox = SeatbeltSandbox::new(&provider, [client.clone()])
+    let sandbox = SeatbeltSandbox::new(provider, [client.clone()])
         .expect("sandbox")
-        .with_codex_model_endpoint(&endpoint);
+        .with_codex_model_endpoint(endpoint);
     let runner = AgentRunner::new(
         OperatorSettings {
             agents: vec![AgentSettings {
@@ -419,7 +477,7 @@ fn configured_model_egress_opens_only_the_owned_ipv4_listener() {
         .run(&AgentRun {
             target: AgentTarget {
                 issue: &issue,
-                worktree: &worktree,
+                worktree,
                 repositories: &repositories,
             },
             prompt: "Use the approved localhost test endpoint.",
@@ -430,34 +488,6 @@ fn configured_model_egress_opens_only_the_owned_ipv4_listener() {
         "{outcome:?}\n{}",
         fs::read_to_string(worktree.join("child-panic")).unwrap_or_default()
     );
-    endpoint
-        .listener()
-        .set_nonblocking(true)
-        .expect("bounded accept");
-    let (mut stream, _) = endpoint
-        .listener()
-        .accept()
-        .expect("admitted model connection");
-    stream
-        .set_nonblocking(false)
-        .expect("blocking accepted stream");
-    stream
-        .set_read_timeout(Some(Duration::from_secs(2)))
-        .expect("bounded bearer read");
-    let mut observed = String::new();
-    stream
-        .read_to_string(&mut observed)
-        .expect("read session bearer");
-    assert!(
-        observed == endpoint.token(),
-        "confined client used a different session token"
-    );
-    for listener in [&unrelated, &same_port_ipv6] {
-        assert_eq!(
-            listener.accept().expect_err("endpoint is denied").kind(),
-            ErrorKind::WouldBlock
-        );
-    }
 }
 
 #[test]
@@ -498,4 +528,9 @@ fn confined_model_client_fixture() {
         .expect("port");
     assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, other)).is_err());
     assert!(TcpStream::connect((Ipv6Addr::LOCALHOST, port)).is_err());
+    assert!(
+        UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
+            .and_then(|socket| socket.send_to(b"confined", (Ipv4Addr::LOCALHOST, port)))
+            .is_err()
+    );
 }

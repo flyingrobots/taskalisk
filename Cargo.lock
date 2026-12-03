@@ -323,6 +323,7 @@ name = "taskalisk"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "getrandom",
  "issue-dag-bundle",
  "issue-dag-core",
  "issue-dag-gh",
