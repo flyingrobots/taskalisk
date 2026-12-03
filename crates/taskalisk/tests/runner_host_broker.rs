@@ -10,6 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -243,7 +244,10 @@ esac
             ) {
                 let socket = grant.socket.clone();
                 let issue = issue.clone();
-                let read = thread::spawn(move || read_broker_issue(&socket, &issue));
+                let (send, read) = mpsc::channel();
+                thread::spawn(move || {
+                    let _ = send.send(read_broker_issue(&socket, &issue));
+                });
                 let deadline = Instant::now() + Duration::from_secs(3);
                 let child = loop {
                     if let Ok(contents) = fs::read_to_string(host.path().join("active-child"))
@@ -290,18 +294,31 @@ esac
         .expect("broker session");
     assert!(!endpoint.exists(), "closed session owns no socket");
     if let Some((read, child, shutdown)) = pending_read {
+        let deadline = shutdown + Duration::from_millis(1500);
+        let child = child.to_string();
+        loop {
+            let observed = Command::new("/bin/ps")
+                .args(["-o", "stat=", "-p", &child])
+                .output()
+                .expect("observe provider descendant state");
+            assert!(
+                Instant::now() < deadline,
+                "provider descendant did not stop before the shutdown deadline"
+            );
+            if !observed.status.success() || observed.stdout.trim_ascii_start().starts_with(b"Z") {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
         assert!(
-            shutdown.elapsed() < Duration::from_millis(1500),
-            "session waited for the provider's ordinary timeout"
+            read.recv_timeout(remaining)
+                .expect("broker client stopped before the shutdown deadline")
+                .is_err()
         );
-        assert!(read.join().expect("broker client").is_err());
-        let observed = Command::new("/bin/ps")
-            .args(["-o", "stat=", "-p", &child.to_string()])
-            .output()
-            .expect("observe provider descendant state");
         assert!(
-            !observed.status.success() || observed.stdout.trim_ascii_start().starts_with(b"Z"),
-            "provider descendant is still running"
+            Instant::now() < deadline,
+            "broker shutdown exceeded its deadline"
         );
         assert!(!host.path().join("issue-token").exists());
         assert!(
