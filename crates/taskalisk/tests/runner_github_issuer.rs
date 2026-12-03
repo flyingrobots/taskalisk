@@ -160,6 +160,11 @@ fn the_host_writer_mints_exact_permissions_and_creates_only_a_scoped_draft() {
     )
     .expect("exact repository identity");
     check_writer_protection(&credential, &gh, fixture.path());
+    fs::write(
+        fixture.path().join("leading-rules"),
+        json!(vec![json!({"type":"non_fast_forward"}); 100]).to_string(),
+    )
+    .expect("fill the first effective-rules page");
     let writer = credential.writer(&gh).expect("independently scoped writer");
     assert_scoped_draft(&writer, &issue, fixture.path());
 
@@ -274,7 +279,14 @@ case "$request" in
     /bin/cat "$root/response"
     printf '\n201' ;;
 *'/repos/flyingrobots/taskalisk/rules/branches/main'*)
-    /bin/cat "$root/rules"
+    case "$request" in
+        *'per_page=100&page=2'*) /bin/cat "$root/rules" ;;
+        *) if test -f "$root/leading-rules"; then
+               /bin/cat "$root/leading-rules"
+           else
+               /bin/cat "$root/rules"
+           fi ;;
+    esac
     printf '\n200' ;;
 *'/repos/flyingrobots/taskalisk/contents/'*'CODEOWNERS?ref=main'*)
     if test -f "$root/codeowners"; then
