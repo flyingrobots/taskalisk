@@ -290,6 +290,10 @@ case "$request" in
 *'url = "https://api.github.com/installation/token"'*)
     case "$request" in *'Bearer ghs_fixture_writer"'*'request = "DELETE"'*) ;; *) exit 74 ;; esac
     : > "$root/revoked"
+    if test -f "$root/fail-revocation"; then
+        printf '%s\n503' '{}'
+        exit
+    fi
     printf '\n204'
     exit ;;
 *'url = "https://api.github.com/app"'*)
@@ -458,6 +462,22 @@ esac
                 .is_err()
         );
         assert!(host.path().join("revoked").is_file());
+        fs::remove_file(host.path().join("revoked")).unwrap();
+        fs::write(host.path().join("fail-revocation"), "").unwrap();
+        let error = authority
+            .with_legacy_session(&target, timeout, "fixture_policy", |_| {
+                panic!("unverified app identity reached the callback");
+            })
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("expected HTTP status")
+                && error
+                    .to_string()
+                    .contains("Credential cleanup is unconfirmed"),
+            "{error}"
+        );
+        assert!(host.path().join("revoked").is_file());
+        fs::remove_file(host.path().join("fail-revocation")).unwrap();
         fs::remove_file(host.path().join("fail-app-identity")).unwrap();
         fs::remove_file(host.path().join("revoked")).unwrap();
         let refused = authority.with_legacy_session(&target, timeout, "ghs_fixture_writer", |_| {

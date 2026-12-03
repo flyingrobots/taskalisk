@@ -61,6 +61,19 @@ struct PendingInstallationToken<'a> {
 }
 
 impl PendingInstallationToken<'_> {
+    fn check<T>(&mut self, result: io::Result<T>) -> io::Result<T> {
+        result.map_err(|cause| {
+            let token = std::mem::take(&mut self.token);
+            match revoke_installation_token(self.curl, &token) {
+                Ok(()) => cause,
+                Err(revocation) => io::Error::new(
+                    cause.kind(),
+                    format!("{cause}. Credential cleanup is unconfirmed ({revocation})"),
+                ),
+            }
+        })
+    }
+
     fn admit(mut self) -> String {
         std::mem::take(&mut self.token)
     }
@@ -155,22 +168,24 @@ impl GitHubIssueCredentialIssuer {
         minimum_duration: Duration,
         cancelled: &dyn Fn() -> bool,
     ) -> io::Result<GitHubWriteCredential> {
-        let (token, expires_at) = self.issue_token(
+        let (mut token, expires_at) = self.issue_token(
             app_assertion,
             repositories,
             minimum_duration,
             &AGENT_WRITE,
             cancelled,
         )?;
-        let app: AppIdentity = request_until(
-            &self.curl,
-            "app",
-            app_assertion,
-            None,
-            cancelled,
-            HTTP_TIMEOUT,
-        )?
-        .json(200)?;
+        let app: AppIdentity = token.check(
+            request_until(
+                &self.curl,
+                "app",
+                app_assertion,
+                None,
+                cancelled,
+                HTTP_TIMEOUT,
+            )
+            .and_then(|reply| reply.json(200)),
+        )?;
         Ok(GitHubWriteCredential::new(
             self.curl.clone(),
             token.admit(),
@@ -219,13 +234,14 @@ impl GitHubIssueCredentialIssuer {
             .as_str()
             .filter(|token| is_installation_token(token))
             .ok_or_else(|| refused("GitHub issued an unexpected credential type"))?;
-        let pending = PendingInstallationToken {
+        let mut pending = PendingInstallationToken {
             curl: &self.curl,
             token: token.to_owned(),
         };
-        let issued: IssuedToken = serde_json::from_value(response)
-            .map_err(|_| invalid("GitHub returned an invalid credential response"))?;
-        let expires_at = issued.expiry(started, minimum_duration, &permissions)?;
+        let validated = serde_json::from_value::<IssuedToken>(response)
+            .map_err(|_| invalid("GitHub returned an invalid credential response"))
+            .and_then(|issued| issued.expiry(started, minimum_duration, &permissions));
+        let expires_at = pending.check(validated)?;
         Ok((pending, expires_at))
     }
 }
