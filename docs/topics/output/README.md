@@ -30,7 +30,13 @@ remain available for readers of old receipts.
 
 ### Executor preflight
 
-`taskalisk execute --dry-run --config-dir DIR` reports which tasks from the live plan pass its planning checks and which agent is configured. `--repo DIR` points at a local checkout and `--config-dir DIR` points at an operator directory outside that checkout. The command checks the GitHub main tip, its check runs and its combined commit status, consults the git-locks inventory in the checkout’s common Git directory, and writes a receipt.
+`taskalisk execute --dry-run --config-dir DIR` reports which tasks from the live plan pass its planning checks and which agent is configured. `--repo DIR` points at a local checkout and `--config-dir DIR` points at an operator directory outside that checkout. The command checks the GitHub main tip, its check runs and its combined commit status, reads the lease inventory, and writes a receipt.
+
+`git locks list --no-init` uses the store selected for acquisition by the
+checkout's lock configuration and the operator's environment. Preflight
+treats the explicit `store-missing` response as an empty inventory. A
+git-locks version without `--no-init`, an invalid store, or an unreadable
+inventory prevents candidate selection.
 
 Put `settings.toml` in the operator directory. It must contain at least one `[[agent]]` table with a unique `name` and an `argv` array whose first item is the agent executable. An optional top-level `trust` array lists additional trusted GitHub identities. The dry run reports the first configured agent. The runtime probe can confirm availability only when the agent runner starts inside its sandbox.
 
