@@ -9,7 +9,7 @@ use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -108,11 +108,11 @@ fn confined_broker_client() {
     );
     assert!(read_broker_issue(&endpoint, &outside).is_err());
     if Path::new("progress-enabled").exists() {
-        assert!(post_broker_progress(&endpoint, &"0".repeat(40)).is_err());
-        let result = Command::new(env!("CARGO_BIN_EXE_taskalisk"))
-            .args(["progress", TASK_HEAD])
-            .output()
-            .expect("start the confined Taskalisk progress command");
+        assert_progress_cli_error(
+            &run_progress_cli(&endpoint, &"0".repeat(40), Path::new(".")),
+            "progress.refused",
+        );
+        let result = run_progress_cli(&endpoint, TASK_HEAD, Path::new("."));
         assert!(
             result.status.success(),
             "{}",
@@ -122,6 +122,12 @@ fn confined_broker_client() {
         let end: serde_json::Value = serde_json::from_str(output.lines().last().expect("run end"))
             .expect("structured Parley run end");
         assert_eq!(end["status"], 0);
+        let receipt = fs::read_to_string(end["receipt"].as_str().expect("receipt path"))
+            .expect("confined receipt");
+        assert!(receipt.lines().any(|line| {
+            let value: serde_json::Value = serde_json::from_str(line).expect("receipt record");
+            value["event"] == "receipt.step" && value["detail"]["commit"] == TASK_HEAD
+        }));
     } else {
         assert!(post_broker_progress(&endpoint, TASK_HEAD).is_err());
     }
@@ -129,6 +135,27 @@ fn confined_broker_client() {
     assert!(std::env::var_os("GITHUB_TOKEN").is_none());
     assert!(UnixStream::connect("host-other.sock").is_err());
     fs::write("confined-read", "done").expect("completion inside the worktree");
+}
+
+fn run_progress_cli(endpoint: &Path, commit: &str, cwd: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_taskalisk"))
+        .current_dir(cwd)
+        .args(["progress", commit])
+        .env("TASKALISK_BROKER_SOCKET", endpoint)
+        .output()
+        .expect("start Taskalisk progress")
+}
+
+fn assert_progress_cli_error(output: &Output, code: &str) {
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.lines().any(|line| {
+            let value: serde_json::Value = serde_json::from_str(line).expect("error record");
+            value["event"] == "error" && value["code"] == code
+        }),
+        "{stderr}"
+    );
 }
 
 fn exercise_broker(native: bool, credentials: CredentialFixture) {
@@ -489,10 +516,10 @@ fn prove_progress(
                 } else if credentials == CredentialFixture::ProgressUnconfirmed {
                     fs::write(host.join("unconfirmed-progress"), "")
                         .expect("interrupt the provider response");
-                    let error = post_broker_progress(&grant.socket, TASK_HEAD)
-                        .expect_err("unconfirmed write");
-                    assert_eq!(error.kind(), ErrorKind::Other);
-                    assert!(error.to_string().contains("check the draft"));
+                    assert_progress_cli_error(
+                        &run_progress_cli(&grant.socket, TASK_HEAD, target.worktree),
+                        "progress.unconfirmed",
+                    );
                 } else {
                     assert!(post_broker_progress(&grant.socket, &"0".repeat(40)).is_err());
                     post_broker_progress(&grant.socket, TASK_HEAD)

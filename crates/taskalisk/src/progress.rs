@@ -1,6 +1,6 @@
 //! Agent-side progress publication over an admitted local broker.
 
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -101,27 +101,43 @@ pub fn main(
         }
     };
     if let Some(commit) = commit {
-        let result = std::env::var_os("TASKALISK_BROKER_SOCKET")
-            .map(PathBuf::from)
-            .ok_or_else(|| std::io::Error::other("missing agent session broker"))
-            .and_then(|socket| post_broker_progress(&socket, commit));
-        if result.is_err() {
-            run.error(
-                "progress.unconfirmed",
-                "the agent broker did not confirm the progress comment",
-                Some("check the approved draft before repeating the request"),
-                Some(false),
-                None,
-            );
-        } else {
-            run.step(
-                "progress recorded",
-                "the scoped broker confirmed the comment for the draft head",
-                Some(json!({"commit": commit})),
-            );
-        }
+        publish(&mut run, commit);
     } else {
         describe(&mut run);
     }
     run.end()
+}
+
+fn publish(run: &mut Run<'_>, commit: &str) {
+    let Some(socket) = std::env::var_os("TASKALISK_BROKER_SOCKET").map(PathBuf::from) else {
+        run.error(
+            "progress.no_grant",
+            "the runner did not provide an agent broker",
+            Some("run inside an approved progress session"),
+            Some(false),
+            None,
+        );
+        return;
+    };
+    match post_broker_progress(&socket, commit) {
+        Ok(()) => run.step(
+            "progress recorded",
+            "the scoped broker confirmed the comment for the draft head",
+            Some(json!({"commit": commit})),
+        ),
+        Err(error) if error.kind() == ErrorKind::PermissionDenied => run.error(
+            "progress.refused",
+            "the agent broker refused the progress request",
+            Some("check that the grant covers the current approved draft head"),
+            Some(false),
+            None,
+        ),
+        Err(_) => run.error(
+            "progress.unconfirmed",
+            "the agent broker did not confirm the progress comment",
+            Some("check the approved draft before repeating the request"),
+            Some(false),
+            None,
+        ),
+    }
 }

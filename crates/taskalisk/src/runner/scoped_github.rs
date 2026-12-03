@@ -19,7 +19,7 @@ use super::unix_broker::{invalid, refused};
 
 const PAGE_SIZE: usize = 100;
 const MAX_RESPONSE: u64 = 2 * 1024 * 1024;
-const READ_TIMEOUT: Duration = Duration::from_secs(2);
+const READ_TIMEOUT: Duration = Duration::from_secs(5);
 const GITHUB_API: &str = "https://api.github.com/repos/";
 
 /// Read issues with an explicit GitHub App installation credential.
@@ -247,9 +247,17 @@ impl ScopedGitHubIssueReader {
             .stdin(Stdio::null())
             .stdout(output.try_clone()?)
             .stderr(Stdio::null());
-        if !matches!(supervise_until(&mut command, timeout, cancelled)?, AgentOutcome::Exited(status) if status.success())
-        {
-            return Err(io::Error::other("authenticated GitHub lookup failed"));
+        match supervise_until(&mut command, timeout, cancelled)? {
+            AgentOutcome::Exited(status) if status.success() => (),
+            AgentOutcome::TimedOut => {
+                return Err(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "authenticated GitHub lookup timed out",
+                ));
+            }
+            AgentOutcome::Exited(_) => {
+                return Err(io::Error::other("authenticated GitHub lookup failed"));
+            }
         }
         if self.expires_at <= Instant::now() {
             return Err(refused(
