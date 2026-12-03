@@ -1075,6 +1075,7 @@ fn executor_dry_run_distinguishes_leased_drafts_from_stalled_drafts() {
 
 #[test]
 fn executor_distinguishes_an_absent_store_from_inventory_errors() {
+    use std::fmt::Write as _;
     for (event, code, ready) in [
         ("store-missing", 1, true),
         ("error", 1, false),
@@ -1083,7 +1084,6 @@ fn executor_distinguishes_an_absent_store_from_inventory_errors() {
         let fixture = executor_fixture(|_| {}, None);
         let tool = fixture.dir.join("bin/git-locks");
         let mut script = fs::read_to_string(&tool).expect("inventory fixture");
-        use std::fmt::Write as _;
         let status = json!({"event": event, "store": "/fixture/missing.git"});
         writeln!(script, "printf '%s\\n' '{status}' >&2\nexit {code}").expect("inventory reply");
         fs::write(&tool, script).expect("set the inventory reply");

@@ -444,17 +444,29 @@ struct Lease {
     paths: Vec<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(tag = "event", deny_unknown_fields)]
+enum InventoryNotice {
+    #[serde(rename = "store-missing")]
+    StoreMissing { store: PathBuf },
+}
+
 fn leases(repo: &Path) -> Result<BTreeSet<IssueRef>, Failure> {
     let output = Command::new("git")
-        .args(["locks", "list"])
-        // A default git-locks store may initialize on its first read. The
-        // checkout's common Git directory already exists and is shared by its worktrees.
-        .env("GIT_LOCKS_STORE", "self")
+        .args(["locks", "list", "--no-init"])
         .current_dir(repo)
         .stdin(Stdio::null())
         .output()
         .map_err(|_| LOCKS)?;
     if !output.status.success() {
+        if output.status.code() == Some(1)
+            && output.stdout.is_empty()
+            && let Ok(InventoryNotice::StoreMissing { store }) =
+                serde_json::from_slice(&output.stderr)
+            && store.is_absolute()
+        {
+            return Ok(BTreeSet::new());
+        }
         return Err(LOCKS);
     }
     let text = std::str::from_utf8(&output.stdout).map_err(|_| LOCKS)?;
