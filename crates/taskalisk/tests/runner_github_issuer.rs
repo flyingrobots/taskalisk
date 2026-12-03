@@ -178,7 +178,7 @@ fn the_host_writer_mints_exact_permissions_and_creates_only_a_scoped_draft() {
         r#"{"total_count":1,"repositories":[{"id":99,"full_name":"flyingrobots/taskalisk"}]}"#,
     )
     .expect("different repository identity");
-    let Err(error) = credential.writer(&gh) else {
+    let Err(error) = credential.writer(&gh, "fixture_policy_token") else {
         panic!("a different repository ID passed writer verification");
     };
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
@@ -187,13 +187,29 @@ fn the_host_writer_mints_exact_permissions_and_creates_only_a_scoped_draft() {
         r#"{"total_count":1,"repositories":[{"id":89,"full_name":"flyingrobots/taskalisk"}]}"#,
     )
     .expect("exact repository identity");
+    let ruleset = fixture.path().join("ruleset");
+    let approved = r#"{"id":7,"target":"branch","enforcement":"active","bypass_actors":[]}"#;
+    fs::write(&ruleset, approved).expect("branch ruleset fixture");
     check_writer_protection(&credential, &gh, fixture.path());
     fs::write(
         fixture.path().join("leading-rules"),
         json!(vec![json!({"type":"non_fast_forward"}); 100]).to_string(),
     )
     .expect("fill the first effective-rules page");
-    let writer = credential.writer(&gh).expect("independently scoped writer");
+    for denied in [
+        r#"{"id":7,"target":"branch","enforcement":"active"}"#,
+        r#"{"id":7,"target":"branch","enforcement":"active","bypass_actors":[{"actor_type":"Integration","actor_id":123,"bypass_mode":"always"}]}"#,
+    ] {
+        fs::write(&ruleset, denied).expect("unacceptable ruleset fixture");
+        let Err(error) = credential.writer(&gh, "fixture_policy_token") else {
+            panic!("writer admitted an unavailable or bypassable ruleset");
+        };
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+    }
+    fs::write(&ruleset, approved).expect("verifiable branch ruleset");
+    let writer = credential
+        .writer(&gh, "fixture_policy_token")
+        .expect("independently scoped writer");
     assert_scoped_draft(&writer, &issue, fixture.path());
 
     response["permissions"]["administration"] = json!("write");
@@ -229,7 +245,8 @@ fn assert_scoped_draft(writer: &ScopedGitHubDraftWriter<'_>, issue: &IssueRef, d
     );
     let rules = directory.join("rules");
     let approved_rules = fs::read(&rules).expect("read verified branch rules");
-    fs::write(&rules, r#"[{"type":"pull_request"}]"#).expect("remove signature requirement");
+    fs::write(&rules, r#"[{"ruleset_id":7,"type":"pull_request"}]"#)
+        .expect("remove signature requirement");
     assert!(
         writer
             .create_draft(
@@ -268,27 +285,30 @@ fn assert_scoped_draft(writer: &ScopedGitHubDraftWriter<'_>, issue: &IssueRef, d
 
 fn check_writer_protection(credential: &GitHubWriteCredential, gh: &Path, directory: &Path) {
     let rules = directory.join("rules");
-    fs::write(&rules, r#"[{"type":"pull_request"}]"#).expect("missing signature rule");
-    let Err(error) = credential.writer(gh) else {
+    fs::write(&rules, r#"[{"ruleset_id":7,"type":"pull_request"}]"#)
+        .expect("missing signature rule");
+    let Err(error) = credential.writer(gh, "fixture_policy_token") else {
         panic!("writer admitted a repository without required signatures");
     };
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     fs::write(
         &rules,
-        r#"[{"type":"pull_request"},{"type":"required_signatures"}]"#,
+        r#"[{"ruleset_id":7,"type":"pull_request"},{"ruleset_id":7,"type":"required_signatures"}]"#,
     )
     .expect("main rules without owners");
     let codeowners = directory.join("codeowners");
     fs::write(&codeowners, "").expect("provider reports CODEOWNERS");
-    let Err(error) = credential.writer(gh) else {
+    let Err(error) = credential.writer(gh, "fixture_policy_token") else {
         panic!("writer admitted a repository without required code-owner review");
     };
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     fs::remove_file(&codeowners).expect("provider reports no CODEOWNERS");
     // A repository with no CODEOWNERS needs only the other two protections.
-    credential.writer(gh).expect("no code-owner review needed");
+    credential
+        .writer(gh, "fixture_policy_token")
+        .expect("no code-owner review needed");
     fs::write(&codeowners, "").expect("provider reports CODEOWNERS again");
-    fs::write(&rules, r#"[{"type":"pull_request","parameters":{"require_code_owner_review":true}},{"type":"required_signatures"}]"#)
+    fs::write(&rules, r#"[{"ruleset_id":7,"type":"pull_request","parameters":{"require_code_owner_review":true}},{"ruleset_id":7,"type":"required_signatures"}]"#)
         .expect("main rules with code-owner review");
 }
 
@@ -302,6 +322,8 @@ fn writer_fixture_executables(directory: &Path) -> (PathBuf, PathBuf) {
 root=${0%/*}
 request=$(/bin/cat)
 case "$request" in
+*'url = "https://api.github.com/app"'*)
+    printf '%s\n200' '{"id":123}' ;;
 *'/access_tokens'*)
     printf '%s' "$request" > "$root/issued"
     /bin/cat "$root/response"
@@ -316,6 +338,10 @@ case "$request" in
            fi ;;
     esac
     printf '\n200' ;;
+*'/repos/flyingrobots/taskalisk/rulesets/7?'*)
+    case "$request" in *'Bearer fixture_policy_token"'*) ;; *) exit 77 ;; esac
+    details=$(/bin/cat "$root/ruleset")
+    printf '%s,"rules":%s}\n200' "${details%?}" "$(/bin/cat "$root/rules")" ;;
 *'/repos/flyingrobots/taskalisk/contents/'*'CODEOWNERS?ref=main'*)
     if test -f "$root/codeowners"; then
         printf '%s\n200' '{"type":"file"}'

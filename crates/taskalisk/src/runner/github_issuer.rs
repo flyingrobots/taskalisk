@@ -44,6 +44,11 @@ pub struct GitHubIssueCredential {
 }
 
 #[derive(Deserialize)]
+struct AppIdentity {
+    id: NonZeroU64,
+}
+
+#[derive(Deserialize)]
 struct IssuedToken {
     token: String,
     expires_at: String,
@@ -128,11 +133,13 @@ impl GitHubIssueCredentialIssuer {
             &AGENT_WRITE,
             &|| false,
         )?;
+        let app: AppIdentity = request(&self.curl, "app", app_assertion, None)?.json(200)?;
         Ok(GitHubWriteCredential::new(
             self.curl.clone(),
             token,
             repositories.clone(),
             expires_at,
+            app.id,
         ))
     }
 

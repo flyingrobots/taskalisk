@@ -24,11 +24,13 @@ pub struct GitHubWriteCredential {
     token: String,
     repositories: BTreeMap<Repo, NonZeroU64>,
     expires_at: Instant,
+    app: NonZeroU64,
 }
 
 /// Publishes same-repository draft pull requests through the verified installation.
 pub struct ScopedGitHubDraftWriter<'a> {
     credential: &'a GitHubWriteCredential,
+    policy_token: &'a str,
 }
 
 #[derive(Deserialize)]
@@ -56,8 +58,35 @@ struct GitHubRepository {
 struct BranchRule {
     #[serde(rename = "type")]
     kind: String,
+    ruleset_id: Option<NonZeroU64>,
     #[serde(default)]
     parameters: Value,
+}
+
+#[derive(Deserialize)]
+struct Ruleset {
+    id: NonZeroU64,
+    target: String,
+    enforcement: String,
+    bypass_actors: Option<Vec<BypassActor>>,
+    rules: Vec<BranchRule>,
+}
+
+#[derive(Deserialize)]
+struct BypassActor {
+    actor_type: String,
+    actor_id: Option<NonZeroU64>,
+}
+
+impl BypassActor {
+    fn excludes_app(&self, app: NonZeroU64) -> bool {
+        match self.actor_type.as_str() {
+            "Integration" => self.actor_id.is_some_and(|id| id != app),
+            "Team" | "RepositoryRole" | "OrganizationAdmin" | "EnterpriseOwner" | "DeployKey"
+            | "User" => true,
+            _ => false,
+        }
+    }
 }
 
 impl GitHubWriteCredential {
@@ -66,19 +95,37 @@ impl GitHubWriteCredential {
         token: String,
         repositories: BTreeMap<Repo, NonZeroU64>,
         expires_at: Instant,
+        app: NonZeroU64,
     ) -> Self {
         Self {
             curl,
             token,
             repositories,
             expires_at,
+            app,
         }
     }
 
     /// Verify repository identities and active main rules before opening a draft writer.
+    /// The host policy credential only reads rulesets and must be authorized to see their
+    /// bypass actors. It is held by the host and is never used for agent writes.
     /// # Errors
     /// Refuses expired credentials, a mismatched inventory, or insufficient branch rules.
-    pub fn writer(&self, gh: &Path) -> io::Result<ScopedGitHubDraftWriter<'_>> {
+    pub fn writer<'a>(
+        &'a self,
+        gh: &Path,
+        policy_token: &'a str,
+    ) -> io::Result<ScopedGitHubDraftWriter<'a>> {
+        if policy_token == self.token
+            || policy_token.is_empty()
+            || !policy_token
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
+        {
+            return Err(refused(
+                "writer requires a separate host ruleset credential",
+            ));
+        }
         ScopedGitHubIssueReader::new_for_verified_ids(
             gh,
             &self.token,
@@ -87,16 +134,20 @@ impl GitHubWriteCredential {
             &|| false,
         )?;
         for repository in self.repositories.keys() {
-            self.verify_main(repository)?;
+            self.verify_main(repository, policy_token)?;
         }
-        Ok(ScopedGitHubDraftWriter { credential: self })
+        Ok(ScopedGitHubDraftWriter {
+            credential: self,
+            policy_token,
+        })
     }
 
-    fn verify_main(&self, repository: &Repo) -> io::Result<()> {
+    fn verify_main(&self, repository: &Repo, policy_token: &str) -> io::Result<()> {
         if self.expires_at <= Instant::now() {
             return Err(refused("GitHub installation credential expired"));
         }
         let deadline = self.expires_at.min(Instant::now() + RULES_READ_TIMEOUT);
+        let mut details = BTreeMap::new();
         let (mut pull_request, mut signed_commits, mut owner_review) = (false, false, false);
         for page in 1.. {
             if Instant::now() >= deadline {
@@ -118,14 +169,49 @@ impl GitHubWriteCredential {
                 return Err(invalid("GitHub returned an oversized rules page"));
             }
             for rule in &rules {
+                if !matches!(rule.kind.as_str(), "pull_request" | "required_signatures") {
+                    continue;
+                }
+                let id = rule
+                    .ruleset_id
+                    .ok_or_else(|| refused("main rule has no ruleset identity"))?;
+                if let std::collections::btree_map::Entry::Vacant(entry) = details.entry(id) {
+                    let ruleset: Ruleset = request(
+                        &self.curl,
+                        &format!("repos/{repository}/rulesets/{id}?includes_parents=true"),
+                        policy_token,
+                        None,
+                    )?
+                    .json(200)?;
+                    if ruleset.id != id
+                        || ruleset.target != "branch"
+                        || ruleset.enforcement != "active"
+                    {
+                        return Err(refused(
+                            "main ruleset identity or enforcement could not be verified",
+                        ));
+                    }
+                    let actors = ruleset
+                        .bypass_actors
+                        .ok_or_else(|| refused("main ruleset bypass actors are unavailable"))?;
+                    let applies = actors.iter().all(|actor| actor.excludes_app(self.app));
+                    entry.insert(applies.then_some(ruleset.rules));
+                }
+                let Some(detail) = details
+                    .get(&id)
+                    .and_then(Option::as_ref)
+                    .and_then(|rules| rules.iter().find(|detail| detail.kind == rule.kind))
+                else {
+                    continue;
+                };
                 match rule.kind.as_str() {
                     "pull_request" => {
                         pull_request = true;
-                        owner_review |=
-                            rule.parameters["require_code_owner_review"].as_bool() == Some(true);
+                        owner_review |= rule.parameters["require_code_owner_review"] == true
+                            && detail.parameters["require_code_owner_review"] == true;
                     }
                     "required_signatures" => signed_commits = true,
-                    _ => {}
+                    _ => (),
                 }
             }
             if rules.len() < RULES_PAGE_SIZE || (signed_commits && owner_review) {
@@ -134,7 +220,7 @@ impl GitHubWriteCredential {
         }
         if !pull_request || !signed_commits {
             return Err(refused(
-                "main must require pull requests and signed commits",
+                "main must require pull requests and signed commits for the GitHub App",
             ));
         }
         if !owner_review && self.has_codeowners(repository)? {
@@ -197,7 +283,8 @@ impl ScopedGitHubDraftWriter<'_> {
                 "draft requires a same-repository task branch and a title",
             ));
         }
-        self.credential.verify_main(&repository)?;
+        self.credential
+            .verify_main(&repository, self.policy_token)?;
         if self.credential.expires_at <= Instant::now() {
             return Err(refused("GitHub installation credential expired"));
         }
