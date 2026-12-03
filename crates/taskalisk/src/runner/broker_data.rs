@@ -268,33 +268,53 @@ pub fn read_broker_issue(socket: &Path, issue: &IssueRef) -> io::Result<Value> {
     }
 }
 
+/// The best-known outcome of a progress submission.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProgressSubmissionError {
+    /// The client could not connect or validate the request locally.
+    NotSent,
+    /// The broker explicitly rejected the request before attempting a write.
+    Refused,
+    /// The client cannot tell whether GitHub recorded the write.
+    Unconfirmed,
+}
+
+impl std::fmt::Display for ProgressSubmissionError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::NotSent => "the progress request was not sent",
+            Self::Refused => "the broker refused the progress request",
+            Self::Unconfirmed => "progress write unconfirmed; check the draft before retrying",
+        })
+    }
+}
+
+impl std::error::Error for ProgressSubmissionError {}
+
 /// Submit the current task head SHA through an admitted broker grant.
 ///
 /// # Errors
-/// Returns an error for an invalid SHA, wrong endpoint, refusal, or
-/// unconfirmed reply. A caller must reconcile a lost reply before repeating
-/// the request.
-pub fn post_broker_progress(socket: &Path, commit: &str) -> io::Result<()> {
+/// Classifies local failures, broker refusal, and unconfirmed writes separately.
+/// Reconcile an unconfirmed write before repeating the request.
+pub fn post_broker_progress(socket: &Path, commit: &str) -> Result<(), ProgressSubmissionError> {
     if !socket.is_absolute() || !valid_commit(commit) {
-        return Err(invalid(
-            "progress requires an absolute endpoint and a full commit SHA",
-        ));
+        return Err(ProgressSubmissionError::NotSent);
     }
     let started = Instant::now();
-    let mut stream = UnixStream::connect(socket)?;
+    let mut stream = UnixStream::connect(socket).map_err(|_| ProgressSubmissionError::NotSent)?;
     write_frame(
         &mut stream,
         &ProgressRequest {
             commit: commit.to_owned(),
         },
         started,
-    )?;
-    match read_frame_until(&mut stream, started + ISSUE_REPLY_TIMEOUT)? {
+    )
+    .map_err(|_| ProgressSubmissionError::Unconfirmed)?;
+    match read_frame_until(&mut stream, started + ISSUE_REPLY_TIMEOUT)
+        .map_err(|_| ProgressSubmissionError::Unconfirmed)?
+    {
         IssueReply::Progress { commit: recorded } if recorded == commit => Ok(()),
-        IssueReply::Denied => Err(refused("broker refused the progress write")),
-        IssueReply::Unconfirmed => Err(io::Error::other(
-            "broker could not confirm the progress write; check the draft before retrying",
-        )),
-        _ => Err(invalid("broker did not confirm the progress write")),
+        IssueReply::Denied => Err(ProgressSubmissionError::Refused),
+        _ => Err(ProgressSubmissionError::Unconfirmed),
     }
 }

@@ -1,13 +1,13 @@
 //! Agent-side progress publication over an admitted local broker.
 
-use std::io::{ErrorKind, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
 use crate::cli::{SECRETS, TOOL, VERSION, usage};
 use crate::parley::{self, Run, Start, schemas};
-use crate::runner::{post_broker_progress, valid_commit};
+use crate::runner::{ProgressSubmissionError, post_broker_progress, valid_commit};
 
 const COMMAND: &str = "progress";
 const INTENT: &str = "Submit the current approved draft head with progress COMMIT.";
@@ -125,14 +125,21 @@ fn publish(run: &mut Run<'_>, commit: &str) {
             "the scoped broker confirmed the comment for the draft head",
             Some(json!({"commit": commit})),
         ),
-        Err(error) if error.kind() == ErrorKind::PermissionDenied => run.error(
+        Err(ProgressSubmissionError::Refused) => run.error(
             "progress.refused",
             "the agent broker refused the progress request",
             Some("check that the grant covers the current approved draft head"),
             Some(false),
             None,
         ),
-        Err(_) => run.error(
+        Err(ProgressSubmissionError::NotSent) => run.error(
+            "progress.not_sent",
+            "the progress request did not reach the broker",
+            Some("check the runner's progress session"),
+            Some(false),
+            None,
+        ),
+        Err(ProgressSubmissionError::Unconfirmed) => run.error(
             "progress.unconfirmed",
             "the agent broker did not confirm the progress comment",
             Some("check the approved draft before repeating the request"),

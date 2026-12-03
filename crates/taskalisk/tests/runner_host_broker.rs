@@ -18,7 +18,8 @@ use issue_dag_core::{IssueRef, Repo};
 use taskalisk::runner::{
     AgentOutcome, AgentRun, AgentRunner, AgentSettings, AgentTarget, GitHubAppSigner,
     GitHubIssueCredentialIssuer, GitHubProgressApproval, HostGitHubIssueBroker, OperatorSettings,
-    SeatbeltBroker, SeatbeltSandbox, post_broker_progress, read_broker_issue,
+    ScopedGitHubIssueReader, SeatbeltBroker, SeatbeltSandbox, post_broker_progress,
+    read_broker_issue,
 };
 
 #[test]
@@ -112,22 +113,10 @@ fn confined_broker_client() {
             &run_progress_cli(&endpoint, &"0".repeat(40), Path::new(".")),
             "progress.refused",
         );
-        let result = run_progress_cli(&endpoint, TASK_HEAD, Path::new("."));
-        assert!(
-            result.status.success(),
-            "{}",
-            String::from_utf8_lossy(&result.stderr)
+        assert_progress_receipt(
+            &run_progress_cli(&endpoint, TASK_HEAD, Path::new(".")),
+            true,
         );
-        let output = String::from_utf8(result.stdout).expect("Taskalisk stdout is UTF-8");
-        let end: serde_json::Value = serde_json::from_str(output.lines().last().expect("run end"))
-            .expect("structured Parley run end");
-        assert_eq!(end["status"], 0);
-        let receipt = fs::read_to_string(end["receipt"].as_str().expect("receipt path"))
-            .expect("confined receipt");
-        assert!(receipt.lines().any(|line| {
-            let value: serde_json::Value = serde_json::from_str(line).expect("receipt record");
-            value["event"] == "receipt.step" && value["detail"]["commit"] == TASK_HEAD
-        }));
     } else {
         assert!(post_broker_progress(&endpoint, TASK_HEAD).is_err());
     }
@@ -146,8 +135,50 @@ fn run_progress_cli(endpoint: &Path, commit: &str, cwd: &Path) -> Output {
         .expect("start Taskalisk progress")
 }
 
+fn assert_progress_receipt(output: &Output, published: bool) {
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let end: serde_json::Value = serde_json::from_str(stdout.lines().last().expect("run end"))
+        .expect("structured Parley run end");
+    assert_eq!(end["status"], if published { 0 } else { 2 });
+    let receipt = fs::read_to_string(end["receipt"].as_str().expect("receipt path"))
+        .expect("progress receipt");
+    let recorded = receipt
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("receipt record"))
+        .find(|value| value["event"] == "receipt.step" && value["decision"] == "progress recorded");
+    if published {
+        assert_eq!(
+            recorded.expect("confirmed progress step")["detail"]["commit"],
+            TASK_HEAD
+        );
+    } else {
+        assert!(recorded.is_none(), "failed progress cannot record success");
+    }
+}
+
+#[test]
+fn progress_distinguishes_missing_grant_from_an_unreachable_socket() {
+    let worktree = tempfile::tempdir().expect("task directory");
+    let no_grant = Command::new(env!("CARGO_BIN_EXE_taskalisk"))
+        .args(["progress", TASK_HEAD])
+        .current_dir(worktree.path())
+        .env_remove("TASKALISK_BROKER_SOCKET")
+        .output()
+        .expect("invoke progress without a grant");
+    assert_progress_cli_error(&no_grant, "progress.no_grant");
+    assert_progress_cli_error(
+        &run_progress_cli(
+            &worktree.path().join("absent.sock"),
+            TASK_HEAD,
+            worktree.path(),
+        ),
+        "progress.not_sent",
+    );
+}
+
 fn assert_progress_cli_error(output: &Output, code: &str) {
     assert_eq!(output.status.code(), Some(2));
+    assert_progress_receipt(output, false);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.lines().any(|line| {
@@ -521,9 +552,14 @@ fn prove_progress(
                         "progress.unconfirmed",
                     );
                 } else {
-                    assert!(post_broker_progress(&grant.socket, &"0".repeat(40)).is_err());
-                    post_broker_progress(&grant.socket, TASK_HEAD)
-                        .expect("publish approved progress");
+                    assert_progress_cli_error(
+                        &run_progress_cli(&grant.socket, &"0".repeat(40), target.worktree),
+                        "progress.refused",
+                    );
+                    assert_progress_receipt(
+                        &run_progress_cli(&grant.socket, TASK_HEAD, target.worktree),
+                        true,
+                    );
                 }
                 None
             };
@@ -555,6 +591,40 @@ fn prove_progress(
         assert_eq!(progress.matches("data-binary").count(), 1);
         assert!(progress.contains(TASK_HEAD));
     }
+}
+
+#[test]
+fn provider_inventory_timeout_reaps_the_lookup_process_group() {
+    let host = tempfile::tempdir().expect("provider fixture directory");
+    let gh = executable(
+        host.path(),
+        "fixture-gh",
+        r#"#!/bin/sh
+root=${0%/*}
+/bin/sleep 8 &
+child=$!
+printf '%s\n' "$child" > "$root/child"
+wait "$child"
+: > "$root/completed"
+"#,
+    );
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("fixture issue");
+    let error = ScopedGitHubIssueReader::new(
+        &gh,
+        "ghs_fixture",
+        &BTreeSet::from([Repo::of(&issue)]),
+        Instant::now() + Duration::from_secs(30),
+    )
+    .err()
+    .expect("slow inventory must fail");
+    assert_eq!(error.kind(), ErrorKind::TimedOut);
+    let pid = fs::read_to_string(host.path().join("child")).expect("provider child started");
+    let deadline = Instant::now() + Duration::from_millis(1500);
+    while !provider_descendant_stopped(pid.trim(), deadline) {
+        assert!(Instant::now() < deadline, "provider child survived timeout");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!host.path().join("completed").exists());
 }
 
 fn provider_descendant_stopped(pid: &str, deadline: Instant) -> bool {
