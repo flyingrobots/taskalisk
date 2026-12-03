@@ -3,7 +3,11 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use taskalisk::runner::PromptFile;
 
@@ -33,4 +37,70 @@ fn a_prompt_is_private_and_its_directory_is_removed_when_ownership_ends() {
     drop(input);
     assert!(!file.exists(), "prompt removed");
     assert!(!dir.exists(), "private directory removed");
+}
+
+#[test]
+fn losing_the_prompt_owner_removes_the_prompt_and_runtime_files() {
+    let fixture = tempfile::tempdir().expect("fixture directory");
+    let root = fixture.path().canonicalize().expect("absolute fixture");
+    let ready = root.join("ready");
+    let sentinel = root.join("outside");
+    fs::write(&sentinel, "preserve").expect("write outside sentinel");
+    let mut owner = Command::new(std::env::current_exe().expect("fixture executable"))
+        .args(["--exact", "prompt_owner_fixture", "--ignored"])
+        .env("TASKALISK_TEST_PROMPT_ROOT", &root)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("start the prompt owner");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let directory = loop {
+        if let Ok(path) = fs::read_to_string(&ready) {
+            let path = PathBuf::from(path);
+            if path.parent() == Some(root.as_path()) {
+                break path;
+            }
+        }
+        if Instant::now() >= deadline {
+            let _ = owner.kill();
+            owner.wait().expect("reap failed prompt owner");
+            panic!("the prompt owner did not create its runtime");
+        }
+        thread::sleep(Duration::from_millis(10));
+    };
+    assert!(directory.is_dir());
+    owner
+        .kill()
+        .expect("kill the prompt owner without unwinding");
+    owner.wait().expect("reap killed prompt owner");
+
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while directory.exists() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        !directory.exists(),
+        "abrupt owner exit retained the private runtime"
+    );
+    assert_eq!(
+        fs::read_to_string(sentinel).expect("preserved outside file"),
+        "preserve"
+    );
+}
+
+#[test]
+#[ignore = "child fixture launched by the abrupt owner cleanup test"]
+fn prompt_owner_fixture() {
+    let root = PathBuf::from(std::env::var_os("TASKALISK_TEST_PROMPT_ROOT").expect("fixture root"));
+    let prompt = PromptFile::new(&root, "private fixture prompt").expect("create prompt");
+    let directory = prompt.path().parent().expect("private runtime directory");
+    let runtime = directory.join("runtime");
+    fs::create_dir(&runtime).expect("create runtime");
+    fs::write(runtime.join(".session"), "private fixture runtime").expect("write runtime file");
+    symlink(root.join("outside"), runtime.join("link")).expect("link outside the runtime");
+    let pending = root.join("ready.pending");
+    fs::write(&pending, directory.as_os_str().as_encoded_bytes()).expect("write prompt marker");
+    fs::rename(pending, root.join("ready")).expect("publish prompt marker");
+    thread::sleep(Duration::from_secs(15));
+    drop(prompt);
 }
