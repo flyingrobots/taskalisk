@@ -295,14 +295,17 @@ To fix: write the claim as `name*N`, such as `gpu*2`, or `gpu` for one slot.
 To fix: give the estimate in whole hours, at least 1. A task above 8 hours
 gets the warning `format.V10`.
 
+### `format.L5`
+
+**Severity:** error. **Rule:** [L5](../../../tests/fixtures/issue-dag/formats/issue-dag-4.md#declaration-and-binding), version-four resource keys.
+
+An item of `.holds` contains a backtick (U+0060). Replace the key and any other declarations that refer to the same resource or subtree.
+
 ### `version.P3`
 
 **Severity:** error. **Rule:** [P3](../../../tests/fixtures/issue-dag/versions.md#2-version-policy), of the version policy.
 
-`.dag` names a format version other than `issue-dag/2`: `issue-dag/` followed
-by a number. The document is judged under the version policy, not by the
-format, so this is its only finding. `issue-dag/1` is retired; any other
-version is unknown to this reader.
+`.dag` names a format version that the selected planning profile does not admit. A format name is `issue-dag/` followed by a number. The version policy makes this the document’s only finding. `issue-dag/1` is retired. Version-three and version-four declarations require a compatible reader and planning profile.
 
 ```yaml
 .id: o/r#1
@@ -312,28 +315,20 @@ version is unknown to this reader.
 .dag: issue-dag/1
 ```
 
-(case `p3-retired-version`; case `p3-unknown-version` has `issue-dag/3`).
-
-The fix depends on which case it is; the message is the same for both.
+(case `p3-retired-version`; the version-two case `p3-unknown-version` has `issue-dag/3`).
 
 To fix a retired version (`issue-dag/1`): migrate the document to
 `issue-dag/2`. Write every reference as `owner/repo#N` and set
 `.dag: issue-dag/2`. The other rules then apply, and may give further
 findings.
 
-To fix an unknown version (such as `issue-dag/3`): do not rewrite the
-document to an older version. It was written for a format this reader does not
-know, and the version policy (rules P6 and R1) lets a document declare a
-version only once every reader that plans its repository accepts it. Upgrade
-Taskalisk to a release that accepts the version. If the number is a typing
-error, set `.dag: issue-dag/2`.
+To fix an unknown version, use a reader and profile that admit it. For `issue-dag/3`, use a Taskalisk release that supports it and explicitly select `--profile issue-dag-planning/3`. Follow the [migration instructions](../../frontmatter-model.md#version-three-deferrals) before changing live issue declarations. Correct `.dag` when the declaration itself has a typo.
 
 ### `format.V1`
 
 **Severity:** error. **Rule:** [V1](../../../tests/fixtures/issue-dag/formats/issue-dag-2.md#5-validity), version.
 
-`.dag` is absent, is not a string, or is a string that is neither
-`issue-dag/2` nor a format name (a format name is `version.P3`).
+`.dag` is absent, is not a string, or does not match the syntax of an issue-dag format name. A well-formed name outside the planner’s supported versions is `version.P3`.
 
 ```yaml
 .id: o/r#1
@@ -346,7 +341,7 @@ error, set `.dag: issue-dag/2`.
 `v1-version-not-a-format-name`) and `.dag: [issue-dag/2]` (case
 `v1-version-as-list`) also give it.
 
-To fix: add the line `.dag: issue-dag/2`.
+Add a `.dag` line that names the document format, such as `.dag: issue-dag/2`.
 
 ### `format.V10`
 
@@ -369,13 +364,17 @@ valid. The warning is reported only when the document has no violations.
 To fix: split the task into tasks of 8 hours or less, or leave it if the
 estimate is right and the work cannot be split.
 
+### `format.V13`
+
+**Severity:** error. **Rule:** [V13](../../frontmatter-model.md#version-three-deferrals), version-three deferral reasons.
+
+A version-three document declares `.deferred` with a blank value or a value other than a string. Provide a short text reason or remove the key.
+
 ### `format.V2`
 
 **Severity:** error. **Rule:** [V2](../../../tests/fixtures/issue-dag/formats/issue-dag-2.md#5-validity), unknown keys.
 
-A key that begins with `.` is not one of the format keys: `.dag`, `.id`,
-`.kind`, `.type`, `.blocked_by`, `.children`, `.size_hours`, `.holds`,
-`.meters` and `.status`.
+A key that begins with `.` is outside the declared format. Version two defines `.dag`, `.id`, `.kind`, `.type`, `.blocked_by`, `.children`, `.size_hours`, `.holds`, `.meters` and `.status`. Version three also defines `.deferred`.
 
 ```yaml
 .dag: issue-dag/2

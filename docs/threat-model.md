@@ -211,12 +211,11 @@ stays text), escape `|`, `[` and `]`, turn `<` and `>` into entities, and keep
 text from linking with a zero-width space after the colon of every
 `scheme://`, the `www` of every `www.` and an `@` before any non-space
 character (an email address, `mailto:` or a mention), whatever precedes them.
-A resource key is a code span: shown as written, with only `|` escaped inside
-a table and a fence longer than any backtick run in it. One limit
-remains: cmark-gfm does not take a run of 80 or more backticks as a delimiter,
-so a key with such a run is not a code span there, and is read as Markdown and
-HTML. It needs a trusted author's key. flyingrobots/taskalisk#151 makes a
-backtick in a resource key invalid. Mermaid labels replace
+A resource key is rendered as a code span, with `|` escaped inside a table
+and a delimiter longer than any backtick run in the key. A version-four
+resource key cannot contain a backtick. The [frontmatter model](frontmatter-model.md#version-four-resource-keys)
+describes the Markdown delimiter limit for keys admitted under earlier
+declarations. Mermaid labels replace
 quotes, angle brackets and square brackets, and fold line breaks into spaces.
 The Rust renderer (`crates/taskalisk/src/views.rs`, flyingrobots/taskalisk#68)
 also escapes a backtick in a Markdown cell, so no title can open, close or

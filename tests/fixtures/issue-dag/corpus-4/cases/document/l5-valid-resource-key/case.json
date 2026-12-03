@@ -1,0 +1,12 @@
+{
+  "cites": [
+    "L2",
+    "L5",
+    "M8"
+  ],
+  "id": "document/l5-valid-resource-key",
+  "kind": "normative",
+  "level": "document",
+  "source": "constructed from the rule text",
+  "title": "A non-empty resource key without a backtick is valid"
+}

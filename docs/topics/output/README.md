@@ -49,6 +49,20 @@ under the `taskalisk-repository-pulls-observations/1` envelope. The
 published and weighted profiles use the home inventory for PR status.
 Select the published rules with `--profile issue-dag-planning/2`.
 
+### Mixed-format planning
+
+Run `taskalisk plan --profile issue-dag-planning/3 --capture-bundle` to plan over both `issue-dag/2` and `issue-dag/3` issues. The profile uses the home repository’s pull request inventory. An open task with `.deferred: <reason>` or `.status: blocked` can still appear in the dependency-ready frontier, but it stays out of the dispatch batch. Its dependents still wait for it to close. Declared `active` and `parked` states do not add ranking bonuses under this profile.
+
+The capture uses the `taskalisk-mixed-format-observations/1` envelope. Its `format` identifies the newest document format that the profile can read. The evaluation record lists both admitted formats. Replay the capture with `plan --from-bundle` or `plan --from-record` to reuse the recorded profile offline.
+
+Use `--profile issue-dag-planning/3` with `taskalisk edit` for a version-three issue. The edit applies the same profile to its checks and the resulting plan. The default version-two edit refuses a version-three child before making a GitHub write.
+
+A `taskalisk.plan` result for this profile uses schema 1.2.0. It names the selected `planning_profile`, lists both admitted document formats in `source.formats`, and identifies the newest admitted format in `source.schema`.
+
+Use `--profile issue-dag-planning/4` to plan, edit, or run live diagnostics with version-four documents. The same capture and replay commands apply. Both mixed-format profiles use the home repository's pull request inventory. If the backlog has in-flight pull requests in other task repositories, capture with the current default `taskalisk plan --capture-bundle` before relabelling any issues. Compare that capture with `taskalisk compare-plans --from-bundle FILE --before taskalisk/cross-repository-pull-requests/1 --after issue-dag-planning/4`.
+
+A plan under the version-four profile uses schema 1.3.0 and lists all three admitted formats. A `doctor.issue` row containing `format.L5` uses schema 1.3.0.
+
 ### Estimated critical path
 
 Run `taskalisk plan --profile taskalisk/weighted-critical-path/1` to rank
@@ -67,7 +81,7 @@ include `weighted_critical_path`, `weighted_critical_path_hours`, and
 with `plan --from-record` or `plan --from-bundle`. A published
 `issue-dag-observations/1` bundle continues to replay under
 `issue-dag-planning/2`. Use either envelope with `doctor --bundle` or
-`compare-plans`. `taskalisk plan --help` lists both plan schema versions.
+`compare-plans`. `taskalisk plan --help` lists all supported plan schema versions.
 
 ## Create a task issue
 
@@ -93,18 +107,18 @@ The table gives each one's version. A version is a draft until a release names i
 
 | `_schema.id` | Version | `event` | One line per |
 | --- | --- | --- | --- |
-| `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted) | `plan` | plan (always first among a plan's results) |
+| `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted), 1.2.0 (`issue-dag-planning/3`), 1.3.0 (`issue-dag-planning/4`) | `plan` | plan (always first among a plan's results) |
 | `taskalisk.frontier_node` | 1.0.0, 1.1.0 with qualified PR identities | `frontier_node` | Wave 0 node, rank 1 first |
 | `taskalisk.batch` | 1.0.0 | `batch` | plan that compiled |
 | `taskalisk.node` | 1.0.0, 1.1.0 with qualified PR identities | `node` | node in Wave 1 or later |
 | `taskalisk.wave` | 1.0.0 | `wave` | wave, with its ids in rank order |
 | `taskalisk.edge` | 1.0.0 | `edge` | edge of the reduced graph, with its evidence |
-| `taskalisk.finding` | 1.0.0, 1.1.0 with qualified PR identities | `finding` | thing a reader must see (codes below) |
+| `taskalisk.finding` | 1.0.0, 1.1.0 with qualified PR identities, 1.2.0 for task-writing warnings | `finding` | thing a reader must see (codes below) |
 | `taskalisk.create` | 1.0.0 | `create` | exact draft and approval digest, or the completed issue reference |
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 2.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
-| `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships) | `doctor.issue` | Rust `doctor` subject, with its findings |
+| `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships), 1.2.0 (`format.V13`), 1.3.0 (`format.L5`) | `doctor.issue` | Rust `doctor` subject, with its findings |
 | `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes, 1.2.0 with hold conflict changes | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
@@ -229,6 +243,13 @@ and equals `priority_score`.
 A finding's `message` is built from ids, states, logins and the rule broken; the only issue text
 it can carry is a trusted issue's frontmatter line in a `frontmatter.violation`.
 
+Plan also reports task-writing warnings under the issue's `subject`. These
+findings use schema 1.2.0 and carry `severity: warning`. The checks look for
+missing Outcome, Scope or Acceptance headings, multiple Outcome sentences or
+items, and title conjunctions. Replay checks the retained body. Its bundle
+contains no title. The warnings leave dependency edges, rank, dispatch batch,
+the plan artifact hash and exit status unchanged.
+
 A node line's `size_hours` is an integer or null. An issue whose `.size_hours` is not an integer is
 a `frontmatter.violation` (the plan is not `ok`), and its line carries null; the plan's
 `artifact_hash` is computed over the 1.x document, which keeps the value as written.
@@ -244,9 +265,7 @@ back to `frontier_blockers`. Each edge names its `.blocked_by` evidence.
 A ready task skipped for a resource lists the conflicting keys and earlier
 batch members, or the full semaphore, its capacity, the requested slots,
 and the earlier holders. A selected task and issues that do not represent
-dispatchable work receive a status and the frontier and batch booleans. An
-effective `.status: blocked` on a ready task sets `dispatch_hold` to
-`status_blocked`.
+dispatchable work receive a status and the frontier and batch booleans. When an explicit `.status: blocked` holds a ready task from dispatch, `dispatch_hold` is `status_blocked`. A ready task held only by `.deferred` has `status: not_dispatchable` and omits `dispatch_hold`.
 
 An issue outside the compiled graph can be identified as closed from a
 metadata lookup within the plan’s existing read scope. A transferred
@@ -385,9 +404,9 @@ The CLI integration tests cover these behaviors:
   `--offline` for `plan` (see *Capture and replay*). A live plan accepts `--profile`
   (see *Estimated critical path*) and `--explain OWNER/REPO#N`. Plan also accepts
   `--emit-roadmap` and `--emit-mermaid` (see *Views* below). The `edit` command
-  accepts `--add-edge` or `--remove-edge`. The former `--reason` option is removed.
-  An unsupported flag or command (`--dry-run` and
-  `--compare-relationships` included) is `startup.arguments_invalid`, exit 3, never ignored. A
+  accepts `--add-edge`, `--remove-edge`, and `--profile` (versions two through four).
+  The former `--reason` option is removed. Unsupported options such as `--dry-run` and
+  `--compare-relationships` produce `startup.arguments_invalid` and exit 3. A
   flag's value may follow `=`. `--help` describes `plan` with the schemas of the lines
   it writes and of `parley.error` and `parley.startup.failed` (copies of the writer's, held equal
   by `tests/test_binary_schemas.py`).
@@ -459,7 +478,7 @@ The CLI integration tests cover these behaviors:
     status-coloured flowchart, not the plain one. A reader selects by `_schema.version`.
   - `--emit-roadmap` writes the Python's ROADMAP block. Its artifact hash is the Rust
     document's (see `artifact_hash` above).
-  - `--emit-mermaid` uses `review` when an admitted linked PR is ready for review, or `wip` when all admitted linked PRs are drafts. Without an admitted PR, declared active and parked work uses `active` and `parked`. These four styles remain visible while a task has open prerequisites. For the remaining nodes, `blocked` covers explicitly blocked tasks, opaque nodes, and waiting tasks. `open` is unclaimed ready work, and dashed `done` nodes with dotted edges represent completed prerequisites. Node keys encode the issue ID, and status labels clip long titles at a word boundary, keeping at least 70 characters where clipping applies. Mermaid viewers that enable node interaction follow the canonical GitHub issue link. Whole words can extend past the preferred 96-character clipping window. If the viewer rejects a large diagram, use `--root` to render a smaller scope. Paste the `legend` field below the diagram.
+  - `--emit-mermaid` uses `blocked` for a deferred task under `issue-dag-planning/3`, even when it has an admitted linked PR. Otherwise an admitted PR ready for review gives the node `review`, and all-draft admitted PRs give it `wip`. Without an admitted PR, declared active and parked work uses `active` and `parked`. These four styles remain visible while a task has open prerequisites. For the remaining nodes, `blocked` covers explicitly blocked tasks, opaque nodes, and waiting tasks. `open` is unclaimed ready work, and dashed `done` nodes with dotted edges represent completed prerequisites. Node keys encode the issue ID, and status labels clip long titles at a word boundary, keeping at least 70 characters where clipping applies. Mermaid viewers that enable node interaction follow the canonical GitHub issue link. Whole words can extend past the preferred 96-character clipping window. If the viewer rejects a large diagram, use `--root` to render a smaller scope. Paste the `legend` field below the diagram.
   - A Mermaid label also turns `{` and `}` into parentheses and drops control and
     bidirectional characters (threat model C5); the Python keeps them. A title in the ROADMAP
     block also has each backtick escaped (`` \` ``), so it cannot pair with the fence of a
@@ -551,15 +570,14 @@ of its two results. `taskalisk doctor --help` describes it alone.
 repository. Use `--repo OWNER/NAME` to select another repository and repeat `--root OWNER/REPO#N`
 to seed discovery from specific issues. Live roots must belong to the selected repository owner. For roots from another owner, run `doctor` separately with `--repo OWNER/NAME`. A failed GitHub read ends the run with status 2 and no diagnostic summary.
 
+Live diagnostics use `issue-dag-planning/2` by default. Select `--profile issue-dag-planning/3` or `--profile issue-dag-planning/4` to diagnose a mixed-format backlog. Body checks and native relationship checks apply to a document after the selected profile admits its format and frontmatter.
+
 `taskalisk doctor --bundle FILE` reads a recorded observation bundle through a recorded
-forge. It accepts `issue-dag-observations/1` and `taskalisk-weighted-observations/1`. This mode runs without `gh` or `git`, declares `effects.network` as false, and
-uses the file as its `observations` input. Supply either `--bundle FILE` or live discovery options.
+forge and uses its recorded planning profile. It accepts `issue-dag-observations/1`, `taskalisk-weighted-observations/1`, `taskalisk-repository-pulls-observations/1`, and `taskalisk-mixed-format-observations/1`. This mode runs without `gh` or `git`, declares `effects.network` as false, and uses the file as its `observations` input. Supply either `--bundle FILE` or live discovery options.
 Both modes accept `--strict`, `--json`, `--human`, and `--help`. JSON lines are the default and
 `--json` conflicts with `--human`.
 
-The summary uses schema 1.0.0. The subject lines use schema 1.0.0 by default
-and 1.1.0 with `--relationships`. Both schemas live under
-`skills/taskalisk/schemas/`.
+The summary uses schema 1.0.0. Subject lines use schema 1.0.0 by default and 1.1.0 with `--relationships`. A subject with `format.V13` uses schema 1.2.0. A subject with `format.L5` uses schema 1.3.0. The schemas live under `skills/taskalisk/schemas/`.
 
 | `_schema.id` | `event` | One line per |
 | --- | --- | --- |

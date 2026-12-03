@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use issue_dag_core::{
-    Bundle, Discovered, IssueRef, IssueState, Observed, Parse, RELATIONSHIP_DRIFT, Severity,
-    decode, parse,
+    Bundle, Discovered, FormatVersion, IssueRef, IssueState, Judgement, Observed,
+    RELATIONSHIP_DRIFT, Severity, admit_through,
 };
 use issue_dag_gh::{GhError, GhForge};
 use serde_json::{Value, json};
@@ -20,6 +20,7 @@ pub(super) fn inspect(
     forge: &GhForge,
     bundle: &Bundle,
     discovered: &Discovered,
+    latest: FormatVersion,
 ) -> Result<Audit, GhError> {
     let observations = &bundle.observations;
     let subjects: BTreeSet<_> = discovered.visit_order.iter().collect();
@@ -40,15 +41,12 @@ pub(super) fn inspect(
         if issue.address != *subject || issue.pull_request || issue.state != IssueState::Open {
             continue;
         }
-        let Parse::Block(block) = parse(&body.text) else {
+        let Judgement::Valid {
+            record: declared, ..
+        } = admit_through(&body.text, Some(subject), latest)
+        else {
             continue;
         };
-        let (validation, Some(declared)) = decode(&block, Some(subject)) else {
-            continue;
-        };
-        if !validation.violations.is_empty() {
-            continue;
-        }
         let native = forge.relationships(subject)?;
         audit.observations.push(json!({
             "subject": subject.to_string(),

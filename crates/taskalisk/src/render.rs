@@ -42,7 +42,7 @@ use std::fmt::Write as _;
 use issue_dag_core::{
     Batch, DENSITY_BAND, Discovered, Distrust, Distrusted, Edge, Finding, Graph, Identity,
     IssueRef, NodeStatus, NotAdmitted, Outcome, Parameters, PlanningProfile, PullNotAdmitted,
-    Ranking, Repo, Severity, Skip, Terms, UntrustedIssue, UntrustedPullRequest, edge_density, rank,
+    Ranking, Repo, Severity, Skip, Terms, UntrustedIssue, UntrustedPullRequest, edge_density,
     rank_with_profile, select,
 };
 use serde_json::{Map, Value, json};
@@ -82,6 +82,8 @@ pub struct Display {
     /// For each repository, the teams its CODEOWNERS file named, which are
     /// not expanded.
     pub codeowners_teams_not_expanded: BTreeMap<String, Vec<String>>,
+    /// Task-writing warnings from observed bodies and, when available, titles.
+    pub body_findings: Vec<Finding>,
 }
 
 /// Why a run has no result lines.
@@ -174,10 +176,12 @@ fn built(
         Some(graph) => {
             let profile = display.map_or(PlanningProfile::V2, |display| display.profile);
             let ranking = rank_with_profile(graph, profile).ok_or(NotRendered::Unranked)?;
-            let dispatch_ranking = ranking
-                .weighted_critical_path
-                .as_ref()
-                .and_then(|_| rank(graph));
+            let dispatch_profile = profile.dispatch_ranking_profile();
+            let dispatch_ranking = if dispatch_profile == profile {
+                None
+            } else {
+                Some(rank_with_profile(graph, dispatch_profile).ok_or(NotRendered::Unranked)?)
+            };
             let batch = select(
                 graph,
                 dispatch_ranking.as_ref().unwrap_or(&ranking),
@@ -207,6 +211,20 @@ fn built(
         out.extend(c.edge_lines());
     }
     out.extend(finding_lines(&report, &discovery, compiled.as_ref()));
+    if let Some(display) = display {
+        out.extend(display.body_findings.iter().map(|warning| {
+            message_at(
+                "finding",
+                "1.2.0",
+                object(json!({
+                    "code": warning.code().as_str(),
+                    "subject": warning.subject.to_string(),
+                    "severity": "warning",
+                    "message": warning.message,
+                })),
+            )
+        }));
+    }
 
     let mut document = document(&plan, &report, &discovery, compiled.as_ref());
     let hash = sha256::hex(canonical(&document).as_bytes());
@@ -420,15 +438,19 @@ fn plan_line(
         fields.insert("frontier".into(), json!(texts(&c.ranking.ready)));
         fields.insert("batch".into(), json!(texts(&c.batch.selected)));
     }
-    if display.is_some_and(|display| display.profile == PlanningProfile::WeightedCriticalPath) {
-        fields.insert(
-            "planning_profile".into(),
-            json!(PlanningProfile::WeightedCriticalPath.id()),
-        );
-        message_at("plan", "1.1.0", fields)
-    } else {
-        message("plan", fields)
+    let profile = display.map_or(PlanningProfile::V2, |display| display.profile);
+    let version = match profile {
+        PlanningProfile::WeightedCriticalPath => "1.1.0",
+        PlanningProfile::V3 => "1.2.0",
+        PlanningProfile::V4 => "1.3.0",
+        _ => return message("plan", fields),
+    };
+    fields.insert("planning_profile".into(), json!(profile.id()));
+    if matches!(profile, PlanningProfile::V3 | PlanningProfile::V4) {
+        fields["source"]["schema"] = json!(profile.latest_format().as_str());
+        fields["source"]["formats"] = json!(profile.latest_format().admitted());
     }
+    message_at("plan", version, fields)
 }
 
 /// The plan line's `source`: the home repository, the roots as given and

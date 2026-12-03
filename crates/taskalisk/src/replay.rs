@@ -244,10 +244,14 @@ pub fn read_input(
 /// forge alone, with a receipt step naming `flag`; `None` after reporting
 /// why the text is not a usable bundle (`bundle.invalid`,
 /// `bundle.incomplete`).
-pub fn planned(run: &mut Run<'_>, flag: &str, text: &str) -> Option<(Bundle, Outcome)> {
+pub fn planned(
+    run: &mut Run<'_>,
+    flag: &str,
+    text: &str,
+) -> Option<(Bundle, Outcome, PlanningProfile)> {
     let (bundle, profile) = load_profiled_bundle(run, text)?;
     let outcome = plan_bundle(run, flag, &bundle, profile)?;
-    Some((bundle, outcome))
+    Some((bundle, outcome, profile))
 }
 
 fn plan_bundle(
@@ -424,6 +428,8 @@ fn conclude(
             };
             let mut display = cli::display(shown, observations, parameters, &[]);
             display.profile = profile;
+            display.body_findings =
+                crate::task_body::for_plan(observations, outcome, None, profile.latest_format());
             cli::results(run, parameters, outcome, &display, emit);
         }
     }

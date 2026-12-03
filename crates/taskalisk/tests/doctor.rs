@@ -826,7 +826,7 @@ fn help_with_no_command_lists_the_supported_commands() {
         .filter(|line| line["event"] == "schema" && line["id"] == "taskalisk.plan")
         .filter_map(|line| line["version"].as_str())
         .collect();
-    assert_eq!(plan_versions, ["1.0.0", "1.1.0"]);
+    assert_eq!(plan_versions, ["1.0.0", "1.1.0", "1.2.0", "1.3.0"]);
     let comparison_versions: Vec<_> = lines
         .iter()
         .filter(|line| line["event"] == "schema" && line["id"] == "taskalisk.plan_comparison")
@@ -847,7 +847,7 @@ fn help_with_no_command_lists_the_supported_commands() {
         .filter(|line| line["event"] == "schema" && line["id"] == "taskalisk.doctor.issue")
         .filter_map(|line| line["version"].as_str())
         .collect();
-    assert_eq!(issue_versions, ["1.0.0", "1.1.0"]);
+    assert_eq!(issue_versions, ["1.0.0", "1.1.0", "1.2.0", "1.3.0"]);
     run.validate();
 }
 

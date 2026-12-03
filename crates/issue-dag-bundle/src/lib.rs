@@ -39,6 +39,8 @@ pub const PROFILE: &str = "issue-dag-planning/2";
 pub const WEIGHTED_BUNDLE_VERSION: &str = "taskalisk-weighted-observations/1";
 /// Taskalisk bundle with inventories of the discovered task repositories.
 pub const REPOSITORY_PULLS_BUNDLE_VERSION: &str = "taskalisk-repository-pulls-observations/1";
+/// Taskalisk observation envelope for the mixed-format planning profile.
+pub const MIXED_FORMAT_BUNDLE_VERSION: &str = "taskalisk-mixed-format-observations/1";
 /// Where a CODEOWNERS file may be found (OB11).
 pub const CODEOWNERS_PATHS: [&str; 3] = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"];
 
@@ -77,7 +79,7 @@ pub fn load(text: &str) -> Read<Bundle> {
     load_envelope(text, false).map(|(bundle, _)| bundle)
 }
 
-/// Reads either the published bundle or the Taskalisk weighted observation envelope.
+/// Reads the published bundle or a Taskalisk observation envelope.
 ///
 /// # Errors
 /// [`BundleError`] for malformed contents, unsupported identities, or a mismatched pair.
@@ -97,11 +99,21 @@ fn load_envelope(text: &str, allow_taskalisk: bool) -> Read<(Bundle, PlanningPro
         PlanningProfile::WeightedCriticalPath
     } else if allow_taskalisk && top["bundle"] == REPOSITORY_PULLS_BUNDLE_VERSION {
         PlanningProfile::CrossRepositoryPullRequests
+    } else if allow_taskalisk && top["bundle"] == MIXED_FORMAT_BUNDLE_VERSION {
+        match top["profile"].as_str().and_then(PlanningProfile::named) {
+            Some(profile @ (PlanningProfile::V3 | PlanningProfile::V4)) => profile,
+            _ => {
+                return fail(
+                    "profile",
+                    "is not a supported mixed-format planning profile",
+                );
+            }
+        }
     } else {
         expect_text(&top["bundle"], "bundle", BUNDLE_VERSION)?;
         PlanningProfile::V2
     };
-    expect_text(&top["format"], "format", FORMAT)?;
+    expect_text(&top["format"], "format", profile.latest_format().as_str())?;
     expect_text(&top["profile"], "profile", profile.id())?;
     let parameters = parameters(&top["parameters"])?;
     let observations = observations(&top["observations"], &parameters, profile)?;

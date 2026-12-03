@@ -64,6 +64,29 @@ fn replay_value(record: &Value) -> Replay {
     replay(&record.to_string(), &evaluator()).expect("a well-formed record")
 }
 
+#[test]
+fn version_three_replay_detects_a_changed_draft_observation_on_a_deferred_task() {
+    let mut bundle = example();
+    bundle["bundle"] = json!("taskalisk-mixed-format-observations/1");
+    bundle["format"] = json!("issue-dag/3");
+    bundle["profile"] = json!("issue-dag-planning/3");
+    let observations = &mut bundle["observations"];
+    observations["issues"]["o/r#1"]["value"]["body"]["value"]["text"] = json!(
+        "```yaml\n.dag: issue-dag/3\n.id: o/r#1\n.kind: task\n.type: task\n.blocked_by: []\n.deferred: Waiting\n```\n"
+    );
+    observations["permissions"]["o/r"]["o"] = json!({"value": "admin"});
+    observations["home_open_pull_requests"] = json!({"value": [{
+        "number": 8, "repository": "o/r", "head_repository": "o/r", "cross_repository": false,
+        "author": {"login": "o", "type": "User"},
+        "draft": true, "closes": ["o/r#1"]
+    }]});
+    let mut record = record_of(&bundle);
+    record["observations"]["value"]["observations"]["home_open_pull_requests"]["value"][0]["draft"] =
+        json!(false);
+    let replayed = replay_value(&record);
+    assert!(matches!(replayed, Replay::Differs { .. }), "{replayed:?}");
+}
+
 fn read_json(path: &Path) -> Value {
     let text = fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))

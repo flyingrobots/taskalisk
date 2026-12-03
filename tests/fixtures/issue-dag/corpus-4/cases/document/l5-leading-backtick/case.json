@@ -1,0 +1,10 @@
+{
+  "cites": [
+    "L5"
+  ],
+  "id": "document/l5-leading-backtick",
+  "kind": "normative",
+  "level": "document",
+  "source": "constructed from the rule text",
+  "title": "A leading backtick violates L5"
+}

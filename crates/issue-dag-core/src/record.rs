@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::carrier::{Parse, Slot, Value};
 use crate::reference::IssueRef;
 
 /// The version every record of this format carries.
@@ -149,10 +150,61 @@ impl MeterClaim {
     }
 }
 
-/// The record a valid document decodes to (rule M4). Its version is always
-/// [`VERSION`].
+/// A document format and the latest format a reader is prepared to judge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FormatVersion {
+    /// The published version-two format.
+    V2,
+    /// Version three, which adds the optional deferral reason.
+    V3,
+    /// Version four, which restricts resource keys.
+    V4,
+}
+
+impl FormatVersion {
+    pub(crate) fn declared(parsed: &Parse) -> Option<Self> {
+        let Parse::Block(block) = parsed else {
+            return None;
+        };
+        match block.slot(".dag") {
+            Slot::One(Value::String(text)) => Self::named(text),
+            _ => None,
+        }
+    }
+
+    /// Resolves a published document format by its exact declaration.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        [Self::V2, Self::V3, Self::V4]
+            .into_iter()
+            .find(|version| version.as_str() == name)
+    }
+
+    /// The published format names a reader for this format admits.
+    #[must_use]
+    pub const fn admitted(self) -> &'static [&'static str] {
+        match self {
+            Self::V2 => &[VERSION],
+            Self::V3 => &[VERSION, "issue-dag/3"],
+            Self::V4 => &[VERSION, "issue-dag/3", "issue-dag/4"],
+        }
+    }
+
+    /// The exact version declared in a document.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::V2 => VERSION,
+            Self::V3 => "issue-dag/3",
+            Self::V4 => "issue-dag/4",
+        }
+    }
+}
+
+/// The record a valid document decodes to (rules M4 and M6).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Record {
+    pub(crate) format: FormatVersion,
     /// `.id`, in canonical form.
     pub id: IssueRef,
     /// `.kind`.
@@ -171,12 +223,14 @@ pub struct Record {
     pub meters: Vec<MeterClaim>,
     /// `.status`, or none when absent.
     pub status: Option<Status>,
+    /// The decoded deferral reason, when present in a version-three body.
+    pub deferred: Option<String>,
 }
 
 impl Record {
-    /// The record's version, `issue-dag/2`.
+    /// The record's declared format version.
     #[must_use]
     pub const fn version(&self) -> &'static str {
-        VERSION
+        self.format.as_str()
     }
 }
