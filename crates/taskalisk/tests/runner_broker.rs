@@ -198,6 +198,8 @@ fn broker_service_issues_grants_only_for_the_approved_task_scope_and_duration() 
     let data = fixture.path().join("data.sock");
     let worktree = fixture.path().join("worktree");
     fs::create_dir(&worktree).expect("fixture worktree");
+    let alternate_worktree = fixture.path().join("alternate-worktree");
+    fs::create_dir(&alternate_worktree).expect("alternate fixture worktree");
     let listener = UnixListener::bind(&socket).expect("control listener");
     listener
         .set_nonblocking(true)
@@ -225,7 +227,7 @@ fn broker_service_issues_grants_only_for_the_approved_task_scope_and_duration() 
 
     thread::scope(|thread| {
         let server = thread.spawn(|| {
-            for approved in [true, true, false, false, false] {
+            for approved in [true, true, false, false, false, false, false] {
                 let deadline = Instant::now() + Duration::from_secs(5);
                 let result = loop {
                     let result = service.serve_next(&listener);
@@ -255,6 +257,19 @@ fn broker_service_issues_grants_only_for_the_approved_task_scope_and_duration() 
                 .grant(
                     &AgentTarget {
                         repositories: &wider,
+                        ..approved
+                    },
+                    Duration::from_secs(2),
+                )
+                .map(|_| ()),
+            client.verify(&AgentTarget {
+                worktree: &alternate_worktree,
+                ..approved
+            }),
+            client
+                .grant(
+                    &AgentTarget {
+                        worktree: &alternate_worktree,
                         ..approved
                     },
                     Duration::from_secs(2),
