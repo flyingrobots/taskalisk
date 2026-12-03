@@ -25,4 +25,4 @@ pub use seatbelt::{SeatbeltBroker, SeatbeltGrant, SeatbeltSandbox};
 pub use settings::{AgentSettings, OperatorSettings, SettingsError, load_operator_settings};
 pub use slots::{AgentSlot, AgentSlots};
 #[cfg(target_os = "macos")]
-pub use unix_broker::UnixSeatbeltBroker;
+pub use unix_broker::{UnixSeatbeltBroker, UnixSeatbeltBrokerService};

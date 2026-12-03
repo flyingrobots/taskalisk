@@ -4,12 +4,13 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use issue_dag_core::Repo;
+use issue_dag_core::{IssueRef, Repo};
 use rustix::process::geteuid;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::settings::path_within;
@@ -27,21 +28,153 @@ pub struct UnixSeatbeltBroker {
     control: PathBuf,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Operation {
+    Verify,
+    Grant,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 struct Request {
-    operation: &'static str,
+    operation: Operation,
     issue: String,
     repositories: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     timeout_ms: Option<u64>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Reply {
+    #[serde(default)]
+    denied: bool,
     repositories: Vec<String>,
     socket: Option<PathBuf>,
     valid_for_ms: Option<u64>,
+}
+
+/// Serves the control protocol for one operator-authorized task.
+///
+/// A grant provider supplies credentials and a data socket. The service
+/// checks the request against the operator's target before calling it.
+pub struct UnixSeatbeltBrokerService<'a> {
+    approved: &'a AgentTarget<'a>,
+    provider: &'a dyn SeatbeltBroker,
+    max_duration: Duration,
+}
+
+impl<'a> UnixSeatbeltBrokerService<'a> {
+    /// Bind a service to the authorized task, repositories, and duration.
+    ///
+    /// # Errors
+    /// Refuses a missing repository authorization or zero maximum duration.
+    pub fn new(
+        approved: &'a AgentTarget<'a>,
+        provider: &'a dyn SeatbeltBroker,
+        max_duration: Duration,
+    ) -> io::Result<Self> {
+        if !approved.repositories.contains(&Repo::of(approved.issue)) || max_duration.is_zero() {
+            return Err(refused(
+                "broker service requires an authorized task and duration",
+            ));
+        }
+        Ok(Self {
+            approved,
+            provider,
+            max_duration,
+        })
+    }
+
+    /// Accept and handle one request on the operator's private control socket.
+    ///
+    /// # Errors
+    /// Returns the local error and, if possible, sends a generic denial to
+    /// the client. Requests that fail admission never reach the provider.
+    pub fn serve_next(&self, listener: &UnixListener) -> io::Result<()> {
+        let address = listener.local_addr()?;
+        let (control, control_metadata) = private_socket(
+            address
+                .as_pathname()
+                .ok_or_else(|| invalid("broker listener must have a socket path"))?,
+        )?;
+        if path_within(&control, self.approved.worktree)? {
+            return Err(refused(
+                "broker control socket must be outside the task worktree",
+            ));
+        }
+        let (mut connection, _) = listener.accept()?;
+        connection.set_nonblocking(false)?;
+        let started = Instant::now();
+        match self.reply(&mut connection, started, &control_metadata) {
+            Ok(reply) => write_frame(&mut connection, &reply, started),
+            Err(error) => {
+                let _ = write_frame(
+                    &mut connection,
+                    &Reply {
+                        denied: true,
+                        repositories: Vec::new(),
+                        socket: None,
+                        valid_for_ms: None,
+                    },
+                    started,
+                );
+                Err(error)
+            }
+        }
+    }
+
+    fn reply(
+        &self,
+        connection: &mut UnixStream,
+        started: Instant,
+        control: &fs::Metadata,
+    ) -> io::Result<Reply> {
+        let request: Request = read_frame(connection, started)?;
+        if IssueRef::parse(&request.issue).as_ref() != Some(self.approved.issue)
+            || !same_scope(&request.repositories, self.approved.repositories)
+        {
+            return Err(refused(
+                "broker request is outside the authorized task scope",
+            ));
+        }
+        let mut reply = Reply {
+            denied: false,
+            repositories: self
+                .approved
+                .repositories
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+            socket: None,
+            valid_for_ms: None,
+        };
+        match (request.operation, request.timeout_ms) {
+            (Operation::Verify, None) => self.provider.verify(self.approved)?,
+            (Operation::Grant, Some(timeout_ms)) if timeout_ms > 0 => {
+                let timeout = Duration::from_millis(timeout_ms);
+                if timeout > self.max_duration {
+                    return Err(refused("broker request exceeds the authorized duration"));
+                }
+                let grant = self.provider.grant(self.approved, timeout)?;
+                let validity = grant
+                    .credential_valid_until
+                    .saturating_duration_since(Instant::now());
+                if validity <= timeout {
+                    return Err(refused(
+                        "broker credential validity does not cover the agent deadline",
+                    ));
+                }
+                reply.socket = Some(data_socket(&grant.socket, control, self.approved.worktree)?);
+                reply.valid_for_ms = Some(u64::try_from(validity.as_millis()).map_err(|_| {
+                    invalid("broker credential validity exceeds the protocol range")
+                })?);
+            }
+            _ => return Err(invalid("invalid broker operation or duration")),
+        }
+        Ok(reply)
+    }
 }
 
 impl UnixSeatbeltBroker {
@@ -57,7 +190,7 @@ impl UnixSeatbeltBroker {
     fn request(
         &self,
         target: &AgentTarget<'_>,
-        operation: &'static str,
+        operation: Operation,
         timeout_ms: Option<u64>,
     ) -> io::Result<(Reply, Instant)> {
         let (control, _) = private_socket(&self.control)?;
@@ -66,7 +199,7 @@ impl UnixSeatbeltBroker {
                 "broker control socket is not outside the task worktree",
             ));
         }
-        let mut frame = serde_json::to_vec(&Request {
+        let request = Request {
             operation,
             issue: target.issue.to_string(),
             repositories: target
@@ -75,26 +208,16 @@ impl UnixSeatbeltBroker {
                 .map(ToString::to_string)
                 .collect(),
             timeout_ms,
-        })
-        .map_err(|_| invalid("could not encode broker request"))?;
-        frame.push(b'\n');
-        if frame.len() > MAX_FRAME {
-            return Err(invalid("broker request exceeds the frame limit"));
-        }
+        };
 
         let started = Instant::now();
         let mut stream = UnixStream::connect(control)?;
-        stream.set_write_timeout(Some(remaining(started)?))?;
-        stream.write_all(&frame)?;
-        let reply = read_reply(&mut stream, started)?;
-        let scope = reply
-            .repositories
-            .iter()
-            .map(|name| Repo::parse(name))
-            .collect::<Option<BTreeSet<_>>>();
-        if scope.as_ref() != Some(target.repositories)
-            || reply.repositories.len() != target.repositories.len()
-        {
+        write_frame(&mut stream, &request, started)?;
+        let reply: Reply = read_frame(&mut stream, started)?;
+        if reply.denied {
+            return Err(refused("broker refused the request"));
+        }
+        if !same_scope(&reply.repositories, target.repositories) {
             return Err(refused("broker replied with a different repository scope"));
         }
         Ok((reply, started))
@@ -103,7 +226,7 @@ impl UnixSeatbeltBroker {
 
 impl SeatbeltBroker for UnixSeatbeltBroker {
     fn verify(&self, target: &AgentTarget<'_>) -> io::Result<()> {
-        let (reply, _) = self.request(target, "verify", None)?;
+        let (reply, _) = self.request(target, Operation::Verify, None)?;
         if reply.socket.is_some() || reply.valid_for_ms.is_some() {
             return Err(invalid("broker verification returned an unsolicited grant"));
         }
@@ -113,20 +236,11 @@ impl SeatbeltBroker for UnixSeatbeltBroker {
     fn grant(&self, target: &AgentTarget<'_>, timeout: Duration) -> io::Result<SeatbeltGrant> {
         let timeout_ms = u64::try_from(timeout.as_nanos().div_ceil(1_000_000))
             .map_err(|_| invalid("broker timeout exceeds the protocol range"))?;
-        let (reply, started) = self.request(target, "grant", Some(timeout_ms))?;
+        let (reply, started) = self.request(target, Operation::Grant, Some(timeout_ms))?;
         let socket = reply
             .socket
             .ok_or_else(|| invalid("broker omitted the data socket"))?;
-        let (socket, data_metadata) = private_socket(&socket)?;
-        let control_metadata = self.control.metadata()?;
-        if (data_metadata.dev(), data_metadata.ino())
-            == (control_metadata.dev(), control_metadata.ino())
-            || path_within(&socket, target.worktree)?
-        {
-            return Err(refused(
-                "broker must provide a separate data socket outside the task worktree",
-            ));
-        }
+        let socket = data_socket(&socket, &self.control.metadata()?, target.worktree)?;
         let duration = Duration::from_millis(
             reply
                 .valid_for_ms
@@ -145,6 +259,32 @@ impl SeatbeltBroker for UnixSeatbeltBroker {
             credential_valid_until,
         })
     }
+}
+
+fn same_scope(repositories: &[String], approved: &BTreeSet<Repo>) -> bool {
+    repositories.len() == approved.len()
+        && repositories
+            .iter()
+            .map(|name| Repo::parse(name))
+            .collect::<Option<BTreeSet<_>>>()
+            .as_ref()
+            == Some(approved)
+}
+
+fn data_socket(
+    socket: &Path,
+    control_metadata: &fs::Metadata,
+    worktree: &Path,
+) -> io::Result<PathBuf> {
+    let (socket, data) = private_socket(socket)?;
+    if (data.dev(), data.ino()) == (control_metadata.dev(), control_metadata.ino())
+        || path_within(&socket, worktree)?
+    {
+        return Err(refused(
+            "broker must provide a separate data socket outside the task worktree",
+        ));
+    }
+    Ok(socket)
 }
 
 fn private_socket(socket: &Path) -> io::Result<(PathBuf, fs::Metadata)> {
@@ -170,14 +310,29 @@ fn private_socket(socket: &Path) -> io::Result<(PathBuf, fs::Metadata)> {
     Ok((socket, entry))
 }
 
-fn read_reply(stream: &mut UnixStream, started: Instant) -> io::Result<Reply> {
+fn write_frame(
+    stream: &mut UnixStream,
+    value: &impl Serialize,
+    started: Instant,
+) -> io::Result<()> {
+    let mut frame =
+        serde_json::to_vec(value).map_err(|_| invalid("could not encode broker frame"))?;
+    frame.push(b'\n');
+    if frame.len() > MAX_FRAME {
+        return Err(invalid("broker frame exceeds the limit"));
+    }
+    stream.set_write_timeout(Some(remaining(started)?))?;
+    stream.write_all(&frame)
+}
+
+fn read_frame<T: DeserializeOwned>(stream: &mut UnixStream, started: Instant) -> io::Result<T> {
     let mut bytes = Vec::new();
     let mut buffer = [0; 4096];
     loop {
         stream.set_read_timeout(Some(remaining(started)?))?;
         let length = stream.read(&mut buffer)?;
         if length == 0 {
-            return Err(invalid("broker reply ended before the frame delimiter"));
+            return Err(invalid("broker message ended before the frame delimiter"));
         }
         let received = &buffer[..length];
         if let Some(end) = received.iter().position(|&byte| byte == b'\n') {
@@ -187,14 +342,13 @@ fn read_reply(stream: &mut UnixStream, started: Instant) -> io::Result<Reply> {
                     .iter()
                     .any(|byte| !byte.is_ascii_whitespace())
             {
-                return Err(invalid("invalid broker reply frame"));
+                return Err(invalid("invalid broker frame"));
             }
-            return serde_json::from_slice(&bytes)
-                .map_err(|_| invalid("invalid broker reply JSON"));
+            return serde_json::from_slice(&bytes).map_err(|_| invalid("invalid broker JSON"));
         }
         bytes.extend_from_slice(received);
         if bytes.len() >= MAX_FRAME {
-            return Err(invalid("broker reply exceeds the frame limit"));
+            return Err(invalid("broker frame exceeds the limit"));
         }
     }
 }

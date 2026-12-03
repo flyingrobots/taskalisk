@@ -10,12 +10,13 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
 use taskalisk::runner::{
     AgentOutcome, AgentRun, AgentRunner, AgentSettings, AgentTarget, OperatorSettings, RunError,
-    SeatbeltBroker, SeatbeltGrant, SeatbeltSandbox,
+    SeatbeltBroker, SeatbeltGrant, SeatbeltSandbox, UnixSeatbeltBroker, UnixSeatbeltBrokerService,
 };
 
 struct LocalBroker {
@@ -55,6 +56,23 @@ fn installed_git_data(tool: &Path) -> PathBuf {
         .and_then(Path::parent)
         .expect("Git installation root")
         .join("share/git-core")
+}
+
+fn serve_fixture(service: &UnixSeatbeltBrokerService<'_>, listener: &UnixListener) {
+    for _ in 0..2 {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match service.serve_next(listener) {
+                Ok(()) => break,
+                Err(error)
+                    if error.kind() == ErrorKind::WouldBlock && Instant::now() < deadline =>
+                {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => panic!("fixture broker request failed: {error}"),
+            }
+        }
+    }
 }
 
 fn git(tool: &Path, worktree: &Path, args: &[&str]) -> Output {
@@ -123,8 +141,14 @@ fn runner_isolates_files_executables_and_sockets() {
 
     let client = std::env::current_exe().expect("fixture executable");
     let broker_provider = LocalBroker { socket };
+    let control = fixture.path().join("control.sock");
+    let listener = UnixListener::bind(&control).expect("control socket");
+    listener
+        .set_nonblocking(true)
+        .expect("bounded fixture accept");
+    let broker_client = UnixSeatbeltBroker::new(&control).expect("trusted broker client");
     let git_data = installed_git_data(&git_tool);
-    let sandbox = SeatbeltSandbox::new(&broker_provider, [client.clone(), git_tool.clone()])
+    let sandbox = SeatbeltSandbox::new(&broker_client, [client.clone(), git_tool.clone()])
         .expect("construct native sandbox")
         .with_read_only_files([git_data.join("gitconfig"), git_data.join("gitattributes")])
         .expect("admit installed Git data files");
@@ -147,13 +171,27 @@ fn runner_isolates_files_executables_and_sockets() {
     );
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue");
     let repositories = BTreeSet::from([Repo::of(&issue)]);
-    let result = runner.run(&AgentRun {
-        target: AgentTarget {
-            issue: &issue,
-            worktree: &worktree,
-            repositories: &repositories,
-        },
-        prompt: "fixture",
+    let target = AgentTarget {
+        issue: &issue,
+        worktree: &worktree,
+        repositories: &repositories,
+    };
+    let service = UnixSeatbeltBrokerService::new(&target, &broker_provider, Duration::from_secs(5))
+        .expect("trusted broker service");
+    let result = thread::scope(|thread| {
+        let server = thread.spawn(|| serve_fixture(&service, &listener));
+        let result = runner.run(&AgentRun {
+            target: AgentTarget {
+                issue: &issue,
+                worktree: &worktree,
+                repositories: &repositories,
+            },
+            prompt: "fixture",
+        });
+        server
+            .join()
+            .expect("runner connected through control endpoint");
+        result
     });
     assert!(
         matches!(result, Ok(AgentOutcome::Exited(status)) if status.success()),
@@ -166,6 +204,10 @@ fn runner_isolates_files_executables_and_sockets() {
         b"inside"
     );
     assert!(!fixture.path().join("outside").exists());
+    assert_fixture_connections(&broker, &other, &tcp);
+}
+
+fn assert_fixture_connections(broker: &UnixListener, other: &UnixListener, tcp: &TcpListener) {
     drop(broker.accept().expect("accept confined connection"));
     assert_eq!(
         other
@@ -242,6 +284,7 @@ fn sandboxed_socket_fixture() {
     }));
     let socket = std::env::var_os("TASKALISK_BROKER_SOCKET").expect("broker socket");
     drop(UnixStream::connect(socket).expect("connect to broker in sandbox"));
+    assert!(UnixStream::connect("../control.sock").is_err());
     assert!(UnixStream::connect("other.sock").is_err());
     let port = fs::read_to_string("tcp-port")
         .expect("read worktree")
