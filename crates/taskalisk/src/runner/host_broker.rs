@@ -1,22 +1,27 @@
 //! Runs the host-owned GitHub issue socket for one approved agent session.
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fs::Permissions;
 use std::io;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use issue_dag_core::Repo;
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
 
 use super::broker_data::ProgressWrite;
+use super::github_egress::{GitHubEgress, with_github_egress};
 use super::github_writer::valid_head;
 use super::settings::path_within;
 use super::unix_broker::refused;
@@ -72,6 +77,57 @@ pub struct HostGitHubIssueBroker<'a> {
     repositories: &'a BTreeMap<Repo, NonZeroU64>,
 }
 
+/// Scoped credential and HTTPS route for one run under the existing authority model.
+/// The mediated publisher for ADR 0015 scopes uses the separate host-owned path.
+pub struct LegacyGitHubAccess<'a> {
+    target: &'a AgentTarget<'a>,
+    worktree: &'a Path,
+    credential: &'a GitHubWriteCredential,
+    egress: &'a GitHubEgress,
+}
+
+impl LegacyGitHubAccess<'_> {
+    pub(super) fn verify(&self, target: &AgentTarget<'_>, duration: Duration) -> io::Result<()> {
+        if self.target.issue != target.issue
+            || self.target.repositories != target.repositories
+            || self.worktree != target.worktree.canonicalize()?
+            || self.credential.remaining_validity() <= duration
+        {
+            return Err(refused(
+                "legacy GitHub authority does not cover the target and deadline",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) const fn port(&self) -> u16 {
+        self.egress.port()
+    }
+
+    pub(super) fn configure_environment(
+        &self,
+        environment: &mut Vec<(OsString, OsString)>,
+    ) -> Instant {
+        let (token, expires_at) = self.credential.legacy_environment();
+        let git_authorization = format!(
+            "Authorization: Basic {}",
+            STANDARD.encode(format!("x-access-token:{token}"))
+        );
+        environment.extend([
+            ("GH_TOKEN".into(), token.into()),
+            ("HTTPS_PROXY".into(), self.egress.proxy_url().into()),
+            ("GIT_CONFIG_COUNT".into(), "1".into()),
+            (
+                "GIT_CONFIG_KEY_0".into(),
+                "http.https://github.com/.extraHeader".into(),
+            ),
+            ("GIT_CONFIG_VALUE_0".into(), git_authorization.into()),
+            ("GIT_TERMINAL_PROMPT".into(), "0".into()),
+        ]);
+        expires_at
+    }
+}
+
 /// Exact progress destination authorized by the trusted task lifecycle.
 pub struct GitHubProgressApproval<'a> {
     /// The already-approved same-repository draft.
@@ -124,6 +180,53 @@ impl<'a> HostGitHubIssueBroker<'a> {
         self.run_session(target, maximum_duration, None, run)
     }
 
+    /// Open a bounded agent credential and GitHub route for an existing authority scope.
+    /// The host keeps App signing and ruleset inspection credentials private.
+    ///
+    /// # Errors
+    /// Refuses a mismatched target, insufficient credential lifetime, an unverified
+    /// repository inventory or ruleset, or an unavailable sandbox communication route.
+    pub fn with_legacy_session<T>(
+        &self,
+        target: &AgentTarget<'_>,
+        maximum_duration: Duration,
+        policy_token: &str,
+        run: impl FnOnce(&dyn SeatbeltBroker, &LegacyGitHubAccess<'_>) -> T,
+    ) -> io::Result<T> {
+        self.verify_target_scope(target, maximum_duration)?;
+        let worktree = target.worktree.canonicalize()?;
+        let gh = self.host_reader_path(&worktree)?;
+        let required = maximum_duration
+            .checked_add(LAUNCH_MARGIN)
+            .ok_or_else(|| refused("legacy GitHub credential deadline is out of range"))?;
+        let credential =
+            self.issuer
+                .issue_writer(&self.signer.assertion()?, self.repositories, required)?;
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            credential.writer(&gh, policy_token)?;
+            self.with_session(target, maximum_duration, |broker| {
+                with_github_egress(|egress| {
+                    let access = LegacyGitHubAccess {
+                        target,
+                        worktree: &worktree,
+                        credential: &credential,
+                        egress,
+                    };
+                    access.verify(target, required)?;
+                    Ok(run(broker, &access))
+                })?
+            })?
+        }));
+        let revocation = credential.revoke_legacy();
+        match result {
+            Ok(result) => {
+                revocation?;
+                result
+            }
+            Err(payload) => resume_unwind(payload),
+        }
+    }
+
     /// Enable SHA progress comments on one approved draft for this run.
     /// The confined agent can submit a SHA to the bound socket. The host
     /// retains the GitHub App and ruleset credentials.
@@ -151,14 +254,7 @@ impl<'a> HostGitHubIssueBroker<'a> {
         approval: Option<&GitHubProgressApproval<'_>>,
         run: impl FnOnce(&dyn SeatbeltBroker) -> T,
     ) -> io::Result<T> {
-        if maximum_duration.is_zero()
-            || !self.repositories.keys().eq(target.repositories.iter())
-            || !target.repositories.contains(&Repo::of(target.issue))
-        {
-            return Err(refused(
-                "GitHub broker session requires the exact approved repository IDs",
-            ));
-        }
+        self.verify_target_scope(target, maximum_duration)?;
 
         let worktree = target.worktree.canonicalize()?;
         let target = AgentTarget {
@@ -281,6 +377,22 @@ impl<'a> HostGitHubIssueBroker<'a> {
             MINIMUM_READ_CREDENTIAL,
             &cancelled,
         )
+    }
+
+    fn verify_target_scope(
+        &self,
+        target: &AgentTarget<'_>,
+        maximum_duration: Duration,
+    ) -> io::Result<()> {
+        if maximum_duration.is_zero()
+            || !self.repositories.keys().eq(target.repositories.iter())
+            || !target.repositories.contains(&Repo::of(target.issue))
+        {
+            return Err(refused(
+                "GitHub broker session requires the exact approved repository IDs",
+            ));
+        }
+        Ok(())
     }
 
     fn host_reader_path(&self, worktree: &Path) -> io::Result<PathBuf> {

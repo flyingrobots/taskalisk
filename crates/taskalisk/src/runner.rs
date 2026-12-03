@@ -3,6 +3,8 @@
 #[cfg(target_os = "macos")]
 mod broker_data;
 #[cfg(target_os = "macos")]
+mod github_egress;
+#[cfg(target_os = "macos")]
 mod github_issuer;
 #[cfg(target_os = "macos")]
 mod github_signer;
@@ -44,7 +46,9 @@ pub(crate) use github_writer::valid_commit;
 #[cfg(target_os = "macos")]
 pub use github_writer::{GitHubWriteCredential, ScopedGitHubDraftWriter};
 #[cfg(target_os = "macos")]
-pub use host_broker::{ConfiguredGitHubBroker, GitHubProgressApproval, HostGitHubIssueBroker};
+pub use host_broker::{
+    ConfiguredGitHubBroker, GitHubProgressApproval, HostGitHubIssueBroker, LegacyGitHubAccess,
+};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use invocation::{
     AgentOutcome, AgentRun, AgentRunner, AgentSandbox, AgentTarget, RunError, SandboxCommand,

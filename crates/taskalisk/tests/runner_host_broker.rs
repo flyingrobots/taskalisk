@@ -5,6 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::ErrorKind;
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::net::TcpStream;
 use std::num::{NonZeroU32, NonZeroU64, NonZeroUsize};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
@@ -14,12 +16,14 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use issue_dag_core::{IssueRef, Repo};
 use taskalisk::runner::{
     AgentOutcome, AgentRun, AgentRunner, AgentSettings, AgentTarget, ConfiguredGitHubBroker,
-    GitHubProgressApproval, HostGitHubIssueBroker, OperatorSettings, ScopedGitHubIssueReader,
-    SeatbeltBroker, SeatbeltSandbox, load_operator_settings, post_broker_progress,
-    read_broker_issue,
+    GitHubProgressApproval, HostGitHubIssueBroker, LegacyGitHubAccess, OperatorSettings,
+    ScopedGitHubIssueReader, SeatbeltBroker, SeatbeltSandbox, load_operator_settings,
+    post_broker_progress, read_broker_issue,
 };
 
 #[test]
@@ -68,6 +72,12 @@ fn confined_agent_reports_progress_without_receiving_app_credentials() {
 }
 
 #[test]
+#[ignore = "requires native Seatbelt outside the outer test sandbox"]
+fn confined_legacy_agent_receives_only_the_scoped_github_route() {
+    exercise_broker(true, CredentialFixture::Legacy);
+}
+
+#[test]
 fn a_progress_post_with_an_uncertain_response_is_not_reported_as_refused() {
     exercise_broker(false, CredentialFixture::ProgressUnconfirmed);
 }
@@ -80,6 +90,7 @@ fn ending_the_broker_session_cancels_the_final_progress_rule_check() {
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum CredentialFixture {
     Fixed,
+    Legacy,
     Progress,
     ProgressUnconfirmed,
     ProgressInterrupted,
@@ -120,10 +131,57 @@ fn confined_broker_client() {
     } else {
         assert!(post_broker_progress(&endpoint, TASK_HEAD).is_err());
     }
-    assert!(std::env::var_os("GH_TOKEN").is_none());
+    if Path::new("legacy-github").exists() {
+        verify_confined_github_route();
+    } else {
+        assert!(std::env::var_os("GH_TOKEN").is_none());
+        assert!(std::env::var_os("HTTPS_PROXY").is_none());
+    }
     assert!(std::env::var_os("GITHUB_TOKEN").is_none());
     assert!(UnixStream::connect("host-other.sock").is_err());
     fs::write("confined-read", "done").expect("completion inside the worktree");
+}
+
+fn verify_confined_github_route() {
+    assert_eq!(
+        std::env::var("GH_TOKEN").as_deref(),
+        Ok("ghs_fixture_writer")
+    );
+    assert_eq!(
+        std::env::var("GIT_CONFIG_KEY_0").as_deref(),
+        Ok("http.https://github.com/.extraHeader")
+    );
+    assert_eq!(
+        std::env::var("GIT_CONFIG_VALUE_0").unwrap(),
+        format!(
+            "Authorization: Basic {}",
+            STANDARD.encode("x-access-token:ghs_fixture_writer")
+        )
+    );
+    let proxy = reqwest::Url::parse(&std::env::var("HTTPS_PROXY").expect("GitHub proxy"))
+        .expect("loopback proxy URL");
+    assert_eq!(proxy.host_str(), Some("127.0.0.1"));
+    let mut stream = TcpStream::connect(("127.0.0.1", proxy.port().expect("proxy port")))
+        .expect("confined proxy");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let authorization = STANDARD.encode(format!(
+        "{}:{}",
+        proxy.username(),
+        proxy.password().expect("proxy password"),
+    ));
+    write!(
+        stream,
+        "CONNECT example.invalid:443 HTTP/1.1\r\nHost: example.invalid:443\r\nProxy-Authorization: Basic {authorization}\r\n\r\n",
+    )
+    .unwrap();
+    let mut reply = String::new();
+    BufReader::new(stream).read_line(&mut reply).unwrap();
+    assert!(reply.starts_with("HTTP/1.1 403"), "{reply}");
+
+    let other: u16 = fs::read_to_string("direct-port").unwrap().parse().unwrap();
+    assert!(TcpStream::connect(("127.0.0.1", other)).is_err());
 }
 
 fn run_progress_cli(endpoint: &Path, commit: &str, cwd: &Path) -> Output {
@@ -229,6 +287,11 @@ root=${0%/*}
 request=$(/bin/cat)
 rules='[{"ruleset_id":7,"type":"required_signatures"},{"ruleset_id":7,"type":"pull_request","parameters":{"require_code_owner_review":true}}]'
 case "$request" in
+*'url = "https://api.github.com/installation/token"'*)
+    case "$request" in *'Bearer ghs_fixture_writer"'*'request = "DELETE"'*) ;; *) exit 74 ;; esac
+    : > "$root/revoked"
+    printf '\n204'
+    exit ;;
 *'url = "https://api.github.com/app"'*)
     printf '%s\n200' '{"id":123}'
     exit ;;
@@ -334,6 +397,7 @@ esac
     let authority = configured.for_scope(&mappings);
     let timeout = match credentials {
         CredentialFixture::Fixed
+        | CredentialFixture::Legacy
         | CredentialFixture::Progress
         | CredentialFixture::ProgressInterrupted
         | CredentialFixture::ProgressUnconfirmed
@@ -356,6 +420,42 @@ esac
         ErrorKind::PermissionDenied
     );
     assert!(!host.path().join("mint-request").exists());
+
+    if credentials == CredentialFixture::Legacy {
+        assert!(
+            authority
+                .with_legacy_session(&wider, timeout, "fixture_policy", |_, _| {
+                    panic!("wider scope reached callback")
+                })
+                .is_err()
+        );
+        assert!(!host.path().join("mint-request").exists());
+        assert!(
+            authority
+                .with_legacy_session(
+                    &target,
+                    Duration::from_mins(90),
+                    "fixture_policy",
+                    |_, _| { panic!("outlasting the installation credential reached callback") }
+                )
+                .is_err()
+        );
+        assert!(!host.path().join("mint-request").exists());
+        let refused =
+            authority.with_legacy_session(&target, timeout, "ghs_fixture_writer", |_, _| {
+                panic!("unverified branch policy reached the callback");
+            });
+        assert_eq!(refused.unwrap_err().kind(), ErrorKind::PermissionDenied);
+        assert!(host.path().join("revoked").is_file());
+        fs::remove_file(host.path().join("revoked")).unwrap();
+        authority
+            .with_legacy_session(&target, timeout, "fixture_policy", |broker, access| {
+                run_confined(broker, &target, timeout, credentials, Some(access));
+            })
+            .expect("admitted dedicated legacy authority");
+        assert!(host.path().join("revoked").is_file());
+        return;
+    }
 
     if matches!(
         credentials,
@@ -388,7 +488,7 @@ esac
                     .is_err()
             );
             if native {
-                run_confined(broker, &target, timeout, credentials);
+                run_confined(broker, &target, timeout, credentials, None);
                 return (
                     broker
                         .grant(&target, Duration::from_secs(1))
@@ -552,7 +652,7 @@ fn prove_progress(
                 if native {
                     fs::write(target.worktree.join("progress-enabled"), "")
                         .expect("exercise native progress");
-                    run_confined(broker, target, timeout, credentials);
+                    run_confined(broker, target, timeout, credentials, None);
                 } else if credentials == CredentialFixture::ProgressUnconfirmed {
                     fs::write(host.join("unconfirmed-progress"), "")
                         .expect("interrupt the provider response");
@@ -668,6 +768,7 @@ fn run_confined(
     target: &AgentTarget<'_>,
     timeout: Duration,
     credentials: CredentialFixture,
+    legacy: Option<&LegacyGitHubAccess<'_>>,
 ) {
     if credentials == CredentialFixture::Rotating {
         fs::write(target.worktree.join("rotate-token"), "").expect("mark rotating fixture");
@@ -688,6 +789,19 @@ fn run_confined(
         tools.push(PathBuf::from(env!("CARGO_BIN_EXE_taskalisk")));
     }
     let sandbox = SeatbeltSandbox::new(broker, tools).expect("native sandbox");
+    let direct = if legacy.is_some() {
+        fs::write(target.worktree.join("legacy-github"), "").expect("legacy fixture marker");
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        fs::write(target.worktree.join("direct-port"), port.to_string()).unwrap();
+        Some(listener)
+    } else {
+        None
+    };
+    let sandbox = match legacy {
+        Some(access) => sandbox.with_legacy_github_access(access),
+        None => sandbox,
+    };
     let runner = AgentRunner::new(OperatorSettings {
         agents: vec![AgentSettings {
             name: "fixture".into(),
@@ -713,6 +827,7 @@ fn run_confined(
             },
         )
         .expect("native execution");
+    drop(direct);
     assert!(
         matches!(result, AgentOutcome::Exited(status) if status.success()),
         "{result:?}"

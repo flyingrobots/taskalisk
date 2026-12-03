@@ -386,6 +386,12 @@ only for same-repository heads.
 
 - In scopes enabled under ADR 0015, the trusted publisher retains write credentials scoped to the repositories in the closure, with contents, pull-request and issue writes and no admin. Workers submit protected effects through the publisher. The executor checks the current acquisition and deadline at each protected setup or launch. The publisher serializes write admission and lease transfer per task. At publication admission it verifies current eligibility, the request's exact acquisition and its deadline. It durably records intent before sending a write and durably records the reconciled disposition before clearing the handoff barrier. [ADR 0015](decisions/0015-task-claiming.md)
 - The operator enables same-host scopes after the same-host gate passes. After the two-host staging gate passes, the operator can migrate one real scope into the multi-host pilot. The pilot's recovery and measurement evidence gates wider rollout. Scopes still using the previous authority model give agents a token with contents, pull-request and issue writes on the repositories in the closure, with no admin authority.
+- A native run using the existing authority model obtains its installation
+  credential through the operator's `[github_broker]` settings. The host
+  verifies repository IDs and main rules before starting the agent. Git and
+  the GitHub CLI use the credential through an authenticated loopback HTTPS
+  proxy for `github.com` and `api.github.com`. The credential must cover the
+  invocation deadline and the host revokes it when the session ends.
 - Every repository in the scope protects `main` with a ruleset: pull request
   required, no direct push, signed commits required, code-owner review where
   CODEOWNERS exists.

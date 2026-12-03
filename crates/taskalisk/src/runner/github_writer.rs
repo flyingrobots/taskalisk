@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::ScopedGitHubIssueReader;
-use super::github_issuer::{request_by, request_by_until};
+use super::github_issuer::{request_by, request_by_until, revoke_installation_token};
 use super::unix_broker::{invalid, refused};
 
 const RULES_PAGE_SIZE: usize = 100;
@@ -171,6 +171,14 @@ impl GitHubWriteCredential {
             credential: self,
             policy_token,
         })
+    }
+
+    pub(super) fn revoke_legacy(&self) -> io::Result<()> {
+        revoke_installation_token(&self.curl, &self.token)
+    }
+
+    pub(super) fn legacy_environment(&self) -> (&str, Instant) {
+        (&self.token, self.expires_at)
     }
 
     pub(super) fn remaining_validity(&self) -> Duration {

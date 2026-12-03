@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use super::process::supervise;
 use super::settings::path_within;
 use super::{
-    AgentOutcome, AgentSandbox, AgentTarget, CodexModelEndpoint, SandboxCommand, SandboxOperation,
-    SeatbeltSettings,
+    AgentOutcome, AgentSandbox, AgentTarget, CodexModelEndpoint, LegacyGitHubAccess,
+    SandboxCommand, SandboxOperation, SeatbeltSettings,
 };
 
 const SEATBELT: &str = "/usr/bin/sandbox-exec";
@@ -52,6 +52,7 @@ pub struct SeatbeltSandbox<'a> {
     tool_path: OsString,
     read_only_files: BTreeSet<PathBuf>,
     model: Option<&'a CodexModelEndpoint>,
+    legacy_github: Option<&'a LegacyGitHubAccess<'a>>,
 }
 
 impl<'a> SeatbeltSandbox<'a> {
@@ -96,6 +97,7 @@ impl<'a> SeatbeltSandbox<'a> {
             tool_path,
             read_only_files: BTreeSet::new(),
             model: None,
+            legacy_github: None,
         })
     }
 
@@ -104,6 +106,13 @@ impl<'a> SeatbeltSandbox<'a> {
     #[must_use]
     pub const fn with_codex_model_endpoint(mut self, endpoint: &'a CodexModelEndpoint) -> Self {
         self.model = Some(endpoint);
+        self
+    }
+
+    /// Admit the GitHub route and scoped agent credential for an existing authority scope.
+    #[must_use]
+    pub const fn with_legacy_github_access(mut self, access: &'a LegacyGitHubAccess<'a>) -> Self {
+        self.legacy_github = Some(access);
         self
     }
 
@@ -213,6 +222,14 @@ impl<'a> SeatbeltSandbox<'a> {
                 let address = format!("localhost:{}", model.port());
                 add_parameter(&mut parameters, "MODEL_ADDRESS", Path::new(&address));
             }
+            if let Some(github) = self.legacy_github {
+                source.push_str(concat!(
+                    "(allow system-socket (socket-domain AF_INET))\n",
+                    "(allow network-outbound (remote tcp4 (param \"GITHUB_PROXY\")))\n",
+                ));
+                let address = format!("localhost:{}", github.port());
+                add_parameter(&mut parameters, "GITHUB_PROXY", Path::new(&address));
+            }
         }
         let mut args = vec!["-p".into(), source.into()];
         args.extend(parameters);
@@ -255,6 +272,9 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
         if !matches!(supervise(&mut check, Duration::from_secs(2))?, AgentOutcome::Exited(status) if status.success())
         {
             return Err(refused("native Seatbelt policy could not be applied"));
+        }
+        if let Some(github) = self.legacy_github {
+            github.verify(target, Duration::ZERO)?;
         }
         self.broker.verify(target)
     }
@@ -301,6 +321,9 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
                         "runtime owner directory must be outside the worktree",
                     ));
                 }
+                if let Some(github) = self.legacy_github {
+                    github.verify(target, timeout)?;
+                }
                 let grant = self.broker.grant(target, timeout)?;
                 let socket = grant.socket.canonicalize()?;
                 let parent = socket
@@ -343,7 +366,11 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
                     ("TMPDIR".into(), runtime_temp.into_os_string()),
                     ("TASKALISK_BROKER_SOCKET".into(), socket.into_os_string()),
                 ]);
-                (arguments, Some(grant.credential_valid_until))
+                let mut valid_until = grant.credential_valid_until;
+                if let Some(github) = self.legacy_github {
+                    valid_until = valid_until.min(github.configure_environment(&mut environment));
+                }
+                (arguments, Some(valid_until))
             }
         };
         Ok(SandboxCommand {

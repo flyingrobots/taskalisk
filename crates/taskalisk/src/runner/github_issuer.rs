@@ -262,13 +262,58 @@ fn request_until(
     cancelled: &dyn Fn() -> bool,
     timeout: Duration,
 ) -> io::Result<GitHubReply> {
+    request_with_method(
+        curl,
+        endpoint,
+        bearer,
+        payload.map_or(Method::Get, Method::Post),
+        cancelled,
+        timeout,
+    )
+}
+
+pub(super) fn revoke_installation_token(curl: &Path, bearer: &str) -> io::Result<()> {
+    let reply = request_with_method(
+        curl,
+        "installation/token",
+        bearer,
+        Method::Delete,
+        &|| false,
+        HTTP_TIMEOUT,
+    )?;
+    if reply.status != 204 {
+        return Err(invalid(
+            "GitHub did not confirm revocation of the agent credential",
+        ));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+enum Method<'a> {
+    Get,
+    Post(&'a Value),
+    Delete,
+}
+
+fn request_with_method(
+    curl: &Path,
+    endpoint: &str,
+    bearer: &str,
+    method: Method<'_>,
+    cancelled: &dyn Fn() -> bool,
+    timeout: Duration,
+) -> io::Result<GitHubReply> {
     // The callers supply fixed API paths and validated bearer strings.
     // Keep credentials and request bodies out of argv and the environment.
     let mut config = format!(
         "url = \"https://api.github.com/{endpoint}\"\n\
          header = \"Authorization: Bearer {bearer}\"\n"
     );
-    if let Some(payload) = payload {
+    if matches!(method, Method::Delete) {
+        config.push_str("request = \"DELETE\"\n");
+    }
+    if let Method::Post(payload) = method {
         use std::fmt::Write as _;
         let quoted = serde_json::to_string(&payload.to_string())
             .map_err(|_| invalid("could not encode the GitHub request"))?;
