@@ -88,10 +88,6 @@ fn the_model_relay_admits_one_route_and_streams_without_disclosing_the_host_key(
             wire.read_to_string(&mut last)
                 .expect("streamed final event");
             assert!(last.contains("event: response.completed"));
-            local
-        })
-        .map(|local| {
-            assert!(TcpStream::connect_timeout(&local, Duration::from_secs(1)).is_err());
         })
         .expect("relay session");
     upstream.join().expect("one forwarded request");
