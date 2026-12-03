@@ -3,13 +3,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use issue_dag_core::{
-    Finding, IssueRef, IssueState, Observations, Observed, Outcome, UntrustedIssue, body_warnings,
+    Finding, FormatVersion, IssueRef, IssueState, Observations, Observed, Outcome, UntrustedIssue,
+    body_warnings_through,
 };
 
 pub fn for_plan(
     observations: &Observations,
     outcome: &Outcome,
     titles: Option<&BTreeMap<IssueRef, String>>,
+    latest: FormatVersion,
 ) -> Vec<Finding> {
     match outcome {
         Outcome::Planned { graph, .. } => findings(
@@ -17,12 +19,14 @@ pub fn for_plan(
             &graph.visit_order,
             &graph.untrusted_issue_reasons,
             titles,
+            latest,
         ),
         Outcome::Invalid { discovered, .. } => findings(
             observations,
             &discovered.visit_order,
             &discovered.untrusted_issue_reasons,
             titles,
+            latest,
         ),
         _ => Vec::new(),
     }
@@ -33,6 +37,7 @@ pub fn findings(
     visited: &[IssueRef],
     untrusted: &BTreeMap<IssueRef, UntrustedIssue>,
     titles: Option<&BTreeMap<IssueRef, String>>,
+    latest: FormatVersion,
 ) -> Vec<Finding> {
     let mut findings = Vec::new();
     let references: BTreeSet<_> = visited.iter().collect();
@@ -52,7 +57,12 @@ pub fn findings(
         let title = titles
             .and_then(|by_issue| by_issue.get(reference))
             .map(String::as_str);
-        findings.extend(body_warnings(&body.text, &issue.address, title));
+        findings.extend(body_warnings_through(
+            &body.text,
+            &issue.address,
+            title,
+            latest,
+        ));
     }
     findings
 }

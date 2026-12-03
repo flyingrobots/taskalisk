@@ -48,7 +48,7 @@ use crate::parley::{self, Run, Start, StartupFailure, schemas};
 use crate::render::{self, Display};
 use crate::replay::{self, Source};
 use crate::views::{self, View};
-use crate::{human, not_found, sha256};
+use crate::{human, not_found, sha256, task_body};
 
 /// The tool's name in every line and receipt: the Python's, because this
 /// binary is the same tool under the same output contract (decision 0002).
@@ -1295,8 +1295,9 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
         run.result(line);
         return status;
     }
-    display.body_findings =
-        crate::task_body::for_plan(&observations, outcome, Some(&display.titles));
+    let titles = Some(&display.titles);
+    let latest = profile.latest_format();
+    display.body_findings = task_body::for_plan(&observations, outcome, titles, latest);
     conclude(
         run,
         &parameters,

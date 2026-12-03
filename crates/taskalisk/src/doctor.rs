@@ -9,9 +9,9 @@ use std::io::Write;
 use std::path::Path;
 
 use issue_dag_core::{
-    Bundle, Cause, Detail, Discovered, Finding, Graph, IssueRef, LABELS, Outcome, PlanDetail,
-    PlanningProfile, Repo, Severity, code, plan_warnings, plan_with_profile, shape_warnings,
-    trust_findings,
+    Bundle, Cause, Detail, Discovered, Finding, FormatVersion, Graph, IssueRef, LABELS, Outcome,
+    PlanDetail, PlanningProfile, Repo, Severity, code, plan_warnings, plan_with_profile,
+    shape_warnings, trust_findings,
 };
 use issue_dag_gh::{GhForge, repository_of};
 use serde_json::{Value, json};
@@ -346,10 +346,17 @@ fn diagnose(run: &mut Run<'_>, file: &Path, strict: bool) -> u8 {
     let Some(text) = replay::read(run, "--bundle", "bundle", file) else {
         return 0;
     };
-    let Some((bundle, outcome, _)) = replay::planned(run, "--bundle", &text) else {
+    let Some((bundle, outcome, profile)) = replay::planned(run, "--bundle", &text) else {
         return 0;
     };
-    diagnose_outcome(run, &bundle, &outcome, strict, None)
+    diagnose_outcome(
+        run,
+        &bundle,
+        &outcome,
+        profile.latest_format(),
+        strict,
+        None,
+    )
 }
 
 fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
@@ -422,24 +429,16 @@ fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
         parameters,
         observations: forge.observations(),
     };
-    let Ok(input) = issue_dag_bundle::envelope_for_profile(&bundle, profile) else {
-        run.error(
-            "bundle.invalid",
-            "the live planning profile has no observation envelope",
-            Some("report this defect with the receipt"),
-            Some(false),
-            None,
-        );
+    if !record_observation_digest(run, &bundle, profile) {
         return 2;
-    };
-    run.input_at(0, &input.to_string());
+    }
     let audit = if arguments.mode == DiagnosticMode::Relationships {
         let discovered = match &outcome {
             Outcome::Planned { graph, .. } => graph.discovered(),
             Outcome::Invalid { discovered, .. } => discovered.clone(),
             _ => unreachable!("live incomplete and rejected outcomes already returned"),
         };
-        match relationships::inspect(&forge, &bundle, &discovered) {
+        match relationships::inspect(&forge, &bundle, &discovered, profile.latest_format()) {
             Ok(audit) => {
                 run.input_at(1, &json!(audit.observations).to_string());
                 Some(audit.entries)
@@ -452,13 +451,36 @@ fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
     } else {
         None
     };
-    diagnose_outcome(run, &bundle, &outcome, arguments.strict, audit)
+    diagnose_outcome(
+        run,
+        &bundle,
+        &outcome,
+        profile.latest_format(),
+        arguments.strict,
+        audit,
+    )
+}
+
+fn record_observation_digest(run: &mut Run<'_>, bundle: &Bundle, profile: PlanningProfile) -> bool {
+    let Ok(input) = issue_dag_bundle::envelope_for_profile(bundle, profile) else {
+        run.error(
+            "bundle.invalid",
+            "the live planning profile has no observation envelope",
+            Some("report this defect with the receipt"),
+            Some(false),
+            None,
+        );
+        return false;
+    };
+    run.input_at(0, &input.to_string());
+    true
 }
 
 fn diagnose_outcome(
     run: &mut Run<'_>,
     bundle: &Bundle,
     outcome: &Outcome,
+    latest: FormatVersion,
     strict: bool,
     relationship_findings: Option<Vec<(Option<String>, Entry)>>,
 ) -> u8 {
@@ -480,7 +502,7 @@ fn diagnose_outcome(
         } => ("incomplete", vec![cause_entry(unavailable, cause)]),
         Outcome::Planned { findings, graph } => (
             "planned",
-            entries(bundle, findings, Some(graph), &graph.discovered()),
+            entries(bundle, findings, Some(graph), &graph.discovered(), latest),
         ),
         Outcome::Invalid {
             findings,
@@ -489,7 +511,7 @@ fn diagnose_outcome(
             ..
         } => (
             "invalid",
-            entries(bundle, findings, graph.as_ref(), discovered),
+            entries(bundle, findings, graph.as_ref(), discovered, latest),
         ),
     };
     let issue_schema = relationship_findings.map_or(ISSUE, |extra| {
@@ -654,6 +676,7 @@ fn entries(
     findings: &std::collections::BTreeSet<Finding>,
     graph: Option<&Graph>,
     discovered: &Discovered,
+    latest: FormatVersion,
 ) -> Vec<(Option<String>, Entry)> {
     let mut out: Vec<(Option<String>, Entry)> = findings
         .iter()
@@ -666,7 +689,7 @@ fn entries(
             finding(f, family, None)
         })
         .collect();
-    out.extend(bodies(bundle, discovered));
+    out.extend(bodies(bundle, discovered, latest));
     if let Some(graph) = graph {
         for shape in shape_warnings(graph) {
             let detail = match &shape.detail {
@@ -724,12 +747,17 @@ fn entries(
 /// was read; nor is a closed issue's, a pull request's, or the body
 /// recorded under a transferred reference (D5), where the planner stops
 /// before it admits anyone: that slot's address is not its reference.
-fn bodies(bundle: &Bundle, discovered: &Discovered) -> Vec<(Option<String>, Entry)> {
+fn bodies(
+    bundle: &Bundle,
+    discovered: &Discovered,
+    latest: FormatVersion,
+) -> Vec<(Option<String>, Entry)> {
     crate::task_body::findings(
         &bundle.observations,
         &discovered.visit_order,
         &discovered.untrusted_issue_reasons,
         None,
+        latest,
     )
     .iter()
     .map(|warning| finding(warning, "body", None))

@@ -43,7 +43,7 @@ pub use admission::{
 pub use batch::{
     Batch, HoldConflict, Skip, keys_conflict, select, select_with_profile, separated_hold_conflicts,
 };
-pub use body::{BODY_WARNINGS, BodyWarning, body_warnings};
+pub use body::{BODY_WARNINGS, BodyWarning, body_warnings, body_warnings_through};
 pub use carrier::{Block, Entry, Integer, Parse, Slot, Value, parse, trim};
 pub use create::{CreateFailure, ForgeCreate, TaskDraft};
 pub use edit::{

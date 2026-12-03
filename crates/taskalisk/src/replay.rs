@@ -428,7 +428,8 @@ fn conclude(
             };
             let mut display = cli::display(shown, observations, parameters, &[]);
             display.profile = profile;
-            display.body_findings = crate::task_body::for_plan(observations, outcome, None);
+            display.body_findings =
+                crate::task_body::for_plan(observations, outcome, None, profile.latest_format());
             cli::results(run, parameters, outcome, &display, emit);
         }
     }

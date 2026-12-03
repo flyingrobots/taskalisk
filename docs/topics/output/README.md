@@ -567,7 +567,7 @@ of its two results. `taskalisk doctor --help` describes it alone.
 repository. Use `--repo OWNER/NAME` to select another repository and repeat `--root OWNER/REPO#N`
 to seed discovery from specific issues. Live roots must belong to the selected repository owner. For roots from another owner, run `doctor` separately with `--repo OWNER/NAME`. A failed GitHub read ends the run with status 2 and no diagnostic summary.
 
-Live diagnostics use `issue-dag-planning/2` by default. Select `--profile issue-dag-planning/3` or `--profile issue-dag-planning/4` to diagnose a mixed-format backlog.
+Live diagnostics use `issue-dag-planning/2` by default. Select `--profile issue-dag-planning/3` or `--profile issue-dag-planning/4` to diagnose a mixed-format backlog. Body checks and native relationship checks apply to a document after the selected profile admits its format and frontmatter.
 
 `taskalisk doctor --bundle FILE` reads a recorded observation bundle through a recorded
 forge and uses its recorded planning profile. It accepts `issue-dag-observations/1`, `taskalisk-weighted-observations/1`, `taskalisk-repository-pulls-observations/1`, and `taskalisk-mixed-format-observations/1`. This mode runs without `gh` or `git`, declares `effects.network` as false, and uses the file as its `observations` input. Supply either `--bundle FILE` or live discovery options.

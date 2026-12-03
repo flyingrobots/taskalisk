@@ -585,6 +585,93 @@ fn doctor_reports_a_version_four_resource_key_violation() {
 }
 
 #[test]
+fn doctor_audits_relationships_only_for_the_selected_formats() {
+    let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
+    let body = &mut state["issues"]["flyingrobots/geordi#1"]["body"];
+    *body = json!(body.as_str().expect("task body").replace(
+        ".dag: issue-dag/2",
+        ".dag: issue-dag/4\n.holds: [inventory/readers]",
+    ));
+    state["relationship_pages"]["blocked_by"]["flyingrobots/geordi#1"] =
+        json!([["flyingrobots/echo#5", "flyingrobots/echo#5"]]);
+    let fixture = Fixture::new(&state.to_string());
+    for profile in ["issue-dag-planning/2", "issue-dag-planning/3"] {
+        let doctor = fixture.run(
+            "bin",
+            profile,
+            &[
+                "doctor",
+                "--repo",
+                "flyingrobots/geordi",
+                "--relationships",
+                "--profile",
+                profile,
+            ],
+            &[],
+        );
+        assert_eq!(doctor.status(), 1, "{}", doctor.explain());
+        let lines = doctor.stdout();
+        let subject = lines
+            .iter()
+            .find(|row| row["subject"] == "flyingrobots/geordi#1")
+            .expect("doctor issue");
+        let findings = subject["findings"].as_array().expect("findings");
+        assert!(
+            findings
+                .iter()
+                .any(|finding| finding["code"] == "version.P3")
+        );
+        assert!(
+            findings
+                .iter()
+                .all(|finding| finding["family"] != "body" && finding["family"] != "relationship")
+        );
+        assert!(
+            !fixture
+                .reads()
+                .contains("repos/flyingrobots/geordi/issues/1/dependencies/blocked_by?")
+        );
+        validate(&lines);
+    }
+
+    fixture.change(|state| {
+        state["relationship_pages"]["blocked_by"]["flyingrobots/geordi#1"] = json!([[]]);
+    });
+    let doctor = fixture.run(
+        "bin",
+        "doctor-v4-audit",
+        &[
+            "doctor",
+            "--repo",
+            "flyingrobots/geordi",
+            "--relationships",
+            "--profile",
+            "issue-dag-planning/4",
+        ],
+        &[],
+    );
+    assert_eq!(doctor.status(), 0, "{}", doctor.explain());
+    let lines = doctor.stdout();
+    let subject = lines
+        .iter()
+        .find(|row| row["subject"] == "flyingrobots/geordi#1")
+        .expect("doctor issue");
+    assert!(
+        subject["findings"]
+            .as_array()
+            .expect("findings")
+            .iter()
+            .any(|finding| { finding["code"] == "taskalisk.relationship-drift" })
+    );
+    assert!(
+        fixture
+            .reads()
+            .contains("repos/flyingrobots/geordi/issues/1/dependencies/blocked_by?")
+    );
+    validate(&lines);
+}
+
+#[test]
 fn the_legacy_profile_reports_how_to_plan_a_version_three_issue() {
     let mut state: Value = serde_json::from_str(PLAN_STATE).expect("fixture state");
     let body = &mut state["issues"]["flyingrobots/geordi#1"]["body"];

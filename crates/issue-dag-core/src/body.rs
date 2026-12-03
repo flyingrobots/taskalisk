@@ -46,7 +46,7 @@ use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
 use crate::finding::{Code, Finding, Severity};
 use crate::record::Kind;
 use crate::reference::IssueRef;
-use crate::{Judgement, admit};
+use crate::{FormatVersion, Judgement, admit_through};
 
 /// Declares [`BodyWarning`], its code and message, its list
 /// [`BODY_WARNINGS`] and the count from one list, so a variant cannot exist
@@ -122,8 +122,19 @@ body_warnings! {
 /// read).
 #[must_use]
 pub fn body_warnings(body: &str, address: &IssueRef, title: Option<&str>) -> Vec<Finding> {
+    body_warnings_through(body, address, title, FormatVersion::V4)
+}
+
+/// The body warnings under the document formats admitted by the caller.
+#[must_use]
+pub fn body_warnings_through(
+    body: &str,
+    address: &IssueRef,
+    title: Option<&str>,
+    latest: FormatVersion,
+) -> Vec<Finding> {
     let is_task = matches!(
-        admit(body, Some(address)),
+        admit_through(body, Some(address), latest),
         Judgement::Valid { ref record, .. } if record.kind == Kind::Task
     );
     if !is_task {
