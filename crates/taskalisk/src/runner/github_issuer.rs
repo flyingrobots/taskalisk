@@ -1,4 +1,4 @@
-//! Exchanges a host-signed GitHub App assertion for an issue-reading credential.
+//! Exchanges a host-signed GitHub App assertion for a repository-scoped credential.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
@@ -9,17 +9,24 @@ use std::time::{Duration, Instant};
 
 use issue_dag_core::Repo;
 use serde::Deserialize;
-use serde_json::json;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-use super::ScopedGitHubIssueReader;
 use super::scoped_github::is_installation_token;
 use super::settings::path_within;
 use super::unix_broker::{invalid, refused};
+use super::{GitHubWriteCredential, ScopedGitHubIssueReader};
 
 const MAX_REPOSITORIES: usize = 500;
 const MAX_LIFETIME: Duration = Duration::from_secs(3600);
 const MAX_RESPONSE: usize = 2 * 1024 * 1024;
+const ISSUE_READ: [(&str, &str); 1] = [("issues", "read")];
+const AGENT_WRITE: [(&str, &str); 3] = [
+    ("contents", "write"),
+    ("issues", "write"),
+    ("pull_requests", "write"),
+];
 
 /// Uses a trusted host HTTP executable to exchange signed GitHub App assertions.
 pub struct GitHubIssueCredentialIssuer {
@@ -78,6 +85,42 @@ impl GitHubIssueCredentialIssuer {
         repositories: &BTreeMap<Repo, NonZeroU64>,
         minimum_duration: Duration,
     ) -> io::Result<GitHubIssueCredential> {
+        let (token, expires_at) =
+            self.issue_token(app_assertion, repositories, minimum_duration, &ISSUE_READ)?;
+        Ok(GitHubIssueCredential {
+            token,
+            repositories: repositories.keys().cloned().collect(),
+            expires_at,
+        })
+    }
+
+    /// Issue exactly the three repository write permissions for an agent.
+    /// The host retains this credential and opens a scoped writer separately.
+    /// # Errors
+    /// Refuses invalid scope, a short-lived token, or unexpected permissions.
+    pub fn issue_writer(
+        &self,
+        app_assertion: &str,
+        repositories: &BTreeMap<Repo, NonZeroU64>,
+        minimum_duration: Duration,
+    ) -> io::Result<GitHubWriteCredential> {
+        let (token, expires_at) =
+            self.issue_token(app_assertion, repositories, minimum_duration, &AGENT_WRITE)?;
+        Ok(GitHubWriteCredential::new(
+            self.curl.clone(),
+            token,
+            repositories.clone(),
+            expires_at,
+        ))
+    }
+
+    fn issue_token(
+        &self,
+        app_assertion: &str,
+        repositories: &BTreeMap<Repo, NonZeroU64>,
+        minimum_duration: Duration,
+        requested: &[(&str, &str)],
+    ) -> io::Result<(String, Instant)> {
         let ids: BTreeSet<_> = repositories.values().copied().collect();
         if ids.is_empty() || ids.len() > MAX_REPOSITORIES || ids.len() != repositories.len() {
             return Err(refused(
@@ -93,80 +136,133 @@ impl GitHubIssueCredentialIssuer {
             return Err(refused("GitHub issuance requires a signed App assertion"));
         }
 
-        let payload = json!({"repository_ids": ids, "permissions": {"issues":"read"}});
-        let quoted_payload = serde_json::to_string(&payload.to_string())
-            .map_err(|_| invalid("could not encode the GitHub issuance request"))?;
-        // Supply authorization on stdin so the assertion stays out of argv and the environment.
-        let config = format!(
-            "url = \"https://api.github.com/app/installations/{}/access_tokens\"\n\
-             header = \"Authorization: Bearer {app_assertion}\"\n\
-             data-binary = {quoted_payload}\n",
-            self.installation
-        );
+        let permissions: BTreeMap<_, _> = requested.iter().copied().collect();
+        let payload = json!({"repository_ids": ids, "permissions": permissions});
         let started = Instant::now();
-        let issued = self.exchange(&config)?;
-        let expires_at = issued.expiry(started, minimum_duration)?;
-        Ok(GitHubIssueCredential {
-            token: issued.token,
-            repositories: repositories.keys().cloned().collect(),
-            expires_at,
-        })
-    }
-
-    fn exchange(&self, config: &str) -> io::Result<IssuedToken> {
-        let mut child = Command::new(&self.curl)
-            .args([
-                "--disable",
-                "--silent",
-                "--fail",
-                "--proto",
-                "=https",
-                "--max-time",
-                "10",
-                "--max-filesize",
-                &MAX_RESPONSE.to_string(),
-                "--header",
-                "Accept: application/vnd.github+json",
-                "--header",
-                "Content-Type: application/json",
-                "--header",
-                "X-GitHub-Api-Version: 2026-03-10",
-                "--write-out",
-                "\n%{http_code}",
-                "--config",
-                "-",
-            ])
-            .env_clear()
-            .current_dir("/")
-            .stdin(Stdio::piped())
-            .stderr(Stdio::null())
-            .stdout(Stdio::piped())
-            .spawn()?;
-        let delivered = child
-            .stdin
-            .take()
-            .ok_or_else(|| invalid("GitHub issuer has no input pipe"))
-            .and_then(|mut input| input.write_all(config.as_bytes()));
-        let output = child.wait_with_output()?;
-        if delivered.is_err() || !output.status.success() || output.stdout.len() > MAX_RESPONSE {
-            return Err(io::Error::other(
-                "GitHub installation credential request failed",
-            ));
-        }
-        let body = output
-            .stdout
-            .strip_suffix(b"\n201")
-            .ok_or_else(|| invalid("GitHub did not confirm credential issuance"))?;
-        serde_json::from_slice(body).map_err(|_| invalid("invalid GitHub credential response"))
+        let issued: IssuedToken = post_created(
+            &self.curl,
+            &format!("app/installations/{}/access_tokens", self.installation),
+            app_assertion,
+            &payload,
+        )?;
+        let expires_at = issued.expiry(started, minimum_duration, &permissions)?;
+        Ok((issued.token, expires_at))
     }
 }
 
+pub(super) fn post_created<T: DeserializeOwned>(
+    curl: &Path,
+    endpoint: &str,
+    bearer: &str,
+    payload: &Value,
+) -> io::Result<T> {
+    request(curl, endpoint, bearer, Some(payload))?.json(201)
+}
+
+pub(super) struct GitHubReply {
+    pub(super) status: u16,
+    body: Vec<u8>,
+}
+
+impl GitHubReply {
+    pub(super) fn json<T: DeserializeOwned>(&self, expected: u16) -> io::Result<T> {
+        if self.status != expected {
+            return Err(invalid("GitHub did not confirm the expected HTTP status"));
+        }
+        serde_json::from_slice(&self.body)
+            .map_err(|_| invalid("GitHub returned an invalid response"))
+    }
+}
+
+pub(super) fn request(
+    curl: &Path,
+    endpoint: &str,
+    bearer: &str,
+    payload: Option<&Value>,
+) -> io::Result<GitHubReply> {
+    // The callers supply fixed API paths and validated bearer strings.
+    // Keep credentials and request bodies out of argv and the environment.
+    let mut config = format!(
+        "url = \"https://api.github.com/{endpoint}\"\n\
+         header = \"Authorization: Bearer {bearer}\"\n"
+    );
+    if let Some(payload) = payload {
+        use std::fmt::Write as _;
+        let quoted = serde_json::to_string(&payload.to_string())
+            .map_err(|_| invalid("could not encode the GitHub request"))?;
+        writeln!(config, "data-binary = {quoted}")
+            .map_err(|_| invalid("could not encode the GitHub request"))?;
+    }
+    let mut child = Command::new(curl)
+        .args([
+            "--disable",
+            "--silent",
+            "--proto",
+            "=https",
+            "--max-time",
+            "10",
+            "--max-filesize",
+            &MAX_RESPONSE.to_string(),
+            "--header",
+            "Accept: application/vnd.github+json",
+            "--header",
+            "Content-Type: application/json",
+            "--header",
+            "X-GitHub-Api-Version: 2026-03-10",
+            "--write-out",
+            "\n%{http_code}",
+            "--config",
+            "-",
+        ])
+        .env_clear()
+        .current_dir("/")
+        .stdin(Stdio::piped())
+        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let delivered = child
+        .stdin
+        .take()
+        .ok_or_else(|| invalid("GitHub issuer has no input pipe"))
+        .and_then(|mut input| input.write_all(config.as_bytes()));
+    let output = child.wait_with_output()?;
+    if delivered.is_err() || !output.status.success() || output.stdout.len() > MAX_RESPONSE {
+        return Err(io::Error::other(
+            "GitHub request did not confirm its outcome",
+        ));
+    }
+    let mut response = output.stdout;
+    let delimiter = response
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .ok_or_else(|| invalid("GitHub request did not confirm an HTTP status"))?;
+    let status = std::str::from_utf8(&response[delimiter + 1..])
+        .ok()
+        .filter(|status| status.len() == 3)
+        .and_then(|status| status.parse().ok())
+        .filter(|status| (100..600).contains(status))
+        .ok_or_else(|| invalid("GitHub request returned an invalid HTTP status"))?;
+    response.truncate(delimiter);
+    Ok(GitHubReply {
+        status,
+        body: response,
+    })
+}
+
 impl IssuedToken {
-    fn expiry(&self, started: Instant, minimum_duration: Duration) -> io::Result<Instant> {
+    fn expiry(
+        &self,
+        started: Instant,
+        minimum_duration: Duration,
+        expected: &BTreeMap<&str, &str>,
+    ) -> io::Result<Instant> {
         if !is_installation_token(&self.token)
-            || self.permissions.get("issues").map(String::as_str) != Some("read")
-            || self.permissions.iter().any(|(name, value)| {
-                !matches!(name.as_str(), "issues" | "metadata") || value != "read"
+            || expected.iter().any(|(name, level)| {
+                self.permissions.get(*name).map(String::as_str) != Some(*level)
+            })
+            || self.permissions.iter().any(|(name, level)| {
+                !(name == "metadata" && level == "read")
+                    && expected.get(name.as_str()).copied() != Some(level.as_str())
             })
         {
             return Err(refused(

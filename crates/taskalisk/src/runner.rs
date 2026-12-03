@@ -7,6 +7,8 @@ mod github_issuer;
 #[cfg(target_os = "macos")]
 mod github_signer;
 #[cfg(target_os = "macos")]
+mod github_writer;
+#[cfg(target_os = "macos")]
 mod host_broker;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod invocation;
@@ -35,6 +37,8 @@ pub use broker_data::{UnixBrokerIssueService, read_broker_issue};
 pub use github_issuer::{GitHubIssueCredential, GitHubIssueCredentialIssuer};
 #[cfg(target_os = "macos")]
 pub use github_signer::GitHubAppSigner;
+#[cfg(target_os = "macos")]
+pub use github_writer::{GitHubWriteCredential, ScopedGitHubDraftWriter};
 #[cfg(target_os = "macos")]
 pub use host_broker::HostGitHubIssueBroker;
 #[cfg(any(target_os = "linux", target_os = "macos"))]

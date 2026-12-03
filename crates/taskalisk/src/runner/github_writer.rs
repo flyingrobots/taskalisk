@@ -1,0 +1,217 @@
+//! Host-side draft publication with an exact GitHub App repository scope.
+
+use std::collections::BTreeMap;
+use std::ffi::OsStr;
+use std::io;
+use std::num::{NonZeroU32, NonZeroU64};
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use issue_dag_core::{IssueRef, Repo};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::ScopedGitHubIssueReader;
+use super::github_issuer::{post_created, request};
+use super::unix_broker::{invalid, refused};
+
+/// Holds a host-only installation token with agent write permissions.
+pub struct GitHubWriteCredential {
+    curl: PathBuf,
+    token: String,
+    repositories: BTreeMap<Repo, NonZeroU64>,
+    expires_at: Instant,
+}
+
+/// Publishes same-repository draft pull requests through the verified installation.
+pub struct ScopedGitHubDraftWriter<'a> {
+    credential: &'a GitHubWriteCredential,
+}
+
+#[derive(Deserialize)]
+struct GitHubDraft {
+    number: NonZeroU32,
+    draft: bool,
+    head: GitHubBranch,
+    base: GitHubBranch,
+}
+
+#[derive(Deserialize)]
+struct GitHubBranch {
+    #[serde(rename = "ref")]
+    name: String,
+    repo: GitHubRepository,
+}
+
+#[derive(Deserialize)]
+struct GitHubRepository {
+    id: NonZeroU64,
+    full_name: String,
+}
+
+#[derive(Deserialize)]
+struct BranchRule {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    parameters: Value,
+}
+
+impl GitHubWriteCredential {
+    pub(super) const fn new(
+        curl: PathBuf,
+        token: String,
+        repositories: BTreeMap<Repo, NonZeroU64>,
+        expires_at: Instant,
+    ) -> Self {
+        Self {
+            curl,
+            token,
+            repositories,
+            expires_at,
+        }
+    }
+
+    /// Verify repository identities and active main rules before opening a draft writer.
+    /// # Errors
+    /// Refuses expired credentials, a mismatched inventory, or insufficient branch rules.
+    pub fn writer(&self, gh: &Path) -> io::Result<ScopedGitHubDraftWriter<'_>> {
+        ScopedGitHubIssueReader::verify_repository_ids(
+            gh,
+            &self.token,
+            &self.repositories,
+            self.expires_at,
+        )?;
+        for repository in self.repositories.keys() {
+            self.verify_main(repository)?;
+        }
+        Ok(ScopedGitHubDraftWriter { credential: self })
+    }
+
+    fn verify_main(&self, repository: &Repo) -> io::Result<()> {
+        if self.expires_at <= Instant::now() {
+            return Err(refused("GitHub installation credential expired"));
+        }
+        let rules: Vec<BranchRule> = request(
+            &self.curl,
+            &format!("repos/{repository}/rules/branches/main"),
+            &self.token,
+            None,
+        )?
+        .json(200)?;
+        if !rules.iter().any(|rule| rule.kind == "pull_request")
+            || !rules.iter().any(|rule| rule.kind == "required_signatures")
+        {
+            return Err(refused(
+                "main must require pull requests and signed commits",
+            ));
+        }
+        let owner_review = rules.iter().any(|rule| {
+            rule.kind == "pull_request"
+                && rule.parameters["require_code_owner_review"].as_bool() == Some(true)
+        });
+        if !owner_review && self.has_codeowners(repository)? {
+            return Err(refused("main must require review from its code owners"));
+        }
+        Ok(())
+    }
+
+    fn has_codeowners(&self, repository: &Repo) -> io::Result<bool> {
+        for path in [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"] {
+            let response = request(
+                &self.curl,
+                &format!("repos/{repository}/contents/{path}?ref=main"),
+                &self.token,
+                None,
+            )?;
+            if response.status == 404 {
+                continue;
+            }
+            let item: Value = response.json(200)?;
+            if item["type"]
+                .as_str()
+                .is_some_and(|kind| matches!(kind, "file" | "symlink"))
+            {
+                return Ok(true);
+            }
+            if !item.is_array() {
+                return Err(invalid("GitHub did not confirm the CODEOWNERS lookup"));
+            }
+        }
+        Ok(false)
+    }
+}
+
+impl ScopedGitHubDraftWriter<'_> {
+    /// Create a same-repository draft targeting main from an approved task branch.
+    ///
+    /// The lifecycle supplies the approved task and its branch. This method
+    /// makes one POST. The resulting number is returned only after the
+    /// response confirms the repository IDs, draft state, and branch pair.
+    /// # Errors
+    /// Refuses an out-of-scope task, an invalid branch, and a credential
+    /// that is expired. A POST or response failure leaves the outcome
+    /// unconfirmed and must be reconciled before another attempt.
+    pub fn create_draft(
+        &self,
+        issue: &IssueRef,
+        head: &str,
+        title: &str,
+        body: &str,
+    ) -> io::Result<u32> {
+        let repository = Repo::of(issue);
+        let id = self
+            .credential
+            .repositories
+            .get(&repository)
+            .ok_or_else(|| refused("draft task is outside the verified installation scope"))?;
+        if !valid_head(head) || title.trim().is_empty() {
+            return Err(refused(
+                "draft requires a same-repository task branch and a title",
+            ));
+        }
+        self.credential.verify_main(&repository)?;
+        if self.credential.expires_at <= Instant::now() {
+            return Err(refused("GitHub installation credential expired"));
+        }
+        let response: GitHubDraft = post_created(
+            &self.credential.curl,
+            &format!("repos/{repository}/pulls"),
+            &self.credential.token,
+            &json!({ "base":"main", "head":head, "draft":true, "title":title, "body":body }),
+        )?;
+        if !response.draft
+            || !response.head.matches(head, &repository, *id)
+            || !response.base.matches("main", &repository, *id)
+        {
+            return Err(invalid(
+                "GitHub did not confirm the requested draft identity",
+            ));
+        }
+        Ok(response.number.get())
+    }
+}
+
+impl GitHubBranch {
+    fn matches(&self, branch: &str, repository: &Repo, id: NonZeroU64) -> bool {
+        self.name == branch
+            && self.repo.id == id
+            && Repo::parse(&self.repo.full_name).as_ref() == Some(repository)
+    }
+}
+
+fn valid_head(head: &str) -> bool {
+    head != "main"
+        && !head.is_empty()
+        && !head.starts_with('-')
+        && !head.contains("..")
+        && head.split('/').all(|segment| {
+            !segment.is_empty()
+                && !segment.starts_with('.')
+                && !segment.ends_with('.')
+                && Path::new(segment).extension() != Some(OsStr::new("lock"))
+                && segment
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        })
+}

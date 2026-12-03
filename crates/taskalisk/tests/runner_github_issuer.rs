@@ -7,12 +7,15 @@ use std::fs;
 use std::io::ErrorKind;
 use std::num::NonZeroU64;
 use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
 use serde_json::{Value, json};
-use taskalisk::runner::GitHubIssueCredentialIssuer;
+use taskalisk::runner::{
+    GitHubIssueCredentialIssuer, GitHubWriteCredential, ScopedGitHubDraftWriter,
+};
 
 #[test]
 fn exchanges_an_app_assertion_for_a_verified_issue_reader() {
@@ -113,39 +116,7 @@ esac
 #[test]
 fn the_host_writer_mints_exact_permissions_and_creates_only_a_scoped_draft() {
     let fixture = tempfile::tempdir().expect("temporary fixture");
-    let curl = fixture.path().join("fixture-curl");
-    let gh = fixture.path().join("fixture-gh");
-    for (path, script) in [
-        (
-            &curl,
-            r#"#!/bin/sh
-root=${0%/*}
-request=$(/bin/cat)
-case "$request" in
-*'/access_tokens'*)
-    printf '%s' "$request" > "$root/issued"
-    /bin/cat "$root/response"
-    printf '\n201' ;;
-*'/repos/flyingrobots/taskalisk/pulls'*)
-    printf '%s' "$request" > "$root/draft"
-    printf '%s\n201' '{"number":161,"draft":true,"head":{"ref":"task/13-runner","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}},"base":{"ref":"main","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}}}' ;;
-*) exit 76 ;;
-esac
-"#,
-        ),
-        (
-            &gh,
-            r#"#!/bin/sh
-test "$GH_TOKEN" = ghs_fixture_writer || exit 71
-test -z "${GITHUB_TOKEN+x}" || exit 72
-test "$6" = 'installation/repositories?per_page=100&page=1' || exit 73
-/bin/cat "${0%/*}/inventory"
-"#,
-        ),
-    ] {
-        fs::write(path, script).expect("write executable fixture");
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).expect("owned executable");
-    }
+    let (curl, gh) = writer_fixture_executables(fixture.path());
     let expiry = Command::new("/bin/date")
         .args(["-u", "-v+30M", "+%Y-%m-%dT%H:%M:%SZ"])
         .output()
@@ -159,7 +130,6 @@ test "$6" = 'installation/repositories?per_page=100&page=1' || exit 73
     let response_path = fixture.path().join("response");
     fs::write(&response_path, response.to_string()).expect("issuer response");
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("task");
-    let outside = IssueRef::parse("other/private#13").expect("unapproved repo");
     let scope = BTreeMap::from([(Repo::of(&issue), NonZeroU64::new(89).expect("repo id"))]);
     let issuer =
         GitHubIssueCredentialIssuer::new(&curl, NonZeroU64::new(42).expect("installation id"))
@@ -189,8 +159,21 @@ test "$6" = 'installation/repositories?per_page=100&page=1' || exit 73
         r#"{"total_count":1,"repositories":[{"id":89,"full_name":"flyingrobots/taskalisk"}]}"#,
     )
     .expect("exact repository identity");
+    check_writer_protection(&credential, &gh, fixture.path());
     let writer = credential.writer(&gh).expect("independently scoped writer");
-    let draft = fixture.path().join("draft");
+    assert_scoped_draft(&writer, &issue, fixture.path());
+
+    response["permissions"]["administration"] = json!("write");
+    fs::write(&response_path, response.to_string()).expect("overprivileged credential");
+    let Err(error) = issuer.issue_writer(assertion, &scope, Duration::from_secs(60)) else {
+        panic!("accepted administrative permissions");
+    };
+    assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+}
+
+fn assert_scoped_draft(writer: &ScopedGitHubDraftWriter<'_>, issue: &IssueRef, directory: &Path) {
+    let outside = IssueRef::parse("other/private#13").expect("unapproved repo");
+    let draft = directory.join("draft");
     assert!(
         writer
             .create_draft(
@@ -204,24 +187,42 @@ test "$6" = 'installation/repositories?per_page=100&page=1' || exit 73
     assert!(
         writer
             .create_draft(
-                &issue,
+                issue,
                 "fork:topic",
                 "Runner",
                 "Closes flyingrobots/taskalisk#13"
             )
             .is_err()
     );
+    let rules = directory.join("rules");
+    let approved_rules = fs::read(&rules).expect("read verified branch rules");
+    fs::write(&rules, r#"[{"type":"pull_request"}]"#).expect("remove signature requirement");
+    assert!(
+        writer
+            .create_draft(
+                issue,
+                "task/13-runner",
+                "Runner",
+                "Closes flyingrobots/taskalisk#13"
+            )
+            .is_err()
+    );
     assert!(!draft.exists(), "refused writes never reach the provider");
+    fs::write(&rules, approved_rules).expect("restore verified branch rules");
     assert_eq!(
         writer
             .create_draft(
-                &issue,
+                issue,
                 "task/13-runner",
                 "Runner",
                 "Closes flyingrobots/taskalisk#13"
             )
             .expect("same-repo draft"),
         161
+    );
+    assert_eq!(
+        fs::read_to_string(directory.join("activity")).expect("draft activity"),
+        "draft\n"
     );
     let draft = fs::read_to_string(draft).expect("captured draft");
     assert!(draft.contains("Authorization: Bearer ghs_fixture_writer"));
@@ -230,13 +231,79 @@ test "$6" = 'installation/repositories?per_page=100&page=1' || exit 73
         json!({"base":"main","head":"task/13-runner",
                 "draft":true,"title":"Runner","body":"Closes flyingrobots/taskalisk#13"})
     );
+}
 
-    response["permissions"]["administration"] = json!("write");
-    fs::write(&response_path, response.to_string()).expect("overprivileged credential");
-    let Err(error) = issuer.issue_writer(assertion, &scope, Duration::from_secs(60)) else {
-        panic!("accepted administrative permissions");
+fn check_writer_protection(credential: &GitHubWriteCredential, gh: &Path, directory: &Path) {
+    let rules = directory.join("rules");
+    fs::write(&rules, r#"[{"type":"pull_request"}]"#).expect("missing signature rule");
+    let Err(error) = credential.writer(gh) else {
+        panic!("writer admitted a repository without required signatures");
     };
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+    fs::write(
+        &rules,
+        r#"[{"type":"pull_request"},{"type":"required_signatures"}]"#,
+    )
+    .expect("main rules without owners");
+    let codeowners = directory.join("codeowners");
+    fs::write(&codeowners, "").expect("provider reports CODEOWNERS");
+    let Err(error) = credential.writer(gh) else {
+        panic!("writer admitted a repository without required code-owner review");
+    };
+    assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+    fs::remove_file(&codeowners).expect("provider reports no CODEOWNERS");
+    // A repository with no CODEOWNERS needs only the other two protections.
+    credential.writer(gh).expect("no code-owner review needed");
+    fs::write(&codeowners, "").expect("provider reports CODEOWNERS again");
+    fs::write(&rules, r#"[{"type":"pull_request","parameters":{"require_code_owner_review":true}},{"type":"required_signatures"}]"#)
+        .expect("main rules with code-owner review");
+}
+
+fn writer_fixture_executables(directory: &Path) -> (PathBuf, PathBuf) {
+    let curl = directory.join("fixture-curl");
+    let gh = directory.join("fixture-gh");
+    for (path, script) in [
+        (
+            &curl,
+            r#"#!/bin/sh
+root=${0%/*}
+request=$(/bin/cat)
+case "$request" in
+*'/access_tokens'*)
+    printf '%s' "$request" > "$root/issued"
+    /bin/cat "$root/response"
+    printf '\n201' ;;
+*'/repos/flyingrobots/taskalisk/rules/branches/main'*)
+    /bin/cat "$root/rules"
+    printf '\n200' ;;
+*'/repos/flyingrobots/taskalisk/contents/'*'CODEOWNERS?ref=main'*)
+    if test -f "$root/codeowners"; then
+        printf '%s\n200' '{"type":"file"}'
+    else
+        printf '\n404'
+    fi ;;
+*'/repos/flyingrobots/taskalisk/pulls'*)
+    printf '%s' "$request" > "$root/draft"
+    printf 'draft\n' >> "$root/activity"
+    printf '%s\n201' '{"number":161,"draft":true,"head":{"ref":"task/13-runner","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}},"base":{"ref":"main","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}}}' ;;
+*) exit 76 ;;
+esac
+"#,
+        ),
+        (
+            &gh,
+            r#"#!/bin/sh
+test "$GH_TOKEN" = ghs_fixture_writer || exit 71
+test -z "${GITHUB_TOKEN+x}" || exit 72
+test "$6" = 'installation/repositories?per_page=100&page=1' || exit 73
+/bin/cat "${0%/*}/inventory"
+"#,
+        ),
+    ] {
+        fs::write(path, script).expect("write executable fixture");
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).expect("owned executable");
+    }
+    (curl, gh)
 }
 
 fn curl_payload(config: &str) -> Value {

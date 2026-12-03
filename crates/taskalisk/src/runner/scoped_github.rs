@@ -1,7 +1,8 @@
 //! Host-side issue reads using a repository-scoped GitHub App credential.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read, Seek};
+use std::num::NonZeroU64;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -41,6 +42,7 @@ struct RepositoryPage {
 
 #[derive(Deserialize)]
 struct RepositoryEntry {
+    id: Option<NonZeroU64>,
     full_name: String,
 }
 
@@ -66,6 +68,33 @@ impl ScopedGitHubIssueReader {
         repositories: &BTreeSet<Repo>,
         expires_at: Instant,
     ) -> io::Result<Self> {
+        Self::new_verified(gh, installation_token, repositories, expires_at, None)
+    }
+
+    pub(super) fn verify_repository_ids(
+        gh: &Path,
+        installation_token: &str,
+        repositories: &BTreeMap<Repo, NonZeroU64>,
+        expires_at: Instant,
+    ) -> io::Result<()> {
+        let names = repositories.keys().cloned().collect();
+        Self::new_verified(
+            gh,
+            installation_token,
+            &names,
+            expires_at,
+            Some(repositories),
+        )?;
+        Ok(())
+    }
+
+    fn new_verified(
+        gh: &Path,
+        installation_token: &str,
+        repositories: &BTreeSet<Repo>,
+        expires_at: Instant,
+        expected_ids: Option<&BTreeMap<Repo, NonZeroU64>>,
+    ) -> io::Result<Self> {
         if !gh.is_absolute() || repositories.is_empty() {
             return Err(refused(
                 "GitHub issue reads require a trusted executable and repository scope",
@@ -89,7 +118,7 @@ impl ScopedGitHubIssueReader {
                 .permissions(std::fs::Permissions::from_mode(0o700))
                 .tempdir()?,
         };
-        reader.verify_inventory()?;
+        reader.verify_inventory(expected_ids)?;
         Ok(reader)
     }
 
@@ -133,7 +162,10 @@ impl ScopedGitHubIssueReader {
         self.expires_at.saturating_duration_since(Instant::now())
     }
 
-    fn verify_inventory(&self) -> io::Result<()> {
+    fn verify_inventory(
+        &self,
+        expected_ids: Option<&BTreeMap<Repo, NonZeroU64>>,
+    ) -> io::Result<()> {
         let count = self.repositories.len();
         let mut observed = BTreeSet::new();
         for page in 1..=count.div_ceil(PAGE_SIZE) {
@@ -149,7 +181,10 @@ impl ScopedGitHubIssueReader {
             for entry in response.repositories {
                 let repo = Repo::parse(&entry.full_name)
                     .ok_or_else(|| invalid("invalid repository in installation inventory"))?;
-                if !self.repositories.contains(&repo) || !observed.insert(repo) {
+                if !self.repositories.contains(&repo)
+                    || expected_ids.is_some_and(|ids| ids.get(&repo).copied() != entry.id)
+                    || !observed.insert(repo)
+                {
                     return Err(refused(
                         "GitHub installation inventory differs from the authorized scope",
                     ));
@@ -205,7 +240,10 @@ impl ScopedGitHubIssueReader {
 }
 
 pub(super) fn is_installation_token(token: &str) -> bool {
-    token
-        .strip_prefix("ghs_")
-        .is_some_and(|value| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_graphic()))
+    token.strip_prefix("ghs_").is_some_and(|value| {
+        !value.is_empty()
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    })
 }
