@@ -313,6 +313,25 @@ fn assert_scoped_progress(
             .post_progress(issue, number, branch, "user-controlled comment")
             .is_err()
     );
+    let draft_file = directory.join("progress-draft");
+    let expected = json!({
+        "number":161,
+        "state":"open",
+        "draft":true,
+        "head":{"sha":commit,"ref":branch,"repo":{"id":89,"full_name":"flyingrobots/taskalisk"}},
+        "base":{"ref":"main","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}}
+    });
+    let mut replaced = expected.clone();
+    replaced["head"]["repo"]["id"] = json!(90);
+    let mut ready = expected.clone();
+    ready["draft"] = json!(false);
+    let mut closed = expected.clone();
+    closed["state"] = json!("closed");
+    for refused in [replaced, ready, closed] {
+        fs::write(&draft_file, refused.to_string()).expect("unapproved draft fixture");
+        assert!(writer.post_progress(issue, number, branch, commit).is_err());
+    }
+    fs::write(draft_file, expected.to_string()).expect("approved draft fixture");
     assert!(!directory.join("progress-comment").exists());
 
     writer
@@ -394,7 +413,12 @@ case "$request" in
         printf '\n404'
     fi ;;
 *'/repos/flyingrobots/taskalisk/pulls/161"'*)
-    printf '%s\n200' '{"number":161,"state":"open","draft":true,"head":{"sha":"abcdef0123456789abcdef0123456789abcdef01","ref":"task/13-runner","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}},"base":{"ref":"main","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}}}' ;;
+    if test -f "$root/progress-draft"; then
+        /bin/cat "$root/progress-draft"
+        printf '\n200'
+    else
+        printf '%s\n200' '{"number":161,"state":"open","draft":true,"head":{"sha":"abcdef0123456789abcdef0123456789abcdef01","ref":"task/13-runner","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}},"base":{"ref":"main","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}}}'
+    fi ;;
 *'/repos/flyingrobots/taskalisk/issues/161/comments"'*)
     printf '%s' "$request" > "$root/progress-comment"
     printf 'progress\n' >> "$root/activity"

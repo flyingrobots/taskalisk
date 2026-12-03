@@ -37,6 +37,7 @@ pub struct ScopedGitHubDraftWriter<'a> {
 struct GitHubDraft {
     number: NonZeroU32,
     draft: bool,
+    state: Option<String>,
     head: GitHubBranch,
     base: GitHubBranch,
 }
@@ -45,7 +46,15 @@ struct GitHubDraft {
 struct GitHubBranch {
     #[serde(rename = "ref")]
     name: String,
+    sha: Option<String>,
     repo: GitHubRepository,
+}
+
+#[derive(Deserialize)]
+struct GitHubProgressComment {
+    #[serde(rename = "id")]
+    _id: NonZeroU64,
+    body: String,
 }
 
 #[derive(Deserialize)]
@@ -256,20 +265,64 @@ impl GitHubWriteCredential {
 }
 
 impl ScopedGitHubDraftWriter<'_> {
-    /// Publish a commit SHA to the approved task draft.
+    /// Publish the verified head SHA to a draft approved by the task lifecycle.
+    /// Makes one POST only after GitHub confirms the exact repository IDs,
+    /// branches, draft state, and current commit.
     ///
     /// # Errors
-    /// Refuses an unverified progress update.
+    /// Refuses an out-of-scope target or a stale draft. A failed POST or
+    /// uncertain response must be reconciled before another attempt.
     pub fn post_progress(
         &self,
-        _issue: &IssueRef,
-        _number: NonZeroU32,
-        _branch: &str,
-        _commit: &str,
+        issue: &IssueRef,
+        number: NonZeroU32,
+        branch: &str,
+        commit: &str,
     ) -> io::Result<()> {
-        Err(io::Error::other(
-            "draft progress publication is unavailable",
-        ))
+        let repository = Repo::of(issue);
+        let id = self
+            .credential
+            .repositories
+            .get(&repository)
+            .ok_or_else(|| refused("progress task is outside the verified installation scope"))?;
+        if !valid_head(branch) || !valid_commit(commit) {
+            return Err(invalid(
+                "progress requires a task branch and a full commit SHA",
+            ));
+        }
+        self.credential
+            .verify_main(&repository, self.policy_token)?;
+        let draft: GitHubDraft = request_by(
+            &self.credential.curl,
+            &format!("repos/{repository}/pulls/{number}"),
+            &self.credential.token,
+            self.credential.expires_at,
+        )?
+        .json(200)?;
+        if draft.number != number
+            || !draft.draft
+            || draft.state.as_deref() != Some("open")
+            || !draft.head.matches(branch, &repository, *id)
+            || !draft.base.matches("main", &repository, *id)
+            || draft.head.sha.as_deref() != Some(commit)
+        {
+            return Err(refused(
+                "GitHub no longer reports the approved task draft and head",
+            ));
+        }
+        if self.credential.expires_at <= Instant::now() {
+            return Err(refused("GitHub installation credential expired"));
+        }
+        let comment: GitHubProgressComment = post_created(
+            &self.credential.curl,
+            &format!("repos/{repository}/issues/{number}/comments"),
+            &self.credential.token,
+            &json!({"body": commit}),
+        )?;
+        if comment.body != commit {
+            return Err(invalid("GitHub did not confirm the progress comment"));
+        }
+        Ok(())
     }
 
     /// Create a same-repository draft targeting main from an approved task branch.
@@ -344,4 +397,11 @@ fn valid_head(head: &str) -> bool {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
         })
+}
+
+pub(super) fn valid_commit(commit: &str) -> bool {
+    commit.len() == 40
+        && commit
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
 }

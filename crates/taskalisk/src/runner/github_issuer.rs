@@ -224,12 +224,7 @@ pub(super) fn request_by(
     deadline: Instant,
 ) -> io::Result<GitHubReply> {
     let remaining = deadline.saturating_duration_since(Instant::now());
-    let timed_out = || {
-        io::Error::new(
-            io::ErrorKind::TimedOut,
-            "GitHub rules verification timed out",
-        )
-    };
+    let timed_out = || io::Error::new(io::ErrorKind::TimedOut, "GitHub request deadline expired");
     if remaining.is_zero() {
         return Err(timed_out());
     }
