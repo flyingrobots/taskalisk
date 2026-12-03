@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -211,6 +211,7 @@ fn the_host_writer_mints_exact_permissions_and_creates_only_a_scoped_draft() {
         .writer(&gh, "fixture_policy_token")
         .expect("independently scoped writer");
     assert_scoped_draft(&writer, &issue, fixture.path());
+    assert_scoped_progress(&writer, &issue, fixture.path());
 
     response["permissions"]["administration"] = json!("write");
     fs::write(&response_path, response.to_string()).expect("overprivileged credential");
@@ -283,6 +284,50 @@ fn assert_scoped_draft(writer: &ScopedGitHubDraftWriter<'_>, issue: &IssueRef, d
     );
 }
 
+fn assert_scoped_progress(
+    writer: &ScopedGitHubDraftWriter<'_>,
+    issue: &IssueRef,
+    directory: &Path,
+) {
+    let number = NonZeroU32::new(161).expect("draft number");
+    let outside = IssueRef::parse("other/private#13").expect("unapproved repo");
+    let commit = "abcdef0123456789abcdef0123456789abcdef01";
+    let branch = "task/13-runner";
+    assert!(
+        writer
+            .post_progress(&outside, number, branch, commit)
+            .is_err()
+    );
+    assert!(
+        writer
+            .post_progress(issue, number, "some-other-branch", commit)
+            .is_err()
+    );
+    assert!(
+        writer
+            .post_progress(issue, number, branch, &"0".repeat(40))
+            .is_err()
+    );
+    assert!(
+        writer
+            .post_progress(issue, number, branch, "user-controlled comment")
+            .is_err()
+    );
+    assert!(!directory.join("progress-comment").exists());
+
+    writer
+        .post_progress(issue, number, branch, commit)
+        .expect("publish the verified task head as a progress comment");
+    let capture =
+        fs::read_to_string(directory.join("progress-comment")).expect("captured progress POST");
+    assert!(capture.contains("Authorization: Bearer ghs_fixture_writer"));
+    assert_eq!(curl_payload(&capture), json!({"body": commit}));
+    assert_eq!(
+        fs::read_to_string(directory.join("activity")).expect("write log"),
+        "draft\nprogress\n"
+    );
+}
+
 fn check_writer_protection(credential: &GitHubWriteCredential, gh: &Path, directory: &Path) {
     let rules = directory.join("rules");
     fs::write(&rules, r#"[{"ruleset_id":7,"type":"pull_request"}]"#)
@@ -348,6 +393,12 @@ case "$request" in
     else
         printf '\n404'
     fi ;;
+*'/repos/flyingrobots/taskalisk/pulls/161"'*)
+    printf '%s\n200' '{"number":161,"state":"open","draft":true,"head":{"sha":"abcdef0123456789abcdef0123456789abcdef01","ref":"task/13-runner","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}},"base":{"ref":"main","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}}}' ;;
+*'/repos/flyingrobots/taskalisk/issues/161/comments"'*)
+    printf '%s' "$request" > "$root/progress-comment"
+    printf 'progress\n' >> "$root/activity"
+    printf '%s\n201' '{"id":1000,"body":"abcdef0123456789abcdef0123456789abcdef01"}' ;;
 *'/repos/flyingrobots/taskalisk/pulls'*)
     printf '%s' "$request" > "$root/draft"
     printf 'draft\n' >> "$root/activity"

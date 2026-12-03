@@ -256,6 +256,22 @@ impl GitHubWriteCredential {
 }
 
 impl ScopedGitHubDraftWriter<'_> {
+    /// Publish a commit SHA to the approved task draft.
+    ///
+    /// # Errors
+    /// Refuses an unverified progress update.
+    pub fn post_progress(
+        &self,
+        _issue: &IssueRef,
+        _number: NonZeroU32,
+        _branch: &str,
+        _commit: &str,
+    ) -> io::Result<()> {
+        Err(io::Error::other(
+            "draft progress publication is unavailable",
+        ))
+    }
+
     /// Create a same-repository draft targeting main from an approved task branch.
     ///
     /// The lifecycle supplies the approved task and its branch. This method
