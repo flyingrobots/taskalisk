@@ -11,7 +11,8 @@ mod slots;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use invocation::{
-    AgentOutcome, AgentRun, AgentRunner, AgentSandbox, RunError, SandboxCommand, SandboxOperation,
+    AgentOutcome, AgentRun, AgentRunner, AgentSandbox, AgentTarget, RunError, SandboxCommand,
+    SandboxOperation,
 };
 #[cfg(unix)]
 pub use prompt::PromptFile;

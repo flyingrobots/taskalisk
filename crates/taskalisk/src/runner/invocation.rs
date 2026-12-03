@@ -1,23 +1,32 @@
 //! Selection and invocation using a trusted sandbox adapter.
 
+use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
-use issue_dag_core::IssueRef;
+use issue_dag_core::{IssueRef, Repo};
 
 use super::{AgentSlots, OperatorSettings, PromptFile, SettingsError, process::supervise};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// A lifecycle request for a sandboxed agent. The lifecycle supplies its prompt.
-pub struct AgentRun<'a> {
+/// The issue, worktree, and repository authority for a sandbox request.
+pub struct AgentTarget<'a> {
     /// Canonical issue identity.
     pub issue: &'a IssueRef,
     /// Worktree prepared for this task.
     pub worktree: &'a Path,
+    /// Repositories in the verified planning closure authorized for this run.
+    pub repositories: &'a BTreeSet<Repo>,
+}
+
+/// A lifecycle request for a sandboxed agent. The lifecycle supplies its prompt.
+pub struct AgentRun<'a> {
+    /// Target admitted by the lifecycle.
+    pub target: AgentTarget<'a>,
     /// Prompt built by the lifecycle.
     pub prompt: &'a str,
 }
@@ -29,15 +38,11 @@ pub enum SandboxOperation<'a> {
     Probe {
         /// Executable from the operator settings.
         executable: &'a OsStr,
-        /// The task's worktree.
-        worktree: &'a Path,
     },
     /// Launch the selected agent. A final exit means its sandbox was cleaned up.
     Invoke {
         /// Literal argument vector, including the executable.
         argv: &'a [OsString],
-        /// The task's worktree.
-        worktree: &'a Path,
         /// The private prompt file for the adapter to make available.
         prompt_file: &'a Path,
     },
@@ -60,16 +65,16 @@ pub struct SandboxCommand {
 /// limits in the Taskalisk threat model. Configuration and issue data cannot
 /// provide an implementation of this trait.
 pub trait AgentSandbox: Sync {
-    /// Check the effective runtime policy for this repository and worktree.
+    /// Check the effective runtime and credential policy for the target.
     /// This check is read-only and launches neither an agent nor its probe.
     ///
     /// # Errors
     /// Refuses missing, unavailable, or insufficient isolation evidence.
-    fn verify(&self, worktree: &Path, issue: &IssueRef) -> io::Result<()>;
+    fn verify(&self, target: &AgentTarget<'_>) -> io::Result<()>;
 
     /// Prepares a supervision command for this operation and verified issue.
-    /// An error refuses the run. The prepared command must enforce the policy
-    /// for this issue and the operation's worktree when it runs.
+    /// An error refuses the run. The prepared command must enforce the target's
+    /// worktree, tool, network, and repository credential limits when it runs.
     /// A successful probe exits zero exactly when it finds a usable
     /// executable inside that boundary.
     ///
@@ -77,7 +82,7 @@ pub trait AgentSandbox: Sync {
     /// Returns an error when the adapter cannot enforce its isolation policy.
     fn prepare(
         &self,
-        issue: &IssueRef,
+        target: &AgentTarget<'_>,
         operation: SandboxOperation<'_>,
     ) -> io::Result<SandboxCommand>;
 }
@@ -96,6 +101,8 @@ pub enum AgentOutcome {
 pub enum RunError {
     /// There is no trusted sandbox adapter for this runner.
     SandboxRequired,
+    /// The authorized repository set omits the task's own repository.
+    IssueOutsideScope,
     /// An invocation cannot start until a slot is released.
     AtCapacity,
     /// No configured agent passed its initial probe.
@@ -130,18 +137,25 @@ impl<'a> AgentRunner<'a> {
     /// # Errors
     /// Returns an error when the adapter, target, or effective policy
     /// cannot be verified.
-    pub fn verify_sandbox(&self, worktree: &Path, issue: &IssueRef) -> Result<(), RunError> {
-        self.verified_worktree(worktree, issue).map(|_| ())
+    pub fn verify_sandbox(&self, target: &AgentTarget<'_>) -> Result<(), RunError> {
+        self.verified_worktree(target).map(|_| ())
     }
 
     fn verified_worktree(
         &self,
-        worktree: &Path,
-        issue: &IssueRef,
+        target: &AgentTarget<'_>,
     ) -> Result<(&dyn AgentSandbox, PathBuf), RunError> {
         let sandbox = self.sandbox.ok_or(RunError::SandboxRequired)?;
-        let worktree = worktree.canonicalize().map_err(RunError::Io)?;
-        sandbox.verify(&worktree, issue).map_err(RunError::Io)?;
+        if !target.repositories.contains(&Repo::of(target.issue)) {
+            return Err(RunError::IssueOutsideScope);
+        }
+        let worktree = target.worktree.canonicalize().map_err(RunError::Io)?;
+        sandbox
+            .verify(&AgentTarget {
+                worktree: &worktree,
+                ..*target
+            })
+            .map_err(RunError::Io)?;
         Ok((sandbox, worktree))
     }
 
@@ -150,7 +164,11 @@ impl<'a> AgentRunner<'a> {
     /// # Errors
     /// Returns an error when the runner cannot admit or supervise the run.
     pub fn run(&self, request: &AgentRun<'_>) -> Result<AgentOutcome, RunError> {
-        let (sandbox, worktree) = self.verified_worktree(request.worktree, request.issue)?;
+        let (sandbox, worktree) = self.verified_worktree(&request.target)?;
+        let target = AgentTarget {
+            worktree: &worktree,
+            ..request.target
+        };
         let _slot = self.slots.try_acquire().ok_or(RunError::AtCapacity)?;
         for agent in &self.settings.agents {
             let executable = agent
@@ -159,22 +177,20 @@ impl<'a> AgentRunner<'a> {
                 .ok_or(RunError::Settings(SettingsError::Invalid))?;
             let probe = SandboxOperation::Probe {
                 executable: OsStr::new(executable),
-                worktree: &worktree,
             };
             let result = sandbox
-                .run(request.issue, probe, agent.timeout.min(PROBE_TIMEOUT))
+                .run(&target, probe, agent.timeout.min(PROBE_TIMEOUT))
                 .map_err(RunError::Io)?;
             if matches!(result, AgentOutcome::Exited(status) if status.success()) {
                 let prompt =
                     PromptFile::new(&std::env::temp_dir(), request.prompt).map_err(RunError::Io)?;
                 let argv = agent
-                    .render_argv(request.prompt, prompt.path(), &worktree, request.issue)
+                    .render_argv(request.prompt, prompt.path(), target.worktree, target.issue)
                     .map_err(RunError::Settings)?;
                 let result = sandbox.run(
-                    request.issue,
+                    &target,
                     SandboxOperation::Invoke {
                         argv: &argv,
-                        worktree: &worktree,
                         prompt_file: prompt.path(),
                     },
                     agent.timeout,
@@ -192,11 +208,11 @@ impl<'a> AgentRunner<'a> {
 impl dyn AgentSandbox + '_ {
     fn run(
         &self,
-        issue: &IssueRef,
+        target: &AgentTarget<'_>,
         operation: SandboxOperation<'_>,
         timeout: Duration,
     ) -> io::Result<AgentOutcome> {
-        let launch = self.prepare(issue, operation)?;
+        let launch = self.prepare(target, operation)?;
         if !launch.executable.is_absolute() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
