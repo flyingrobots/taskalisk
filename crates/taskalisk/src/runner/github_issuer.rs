@@ -23,6 +23,7 @@ use super::{GitHubWriteCredential, ScopedGitHubIssueReader};
 const MAX_REPOSITORIES: usize = 500;
 const MAX_LIFETIME: Duration = Duration::from_secs(3600);
 const MAX_RESPONSE: usize = 2 * 1024 * 1024;
+const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 const ISSUE_READ: [(&str, &str); 1] = [("issues", "read")];
 const AGENT_WRITE: [(&str, &str); 3] = [
     ("contents", "write"),
@@ -175,6 +176,7 @@ impl GitHubIssueCredentialIssuer {
             app_assertion,
             Some(&payload),
             cancelled,
+            HTTP_TIMEOUT,
         )?
         .json(201)?;
         let expires_at = issued.expiry(started, minimum_duration, &permissions)?;
@@ -212,7 +214,37 @@ pub(super) fn request(
     bearer: &str,
     payload: Option<&Value>,
 ) -> io::Result<GitHubReply> {
-    request_until(curl, endpoint, bearer, payload, &|| false)
+    request_until(curl, endpoint, bearer, payload, &|| false, HTTP_TIMEOUT)
+}
+
+pub(super) fn request_by(
+    curl: &Path,
+    endpoint: &str,
+    bearer: &str,
+    deadline: Instant,
+) -> io::Result<GitHubReply> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    let timed_out = || {
+        io::Error::new(
+            io::ErrorKind::TimedOut,
+            "GitHub rules verification timed out",
+        )
+    };
+    if remaining.is_zero() {
+        return Err(timed_out());
+    }
+    let reply = request_until(
+        curl,
+        endpoint,
+        bearer,
+        None,
+        &|| Instant::now() >= deadline,
+        remaining.min(HTTP_TIMEOUT),
+    );
+    if Instant::now() >= deadline {
+        return Err(timed_out());
+    }
+    reply
 }
 
 fn request_until(
@@ -221,6 +253,7 @@ fn request_until(
     bearer: &str,
     payload: Option<&Value>,
     cancelled: &dyn Fn() -> bool,
+    timeout: Duration,
 ) -> io::Result<GitHubReply> {
     // The callers supply fixed API paths and validated bearer strings.
     // Keep credentials and request bodies out of argv and the environment.
@@ -264,7 +297,7 @@ fn request_until(
         &mut command,
         Some(config.as_bytes()),
         MAX_RESPONSE,
-        Duration::from_secs(10),
+        timeout,
         cancelled,
     )?;
     if !matches!(outcome, AgentOutcome::Exited(status) if status.success()) {
@@ -361,4 +394,37 @@ fn valid_assertion(assertion: &str) -> bool {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
         })
+}
+
+#[cfg(test)]
+mod deadline_tests {
+    use std::fs;
+    use std::io::ErrorKind;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    use super::request_by;
+
+    #[test]
+    fn rules_request_stops_at_the_shared_deadline() {
+        let fixture = tempfile::tempdir().expect("fixture directory");
+        let http = fixture.path().join("fixture-curl");
+        fs::write(
+            &http,
+            r#"#!/bin/sh
+/bin/cat >/dev/null
+/bin/sleep 2
+printf '%s\n200' '{"id":7}'
+"#,
+        )
+        .expect("install the delayed HTTP fixture");
+        fs::set_permissions(&http, fs::Permissions::from_mode(0o700)).expect("make it executable");
+        let started = Instant::now();
+        let deadline = started + Duration::from_millis(200);
+        let Err(error) = request_by(&http, "app", "fixture", deadline) else {
+            panic!("a request completed after its verification deadline");
+        };
+        assert_eq!(error.kind(), ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
 }

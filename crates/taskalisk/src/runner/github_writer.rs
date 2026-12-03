@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::ScopedGitHubIssueReader;
-use super::github_issuer::{post_created, request};
+use super::github_issuer::{post_created, request_by};
 use super::unix_broker::{invalid, refused};
 
 const RULES_PAGE_SIZE: usize = 100;
@@ -150,19 +150,13 @@ impl GitHubWriteCredential {
         let mut details = BTreeMap::new();
         let (mut pull_request, mut signed_commits, mut owner_review) = (false, false, false);
         for page in 1.. {
-            if Instant::now() >= deadline {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "GitHub rules check timed out",
-                ));
-            }
-            let rules: Vec<BranchRule> = request(
+            let rules: Vec<BranchRule> = request_by(
                 &self.curl,
                 &format!(
                     "repos/{repository}/rules/branches/main?per_page={RULES_PAGE_SIZE}&page={page}"
                 ),
                 &self.token,
-                None,
+                deadline,
             )?
             .json(200)?;
             if rules.len() > RULES_PAGE_SIZE {
@@ -176,11 +170,11 @@ impl GitHubWriteCredential {
                     .ruleset_id
                     .ok_or_else(|| refused("main rule has no ruleset identity"))?;
                 if let std::collections::btree_map::Entry::Vacant(entry) = details.entry(id) {
-                    let ruleset: Ruleset = request(
+                    let ruleset: Ruleset = request_by(
                         &self.curl,
                         &format!("repos/{repository}/rulesets/{id}?includes_parents=true"),
                         policy_token,
-                        None,
+                        deadline,
                     )?
                     .json(200)?;
                     if ruleset.id != id
@@ -223,19 +217,25 @@ impl GitHubWriteCredential {
                 "main must require pull requests and signed commits for the GitHub App",
             ));
         }
-        if !owner_review && self.has_codeowners(repository)? {
+        if !owner_review && self.has_codeowners(repository, deadline)? {
             return Err(refused("main must require review from its code owners"));
+        }
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "GitHub rules verification timed out",
+            ));
         }
         Ok(())
     }
 
-    fn has_codeowners(&self, repository: &Repo) -> io::Result<bool> {
+    fn has_codeowners(&self, repository: &Repo, deadline: Instant) -> io::Result<bool> {
         for path in [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"] {
-            let response = request(
+            let response = request_by(
                 &self.curl,
                 &format!("repos/{repository}/contents/{path}?ref=main"),
                 &self.token,
-                None,
+                deadline,
             )?;
             if response.status == 404 {
                 continue;

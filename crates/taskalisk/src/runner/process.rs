@@ -43,7 +43,7 @@ pub(super) fn supervise_agent(
     let mut watcher = Command::new("/bin/sh")
         .current_dir("/")
         .env_clear()
-        .args(["-c", r#"IFS= read -r unused || kill -KILL -- "-$$""#])
+        .args(["-c", r#"IFS= read -r unused || kill -KILL "-$$""#])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
