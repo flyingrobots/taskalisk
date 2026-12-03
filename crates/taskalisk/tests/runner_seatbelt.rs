@@ -10,6 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -25,6 +26,7 @@ use taskalisk::runner::{
 struct LocalBroker {
     socket: PathBuf,
     expires_at: Instant,
+    grant_calls: AtomicUsize,
 }
 
 impl SeatbeltBroker for LocalBroker {
@@ -38,7 +40,8 @@ impl SeatbeltBroker for LocalBroker {
 
     fn grant(&self, target: &AgentTarget<'_>, timeout: Duration) -> io::Result<SeatbeltGrant> {
         self.verify(target)?;
-        assert_eq!(timeout, Duration::from_secs(5));
+        assert!(!timeout.is_zero());
+        self.grant_calls.fetch_add(1, Ordering::Relaxed);
         Ok(SeatbeltGrant {
             socket: self.socket.clone(),
             credential_valid_until: self.expires_at,
@@ -87,12 +90,13 @@ fn run_with_fixture_broker(
     control: &UnixListener,
     data: &UnixListener,
 ) -> Result<AgentOutcome, RunError> {
-    let timeout = Duration::from_secs(5);
+    let timeout = Duration::from_mins(1);
     let service = UnixSeatbeltBrokerService::new(&request.target, provider, timeout)
         .expect("trusted broker service");
-    let grant = provider
-        .grant(&request.target, timeout)
-        .expect("fixture credential grant");
+    let grant = SeatbeltGrant {
+        socket: provider.socket.clone(),
+        credential_valid_until: provider.expires_at,
+    };
     let reader = |reference: &IssueRef| {
         assert_eq!(reference, request.target.issue);
         Ok(json!({"title": "Confined issue lookup"}))
@@ -103,9 +107,11 @@ fn run_with_fixture_broker(
         let server = thread.spawn(|| serve_fixture(3, || service.serve_next(control)));
         let route = thread.spawn(|| serve_fixture(1, || issue_service.serve_next(data)));
         AgentRunner::verify_sandbox(Some(sandbox), &request.target)
-            .expect("verify the configured sandbox without a grant");
+            .expect("verify the configured sandbox");
+        assert_eq!(provider.grant_calls.load(Ordering::Relaxed), 0);
         let result = runner.run(Some(sandbox), request);
         server.join().expect("runner connected to control socket");
+        assert_eq!(provider.grant_calls.load(Ordering::Relaxed), 1);
         route
             .join()
             .expect("confined child read an issue through the data socket");
@@ -135,11 +141,17 @@ read_only_files = {data}
 [[agent]]
 name = "fixture"
 argv = {argv}
+timeout_minutes = 1
 "#,
             broker_socket = json!(control),
             tools = json!([client, git_tool]),
             data = json!([git_data.join("gitconfig"), git_data.join("gitattributes")]),
-            argv = json!([client]),
+            argv = json!([
+                client.to_str().expect("fixture executable path"),
+                "--ignored",
+                "--exact",
+                "sandboxed_socket_fixture",
+            ]),
         ),
     )
     .expect("write operator settings");
@@ -213,7 +225,8 @@ fn runner_isolates_files_executables_and_sockets() {
     let client = std::env::current_exe().expect("fixture executable");
     let broker_provider = LocalBroker {
         socket,
-        expires_at: Instant::now() + Duration::from_secs(60),
+        expires_at: Instant::now() + Duration::from_secs(120),
+        grant_calls: AtomicUsize::default(),
     };
     let control = fixture.path().join("control.sock");
     let listener = UnixListener::bind(&control).expect("control socket");
@@ -227,21 +240,7 @@ fn runner_isolates_files_executables_and_sockets() {
         UnixSeatbeltBroker::new(&seatbelt.broker_socket).expect("trusted broker client");
     let sandbox = SeatbeltSandbox::from_settings(&broker_client, seatbelt)
         .expect("construct the configured native sandbox");
-    let runner = AgentRunner::new(OperatorSettings {
-        agents: vec![AgentSettings {
-            name: "fixture".into(),
-            argv: vec![
-                client.to_str().expect("fixture path").into(),
-                "--ignored".into(),
-                "--exact".into(),
-                "sandboxed_socket_fixture".into(),
-            ],
-            timeout: Duration::from_secs(5),
-        }],
-        max_concurrent_agents: std::num::NonZeroUsize::MIN,
-        seatbelt: None,
-        ignored_repository_settings: false,
-    });
+    let runner = AgentRunner::new(settings);
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue");
     let repositories = BTreeSet::from([Repo::of(&issue)]);
     let target = AgentTarget {
@@ -299,6 +298,7 @@ fn sandbox_refuses_a_tool_directory_that_cannot_form_a_path_entry() {
     let provider = LocalBroker {
         socket: fixture.path().join("unused.sock"),
         expires_at: Instant::now() + Duration::from_secs(60),
+        grant_calls: AtomicUsize::default(),
     };
     let result = SeatbeltSandbox::new(&provider, [tool]);
     assert!(matches!(result, Err(error) if error.kind() == ErrorKind::PermissionDenied));
@@ -336,6 +336,7 @@ fn linked_worktree_is_refused_at_verification() {
     let provider = LocalBroker {
         socket: fixture.path().join("unused.sock"),
         expires_at: Instant::now() + Duration::from_secs(60),
+        grant_calls: AtomicUsize::default(),
     };
     let sandbox = SeatbeltSandbox::new(&provider, [tool]).expect("native sandbox");
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue");
@@ -418,6 +419,7 @@ fn configured_model_egress_opens_only_the_owned_ipv4_listener() {
     let provider = LocalBroker {
         socket,
         expires_at: Instant::now() + Duration::from_secs(60),
+        grant_calls: AtomicUsize::default(),
     };
     let endpoint = CodexModelEndpoint::bind().expect("bind the host model socket");
     let unrelated = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("other IPv4 endpoint");
@@ -614,6 +616,7 @@ fn probe_skips_an_executable_whose_interpreter_cannot_launch() {
     let provider = LocalBroker {
         socket,
         expires_at: Instant::now() + Duration::from_secs(60),
+        grant_calls: AtomicUsize::default(),
     };
     let healthy = std::env::current_exe().expect("usable test executable");
     let launcher = fixture.path().join("usable-agent");
