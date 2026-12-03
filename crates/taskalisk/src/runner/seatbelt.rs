@@ -251,9 +251,13 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
         let (arguments, credential_valid_until) = match operation {
             SandboxOperation::Probe { executable } => {
                 let mut arguments = self.profile(target.worktree, None, None);
-                arguments.push(TEST.into());
                 if let Some(tool) = self.tool(executable) {
-                    arguments.extend(["-x".into(), tool.as_os_str().into()]);
+                    // Ask the installed tool to start without task input or an
+                    // egress grant. Executable metadata alone cannot distinguish
+                    // a working launcher from one with an unavailable interpreter.
+                    arguments.extend([tool.as_os_str().into(), "--help".into()]);
+                } else {
+                    arguments.push(TEST.into());
                 }
                 (arguments, None)
             }
