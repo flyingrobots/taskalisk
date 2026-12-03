@@ -19,6 +19,7 @@ RFCs describe proposed behavior and how it would be built and verified. The [doc
 | [0005. Cumulative merge budgets](0005-cumulative-merge-budgets.md) | Draft | Measured capacity, task estimates, and merge-order advice |
 | [0006. Lifecycle audit](0006-lifecycle-audit.md) | Draft | Lifecycle observations, dispatch consequences, and cleanup classification |
 | [0007. Task claiming](0007-task-claiming.md) | Decision in [ADR 0015](../decisions/0015-task-claiming.md) | Open-task admission, lease ownership, concurrent workers, and recovery |
+| [0008. Taskalisk UI](0008-taskalisk-ui.md) | Draft | Bijou terminal workbench, operator workflows, Parley projection, and write gates |
 
 _Table 1. Proposed changes. Completion evidence and issue sources are independent of the milestone rollout._
 
