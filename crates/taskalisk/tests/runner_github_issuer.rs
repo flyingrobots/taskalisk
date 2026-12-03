@@ -42,7 +42,7 @@ printf '\n201'
 test "$GH_TOKEN" = "ghs_fixture_credential" || exit 75
 case "$6" in
 installation/repositories'?per_page=100&page=1')
-    printf '%s\n' '{"total_count":1,"repositories":[{"full_name":"flyingrobots/taskalisk"}]}' ;;
+    /bin/cat "${0%/*}/read-inventory" ;;
 repos/flyingrobots/taskalisk/issues/13)
     printf '%s\n' '{"number":13,"repository_url":"https://api.github.com/repos/flyingrobots/taskalisk","title":"Authorized issue","state":"open"}' ;;
 *) exit 76 ;;
@@ -92,6 +92,26 @@ esac
         payload,
         json!({"repository_ids":[89],"permissions":{"issues":"read"}})
     );
+    let inventory = fixture.path().join("read-inventory");
+    for entry in [
+        json!({"full_name":"flyingrobots/taskalisk"}),
+        json!({"id":99,"full_name":"flyingrobots/taskalisk"}),
+    ] {
+        fs::write(
+            &inventory,
+            json!({"total_count":1,"repositories":[entry]}).to_string(),
+        )
+        .expect("unverified installation inventory");
+        let Err(error) = credential.reader(&gh) else {
+            panic!("admitted a read credential without the approved repository ID");
+        };
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+    }
+    fs::write(
+        &inventory,
+        r#"{"total_count":1,"repositories":[{"id":89,"full_name":"flyingrobots/taskalisk"}]}"#,
+    )
+    .expect("approved installation inventory");
     let reader = credential
         .reader(&gh)
         .expect("independently verified inventory");
