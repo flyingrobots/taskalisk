@@ -72,6 +72,25 @@ fn repository_settings_cannot_replace_an_operator_agent_command() {
 }
 
 #[test]
+fn an_operator_can_configure_the_native_sandbox() {
+    let fixture = SettingsFixture::new();
+    SettingsFixture::write(
+        &fixture.operator(),
+        r#"
+[seatbelt]
+broker_socket = "/var/run/taskalisk/control.sock"
+tools = ["/usr/bin/git"]
+read_only_files = ["/etc/gitconfig"]
+
+[[agent]]
+name = "agent"
+argv = ["agent"]
+"#,
+    );
+    assert!(load_operator_settings(&fixture.operator(), &fixture.worktree()).is_ok());
+}
+
+#[test]
 fn an_unknown_placeholder_refuses_operator_settings() {
     let fixture = SettingsFixture::new();
     SettingsFixture::write(
