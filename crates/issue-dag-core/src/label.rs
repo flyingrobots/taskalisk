@@ -52,6 +52,8 @@ labels! {
     L3,
     /// L4: an integer out of bounds.
     L4,
+    /// L5: a version-four resource key contains a backtick.
+    L5,
     /// P3: a `.dag` that names another format version.
     P3,
     /// V1: an absent or malformed `.dag`.

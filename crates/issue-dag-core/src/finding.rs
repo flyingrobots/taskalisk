@@ -382,19 +382,22 @@ impl Finding {
         subject: IssueRef,
         label: Label,
         latest: FormatVersion,
-        declares_v3: bool,
+        declared: Option<FormatVersion>,
     ) -> Self {
         let message = match (latest, label) {
-            (_, Label::P3) if declares_v3 => {
+            (_, Label::P3) if matches!(declared, Some(FormatVersion::V3)) => {
                 "the selected profile does not admit issue-dag/3. Use issue-dag-planning/3 to plan this document"
             }
-            (FormatVersion::V3, Label::P3) => {
+            (_, Label::P3) if matches!(declared, Some(FormatVersion::V4)) => {
+                "the selected profile does not admit issue-dag/4. Use issue-dag-planning/4 to plan this document"
+            }
+            (FormatVersion::V3 | FormatVersion::V4, Label::P3) => {
                 ".dag names a version this planner does not admit. Use a compatible planning profile"
             }
-            (FormatVersion::V3, Label::V1) => {
+            (FormatVersion::V3 | FormatVersion::V4, Label::V1) => {
                 ".dag is absent or does not declare an issue-dag format"
             }
-            (FormatVersion::V3, Label::V2) => {
+            (FormatVersion::V3 | FormatVersion::V4, Label::V2) => {
                 "a key is not defined by the declared frontmatter format"
             }
             _ => message(label),
@@ -578,6 +581,7 @@ impl fmt::Display for Rule {
 /// | `format.L2` | an empty resource key | error |
 /// | `format.L3` | an item that is not a meter claim | error |
 /// | `format.L4` | a `.size_hours` out of bounds | error |
+/// | `format.L5` | a backtick in a version-four resource key | error |
 /// | `version.P3` | a `.dag` naming another format version | error |
 /// | `format.V1` | an absent or malformed `.dag` | error |
 /// | `format.V10` | a `.size_hours` above 8 | warning |
@@ -625,6 +629,7 @@ pub const fn code(label: Label) -> &'static str {
         Label::L2 => "format.L2",
         Label::L3 => "format.L3",
         Label::L4 => "format.L4",
+        Label::L5 => "format.L5",
         Label::P3 => "version.P3",
         Label::V1 => "format.V1",
         Label::V10 => "format.V10",
@@ -655,6 +660,7 @@ const fn message(label: Label) -> &'static str {
         Label::L2 => "an item of .holds is an empty resource key",
         Label::L3 => "an item of .meters is not a meter claim (name or name*N)",
         Label::L4 => ".size_hours is not between 1 and 2147483647",
+        Label::L5 => "an item of .holds contains a backtick (U+0060)",
         Label::P3 => {
             ".dag names a format version other than issue-dag/2; issue-dag/1 is retired: write \
              every reference as owner/repo#N and set .dag to issue-dag/2"
@@ -689,12 +695,8 @@ const fn message(label: Label) -> &'static str {
 #[must_use]
 pub fn findings(body: &str, address: &IssueRef) -> Vec<Finding> {
     let parsed = parse(body);
-    let format = if FormatVersion::declares_v3(&parsed) {
-        FormatVersion::V3
-    } else {
-        FormatVersion::V2
-    };
-    match judge_through(&parsed, Some(address), FormatVersion::V3) {
+    let format = FormatVersion::declared(&parsed).unwrap_or(FormatVersion::V2);
+    match judge_through(&parsed, Some(address), FormatVersion::V4) {
         Judgement::NoDocument => Vec::new(),
         Judgement::Valid { warnings, .. } => from_labels(address, &warnings, format),
         Judgement::Invalid(validation) => from_labels(address, &validation.violations, format),
@@ -709,7 +711,7 @@ fn from_labels<'a>(
 ) -> Vec<Finding> {
     let mut found: Vec<Finding> = labels
         .into_iter()
-        .map(|&label| Finding::document(subject.clone(), label, format, false))
+        .map(|&label| Finding::document(subject.clone(), label, format, None))
         .collect();
     found.sort();
     found

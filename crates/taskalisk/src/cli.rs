@@ -48,7 +48,7 @@ use crate::parley::{self, Run, Start, StartupFailure, schemas};
 use crate::render::{self, Display};
 use crate::replay::{self, Source};
 use crate::views::{self, View};
-use crate::{human, not_found, sha256};
+use crate::{human, not_found, sha256, task_body};
 
 /// The tool's name in every line and receipt: the Python's, because this
 /// binary is the same tool under the same output contract (decision 0002).
@@ -66,7 +66,7 @@ pub(crate) const SECRETS: [&str; 4] = [
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
 ];
-const INTENT: &str = "Compile issue-dag/2 frontmatter from GitHub into a reduced DAG, rank the open frontier and propose a conflict-free batch, or use --explain OWNER/REPO#N to explain one issue (read-only)";
+const INTENT: &str = "Compile issue-dag frontmatter into a reduced DAG, rank the open frontier and propose a conflict-free batch (read-only). Select --profile issue-dag-planning/4 to admit versions two through four, or use --explain OWNER/REPO#N to explain one issue.";
 pub(crate) const GITHUB_FINDING_READS: [&str; 3] = [
     "github:issues and their body edit history",
     "github:pull-requests",
@@ -127,7 +127,7 @@ const REFUSED: [&str; 7] = [
 
 /// The message schemas `plan --help` describes: the result lines it writes
 /// and the errors it can report.
-const DESCRIBED: [(&str, &str); 12] = [
+const DESCRIBED: [(&str, &str); 13] = [
     (
         "taskalisk.explanation",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.explanation.schema.json"),
@@ -139,6 +139,10 @@ const DESCRIBED: [(&str, &str); 12] = [
     (
         "taskalisk.plan",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.2.0.schema.json"),
+    ),
+    (
+        "taskalisk.plan",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.3.0.schema.json"),
     ),
     (
         "taskalisk.frontier_node",
@@ -397,6 +401,7 @@ fn value_flag(
                         profile,
                         PlanningProfile::V2
                             | PlanningProfile::V3
+                            | PlanningProfile::V4
                             | PlanningProfile::WeightedCriticalPath
                             | PlanningProfile::CrossRepositoryPullRequests
                     )
@@ -505,10 +510,13 @@ fn contradictions(parsed: &Arguments, rest: &[String]) -> Result<(), StartupFail
         )));
     }
     if parsed.command == "edit"
-        && !matches!(parsed.profile, PlanningProfile::V2 | PlanningProfile::V3)
+        && !matches!(
+            parsed.profile,
+            PlanningProfile::V2 | PlanningProfile::V3 | PlanningProfile::V4
+        )
     {
         return Err(usage(
-            "edit supports only issue-dag-planning/2 and issue-dag-planning/3",
+            "edit supports issue-dag-planning/2, issue-dag-planning/3 and issue-dag-planning/4",
         ));
     }
     if parsed.command == "edit" && parsed.emit.is_some() {
@@ -748,7 +756,7 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
     if live_repository_pulls
         || matches!(
             arguments.profile,
-            PlanningProfile::V3 | PlanningProfile::WeightedCriticalPath
+            PlanningProfile::V3 | PlanningProfile::V4 | PlanningProfile::WeightedCriticalPath
         )
     {
         options["planning_profile"] = json!(arguments.profile.id());
@@ -835,6 +843,12 @@ fn help(run: &mut Run<'_>, command: &str) {
                 "taskalisk.finding",
                 include_str!(
                     "../../../skills/taskalisk/schemas/taskalisk.finding.v1.1.0.schema.json"
+                ),
+            ),
+            (
+                "taskalisk.finding",
+                include_str!(
+                    "../../../skills/taskalisk/schemas/taskalisk.finding.v1.2.0.schema.json"
                 ),
             ),
         ]);
@@ -1281,6 +1295,9 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
         run.result(line);
         return status;
     }
+    let titles = Some(&display.titles);
+    let latest = profile.latest_format();
+    display.body_findings = task_body::for_plan(&observations, outcome, titles, latest);
     conclude(
         run,
         &parameters,

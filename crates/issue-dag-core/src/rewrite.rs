@@ -56,7 +56,7 @@ pub fn rewrite_blocked_by(
     address: &IssueRef,
     edit: &EdgeEdit,
 ) -> Result<Rewrite, Refusal> {
-    rewrite_blocked_by_through(body, address, edit, FormatVersion::V3)
+    rewrite_blocked_by_through(body, address, edit, FormatVersion::V4)
 }
 
 pub fn rewrite_blocked_by_through(

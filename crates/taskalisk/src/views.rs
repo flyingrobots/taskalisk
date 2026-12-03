@@ -692,7 +692,9 @@ fn health(document: &Value, profile: PlanningProfile) -> Vec<String> {
     };
     let mut out: Vec<String> = Vec::new();
     let profile = match profile {
-        PlanningProfile::V3 | PlanningProfile::WeightedCriticalPath => profile.id(),
+        PlanningProfile::V3 | PlanningProfile::V4 | PlanningProfile::WeightedCriticalPath => {
+            profile.id()
+        }
         _ => "",
     };
     let profile_summary = if profile.is_empty() {

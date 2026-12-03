@@ -40,10 +40,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use issue_dag_core::{
-    Batch, DENSITY_BAND, Discovered, Distrust, Distrusted, Edge, Finding, FormatVersion, Graph,
-    Identity, IssueRef, NodeStatus, NotAdmitted, Outcome, Parameters, PlanningProfile,
-    PullNotAdmitted, Ranking, Repo, Severity, Skip, Terms, UntrustedIssue, UntrustedPullRequest,
-    edge_density, rank_with_profile, select,
+    Batch, DENSITY_BAND, Discovered, Distrust, Distrusted, Edge, Finding, Graph, Identity,
+    IssueRef, NodeStatus, NotAdmitted, Outcome, Parameters, PlanningProfile, PullNotAdmitted,
+    Ranking, Repo, Severity, Skip, Terms, UntrustedIssue, UntrustedPullRequest, edge_density,
+    rank_with_profile, select,
 };
 use serde_json::{Map, Value, json};
 
@@ -82,6 +82,8 @@ pub struct Display {
     /// For each repository, the teams its CODEOWNERS file named, which are
     /// not expanded.
     pub codeowners_teams_not_expanded: BTreeMap<String, Vec<String>>,
+    /// Task-writing warnings from observed bodies and, when available, titles.
+    pub body_findings: Vec<Finding>,
 }
 
 /// Why a run has no result lines.
@@ -209,6 +211,20 @@ fn built(
         out.extend(c.edge_lines());
     }
     out.extend(finding_lines(&report, &discovery, compiled.as_ref()));
+    if let Some(display) = display {
+        out.extend(display.body_findings.iter().map(|warning| {
+            message_at(
+                "finding",
+                "1.2.0",
+                object(json!({
+                    "code": warning.code().as_str(),
+                    "subject": warning.subject.to_string(),
+                    "severity": "warning",
+                    "message": warning.message,
+                })),
+            )
+        }));
+    }
 
     let mut document = document(&plan, &report, &discovery, compiled.as_ref());
     let hash = sha256::hex(canonical(&document).as_bytes());
@@ -426,13 +442,13 @@ fn plan_line(
     let version = match profile {
         PlanningProfile::WeightedCriticalPath => "1.1.0",
         PlanningProfile::V3 => "1.2.0",
+        PlanningProfile::V4 => "1.3.0",
         _ => return message("plan", fields),
     };
     fields.insert("planning_profile".into(), json!(profile.id()));
-    if profile == PlanningProfile::V3 {
+    if matches!(profile, PlanningProfile::V3 | PlanningProfile::V4) {
         fields["source"]["schema"] = json!(profile.latest_format().as_str());
-        fields["source"]["formats"] =
-            json!([FormatVersion::V2.as_str(), profile.latest_format().as_str()]);
+        fields["source"]["formats"] = json!(profile.latest_format().admitted());
     }
     message_at("plan", version, fields)
 }

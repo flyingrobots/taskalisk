@@ -460,6 +460,26 @@ fn a_version_three_edit_applies_once_and_returns_a_valid_plan() {
 }
 
 #[test]
+fn a_version_four_edit_refuses_an_invalid_hold_before_the_write() {
+    let mut state = chain();
+    let body = task("o/r#5", &[]).replace(
+        ".dag: issue-dag/2",
+        ".dag: issue-dag/4\n.holds: [worktree/`task]",
+    );
+    state["issues"]["o/r#5"]["body"] = json!(body);
+    let fixture = Fixture::new(&state);
+    let run = fixture.run(&[
+        "--add-edge",
+        "o/r#1->o/r#5",
+        "--profile",
+        "issue-dag-planning/4",
+    ]);
+    assert_refused(&fixture, &run, "edge.child_frontmatter_invalid");
+    assert_eq!(run.errors()[0]["detail"]["rules"], json!(["L5"]));
+    assert_eq!(fixture.body("o/r#5"), body);
+}
+
+#[test]
 fn a_successful_write_patches_once_and_records_its_editor() {
     let mut state = chain();
     state["writer"] = json!({"login": "dev", "type": "User"});
@@ -938,7 +958,7 @@ fn edit_help_describes_the_edge_edit_result() {
         .filter(|row| row["event"] == "schema" && row["id"] == "taskalisk.plan")
         .filter_map(|row| row["version"].as_str())
         .collect();
-    assert_eq!(plan_versions, ["1.0.0", "1.2.0"]);
+    assert_eq!(plan_versions, ["1.0.0", "1.2.0", "1.3.0"]);
     // `edit` refuses both view flags, so it never writes a rendering.
     let named: Vec<&Value> = stdout
         .iter()
@@ -954,4 +974,13 @@ fn edit_help_describes_the_edge_edit_result() {
         .collect();
     assert!(named.contains(&&json!("taskalisk.plan")), "{named:?}");
     assert!(!named.contains(&&json!("taskalisk.rendering")), "{named:?}");
+    for metadata in stdout
+        .iter()
+        .filter(|l| l["event"] == "schema")
+        .chain(command["emits"].as_array().expect("emits"))
+    {
+        if metadata["id"] == "taskalisk.finding" {
+            assert_eq!(metadata["version"], "1.0.0", "{metadata}");
+        }
+    }
 }

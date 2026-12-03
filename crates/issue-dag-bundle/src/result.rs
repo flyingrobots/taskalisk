@@ -52,7 +52,9 @@ fn graph_json(graph: &Graph, out: &mut Map<String, Value>, profile: PlanningProf
             }
             if matches!(
                 profile,
-                PlanningProfile::V3 | PlanningProfile::CrossRepositoryPullRequests
+                PlanningProfile::V3
+                    | PlanningProfile::V4
+                    | PlanningProfile::CrossRepositoryPullRequests
             ) && !n.pull_requests.is_empty()
             {
                 node["linked_pull_requests"] = json!(

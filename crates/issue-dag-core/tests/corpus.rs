@@ -94,21 +94,50 @@ fn normative_mismatch(expected: &Map<String, Value>, actual: &Value) -> Option<S
 
 #[test]
 fn every_version_three_document_case_matches_the_upstream_result() {
+    check_versioned_document_corpus("corpus-3", FormatVersion::V3);
+}
+
+#[test]
+fn every_version_four_document_case_matches_the_upstream_result() {
+    check_versioned_document_corpus("corpus-4", FormatVersion::V4);
+}
+
+fn check_versioned_document_corpus(corpus: &str, latest: FormatVersion) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/issue-dag/corpus-3/cases/document");
+        .join("../../tests/fixtures/issue-dag")
+        .join(corpus)
+        .join("cases/document");
     let mut count = 0;
-    for case in fs::read_dir(root).expect("vendored version-three corpus") {
+    for case in fs::read_dir(root).expect("vendored version-specific corpus") {
         let path = case.expect("directory entry").path();
         let manifest = read_json(&path.join("case.json"));
         assert_eq!(manifest["kind"], "normative", "{}", path.display());
         let input = read_json(&path.join("input.json"));
-        let actual = result_json(&input, FormatVersion::V3);
+        let actual = result_json(&input, latest);
         let expected = read_json(&path.join("expected.json"));
         let mismatch = normative_mismatch(expected.as_object().expect("object"), &actual);
         assert_eq!(mismatch, None, "{}", path.display());
         count += 1;
     }
-    assert!(count > 0, "no version-three document cases found");
+    assert!(count > 0, "no document cases found in {corpus}");
+}
+
+#[test]
+fn a_version_four_reader_still_accepts_backticks_in_earlier_formats() {
+    let input = read_json(&Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../../tests/fixtures/issue-dag/corpus-4/cases/document/l5-single-backtick/input.json",
+    ));
+    let body = input["body"].as_str().expect("fixture body");
+    for version in [FormatVersion::V2, FormatVersion::V3] {
+        let legacy = json!({
+            "address": input["address"],
+            "body": body.replace(FormatVersion::V4.as_str(), version.as_str()),
+        });
+        let result = result_json(&legacy, FormatVersion::V4);
+        assert_eq!(result["result"], "valid", "{result}");
+        assert_eq!(result["record"]["holds"], json!(["area`name"]));
+        assert_eq!(result, result_json(&legacy, version));
+    }
 }
 
 #[test]

@@ -14,6 +14,12 @@ An `issue-dag/3` body can add `.deferred: Waiting for review`. The value is a no
 
 Before migrating an issue, configure every reader in normal planning use for its repository to admit the new format. For Taskalisk, run `taskalisk plan --profile issue-dag-planning/3`. Check scheduled or scripted invocations as well as local commands. The default planning profile still admits `issue-dag/2` only. See [Mixed-format planning](topics/output/README.md#mixed-format-planning) for the pull request scope and replay behavior.
 
+## Version-four resource keys
+
+An `issue-dag/4` `.holds` key cannot contain a backtick (U+0060). Taskalisk reports `format.L5` for a key that violates this rule. Plan across versions two, three, and four with `taskalisk plan --profile issue-dag-planning/4`. Follow the same reader rollout before declaring version four. The declared version determines the resource-key rule for each issue.
+
+Version-two and version-three keys still permit backticks. GitHub's Markdown parser bounds the delimiter length for a code span. A long backtick run in one of these legacy keys can exceed that bound and leave the key subject to Markdown parsing in a roadmap.
+
 ## Carrier
 
 The frontmatter is the first fenced code block of the issue body, with the info
