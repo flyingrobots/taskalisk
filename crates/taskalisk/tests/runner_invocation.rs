@@ -26,7 +26,10 @@ struct FixtureSandbox {
 impl AgentSandbox for FixtureSandbox {
     fn verify(&self, worktree: &Path, issue: &IssueRef) -> io::Result<()> {
         assert_eq!(worktree, worktree.canonicalize()?);
-        assert_eq!(issue.to_string(), "flyingrobots/taskalisk#13");
+        assert!(matches!(
+            issue.to_string().as_str(),
+            "flyingrobots/taskalisk#13" | "another-owner/other-repo#13"
+        ));
         if self.deny_verification {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -36,13 +39,17 @@ impl AgentSandbox for FixtureSandbox {
         Ok(())
     }
 
-    fn prepare(&self, operation: SandboxOperation<'_>) -> io::Result<SandboxCommand> {
+    fn prepare(
+        &self,
+        issue: &IssueRef,
+        operation: SandboxOperation<'_>,
+    ) -> io::Result<SandboxCommand> {
         let command = match operation {
             SandboxOperation::Probe { executable, .. } => {
                 self.operations
                     .lock()
                     .expect("fixture operations")
-                    .push(format!("probe {}", executable.to_string_lossy()));
+                    .push(format!("{issue} probe {}", executable.to_string_lossy()));
                 if executable == "missing" {
                     "exit 127"
                 } else {
@@ -55,7 +62,7 @@ impl AgentSandbox for FixtureSandbox {
                 self.operations
                     .lock()
                     .expect("fixture operations")
-                    .push(format!("invoke {}", argv[0].to_string_lossy()));
+                    .push(format!("{issue} invoke {}", argv[0].to_string_lossy()));
                 assert_eq!(fs::read_to_string(prompt_file)?, "fixture prompt");
                 assert_eq!(
                     argv.get(1).map(OsString::as_os_str),
@@ -104,7 +111,11 @@ fn the_first_usable_agent_runs_once_even_if_its_invocation_fails() {
     );
     assert_eq!(
         *sandbox.operations.lock().expect("fixture operations"),
-        ["probe missing", "probe selected", "invoke selected"]
+        [
+            "flyingrobots/taskalisk#13 probe missing",
+            "flyingrobots/taskalisk#13 probe selected",
+            "flyingrobots/taskalisk#13 invoke selected",
+        ]
     );
     let prompt_path = sandbox
         .prompt_path
@@ -112,6 +123,38 @@ fn the_first_usable_agent_runs_once_even_if_its_invocation_fails() {
         .expect("fixture prompt path")
         .expect("a prompt file was created");
     assert!(!prompt_path.exists());
+}
+
+#[test]
+fn sandbox_preparation_receives_each_requests_repository_and_issue() {
+    let sandbox = FixtureSandbox::default();
+    let runner = AgentRunner::new(settings(), Some(&sandbox));
+    let worktree = tempfile::tempdir().expect("fixture worktree");
+
+    for reference in ["flyingrobots/taskalisk#13", "another-owner/other-repo#13"] {
+        let issue = IssueRef::parse(reference).expect("issue reference");
+        assert!(matches!(
+            runner.run(&AgentRun {
+                issue: &issue,
+                worktree: worktree.path(),
+                prompt: "fixture prompt",
+            }),
+            Ok(AgentOutcome::Exited(status)) if status.code() == Some(23)
+        ));
+    }
+
+    let operations = sandbox.operations.lock().expect("fixture operations");
+    assert_eq!(
+        *operations,
+        [
+            "flyingrobots/taskalisk#13 probe missing",
+            "flyingrobots/taskalisk#13 probe selected",
+            "flyingrobots/taskalisk#13 invoke selected",
+            "another-owner/other-repo#13 probe missing",
+            "another-owner/other-repo#13 probe selected",
+            "another-owner/other-repo#13 invoke selected",
+        ]
+    );
 }
 
 #[test]
