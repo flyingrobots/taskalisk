@@ -297,6 +297,8 @@ pub enum PlanningProfile {
     V2,
     /// The published mixed-format profile with unconditional deferral.
     V3,
+    /// The same graph rules as version three, with version-four document support.
+    V4,
     /// The published rules with explicit blocked status taking precedence over PR status.
     UnconditionalHoldPreview,
     /// The published rules with only completed closure satisfying a closed prerequisite.
@@ -315,6 +317,7 @@ impl PlanningProfile {
     pub const fn latest_format(self) -> FormatVersion {
         match self {
             Self::V3 => FormatVersion::V3,
+            Self::V4 => FormatVersion::V4,
             _ => FormatVersion::V2,
         }
     }
@@ -334,6 +337,7 @@ impl PlanningProfile {
         match self {
             Self::V2 => "issue-dag-planning/2",
             Self::V3 => "issue-dag-planning/3",
+            Self::V4 => "issue-dag-planning/4",
             Self::UnconditionalHoldPreview => "taskalisk/unconditional-hold-preview/1",
             Self::CompletedPrerequisitesPreview => "taskalisk/completed-prerequisites-preview/1",
             Self::RepositoryHoldsPreview => "taskalisk/repository-holds-preview/1",
@@ -348,6 +352,7 @@ impl PlanningProfile {
         [
             Self::V2,
             Self::V3,
+            Self::V4,
             Self::UnconditionalHoldPreview,
             Self::CompletedPrerequisitesPreview,
             Self::RepositoryHoldsPreview,
@@ -421,7 +426,7 @@ fn value<T>(slot: Observed<T>) -> Result<T, Undecided> {
 #[derive(Clone, Debug, Default)]
 struct Reading {
     kind: Option<Kind>,
-    declares_v3: bool,
+    declared_format: Option<FormatVersion>,
     /// `.blocked_by` of a task: its references, without the issue's own
     /// address, in written order.
     blocked_by: Vec<IssueRef>,
@@ -482,7 +487,7 @@ impl Reading {
         };
         Self {
             kind,
-            declares_v3: FormatVersion::declares_v3(parsed),
+            declared_format: FormatVersion::declared(parsed),
             blocked_by: if kind == Some(Kind::Task) {
                 refs(".blocked_by")
             } else {
@@ -973,7 +978,7 @@ impl<'c> Assembly<'c> {
                 reference.clone(),
                 label,
                 latest,
-                document.reading.declares_v3,
+                document.reading.declared_format,
             ));
         }
         let reading = &document.reading;
@@ -1118,7 +1123,7 @@ impl<'c> Assembly<'c> {
             let declared = reading.and_then(|r| r.status);
             node.declared_status = declared;
             let held = match profile {
-                PlanningProfile::V3 => {
+                PlanningProfile::V3 | PlanningProfile::V4 => {
                     is_task
                         && reading.is_some_and(|r| r.deferred || r.status == Some(Status::Blocked))
                 }

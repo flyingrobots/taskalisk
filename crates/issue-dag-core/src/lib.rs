@@ -43,7 +43,7 @@ pub use admission::{
 pub use batch::{
     Batch, HoldConflict, Skip, keys_conflict, select, select_with_profile, separated_hold_conflicts,
 };
-pub use body::{BODY_WARNINGS, BodyWarning, body_warnings};
+pub use body::{BODY_WARNINGS, BodyWarning, body_warnings, body_warnings_through};
 pub use carrier::{Block, Entry, Integer, Parse, Slot, Value, parse, trim};
 pub use create::{CreateFailure, ForgeCreate, TaskDraft};
 pub use edit::{
@@ -96,7 +96,7 @@ pub enum Judgement {
 /// `.id` is also judged under profile rule X1.
 #[must_use]
 pub fn admit(body: &str, address: Option<&IssueRef>) -> Judgement {
-    admit_through(body, address, FormatVersion::V3)
+    admit_through(body, address, FormatVersion::V4)
 }
 
 /// Judge a document using accepted formats through `latest`.

@@ -30,7 +30,7 @@ use crate::not_found;
 use crate::parley::Run;
 
 /// What `edit --help` says the command does.
-pub const INTENT: &str = "Apply one prerequisite edit after checking the candidate graph and rereading the child. Choose --add-edge or --remove-edge exactly once. Use --profile issue-dag-planning/3 for version-three documents. Repeated edit flags are rejected before GitHub is read. A failed write is never retried or restored.";
+pub const INTENT: &str = "Apply one prerequisite edit after checking the candidate graph and rereading the child. Choose --add-edge or --remove-edge exactly once. Use a compatible --profile for version-three and version-four documents. Repeated edit flags are rejected before GitHub is read. A failed write is never retried or restored.";
 
 /// The result schema `edit --help` describes besides the plan's.
 pub const DESCRIBED: [(&str, &str); 1] = [(
@@ -492,7 +492,7 @@ fn document(run: &mut Run<'_>, request: &Request, refusal: &Refusal) {
             "edge.child_frontmatter_invalid",
             format!("{child} has invalid task frontmatter"),
             if labels.contains(&Label::P3) {
-                "for issue-dag/3 use --profile issue-dag-planning/3. For other versions, check the version policy before editing the document"
+                "for issue-dag/3 use --profile issue-dag-planning/3. For issue-dag/4 use --profile issue-dag-planning/4. For other versions, check the version policy before editing the document"
             } else {
                 "fix the child's frontmatter first; a plan's frontmatter.violation findings say how"
             },

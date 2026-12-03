@@ -100,7 +100,15 @@ fn load_envelope(text: &str, allow_taskalisk: bool) -> Read<(Bundle, PlanningPro
     } else if allow_taskalisk && top["bundle"] == REPOSITORY_PULLS_BUNDLE_VERSION {
         PlanningProfile::CrossRepositoryPullRequests
     } else if allow_taskalisk && top["bundle"] == MIXED_FORMAT_BUNDLE_VERSION {
-        PlanningProfile::V3
+        match top["profile"].as_str().and_then(PlanningProfile::named) {
+            Some(profile @ (PlanningProfile::V3 | PlanningProfile::V4)) => profile,
+            _ => {
+                return fail(
+                    "profile",
+                    "is not a supported mixed-format planning profile",
+                );
+            }
+        }
     } else {
         expect_text(&top["bundle"], "bundle", BUNDLE_VERSION)?;
         PlanningProfile::V2

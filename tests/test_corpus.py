@@ -17,12 +17,17 @@ SPEC_COPY = pathlib.Path(__file__).resolve().parent / "fixtures" / "issue-dag"
 # version table name the same value. A change to the corpus changes this constant in the same commit.
 CORPUS_DIGEST = "sha256:4f008167c292e543961fbdd3604bfc96267323e86ce52fa37c5ccccb22674ab3"
 CORPUS_3_DIGEST = "sha256:b53ae1ac40a05f9773671def9143dac4dd26ee3a06d9cd8fb1b4588c282e5a0a"
+CORPUS_4_DIGEST = "sha256:a74119f32143b4e51db95971553c8efa25097c6057943ac1c3b2fdac982361ea"
 
 
 class CorpusPin(unittest.TestCase):
     def test_the_vendored_corpora_match_their_pins(self) -> None:
         versions = (SPEC_COPY / "versions.md").read_text()
-        for name, expected in [("corpus", CORPUS_DIGEST), ("corpus-3", CORPUS_3_DIGEST)]:
+        for name, expected in [
+            ("corpus", CORPUS_DIGEST),
+            ("corpus-3", CORPUS_3_DIGEST),
+            ("corpus-4", CORPUS_4_DIGEST),
+        ]:
             with self.subTest(corpus=name):
                 corpus = SPEC_COPY / name
                 self.assertEqual(digest.corpus_digest(corpus), expected)

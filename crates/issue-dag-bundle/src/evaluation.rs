@@ -46,7 +46,7 @@ use issue_dag_core::{
 use serde_json::{Value, json};
 
 use crate::result::outcome_for_ranking;
-use crate::{BundleError, FORMAT, Read, exact, fail, list, load_for_ranking, slot, strict, text};
+use crate::{BundleError, Read, exact, fail, list, load_for_ranking, slot, strict, text};
 
 /// The record version this crate writes and reads.
 pub const RECORD_VERSION: &str = "taskalisk-evaluation/1";
@@ -360,11 +360,10 @@ fn write(
 }
 
 fn formats_through(latest: &Value) -> Value {
-    if latest == FormatVersion::V3.as_str() {
-        json!([FORMAT, latest])
-    } else {
-        json!([latest])
-    }
+    latest
+        .as_str()
+        .and_then(FormatVersion::named)
+        .map_or_else(|| json!([latest]), |version| json!(version.admitted()))
 }
 
 /// The discovery scope of a run: where it starts and what it may read
@@ -513,6 +512,7 @@ pub fn replay(record_text: &str, evaluator: &Evaluator) -> Read<Replay> {
             profile,
             PlanningProfile::V2
                 | PlanningProfile::V3
+                | PlanningProfile::V4
                 | PlanningProfile::WeightedCriticalPath
                 | PlanningProfile::CrossRepositoryPullRequests
         ) && *record.member("formats") == formats_through(&json!(profile.latest_format().as_str()))

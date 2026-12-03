@@ -295,11 +295,17 @@ To fix: write the claim as `name*N`, such as `gpu*2`, or `gpu` for one slot.
 To fix: give the estimate in whole hours, at least 1. A task above 8 hours
 gets the warning `format.V10`.
 
+### `format.L5`
+
+**Severity:** error. **Rule:** [L5](../../../tests/fixtures/issue-dag/formats/issue-dag-4.md#declaration-and-binding), version-four resource keys.
+
+An item of `.holds` contains a backtick (U+0060). Replace the key and any other declarations that refer to the same resource or subtree.
+
 ### `version.P3`
 
 **Severity:** error. **Rule:** [P3](../../../tests/fixtures/issue-dag/versions.md#2-version-policy), of the version policy.
 
-`.dag` names a format version that the selected planning profile does not admit. A format name is `issue-dag/` followed by a number. The version policy makes this the document’s only finding. `issue-dag/1` is retired, and `issue-dag/3` requires a compatible reader and planning profile.
+`.dag` names a format version that the selected planning profile does not admit. A format name is `issue-dag/` followed by a number. The version policy makes this the document’s only finding. `issue-dag/1` is retired. Version-three and version-four declarations require a compatible reader and planning profile.
 
 ```yaml
 .id: o/r#1

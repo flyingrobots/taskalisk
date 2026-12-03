@@ -157,14 +157,37 @@ pub enum FormatVersion {
     V2,
     /// Version three, which adds the optional deferral reason.
     V3,
+    /// Version four, which restricts resource keys.
+    V4,
 }
 
 impl FormatVersion {
-    pub(crate) fn declares_v3(parsed: &Parse) -> bool {
+    pub(crate) fn declared(parsed: &Parse) -> Option<Self> {
         let Parse::Block(block) = parsed else {
-            return false;
+            return None;
         };
-        matches!(block.slot(".dag"), Slot::One(Value::String(text)) if text == Self::V3.as_str())
+        match block.slot(".dag") {
+            Slot::One(Value::String(text)) => Self::named(text),
+            _ => None,
+        }
+    }
+
+    /// Resolves a published document format by its exact declaration.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        [Self::V2, Self::V3, Self::V4]
+            .into_iter()
+            .find(|version| version.as_str() == name)
+    }
+
+    /// The published format names a reader for this format admits.
+    #[must_use]
+    pub const fn admitted(self) -> &'static [&'static str] {
+        match self {
+            Self::V2 => &[VERSION],
+            Self::V3 => &[VERSION, "issue-dag/3"],
+            Self::V4 => &[VERSION, "issue-dag/3", "issue-dag/4"],
+        }
     }
 
     /// The exact version declared in a document.
@@ -173,6 +196,7 @@ impl FormatVersion {
         match self {
             Self::V2 => VERSION,
             Self::V3 => "issue-dag/3",
+            Self::V4 => "issue-dag/4",
         }
     }
 }

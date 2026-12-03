@@ -1,0 +1,13 @@
+{
+  "tool": "wesley",
+  "repository": "https://github.com/flyingrobots/wesley",
+  "version": "0.3.0-alpha.1",
+  "tag": "v0.3.0-alpha.1",
+  "commit": "280d3d7b1abbaf40dbf5663ab3c5c1d6e58abbed",
+  "checked_by": "scripts/check_typepack.py (wesley law validate binds the laws to the shape)",
+  "schema_hash": "sha256:72d640fbbf7805aa3cfef138083c6cd46942d11f430cf6f2a59ba4e9daf8c70b",
+  "law_hash": "sha256:71fd8d14b90fe392e407b0a132ce2f6ae6545b07eba8c82ee8468335b1780559",
+  "dialect": "versions.md A6: input types, custom scalars and enums; no default value; no directive",
+  "bound_laws": 2,
+  "predecessor": "issue-dag@3"
+}
