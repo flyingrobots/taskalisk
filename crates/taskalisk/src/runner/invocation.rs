@@ -67,14 +67,19 @@ pub trait AgentSandbox: Sync {
     /// Refuses missing, unavailable, or insufficient isolation evidence.
     fn verify(&self, worktree: &Path, issue: &IssueRef) -> io::Result<()>;
 
-    /// Prepares a supervision command for this operation. An error refuses the
-    /// run. The prepared command must enforce the policy when it runs.
+    /// Prepares a supervision command for this operation and verified issue.
+    /// An error refuses the run. The prepared command must enforce the policy
+    /// for this issue and the operation's worktree when it runs.
     /// A successful probe exits zero exactly when it finds a usable
     /// executable inside that boundary.
     ///
     /// # Errors
     /// Returns an error when the adapter cannot enforce its isolation policy.
-    fn prepare(&self, operation: SandboxOperation<'_>) -> io::Result<SandboxCommand>;
+    fn prepare(
+        &self,
+        issue: &IssueRef,
+        operation: SandboxOperation<'_>,
+    ) -> io::Result<SandboxCommand>;
 }
 
 /// Local result of a single selected invocation, independent of task state.
@@ -157,7 +162,7 @@ impl<'a> AgentRunner<'a> {
                 worktree: &worktree,
             };
             let result = sandbox
-                .run(probe, agent.timeout.min(PROBE_TIMEOUT))
+                .run(request.issue, probe, agent.timeout.min(PROBE_TIMEOUT))
                 .map_err(RunError::Io)?;
             if matches!(result, AgentOutcome::Exited(status) if status.success()) {
                 let prompt =
@@ -166,6 +171,7 @@ impl<'a> AgentRunner<'a> {
                     .render_argv(request.prompt, prompt.path(), &worktree, request.issue)
                     .map_err(RunError::Settings)?;
                 let result = sandbox.run(
+                    request.issue,
                     SandboxOperation::Invoke {
                         argv: &argv,
                         worktree: &worktree,
@@ -184,8 +190,13 @@ impl<'a> AgentRunner<'a> {
 }
 
 impl dyn AgentSandbox + '_ {
-    fn run(&self, operation: SandboxOperation<'_>, timeout: Duration) -> io::Result<AgentOutcome> {
-        let launch = self.prepare(operation)?;
+    fn run(
+        &self,
+        issue: &IssueRef,
+        operation: SandboxOperation<'_>,
+        timeout: Duration,
+    ) -> io::Result<AgentOutcome> {
+        let launch = self.prepare(issue, operation)?;
         if !launch.executable.is_absolute() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
