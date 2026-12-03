@@ -71,13 +71,7 @@ impl<'a> ScopedGitHubIssueReader<'a> {
                 "GitHub issue reads require a trusted executable and repository scope",
             ));
         }
-        if !installation_token
-            .strip_prefix("ghs_")
-            .is_some_and(|token| {
-                !token.is_empty() && token.bytes().all(|byte| byte.is_ascii_graphic())
-            })
-            || expires_at <= Instant::now()
-        {
+        if !is_installation_token(installation_token) || expires_at <= Instant::now() {
             return Err(refused(
                 "GitHub issue reads require an unexpired installation credential",
             ));
@@ -207,4 +201,10 @@ impl<'a> ScopedGitHubIssueReader<'a> {
         serde_json::from_reader(output.take(MAX_RESPONSE + 1))
             .map_err(|_| invalid("invalid GitHub response"))
     }
+}
+
+pub(super) fn is_installation_token(token: &str) -> bool {
+    token
+        .strip_prefix("ghs_")
+        .is_some_and(|value| !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_graphic()))
 }

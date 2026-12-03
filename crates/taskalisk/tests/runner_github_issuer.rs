@@ -27,6 +27,7 @@ test -z "${GITHUB_TOKEN+x}" || exit 73
 test -z "${HTTPS_PROXY+x}" || exit 74
 /bin/cat > "${0%/*}/request"
 /bin/cat "${0%/*}/response"
+printf '\n201'
 "#,
     )
     .expect("write HTTP fixture");
@@ -96,7 +97,7 @@ esac
         "Authorized issue"
     );
 
-    let Err(error) = issuer.issue(assertion, &approved, Duration::from_secs(45 * 60)) else {
+    let Err(error) = issuer.issue(assertion, &approved, Duration::from_mins(45)) else {
         panic!("accepted a token whose expiry cannot cover the run");
     };
     assert_eq!(error.kind(), ErrorKind::PermissionDenied);
