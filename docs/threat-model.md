@@ -395,9 +395,11 @@ only for same-repository heads.
   and launch. The standard 90-minute timeout exceeds that lifetime. At
   session end the host requests revocation and reports a failure to confirm it.
 - The opt-in native installation test checks the authenticated repository
-  inventory inside Seatbelt and requires Taskalisk to be its only entry. Use a
-  trusted operator directory with `[github_broker]` and `[seatbelt]` configured
-  and allow the configured GitHub executable in the Seatbelt tool list.
+  inventory inside Seatbelt and requires Taskalisk to be its only entry. Use
+  a complete `settings.toml` with at least one valid `[[agent]]` entry,
+  `[github_broker]` and `[seatbelt]`. The test uses a fixed GitHub CLI command
+  in place of the configured agent list. Include the configured GitHub
+  executable in the Seatbelt tool list.
   Supply the directory as `TASKALISK_TEST_LIVE_CONFIG_DIR` and a separate host
   ruleset reader as `TASKALISK_TEST_LIVE_POLICY_TOKEN`. Run
   `cargo test -p taskalisk --locked --test runner_live_installation -- --ignored`
