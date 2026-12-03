@@ -39,6 +39,21 @@ The default planner and its existing replay records keep their current behavior.
 
 Give each rule a passing and failing fixture. Recreate the two merged PRs without closing references using trusted synthetic observations and verify the same finding on the public PR records. Exercise a merged clean worktree, an unpushed worktree, a dirty worktree, and a missing ancestry observation. A local branch that is ahead of the configured base must enter the frontier if its prerequisites permit it and be excluded from dispatch until a trusted PR is present. Exercise a parked draft PR and a PR ready for review. Capture and replay the effective input set before enabling the lifecycle-aware profile in ordinary planning.
 
+### Observations for the first fixtures
+
+Git and GitHub already expose the individual inputs for several fixtures. A read-only check on 2026-12-02 used `git rev-list --left-right --count BASE...HEAD` and GitHub's `closingIssuesReferences`. The counts below are base-only and branch-only commits. `7c78f9d` was the observed `origin/main` tip.
+
+| Case | Recorded observations | Expected assertion |
+| --- | --- | --- |
+| Historical PRs [#16](https://github.com/flyingrobots/taskalisk/pull/16) and [#17](https://github.com/flyingrobots/taskalisk/pull/17) | Both merged. GitHub returns an empty closing-reference list for each. | L1h can identify the missing closing relationship. Any other kind of task association needs its own evidence. |
+| Open draft PR [#175](https://github.com/flyingrobots/taskalisk/pull/175) | Head `7349727`, counts `135 / 1`, closing reference to #6. | An admitted open draft PR supplies the association for L2. A separate Taskalisk deferral still requires its own observation. |
+| Open PR ready for review [#183](https://github.com/flyingrobots/taskalisk/pull/183) | Head `066fe94`, counts `0 / 5`, closing reference to #5. The same head compared to the checkout's older local `main` at `9c45e22` gives `0 / 226`. | An admitted open PR supplies the association after it leaves draft. Replay must use the captured base commit and head commit to preserve the counts. |
+| Missing branch revision | Comparing the same base to a deliberately nonexistent revision failed. | Represent the ancestry read as unavailable. Reserve zero branch-only commits for a successful comparison. |
+
+_Table 2. Live observations for historical association and dispatch fixtures. The fixture assertions describe proposed evaluation behavior._
+
+For a negative L2 fixture, retain the branch and verified ancestry observations from #175 and substitute an available open-PR inventory with its associated PR absent. The expected result is an L2 dispatch hold. A second fixture should make the inventory unavailable and check that the explanation reports the missing observation. These fixtures require no changes to GitHub.
+
 ## Rules for separate review
 
 - L1 and L1h need a stable scope for retrospective PRs. The draft starts with a bounded inventory and records its time range. The meaning of a non-closing issue association needs an explicit rule.
