@@ -8,13 +8,13 @@ use std::io::{self, ErrorKind};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
 use taskalisk::runner::{
-    AgentOutcome, AgentRun, AgentRunner, AgentSettings, AgentTarget, OperatorSettings,
+    AgentOutcome, AgentRun, AgentRunner, AgentSettings, AgentTarget, OperatorSettings, RunError,
     SeatbeltBroker, SeatbeltGrant, SeatbeltSandbox,
 };
 
@@ -41,6 +41,39 @@ impl SeatbeltBroker for LocalBroker {
     }
 }
 
+fn native_git() -> PathBuf {
+    let output = Command::new("/usr/bin/xcrun")
+        .args(["-f", "git"])
+        .output()
+        .expect("resolve OS Git");
+    assert!(output.status.success());
+    PathBuf::from(String::from_utf8(output.stdout).expect("Git path").trim())
+}
+
+fn git(tool: &Path, worktree: &Path, args: &[&str]) -> Output {
+    let output = Command::new(tool)
+        .env_clear()
+        .env("HOME", worktree)
+        .env("GIT_ATTR_NOSYSTEM", "1")
+        .args([
+            "-c",
+            "user.name=Runner Fixture",
+            "-c",
+            "user.email=runner@example.invalid",
+        ])
+        .arg("-C")
+        .arg(worktree)
+        .args(args)
+        .output()
+        .expect("fixture Git command");
+    assert!(
+        output.status.success(),
+        "{args:?}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output
+}
+
 #[test]
 #[ignore = "requires native Seatbelt, which cannot start inside some outer sandboxes"]
 fn runner_isolates_files_executables_and_sockets() {
@@ -49,6 +82,17 @@ fn runner_isolates_files_executables_and_sockets() {
         .expect("private broker directory");
     let worktree = fixture.path().join("worktree");
     fs::create_dir(&worktree).expect("fixture worktree");
+    let git_tool = native_git();
+    git(
+        &git_tool,
+        &worktree,
+        &["init", "--quiet", "--initial-branch=fixture"],
+    );
+    fs::write(
+        worktree.join("git-tool"),
+        git_tool.to_str().expect("Git path"),
+    )
+    .expect("record tool path");
     let socket = fixture.path().join("broker.sock");
     let broker = UnixListener::bind(&socket).expect("broker listener");
     let other_socket = worktree.join("other.sock");
@@ -72,8 +116,8 @@ fn runner_isolates_files_executables_and_sockets() {
 
     let client = std::env::current_exe().expect("fixture executable");
     let broker_provider = LocalBroker { socket };
-    let sandbox =
-        SeatbeltSandbox::new(&broker_provider, [client.clone()]).expect("construct native sandbox");
+    let sandbox = SeatbeltSandbox::new(&broker_provider, [client.clone(), git_tool.clone()])
+        .expect("construct native sandbox");
     let runner = AgentRunner::new(
         OperatorSettings {
             agents: vec![AgentSettings {
@@ -106,6 +150,10 @@ fn runner_isolates_files_executables_and_sockets() {
         "{result:?}"
     );
     assert!(worktree.join("created").is_file());
+    assert_eq!(
+        git(&git_tool, &worktree, &["show", "HEAD:created"]).stdout,
+        b"inside"
+    );
     assert!(!fixture.path().join("outside").exists());
     drop(broker.accept().expect("accept confined connection"));
     assert_eq!(
@@ -118,6 +166,60 @@ fn runner_isolates_files_executables_and_sockets() {
     assert_eq!(
         tcp.accept().expect_err("no confined TCP connection").kind(),
         ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+#[ignore = "requires native Seatbelt"]
+fn linked_worktree_is_refused_at_verification() {
+    let fixture = tempfile::tempdir().expect("Git fixture directory");
+    let source = fixture.path().join("source");
+    fs::create_dir(&source).expect("source checkout");
+    let tool = native_git();
+    git(
+        &tool,
+        &source,
+        &["init", "--quiet", "--initial-branch=fixture"],
+    );
+    git(
+        &tool,
+        &source,
+        &["commit", "--quiet", "--allow-empty", "-m", "base"],
+    );
+    let linked = fixture.path().join("linked");
+    git(
+        &tool,
+        &source,
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "--detach",
+            linked.to_str().expect("linked path"),
+        ],
+    );
+    let provider = LocalBroker {
+        socket: fixture.path().join("unused.sock"),
+    };
+    let sandbox = SeatbeltSandbox::new(&provider, [tool]).expect("native sandbox");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
+    let runner = AgentRunner::new(
+        OperatorSettings {
+            agents: vec![],
+            max_concurrent_agents: std::num::NonZeroUsize::MIN,
+            ignored_repository_settings: false,
+        },
+        Some(&sandbox),
+    );
+    let result = runner.verify_sandbox(&AgentTarget {
+        worktree: &linked,
+        issue: &issue,
+        repositories: &repositories,
+    });
+    assert!(
+        matches!(result, Err(RunError::Io(ref error)) if error.kind() == ErrorKind::PermissionDenied),
+        "{result:?}"
     );
 }
 
@@ -135,4 +237,11 @@ fn sandboxed_socket_fixture() {
     fs::write("created", "inside").expect("write within worktree");
     assert!(fs::write("../outside", "outside").is_err());
     assert!(Command::new("/bin/echo").arg("unlisted").status().is_err());
+    let tool = PathBuf::from(fs::read_to_string("git-tool").expect("approved Git path"));
+    git(&tool, Path::new("."), &["add", "created"]);
+    git(
+        &tool,
+        Path::new("."),
+        &["commit", "--quiet", "-m", "Sandbox fixture"],
+    );
 }
