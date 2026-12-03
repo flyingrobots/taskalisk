@@ -901,6 +901,40 @@ fn a_batch_member_projects_complete_lock_arguments() {
 }
 
 #[test]
+fn a_batch_member_projects_only_representable_slot_totals() {
+    for (tail, capacity, expected) in [
+        (
+            1,
+            4_294_967_295u64,
+            json!(["--sem", "gpu*4294967295", "docs/plans/"]),
+        ),
+        (2, 4_294_967_296, Value::Null),
+    ] {
+        let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+            let issue = &mut state["issues"]["flyingrobots/geordi#3"];
+            let body = issue["body"].as_str().expect("issue body");
+            issue["body"] = json!(body.replace(
+                ".meters: [gpu]",
+                &format!(".meters: [gpu*2147483647, gpu*2147483647, gpu*{tail}]"),
+            ));
+        }));
+        let run = fixture.plan(&["--sem-capacity", &format!("gpu={capacity}")]);
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let lines = run.stdout();
+        let batch = of(&lines, "taskalisk.batch")[0];
+        assert_eq!(batch["_schema"]["version"], "1.1.0");
+        let member = batch["members"]
+            .as_array()
+            .expect("batch members")
+            .iter()
+            .find(|member| member["id"] == "flyingrobots/geordi#3")
+            .expect("task fits planning capacity");
+        assert_eq!(member.get("lock_args"), Some(&expected));
+        assert_valid(&lines);
+    }
+}
+
+#[test]
 fn a_batch_member_marks_an_unrepresentable_hold() {
     let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
         let issue = &mut state["issues"]["flyingrobots/geordi#3"];

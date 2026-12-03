@@ -29,7 +29,7 @@ remain available for readers of old receipts.
 
 ### Batch lock arguments
 
-Batch schema 1.1.0 adds `members[].lock_args`. Pass the array as individual
+Batch schema 1.1.0 adds `members[].lock_args`. Consume the batch only after Taskalisk exits successfully and its plan reports `ok: true`. Pass the array as individual
 arguments to `git locks with` after the caller's job and holder options and
 before the `--` that introduces the command. In 1.1.0, a missing field means
 the member has no resource claims. A `null` value means the member has a claim
