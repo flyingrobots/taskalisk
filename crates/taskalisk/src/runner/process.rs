@@ -15,10 +15,12 @@ use super::AgentOutcome;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
 
+#[cfg(any(target_os = "macos", test))]
 pub(super) fn supervise(command: &mut Command, timeout: Duration) -> io::Result<AgentOutcome> {
     supervise_until(command, timeout, &|| false)
 }
 
+#[cfg(any(target_os = "macos", test))]
 pub(super) fn supervise_until(
     command: &mut Command,
     timeout: Duration,
