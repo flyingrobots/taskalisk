@@ -26,6 +26,7 @@ use taskalisk::runner::{
 struct LocalBroker {
     socket: PathBuf,
     expires_at: Instant,
+    expected_timeout: Duration,
     grant_calls: AtomicUsize,
 }
 
@@ -40,7 +41,7 @@ impl SeatbeltBroker for LocalBroker {
 
     fn grant(&self, target: &AgentTarget<'_>, timeout: Duration) -> io::Result<SeatbeltGrant> {
         self.verify(target)?;
-        assert!(!timeout.is_zero());
+        assert_eq!(timeout, self.expected_timeout);
         self.grant_calls.fetch_add(1, Ordering::Relaxed);
         Ok(SeatbeltGrant {
             socket: self.socket.clone(),
@@ -226,6 +227,7 @@ fn runner_isolates_files_executables_and_sockets() {
     let broker_provider = LocalBroker {
         socket,
         expires_at: Instant::now() + Duration::from_secs(120),
+        expected_timeout: Duration::from_mins(1),
         grant_calls: AtomicUsize::default(),
     };
     let control = fixture.path().join("control.sock");
@@ -298,6 +300,7 @@ fn sandbox_refuses_a_tool_directory_that_cannot_form_a_path_entry() {
     let provider = LocalBroker {
         socket: fixture.path().join("unused.sock"),
         expires_at: Instant::now() + Duration::from_secs(60),
+        expected_timeout: Duration::from_secs(5),
         grant_calls: AtomicUsize::default(),
     };
     let result = SeatbeltSandbox::new(&provider, [tool]);
@@ -336,6 +339,7 @@ fn linked_worktree_is_refused_at_verification() {
     let provider = LocalBroker {
         socket: fixture.path().join("unused.sock"),
         expires_at: Instant::now() + Duration::from_secs(60),
+        expected_timeout: Duration::from_secs(5),
         grant_calls: AtomicUsize::default(),
     };
     let sandbox = SeatbeltSandbox::new(&provider, [tool]).expect("native sandbox");
@@ -419,6 +423,7 @@ fn configured_model_egress_opens_only_the_owned_ipv4_listener() {
     let provider = LocalBroker {
         socket,
         expires_at: Instant::now() + Duration::from_secs(60),
+        expected_timeout: Duration::from_secs(5),
         grant_calls: AtomicUsize::default(),
     };
     let endpoint = CodexModelEndpoint::bind().expect("bind the host model socket");
@@ -616,6 +621,7 @@ fn probe_skips_an_executable_whose_interpreter_cannot_launch() {
     let provider = LocalBroker {
         socket,
         expires_at: Instant::now() + Duration::from_secs(60),
+        expected_timeout: Duration::from_secs(5),
         grant_calls: AtomicUsize::default(),
     };
     let healthy = std::env::current_exe().expect("usable test executable");
