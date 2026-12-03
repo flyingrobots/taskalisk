@@ -72,15 +72,15 @@ impl PromptCleanup {
     fn start(directory: &Path) -> io::Result<Self> {
         let absolute = directory.canonicalize()?;
         // Traverse from the opened original directory and avoid glob expansion.
-        // The process-group watcher handles simultaneous runner death. Retry
-        // briefly if a writer adds an entry while that watcher is stopping it.
+        // The sandbox cannot rename the owner or write to its parent. Check
+        // the identity before removing the entry in case the host moved it.
+        // The watcher signals any agent writers before it releases the pipe.
         let cleanup = r#"
             while IFS= read -r unused; do :; done
             for attempt in 1 2 3 4 5 6 7 8 9 10; do
-                [ "$1" -ef . ] || exit 1
-                if /usr/bin/find -P . -depth ! -name . -delete &&
-                    [ "$1" -ef . ] && /bin/rmdir -- "$1"; then
-                    exit 0
+                if /usr/bin/find -P . -depth ! -name . -delete; then
+                    [ "$1" -ef . ] || exit 1
+                    if /bin/rmdir -- "$1"; then exit 0; fi
                 fi
                 /bin/sleep 0.05
             done
@@ -115,5 +115,32 @@ impl PromptCleanup {
 impl Drop for PromptCleanup {
     fn drop(&mut self) {
         let _ = self.finish();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use super::PromptFile;
+
+    #[test]
+    fn the_supervision_pipe_holds_the_runtime_after_the_owner_closes() {
+        let root = tempfile::tempdir().expect("fixture root");
+        let mut prompt = PromptFile::new(root.path(), "fixture prompt").expect("create prompt");
+        let watcher = prompt.cleanup_lease().expect("clone supervision pipe");
+        let cleanup = prompt.cleanup.0.as_mut().expect("cleanup process");
+        drop(cleanup.stdin.take().expect("runner-owned pipe"));
+        let deadline = Instant::now() + Duration::from_millis(100);
+        while Instant::now() < deadline {
+            assert!(cleanup.try_wait().expect("poll cleanup").is_none());
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(prompt.path().exists());
+        drop(watcher);
+        prompt
+            .close()
+            .expect("cleanup after watcher released the pipe");
     }
 }

@@ -122,6 +122,11 @@ fn cleanup_preserves_a_replacement_at_the_owner_path() {
         "the original runtime path was replaced"
     );
     assert!(original.is_dir(), "cleanup removed the replacement");
+    assert_eq!(
+        fs::read_dir(moved).expect("inspect moved owner").count(),
+        0,
+        "anchored cleanup retained private files in the moved owner",
+    );
 }
 
 #[test]
@@ -134,8 +139,9 @@ fn cleanup_handles_runtime_entries_beyond_one_command_argument_list() {
         .expect("private runtime")
         .to_path_buf();
     let padding = "x".repeat(246);
+    let owner = runtime.parent().expect("cleanup starting directory");
     for index in 0..10_000 {
-        fs::File::create(runtime.join(format!("{index:04}{padding}"))).expect("runtime entry");
+        fs::File::create(owner.join(format!("{index:04}{padding}"))).expect("owner entry");
     }
     prompt.close().expect("clean the large private runtime");
     assert!(!runtime.exists(), "private runtime removed");
