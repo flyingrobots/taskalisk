@@ -469,13 +469,14 @@ esac
                 panic!("unverified app identity reached the callback");
             })
             .unwrap_err();
-        assert!(
-            error.to_string().contains("expected HTTP status")
-                && error
-                    .to_string()
-                    .contains("Credential cleanup is unconfirmed"),
-            "{error}"
-        );
+        let error = error.to_string();
+        for expected in [
+            "expected HTTP status",
+            "Credential cleanup is unconfirmed",
+            "GitHub did not confirm revocation of the agent credential",
+        ] {
+            assert!(error.contains(expected), "{error}");
+        }
         assert!(host.path().join("revoked").is_file());
         fs::remove_file(host.path().join("fail-revocation")).unwrap();
         fs::remove_file(host.path().join("fail-app-identity")).unwrap();
