@@ -7,7 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use rustix::io::Errno;
-use rustix::process::{Pid, Signal, kill_process_group};
+use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 
 use super::AgentOutcome;
 
@@ -17,36 +17,75 @@ pub(super) fn supervise(command: &mut Command, timeout: Duration) -> io::Result<
     let start = Instant::now();
     let mut child = command.process_group(0).spawn()?;
     let group = Pid::from_child(&child);
-    let timed_out = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => return Ok(AgentOutcome::Exited(status)),
-            Ok(None) => (),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => (),
+    let exited = loop {
+        match waitid(
+            WaitId::Pid(group),
+            WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT,
+        ) {
+            Ok(Some(_)) => break Ok(true),
+            Ok(None) | Err(Errno::INTR) => (),
             // There is no child left to pin this group ID.
-            Err(error) if error.raw_os_error() == Some(Errno::CHILD.raw_os_error()) => {
-                return Err(error);
-            }
+            Err(Errno::CHILD) => return Err(Errno::CHILD.into()),
             Err(error) => break Err(error),
         }
         let remaining = timeout.saturating_sub(start.elapsed());
         if remaining.is_zero() {
-            break Ok(());
+            break Ok(false);
         }
         thread::sleep(remaining.min(POLL_INTERVAL));
     };
-    // Signal before reaping so the leader still reserves the group ID. The
-    // sandbox adapter owns descendant cleanup on a normal exit.
+    // Reap only after signalling the group so the leader's PID still pins the group ID.
     let cleanup = kill_process_group(group, Signal::KILL);
-    if cleanup.is_err() {
+    #[cfg(target_os = "macos")]
+    let cleanup = if exited == Ok(true)
+        && cleanup == Err(Errno::PERM)
+        && darwin_group_has_no_live_members(group).unwrap_or(false)
+    {
+        Ok(())
+    } else {
+        cleanup
+    };
+    if matches!(cleanup, Err(error) if error != Errno::SRCH) {
         child.kill()?;
     }
-    child.wait()?;
+    let status = child.wait()?;
     match cleanup {
         Ok(()) | Err(Errno::SRCH) => (),
         Err(error) => return Err(error.into()),
     }
-    timed_out?;
-    Ok(AgentOutcome::TimedOut)
+    if exited? {
+        Ok(AgentOutcome::Exited(status))
+    } else {
+        Ok(AgentOutcome::TimedOut)
+    }
+}
+
+/// Darwin reports EPERM for a group containing only an unreaped zombie.
+#[cfg(target_os = "macos")]
+fn darwin_group_has_no_live_members(group: Pid) -> io::Result<bool> {
+    let snapshot = Command::new("/bin/ps")
+        .env_clear()
+        .args(["-ax", "-o", "pgid=", "-o", "stat="])
+        .output()?;
+    if !snapshot.status.success() {
+        return Err(io::Error::other(
+            "could not inspect the child process group",
+        ));
+    }
+    let rows = std::str::from_utf8(&snapshot.stdout).map_err(io::Error::other)?;
+    let group = group.as_raw_pid().to_string();
+    for row in rows.lines() {
+        let mut fields = row.split_ascii_whitespace();
+        match (fields.next(), fields.next()) {
+            (Some(id), Some(state)) if id != group || state.starts_with('Z') => (),
+            (Some(_), Some(_)) => return Ok(false),
+            _ => return Err(io::Error::other("invalid process group observation")),
+        }
+    }
+    // The unreaped leader must still appear in a complete snapshot.
+    Ok(rows
+        .lines()
+        .any(|row| row.split_ascii_whitespace().next() == Some(group.as_str())))
 }
 
 #[cfg(test)]
