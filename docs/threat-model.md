@@ -394,6 +394,15 @@ only for same-repository heads.
   below the one-hour installation credential lifetime, with room for setup
   and launch. The standard 90-minute timeout exceeds that lifetime. At
   session end the host requests revocation and reports a failure to confirm it.
+- The opt-in native installation test checks the authenticated repository
+  inventory inside Seatbelt and requires Taskalisk to be its only entry. Use a
+  trusted operator directory with `[github_broker]` and `[seatbelt]` configured
+  and allow the configured GitHub executable in the Seatbelt tool list.
+  Supply the directory as `TASKALISK_TEST_LIVE_CONFIG_DIR` and a separate host
+  ruleset reader as `TASKALISK_TEST_LIVE_POLICY_TOKEN`. Run
+  `cargo test -p taskalisk --locked --test runner_live_installation -- --ignored`
+  on macOS. The test mints temporary installation credentials and requires
+  confirmed revocation of the agent credential at session end.
 - Every repository in the scope protects `main` with a ruleset: pull request
   required, no direct push, signed commits required, code-owner review where
   CODEOWNERS exists.
