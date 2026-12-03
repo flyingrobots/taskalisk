@@ -407,3 +407,83 @@ pub(super) fn valid_commit(commit: &str) -> bool {
             .bytes()
             .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    #[test]
+    fn writer_posts_are_interrupted_at_credential_expiry() {
+        const COMMIT: &str = "abcdef0123456789abcdef0123456789abcdef01";
+        let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("fixture issue");
+        let number = NonZeroU32::new(161).expect("fixture draft");
+        let repository = Repo::of(&issue);
+        let id = NonZeroU64::new(89).expect("fixture repository");
+        let app = NonZeroU64::new(123).expect("fixture app");
+        for progress in [false, true] {
+            let fixture = tempfile::tempdir().expect("fixture directory");
+            let curl = fixture.path().join("fixture-curl");
+            fs::write(
+                &curl,
+                r#"#!/bin/sh
+root=${0%/*}
+request=$(/bin/cat)
+rules='[{"type":"pull_request","ruleset_id":7,"parameters":{"require_code_owner_review":true}},{"type":"required_signatures","ruleset_id":7}]'
+case "$request" in
+*'/rules/branches/main?'*) printf '%s\n200' "$rules" ;;
+*'/rulesets/7?'*)
+    printf '{"id":7,"target":"branch","enforcement":"active","bypass_actors":[],"rules":%s}\n200' "$rules" ;;
+*'/pulls/161"'*)
+    printf '%s\n200' '{"number":161,"draft":true,"state":"open","head":{"ref":"task/13-runner","sha":"abcdef0123456789abcdef0123456789abcdef01","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}},"base":{"ref":"main","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}}}' ;;
+*'/pulls"'*|*'/issues/161/comments"'*)
+    printf 'attempt\n' >> "$root/writes"
+    /bin/sleep 8
+    /bin/touch "$root/finished"
+    printf '%s\n502' '{"message":"late response"}' ;;
+*) exit 76 ;;
+esac
+"#,
+            )
+            .expect("write HTTP fixture");
+            fs::set_permissions(&curl, fs::Permissions::from_mode(0o700))
+                .expect("make fixture executable");
+            let started = Instant::now();
+            let credential = GitHubWriteCredential::new(
+                curl,
+                "ghs_fixture".into(),
+                BTreeMap::from([(repository.clone(), id)]),
+                started + Duration::from_secs(2),
+                app,
+            );
+            let writer = ScopedGitHubDraftWriter {
+                credential: &credential,
+                policy_token: "fixture_policy",
+            };
+            let result = if progress {
+                writer.post_progress(&issue, number, "task/13-runner", COMMIT)
+            } else {
+                writer
+                    .create_draft(
+                        &issue,
+                        "task/13-runner",
+                        "Runner",
+                        "Closes flyingrobots/taskalisk#13",
+                    )
+                    .map(|_| ())
+            };
+            assert!(
+                matches!(result, Err(ref error) if error.kind() == io::ErrorKind::TimedOut),
+                "{result:?}"
+            );
+            assert_eq!(
+                fs::read_to_string(fixture.path().join("writes")).expect("POST started"),
+                "attempt\n"
+            );
+            assert!(!fixture.path().join("finished").exists());
+            assert!(started.elapsed() < Duration::from_secs(5));
+        }
+    }
+}
