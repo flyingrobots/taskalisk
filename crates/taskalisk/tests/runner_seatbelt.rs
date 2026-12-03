@@ -522,6 +522,7 @@ fn run_native_model_client(provider: &LocalBroker, endpoint: &CodexModelEndpoint
         }],
         max_concurrent_agents: std::num::NonZeroUsize::MIN,
         seatbelt: None,
+        github_broker: None,
         ignored_repository_settings: false,
     });
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue");
@@ -670,6 +671,7 @@ fn probe_skips_an_executable_whose_interpreter_cannot_launch() {
         ],
         max_concurrent_agents: std::num::NonZeroUsize::MIN,
         seatbelt: None,
+        github_broker: None,
         ignored_repository_settings: false,
     });
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue");

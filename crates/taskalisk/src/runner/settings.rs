@@ -69,6 +69,8 @@ pub struct OperatorSettings {
     pub max_concurrent_agents: NonZeroUsize,
     /// Optional native sandbox settings supplied by the operator.
     pub seatbelt: Option<SeatbeltSettings>,
+    /// Host GitHub App configuration selected by the operator.
+    pub github_broker: Option<GitHubBrokerSettings>,
     /// Whether repository-supplied settings were found and ignored.
     pub ignored_repository_settings: bool,
 }
@@ -92,12 +94,52 @@ impl SeatbeltSettings {
             || std::iter::once(&self.broker_socket)
                 .chain(&self.tools)
                 .chain(&self.read_only_files)
-                .any(|path| !path.is_absolute() || path.as_os_str().as_encoded_bytes().contains(&0))
+                .any(|path| !valid_absolute_path(path))
         {
             return Err(SettingsError::Invalid);
         }
         Ok(())
     }
+}
+
+/// Host-only references for a GitHub App installation.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct GitHubBrokerSettings {
+    /// GitHub App client ID used in the signed assertion.
+    pub client_id: String,
+    /// Absolute path to the private signing key.
+    pub key: PathBuf,
+    /// Selected GitHub App installation.
+    pub installation: NonZeroU64,
+    /// Absolute path to the host HTTP client.
+    pub curl: PathBuf,
+    /// Absolute path to the host GitHub CLI.
+    pub gh: PathBuf,
+}
+
+impl GitHubBrokerSettings {
+    fn validate(&self) -> Result<(), SettingsError> {
+        if !valid_app_client_id(&self.client_id)
+            || [&self.key, &self.curl, &self.gh]
+                .into_iter()
+                .any(|path| !valid_absolute_path(path))
+        {
+            return Err(SettingsError::Invalid);
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn valid_app_client_id(client_id: &str) -> bool {
+    !client_id.is_empty()
+        && client_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.')
+}
+
+fn valid_absolute_path(path: &Path) -> bool {
+    path.is_absolute() && !path.as_os_str().as_encoded_bytes().contains(&0)
 }
 
 /// Why the operator settings could not be admitted.
@@ -115,6 +157,7 @@ struct SettingsFile {
     agent: Vec<AgentEntry>,
     max_concurrent_agents: Option<NonZeroUsize>,
     seatbelt: Option<SeatbeltSettings>,
+    github_broker: Option<GitHubBrokerSettings>,
 }
 
 #[derive(Deserialize)]
@@ -273,12 +316,16 @@ pub fn load_operator_settings(
     if let Some(seatbelt) = &settings.seatbelt {
         seatbelt.validate()?;
     }
+    if let Some(github_broker) = &settings.github_broker {
+        github_broker.validate()?;
+    }
     let ignored_repository_settings =
         fs::symlink_metadata(worktree.join(".taskalisk").join(FILE)).is_ok();
     Ok(OperatorSettings {
         agents,
         max_concurrent_agents: settings.max_concurrent_agents.unwrap_or(NonZeroUsize::MIN),
         seatbelt: settings.seatbelt,
+        github_broker: settings.github_broker,
         ignored_repository_settings,
     })
 }

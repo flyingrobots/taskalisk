@@ -44,7 +44,7 @@ pub(crate) use github_writer::valid_commit;
 #[cfg(target_os = "macos")]
 pub use github_writer::{GitHubWriteCredential, ScopedGitHubDraftWriter};
 #[cfg(target_os = "macos")]
-pub use host_broker::{GitHubProgressApproval, HostGitHubIssueBroker};
+pub use host_broker::{ConfiguredGitHubBroker, GitHubProgressApproval, HostGitHubIssueBroker};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use invocation::{
     AgentOutcome, AgentRun, AgentRunner, AgentSandbox, AgentTarget, RunError, SandboxCommand,
@@ -61,7 +61,8 @@ pub use scoped_github::ScopedGitHubIssueReader;
 #[cfg(target_os = "macos")]
 pub use seatbelt::{SeatbeltBroker, SeatbeltGrant, SeatbeltSandbox};
 pub use settings::{
-    AgentSettings, OperatorSettings, SeatbeltSettings, SettingsError, load_operator_settings,
+    AgentSettings, GitHubBrokerSettings, OperatorSettings, SeatbeltSettings, SettingsError,
+    load_operator_settings,
 };
 pub use slots::{AgentSlot, AgentSlots};
 #[cfg(target_os = "macos")]

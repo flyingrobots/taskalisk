@@ -16,9 +16,9 @@ use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
 use taskalisk::runner::{
-    AgentOutcome, AgentRun, AgentRunner, AgentSettings, AgentTarget, GitHubAppSigner,
-    GitHubIssueCredentialIssuer, GitHubProgressApproval, HostGitHubIssueBroker, OperatorSettings,
-    ScopedGitHubIssueReader, SeatbeltBroker, SeatbeltSandbox, post_broker_progress,
+    AgentOutcome, AgentRun, AgentRunner, AgentSettings, AgentTarget, ConfiguredGitHubBroker,
+    GitHubProgressApproval, HostGitHubIssueBroker, OperatorSettings, ScopedGitHubIssueReader,
+    SeatbeltBroker, SeatbeltSandbox, load_operator_settings, post_broker_progress,
     read_broker_issue,
 };
 
@@ -330,14 +330,8 @@ esac
         worktree: worktree.path(),
         repositories: &repositories,
     };
-    let signer =
-        GitHubAppSigner::new("Iv1.fixture", &key, worktree.path()).expect("operator signer");
-    let issuer = GitHubIssueCredentialIssuer::new(
-        &http_client,
-        NonZeroU64::new(42).expect("numeric installation id"),
-    )
-    .expect("host issuer");
-    let authority = HostGitHubIssueBroker::new(&signer, &issuer, &reader, &mappings);
+    let configured = configured_broker(host.path(), &key, &http_client, &reader, worktree.path());
+    let authority = configured.for_scope(&mappings);
     let timeout = match credentials {
         CredentialFixture::Fixed
         | CredentialFixture::Progress
@@ -707,6 +701,7 @@ fn run_confined(
         }],
         max_concurrent_agents: NonZeroUsize::MIN,
         seatbelt: None,
+        github_broker: None,
         ignored_repository_settings: false,
     });
     let result = runner
@@ -727,6 +722,39 @@ fn run_confined(
             .expect("confined child completion marker"),
         "done"
     );
+}
+
+fn configured_broker(
+    directory: &Path,
+    key: &Path,
+    curl: &Path,
+    gh: &Path,
+    worktree: &Path,
+) -> ConfiguredGitHubBroker {
+    fs::write(
+        directory.join("settings.toml"),
+        format!(
+            r#"
+[github_broker]
+client_id = "Iv1.fixture"
+key = {}
+installation = 42
+curl = {}
+gh = {}
+
+[[agent]]
+name = "fixture"
+argv = ["fixture"]
+"#,
+            serde_json::json!(key),
+            serde_json::json!(curl),
+            serde_json::json!(gh),
+        ),
+    )
+    .expect("write operator GitHub App settings");
+    let settings = load_operator_settings(directory, worktree).expect("operator settings");
+    let settings = settings.github_broker.expect("host broker settings");
+    ConfiguredGitHubBroker::new(&settings, worktree).expect("configure host GitHub App broker")
 }
 
 fn executable(directory: &Path, name: &str, contents: &str) -> PathBuf {

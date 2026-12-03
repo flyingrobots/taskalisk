@@ -16,7 +16,7 @@ use time::OffsetDateTime;
 
 use super::AgentOutcome;
 use super::process::capture;
-use super::settings::path_within;
+use super::settings::{path_within, valid_app_client_id};
 use super::unix_broker::refused;
 
 const KEY_SIZE_LIMIT: u64 = 16 * 1024;
@@ -36,12 +36,7 @@ impl GitHubAppSigner {
     /// Refuses invalid IDs, relative paths, a key in the task worktree, and a key
     /// whose owner, access mode, link count or type cannot be verified.
     pub fn new(client_id: &str, key: &Path, worktree: &Path) -> io::Result<Self> {
-        if client_id.is_empty()
-            || !client_id
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.')
-            || !key.is_absolute()
-        {
+        if !valid_app_client_id(client_id) || !key.is_absolute() {
             return Err(refused(
                 "GitHub App signing requires an operator key and client ID",
             ));

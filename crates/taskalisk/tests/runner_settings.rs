@@ -67,6 +67,7 @@ fn repository_settings_cannot_replace_an_operator_agent_command() {
             }],
             max_concurrent_agents: NonZeroUsize::MIN,
             seatbelt: None,
+            github_broker: None,
             ignored_repository_settings: true,
         }),
     );
@@ -117,7 +118,14 @@ name = "agent"
 argv = ["agent"]
 "#,
     );
-    assert!(load_operator_settings(&fixture.operator(), &fixture.worktree()).is_ok());
+    let settings = load_operator_settings(&fixture.operator(), &fixture.worktree())
+        .expect("valid operator settings");
+    let broker = settings.github_broker.expect("host broker configuration");
+    assert_eq!(broker.client_id, "Iv1.example");
+    assert_eq!(broker.installation.get(), 42);
+    assert_eq!(broker.key, Path::new("/private/operator/taskalisk.pem"));
+    assert_eq!(broker.curl, Path::new("/usr/bin/curl"));
+    assert_eq!(broker.gh, Path::new("/private/operator/bin/gh"));
 }
 
 #[test]

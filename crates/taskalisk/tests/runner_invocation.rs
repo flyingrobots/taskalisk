@@ -170,6 +170,7 @@ fn settings() -> OperatorSettings {
             .to_vec(),
         max_concurrent_agents: NonZeroUsize::MIN,
         seatbelt: None,
+        github_broker: None,
         ignored_repository_settings: false,
     }
 }

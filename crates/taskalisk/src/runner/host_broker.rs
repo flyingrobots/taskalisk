@@ -21,8 +21,9 @@ use super::github_writer::valid_head;
 use super::settings::path_within;
 use super::unix_broker::refused;
 use super::{
-    AgentTarget, GitHubAppSigner, GitHubIssueCredentialIssuer, GitHubWriteCredential,
-    ScopedGitHubIssueReader, SeatbeltBroker, SeatbeltGrant, UnixBrokerIssueService,
+    AgentTarget, GitHubAppSigner, GitHubBrokerSettings, GitHubIssueCredentialIssuer,
+    GitHubWriteCredential, ScopedGitHubIssueReader, SeatbeltBroker, SeatbeltGrant,
+    UnixBrokerIssueService,
 };
 
 const MINIMUM_READ_CREDENTIAL: Duration = Duration::from_secs(5);
@@ -31,6 +32,37 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 // AgentRunner measures the invocation after preparing the supervisor. The
 // broker lease starts at the first grant and gives that preparation a bound.
 const LAUNCH_MARGIN: Duration = Duration::from_secs(5);
+
+/// Operator-owned GitHub App material, with the task's repository scope supplied separately.
+pub struct ConfiguredGitHubBroker {
+    signer: GitHubAppSigner,
+    issuer: GitHubIssueCredentialIssuer,
+    gh: PathBuf,
+}
+
+impl ConfiguredGitHubBroker {
+    /// Open the host configuration selected by the operator for a task checkout.
+    ///
+    /// # Errors
+    /// Refuses an unverifiable signing key or a host executable inside the task checkout.
+    pub fn new(settings: &GitHubBrokerSettings, worktree: &Path) -> io::Result<Self> {
+        let worktree = worktree.canonicalize()?;
+        let signer = GitHubAppSigner::new(&settings.client_id, &settings.key, &worktree)?;
+        let issuer = GitHubIssueCredentialIssuer::new(&settings.curl, settings.installation)?;
+        issuer.verify_worktree(&worktree)?;
+        let gh = host_gh_path(&settings.gh, &worktree)?;
+        Ok(Self { signer, issuer, gh })
+    }
+
+    /// Select the repository IDs approved by the task lifecycle.
+    #[must_use]
+    pub fn for_scope<'a>(
+        &'a self,
+        repositories: &'a BTreeMap<Repo, NonZeroU64>,
+    ) -> HostGitHubIssueBroker<'a> {
+        HostGitHubIssueBroker::new(&self.signer, &self.issuer, self.gh.as_path(), repositories)
+    }
+}
 
 /// Connects operator-owned GitHub App configuration to a Seatbelt issue broker.
 pub struct HostGitHubIssueBroker<'a> {
@@ -254,17 +286,21 @@ impl<'a> HostGitHubIssueBroker<'a> {
     fn host_reader_path(&self, worktree: &Path) -> io::Result<PathBuf> {
         self.signer.verify_worktree(worktree)?;
         self.issuer.verify_worktree(worktree)?;
-        if !self.gh.is_absolute() {
-            return Err(refused("GitHub reader requires a trusted host executable"));
-        }
-        let gh = self.gh.canonicalize()?;
-        if path_within(&gh, worktree)? {
-            return Err(refused(
-                "GitHub reader executable must be outside the task worktree",
-            ));
-        }
-        Ok(gh)
+        host_gh_path(self.gh, worktree)
     }
+}
+
+fn host_gh_path(gh: &Path, worktree: &Path) -> io::Result<PathBuf> {
+    if !gh.is_absolute() {
+        return Err(refused("GitHub reader requires a trusted host executable"));
+    }
+    let gh = gh.canonicalize()?;
+    if !gh.is_file() || path_within(&gh, worktree)? {
+        return Err(refused(
+            "GitHub reader executable must be a regular file outside the task worktree",
+        ));
+    }
+    Ok(gh)
 }
 
 impl SeatbeltBroker for Session<'_> {
