@@ -18,7 +18,8 @@ use serde_json::json;
 use taskalisk::runner::{
     AgentOutcome, AgentRun, AgentRunner, AgentSettings, AgentTarget, CodexModelEndpoint,
     OperatorSettings, RunError, SeatbeltBroker, SeatbeltGrant, SeatbeltSandbox,
-    UnixBrokerIssueService, UnixSeatbeltBroker, UnixSeatbeltBrokerService, read_broker_issue,
+    UnixBrokerIssueService, UnixSeatbeltBroker, UnixSeatbeltBrokerService, load_operator_settings,
+    read_broker_issue,
 };
 
 struct LocalBroker {
@@ -99,8 +100,10 @@ fn run_with_fixture_broker(
     let issue_service = UnixBrokerIssueService::new(&request.target, &grant, &reader)
         .expect("fixture issue service");
     thread::scope(|thread| {
-        let server = thread.spawn(|| serve_fixture(2, || service.serve_next(control)));
+        let server = thread.spawn(|| serve_fixture(3, || service.serve_next(control)));
         let route = thread.spawn(|| serve_fixture(1, || issue_service.serve_next(data)));
+        AgentRunner::verify_sandbox(Some(sandbox), &request.target)
+            .expect("verify the configured sandbox without a grant");
         let result = runner.run(Some(sandbox), request);
         server.join().expect("runner connected to control socket");
         route
@@ -108,6 +111,39 @@ fn run_with_fixture_broker(
             .expect("confined child read an issue through the data socket");
         result
     })
+}
+
+fn native_operator_settings(
+    root: &Path,
+    worktree: &Path,
+    control: &Path,
+    client: &Path,
+    git_tool: &Path,
+) -> OperatorSettings {
+    let git_data = installed_git_data(git_tool);
+    let config_directory = root.join("operator");
+    fs::create_dir(&config_directory).expect("operator configuration directory");
+    fs::write(
+        config_directory.join("settings.toml"),
+        format!(
+            r#"
+[seatbelt]
+broker_socket = {broker_socket}
+tools = {tools}
+read_only_files = {data}
+
+[[agent]]
+name = "fixture"
+argv = {argv}
+"#,
+            broker_socket = json!(control),
+            tools = json!([client, git_tool]),
+            data = json!([git_data.join("gitconfig"), git_data.join("gitattributes")]),
+            argv = json!([client]),
+        ),
+    )
+    .expect("write operator settings");
+    load_operator_settings(&config_directory, worktree).expect("operator settings")
 }
 
 fn git(tool: &Path, worktree: &Path, args: &[&str]) -> Output {
@@ -184,12 +220,13 @@ fn runner_isolates_files_executables_and_sockets() {
     listener
         .set_nonblocking(true)
         .expect("bounded fixture accept");
-    let broker_client = UnixSeatbeltBroker::new(&control).expect("trusted broker client");
-    let git_data = installed_git_data(&git_tool);
-    let sandbox = SeatbeltSandbox::new(&broker_client, [client.clone(), git_tool.clone()])
-        .expect("construct native sandbox")
-        .with_read_only_files([git_data.join("gitconfig"), git_data.join("gitattributes")])
-        .expect("admit installed Git data files");
+    let settings =
+        native_operator_settings(fixture.path(), &worktree, &control, &client, &git_tool);
+    let seatbelt = settings.seatbelt.as_ref().expect("native sandbox settings");
+    let broker_client =
+        UnixSeatbeltBroker::new(&seatbelt.broker_socket).expect("trusted broker client");
+    let sandbox = SeatbeltSandbox::from_settings(&broker_client, seatbelt)
+        .expect("construct the configured native sandbox");
     let runner = AgentRunner::new(OperatorSettings {
         agents: vec![AgentSettings {
             name: "fixture".into(),
@@ -202,6 +239,7 @@ fn runner_isolates_files_executables_and_sockets() {
             timeout: Duration::from_secs(5),
         }],
         max_concurrent_agents: std::num::NonZeroUsize::MIN,
+        seatbelt: None,
         ignored_repository_settings: false,
     });
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue");
@@ -476,6 +514,7 @@ fn run_native_model_client(provider: &LocalBroker, endpoint: &CodexModelEndpoint
             timeout: Duration::from_secs(5),
         }],
         max_concurrent_agents: std::num::NonZeroUsize::MIN,
+        seatbelt: None,
         ignored_repository_settings: false,
     });
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue");
@@ -621,6 +660,7 @@ fn probe_skips_an_executable_whose_interpreter_cannot_launch() {
             },
         ],
         max_concurrent_agents: std::num::NonZeroUsize::MIN,
+        seatbelt: None,
         ignored_repository_settings: false,
     });
     let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue");

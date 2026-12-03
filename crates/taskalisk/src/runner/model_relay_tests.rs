@@ -353,6 +353,7 @@ fn native_codex_completes_a_turn_through_the_host_relay() {
                     timeout: Duration::from_secs(15),
                 }],
                 max_concurrent_agents: NonZeroUsize::MIN,
+                seatbelt: None,
                 ignored_repository_settings: false,
             });
             let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("task identity");

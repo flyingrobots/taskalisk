@@ -5,7 +5,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::num::{NonZeroU64, NonZeroUsize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[cfg(unix)]
@@ -67,8 +67,37 @@ pub struct OperatorSettings {
     pub agents: Vec<AgentSettings>,
     /// Maximum simultaneous invocations made by this runner.
     pub max_concurrent_agents: NonZeroUsize,
+    /// Optional native sandbox settings supplied by the operator.
+    pub seatbelt: Option<SeatbeltSettings>,
     /// Whether repository-supplied settings were found and ignored.
     pub ignored_repository_settings: bool,
+}
+
+/// Paths that define the operator's native macOS sandbox.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SeatbeltSettings {
+    /// Control socket for the trusted broker.
+    pub broker_socket: PathBuf,
+    /// Exact executable allowlist.
+    pub tools: Vec<PathBuf>,
+    /// Exact read-only data files needed by those tools.
+    #[serde(default)]
+    pub read_only_files: Vec<PathBuf>,
+}
+
+impl SeatbeltSettings {
+    fn validate(&self) -> Result<(), SettingsError> {
+        if self.tools.is_empty()
+            || std::iter::once(&self.broker_socket)
+                .chain(&self.tools)
+                .chain(&self.read_only_files)
+                .any(|path| !path.is_absolute() || path.as_os_str().as_encoded_bytes().contains(&0))
+        {
+            return Err(SettingsError::Invalid);
+        }
+        Ok(())
+    }
 }
 
 /// Why the operator settings could not be admitted.
@@ -85,6 +114,7 @@ pub enum SettingsError {
 struct SettingsFile {
     agent: Vec<AgentEntry>,
     max_concurrent_agents: Option<NonZeroUsize>,
+    seatbelt: Option<SeatbeltSettings>,
 }
 
 #[derive(Deserialize)]
@@ -240,11 +270,15 @@ pub fn load_operator_settings(
     if names.len() != agents.len() {
         return Err(SettingsError::Invalid);
     }
+    if let Some(seatbelt) = &settings.seatbelt {
+        seatbelt.validate()?;
+    }
     let ignored_repository_settings =
         fs::symlink_metadata(worktree.join(".taskalisk").join(FILE)).is_ok();
     Ok(OperatorSettings {
         agents,
         max_concurrent_agents: settings.max_concurrent_agents.unwrap_or(NonZeroUsize::MIN),
+        seatbelt: settings.seatbelt,
         ignored_repository_settings,
     })
 }

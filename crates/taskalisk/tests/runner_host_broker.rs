@@ -706,6 +706,7 @@ fn run_confined(
             timeout,
         }],
         max_concurrent_agents: NonZeroUsize::MIN,
+        seatbelt: None,
         ignored_repository_settings: false,
     });
     let result = runner

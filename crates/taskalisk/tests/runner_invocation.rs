@@ -169,6 +169,7 @@ fn settings() -> OperatorSettings {
             })
             .to_vec(),
         max_concurrent_agents: NonZeroUsize::MIN,
+        seatbelt: None,
         ignored_repository_settings: false,
     }
 }

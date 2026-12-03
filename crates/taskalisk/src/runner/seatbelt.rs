@@ -14,6 +14,7 @@ use super::process::supervise;
 use super::settings::path_within;
 use super::{
     AgentOutcome, AgentSandbox, AgentTarget, CodexModelEndpoint, SandboxCommand, SandboxOperation,
+    SeatbeltSettings,
 };
 
 const SEATBELT: &str = "/usr/bin/sandbox-exec";
@@ -54,6 +55,18 @@ pub struct SeatbeltSandbox<'a> {
 }
 
 impl<'a> SeatbeltSandbox<'a> {
+    /// Construct the native sandbox with the operator's executable and data allowlists.
+    ///
+    /// # Errors
+    /// Refuses paths that cannot be admitted by the sandbox.
+    pub fn from_settings(
+        broker: &'a dyn SeatbeltBroker,
+        settings: &SeatbeltSettings,
+    ) -> io::Result<Self> {
+        Self::new(broker, settings.tools.iter().cloned())?
+            .with_read_only_files(settings.read_only_files.iter().cloned())
+    }
+
     /// Load a tool allowlist from trusted operator configuration.
     ///
     /// # Errors

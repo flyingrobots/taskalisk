@@ -66,6 +66,7 @@ fn repository_settings_cannot_replace_an_operator_agent_command() {
                 timeout: Duration::from_mins(90),
             }],
             max_concurrent_agents: NonZeroUsize::MIN,
+            seatbelt: None,
             ignored_repository_settings: true,
         }),
     );
@@ -87,7 +88,36 @@ name = "agent"
 argv = ["agent"]
 "#,
     );
-    assert!(load_operator_settings(&fixture.operator(), &fixture.worktree()).is_ok());
+    let settings = load_operator_settings(&fixture.operator(), &fixture.worktree())
+        .expect("valid operator settings");
+    let seatbelt = settings.seatbelt.expect("native sandbox configuration");
+    assert_eq!(
+        seatbelt.broker_socket,
+        Path::new("/var/run/taskalisk/control.sock")
+    );
+    assert_eq!(seatbelt.tools, [PathBuf::from("/usr/bin/git")]);
+    assert_eq!(seatbelt.read_only_files, [PathBuf::from("/etc/gitconfig")]);
+}
+
+#[test]
+fn a_relative_native_sandbox_tool_is_refused() {
+    let fixture = SettingsFixture::new();
+    SettingsFixture::write(
+        &fixture.operator(),
+        r#"
+[seatbelt]
+broker_socket = "/var/run/taskalisk/control.sock"
+tools = ["bin/git"]
+
+[[agent]]
+name = "agent"
+argv = ["agent"]
+"#,
+    );
+    assert_eq!(
+        load_operator_settings(&fixture.operator(), &fixture.worktree()),
+        Err(SettingsError::Invalid),
+    );
 }
 
 #[test]
