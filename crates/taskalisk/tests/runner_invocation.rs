@@ -8,7 +8,7 @@ use std::fs;
 use std::io;
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
@@ -24,6 +24,7 @@ struct FixtureSandbox {
     operations: Mutex<Vec<String>>,
     scopes: Mutex<Vec<BTreeSet<Repo>>>,
     prompt_path: Mutex<Option<PathBuf>>,
+    pause_probe: Mutex<Option<(mpsc::SyncSender<()>, mpsc::Receiver<()>)>>,
 }
 
 #[derive(Default)]
@@ -73,6 +74,13 @@ impl AgentSandbox for FixtureSandbox {
             .push(target.repositories.clone());
         let command = match operation {
             SandboxOperation::Probe { executable, .. } => {
+                let pause = self.pause_probe.lock().expect("fixture probe pause").take();
+                if let Some((started, resume)) = pause {
+                    started.send(()).map_err(io::Error::other)?;
+                    resume
+                        .recv_timeout(Duration::from_secs(10))
+                        .map_err(io::Error::other)?;
+                }
                 self.operations
                     .lock()
                     .expect("fixture operations")
@@ -346,4 +354,68 @@ fn sandbox_requests_without_authority_for_the_task_repository_are_refused() {
             .expect("fixture operations")
             .is_empty()
     );
+}
+
+#[test]
+fn distinct_target_sessions_share_the_executor_concurrency_limit() {
+    let worktree = tempfile::tempdir().expect("first worktree");
+    let other_worktree = tempfile::tempdir().expect("second worktree");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("first issue");
+    let other_issue = IssueRef::parse("another-owner/other-repo#13").expect("second issue");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
+    let other_repositories = BTreeSet::from([Repo::of(&other_issue)]);
+    let first = AgentRun {
+        target: AgentTarget {
+            issue: &issue,
+            worktree: worktree.path(),
+            repositories: &repositories,
+        },
+        prompt: "fixture prompt",
+    };
+    let second = AgentRun {
+        target: AgentTarget {
+            issue: &other_issue,
+            worktree: other_worktree.path(),
+            repositories: &other_repositories,
+        },
+        prompt: "fixture prompt",
+    };
+    let (started, first_started) = mpsc::sync_channel(0);
+    let (resume_first, resume) = mpsc::sync_channel(0);
+    let first_sandbox = FixtureSandbox {
+        pause_probe: Mutex::new(Some((started, resume))),
+        ..FixtureSandbox::default()
+    };
+    let second_sandbox = FixtureSandbox::default();
+    let first_runner = AgentRunner::new(settings(), Some(&first_sandbox));
+    let second_runner = AgentRunner::new(settings(), Some(&second_sandbox));
+
+    let during_first = std::thread::scope(|scope| {
+        let invocation = scope.spawn(|| first_runner.run(&first));
+        first_started
+            .recv_timeout(Duration::from_secs(10))
+            .expect("first session entered its probe while holding a slot");
+        let result = second_runner.run(&second);
+        resume_first.send(()).expect("resume first session");
+        assert!(matches!(
+            invocation.join().expect("first session joined"),
+            Ok(AgentOutcome::Exited(status)) if status.code() == Some(23)
+        ));
+        result
+    });
+    assert!(
+        matches!(during_first, Err(RunError::AtCapacity)),
+        "{during_first:?}"
+    );
+    assert!(
+        second_sandbox
+            .operations
+            .lock()
+            .expect("fixture operations")
+            .is_empty()
+    );
+    assert!(matches!(
+        second_runner.run(&second),
+        Ok(AgentOutcome::Exited(status)) if status.code() == Some(23)
+    ));
 }
