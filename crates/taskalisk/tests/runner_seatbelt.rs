@@ -4,8 +4,8 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::{self, ErrorKind};
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -16,9 +16,9 @@ use std::time::{Duration, Instant};
 use issue_dag_core::{IssueRef, Repo};
 use serde_json::json;
 use taskalisk::runner::{
-    AgentOutcome, AgentRun, AgentRunner, AgentSettings, AgentTarget, OperatorSettings, RunError,
-    SeatbeltBroker, SeatbeltGrant, SeatbeltSandbox, UnixBrokerIssueService, UnixSeatbeltBroker,
-    UnixSeatbeltBrokerService, read_broker_issue,
+    AgentOutcome, AgentRun, AgentRunner, AgentSettings, AgentTarget, CodexModelEndpoint,
+    OperatorSettings, RunError, SeatbeltBroker, SeatbeltGrant, SeatbeltSandbox,
+    UnixBrokerIssueService, UnixSeatbeltBroker, UnixSeatbeltBrokerService, read_broker_issue,
 };
 
 struct LocalBroker {
@@ -354,4 +354,148 @@ fn sandboxed_socket_fixture() {
             fs::read_to_string("git-error").unwrap_or_default()
         );
     }
+}
+
+#[test]
+#[ignore = "requires native Seatbelt outside the outer test sandbox"]
+fn configured_model_egress_opens_only_the_owned_ipv4_listener() {
+    let fixture = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir_in("/tmp")
+        .expect("private socket fixture");
+    let worktree = fixture.path().join("worktree");
+    fs::create_dir_all(worktree.join(".git/objects")).expect("standalone fixture layout");
+    let socket = fixture.path().join("issue.sock");
+    let _issue_listener = UnixListener::bind(&socket).expect("owned issue socket");
+    let provider = LocalBroker {
+        socket,
+        expires_at: Instant::now() + Duration::from_secs(60),
+    };
+    let endpoint = CodexModelEndpoint::bind().expect("bind the host model socket");
+    let unrelated = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("other IPv4 endpoint");
+    let same_port_ipv6 =
+        TcpListener::bind((Ipv6Addr::LOCALHOST, endpoint.port())).expect("same port on IPv6");
+    for listener in [&unrelated, &same_port_ipv6] {
+        drop(
+            TcpStream::connect(listener.local_addr().expect("listener address"))
+                .expect("host can reach the negative control"),
+        );
+        drop(listener.accept().expect("negative control host connection"));
+        listener.set_nonblocking(true).expect("bounded listener");
+    }
+    fs::write(
+        worktree.join("other-port"),
+        unrelated
+            .local_addr()
+            .expect("other address")
+            .port()
+            .to_string(),
+    )
+    .expect("record the negative control");
+    let client = std::env::current_exe().expect("test agent executable");
+    let sandbox = SeatbeltSandbox::new(&provider, [client.clone()])
+        .expect("sandbox")
+        .with_codex_model_endpoint(&endpoint);
+    let runner = AgentRunner::new(
+        OperatorSettings {
+            agents: vec![AgentSettings {
+                name: "fixture".into(),
+                argv: vec![
+                    client.to_str().expect("UTF-8 test executable").into(),
+                    "--ignored".into(),
+                    "--exact".into(),
+                    "confined_model_client_fixture".into(),
+                ],
+                timeout: Duration::from_secs(5),
+            }],
+            max_concurrent_agents: std::num::NonZeroUsize::MIN,
+            ignored_repository_settings: false,
+        },
+        Some(&sandbox),
+    );
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
+    let outcome = runner
+        .run(&AgentRun {
+            target: AgentTarget {
+                issue: &issue,
+                worktree: &worktree,
+                repositories: &repositories,
+            },
+            prompt: "Use the approved localhost test endpoint.",
+        })
+        .expect("native agent using the model endpoint");
+    assert!(
+        matches!(outcome, AgentOutcome::Exited(status) if status.success()),
+        "{outcome:?}\n{}",
+        fs::read_to_string(worktree.join("child-panic")).unwrap_or_default()
+    );
+    endpoint
+        .listener()
+        .set_nonblocking(true)
+        .expect("bounded accept");
+    let (mut stream, _) = endpoint
+        .listener()
+        .accept()
+        .expect("admitted model connection");
+    stream
+        .set_nonblocking(false)
+        .expect("blocking accepted stream");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(2)))
+        .expect("bounded bearer read");
+    let mut observed = String::new();
+    stream
+        .read_to_string(&mut observed)
+        .expect("read session bearer");
+    assert!(
+        observed == endpoint.token(),
+        "confined client used a different session token"
+    );
+    for listener in [&unrelated, &same_port_ipv6] {
+        assert_eq!(
+            listener.accept().expect_err("endpoint is denied").kind(),
+            ErrorKind::WouldBlock
+        );
+    }
+}
+
+#[test]
+#[ignore = "child fixture launched by the native model egress test"]
+fn confined_model_client_fixture() {
+    std::panic::set_hook(Box::new(|panic| {
+        let _ = fs::write("child-panic", panic.to_string());
+    }));
+    let home = PathBuf::from(std::env::var_os("CODEX_HOME").expect("owned Codex home"));
+    let config_text = fs::read_to_string(home.join("config.toml")).expect("model config");
+    let config: toml::Value = toml::from_str(&config_text).expect("valid Codex configuration");
+    let provider = config["model_provider"]
+        .as_str()
+        .expect("configured model provider");
+    let provider = &config["model_providers"][provider];
+    let address = provider["base_url"]
+        .as_str()
+        .expect("trusted model endpoint");
+    let address = address
+        .strip_prefix("http://127.0.0.1:")
+        .and_then(|value| value.strip_suffix("/v1"))
+        .expect("fixed loopback URL");
+    let port: u16 = address.parse().expect("loopback port");
+    assert_eq!(provider["supports_websockets"].as_bool(), Some(false));
+    let env_key = provider["env_key"]
+        .as_str()
+        .expect("session credential variable");
+    let token = std::env::var(env_key).expect("local session token");
+    assert!(!config_text.contains(&token));
+    assert!(std::env::var_os("OPENAI_API_KEY").is_none());
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).expect("approved loopback");
+    stream
+        .write_all(token.as_bytes())
+        .expect("send model session credential");
+    let other: u16 = fs::read_to_string("other-port")
+        .expect("other port")
+        .parse()
+        .expect("port");
+    assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, other)).is_err());
+    assert!(TcpStream::connect((Ipv6Addr::LOCALHOST, port)).is_err());
 }
