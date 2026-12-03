@@ -258,6 +258,12 @@ an **explicit tool allowlist**. A flag that disables permission checks is
 permitted only inside such a sandbox, never on the operator's bare machine.
 Without a sandbox the executor refuses to run.
 
+The native macOS adapter requires a dedicated standalone checkout. Its Git
+metadata and object store must be inside the checkout. Before issuing a grant,
+the adapter refuses linked worktrees and Git alternates because those layouts
+expose state outside the task directory. One executor retains one runner and
+its concurrency limit across the per-task sandbox sessions.
+
 ### C9. Explicit execution approval bound to the body — planned (#9, #10), decided: staged
 
 Being a trusted node lets an issue into the graph. It does not by itself let
