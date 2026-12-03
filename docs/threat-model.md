@@ -390,8 +390,10 @@ only for same-repository heads.
   credential through the operator's `[github_broker]` settings. The host
   verifies repository IDs and main rules before starting the agent. Git and
   the GitHub CLI use the credential through an authenticated loopback HTTPS
-  proxy for `github.com` and `api.github.com`. The credential must cover the
-  invocation deadline and the host revokes it when the session ends.
+  proxy for `github.com` and `api.github.com`. Configure an agent timeout
+  below the one-hour installation credential lifetime, with room for setup
+  and launch. The standard 90-minute timeout exceeds that lifetime. At
+  session end the host requests revocation and reports a failure to confirm it.
 - Every repository in the scope protects `main` with a ruleset: pull request
   required, no direct push, signed commits required, code-owner review where
   CODEOWNERS exists.
