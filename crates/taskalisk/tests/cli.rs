@@ -863,8 +863,11 @@ fn a_batch_member_projects_complete_lock_arguments() {
         let issue = &mut state["issues"]["flyingrobots/geordi#3"];
         let body = issue["body"].as_str().expect("issue body");
         issue["body"] = json!(
-            body.replace(".holds: [docs/plans/]", ".holds: [docs/plans, -scratch]")
-                .replace(".meters: [gpu]", ".meters: [gpu, gpu, network/io]")
+            body.replace(
+                ".holds: [docs/plans/]",
+                ".holds: [docs/plans, docs/plans/, -scratch]"
+            )
+            .replace(".meters: [gpu]", ".meters: [gpu, gpu, network/io]")
         );
         let issue = &mut state["issues"]["flyingrobots/echo#5"];
         let body = issue["body"].as_str().expect("issue body");
@@ -898,6 +901,26 @@ fn a_batch_member_projects_complete_lock_arguments() {
 }
 
 #[test]
+fn a_batch_member_marks_an_unrepresentable_hold() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        let issue = &mut state["issues"]["flyingrobots/geordi#3"];
+        let body = issue["body"].as_str().expect("issue body");
+        issue["body"] = json!(body.replace(".holds: [docs/plans/]", ".holds: [docs/../plans]"));
+    }));
+    let run = fixture.plan(&["--sem-capacity", "gpu=1"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let locked = of(&lines, "taskalisk.batch")[0]["members"]
+        .as_array()
+        .expect("batch members")
+        .iter()
+        .find(|member| member["id"] == "flyingrobots/geordi#3")
+        .expect("selected task with a legacy hold");
+    assert_eq!(locked.get("lock_args"), Some(&Value::Null));
+    assert_valid(&lines);
+}
+
+#[test]
 fn the_plan_matches_the_recorded_python_results() {
     let fixture = Fixture::new(RICH_STATE);
     let rust = fixture.plan(&["--sem-capacity", "gpu=1"]);
@@ -915,7 +938,19 @@ fn the_plan_matches_the_recorded_python_results() {
         linked[0]["url"],
         "https://github.com/flyingrobots/geordi/pull/8"
     );
-    let strip = |line: &Value| payload(line, &["artifact_hash"]);
+    let strip = |line: &Value| {
+        let mut line = line.clone();
+        if schema(&line) == "taskalisk.batch" {
+            line["_schema"]["version"] = json!("1.0.0");
+            for member in line["members"].as_array_mut().expect("batch members") {
+                member
+                    .as_object_mut()
+                    .expect("batch member")
+                    .remove("lock_args");
+            }
+        }
+        payload(&line, &["artifact_hash"])
+    };
     let results = |lines: &[Value]| -> Vec<Map<String, Value>> {
         lines
             .iter()

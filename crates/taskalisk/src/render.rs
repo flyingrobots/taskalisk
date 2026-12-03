@@ -41,9 +41,9 @@ use std::fmt::Write as _;
 
 use issue_dag_core::{
     Batch, DENSITY_BAND, Discovered, Distrust, Distrusted, Edge, Finding, Graph, Identity,
-    IssueRef, NodeStatus, NotAdmitted, Outcome, Parameters, PlanningProfile, PullNotAdmitted,
-    Ranking, Repo, Severity, Skip, Terms, UntrustedIssue, UntrustedPullRequest, edge_density,
-    rank_with_profile, select,
+    IssueRef, MeterClaim, NodeStatus, NotAdmitted, Outcome, Parameters, PlanningProfile,
+    PullNotAdmitted, Ranking, Repo, Severity, Skip, Terms, UntrustedIssue, UntrustedPullRequest,
+    edge_density, meter_needs, rank_with_profile, select,
 };
 use serde_json::{Map, Value, json};
 
@@ -500,6 +500,53 @@ fn login(entry: &str) -> String {
     }
 }
 
+fn lock_args(holds: &BTreeSet<String>, meters: &[MeterClaim]) -> Option<Vec<String>> {
+    let mut args = Vec::new();
+    for (name, slots) in meter_needs(meters) {
+        let slots = u32::try_from(slots).ok()?;
+        let name = lock_meter_name(&name);
+        args.push("--sem".to_owned());
+        args.push(if slots == 1 {
+            name
+        } else {
+            format!("{name}*{slots}")
+        });
+    }
+    let mut hold_args = BTreeSet::new();
+    for hold in holds {
+        let path = hold.strip_suffix('/').unwrap_or(hold);
+        // Reject keys that would change identity in the lock store.
+        if path.split('/').any(|part| matches!(part, "" | "." | ".."))
+            || path.bytes().any(|byte| byte.is_ascii_control())
+        {
+            return None;
+        }
+        let prefix = if path.starts_with('-') { "./" } else { "" };
+        hold_args.insert(format!("{prefix}{path}/"));
+    }
+    args.extend(hold_args);
+    Some(args)
+}
+
+fn lock_meter_name(name: &str) -> String {
+    const ENCODED_PREFIX: &str = "taskalisk-hex-";
+    let plain = name
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphanumeric)
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'));
+    if plain && !name.starts_with(ENCODED_PREFIX) {
+        return name.to_owned();
+    }
+    let mut encoded = ENCODED_PREFIX.to_owned();
+    for byte in name.bytes() {
+        let _ = write!(encoded, "{byte:02x}");
+    }
+    encoded
+}
+
 /// A reported graph with its ranking, its batch and what the lines derive
 /// from them.
 struct Compiled<'a> {
@@ -736,8 +783,8 @@ impl<'a> Compiled<'a> {
             .collect()
     }
 
-    /// The batch's members, as 1.x writes them.
-    fn members(&self) -> Vec<Value> {
+    /// Selected members, with lock arguments on the versioned batch line only.
+    fn members(&self, include_lock_args: bool) -> Vec<Value> {
         self.batch
             .selected
             .iter()
@@ -764,6 +811,15 @@ impl<'a> Compiled<'a> {
                 {
                     member.insert("priority_score".into(), json!(score));
                 }
+                if include_lock_args
+                    && let Some(node) = self.graph.nodes.get(id)
+                    && (!node.holds.is_empty() || !node.meters.is_empty())
+                {
+                    member.insert(
+                        "lock_args".into(),
+                        json!(lock_args(&node.holds, &node.meters)),
+                    );
+                }
                 Value::Object(member)
             })
             .collect()
@@ -788,10 +844,11 @@ impl<'a> Compiled<'a> {
     }
 
     fn batch_line(&self) -> Value {
-        message(
+        message_at(
             "batch",
+            "1.1.0",
             object(json!({
-                "members": self.members(),
+                "members": self.members(true),
                 "skipped": self.skipped(),
                 "semaphores_with_unknown_capacity_treated_as_1": self.batch.unknown_capacity,
             })),
@@ -877,7 +934,7 @@ impl<'a> Compiled<'a> {
             "stale_merged_hints": [],
             "open_frontier_count": self.ranking.ready.len(),
             "open_frontier_ranked": ranked(&self.ranking.ready),
-            "conflict_free_frontier_batch": self.members(),
+            "conflict_free_frontier_batch": self.members(false),
             "batch_skipped": self.skipped(),
             "semaphores_with_unknown_capacity_treated_as_1": self.batch.unknown_capacity,
             "waves": waves,

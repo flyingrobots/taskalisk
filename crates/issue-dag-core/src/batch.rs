@@ -185,15 +185,21 @@ struct Claim {
 
 impl Claim {
     fn of(holds: &BTreeSet<String>, meters: &[MeterClaim]) -> Self {
-        let mut need = BTreeMap::new();
-        for meter in meters {
-            *need.entry(meter.name.clone()).or_insert(0) += u64::from(meter.slots);
-        }
         Self {
             subtrees: holds.iter().map(|k| subtree(k)).collect(),
-            need,
+            need: meter_needs(meters),
         }
     }
+}
+
+/// B4: the total slot count for each declared meter.
+#[must_use]
+pub fn meter_needs(meters: &[MeterClaim]) -> BTreeMap<String, u64> {
+    let mut need = BTreeMap::new();
+    for meter in meters {
+        *need.entry(meter.name.clone()).or_insert(0) += u64::from(meter.slots);
+    }
+    need
 }
 
 /// The batch so far: the subtrees its nodes hold and the slots they use.

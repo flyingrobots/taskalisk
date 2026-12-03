@@ -41,7 +41,8 @@ pub use admission::{
     codeowners_persons,
 };
 pub use batch::{
-    Batch, HoldConflict, Skip, keys_conflict, select, select_with_profile, separated_hold_conflicts,
+    Batch, HoldConflict, Skip, keys_conflict, meter_needs, select, select_with_profile,
+    separated_hold_conflicts,
 };
 pub use body::{BODY_WARNINGS, BodyWarning, body_warnings, body_warnings_through};
 pub use carrier::{Block, Entry, Integer, Parse, Slot, Value, parse, trim};

@@ -27,6 +27,31 @@ relationship drift. Inventory, hand-written DAG verification, and receipt
 comparisons belonged to the previous compiler. Its released schema files
 remain available for readers of old receipts.
 
+### Batch lock arguments
+
+Batch schema 1.1.0 adds `members[].lock_args`. Pass the array as individual
+arguments to `git locks with` after the caller's job and holder options and
+before the `--` that introduces the command. A missing field means the
+member has no resource claims. A `null` value means the member has a claim
+that this projection cannot represent. Resolve that claim before attempting
+admission.
+
+Repeated claims on one meter produce one `--sem` pair with their total slot
+count. The argument is `NAME` for one slot or `NAME*COUNT` up through
+`4294967295` slots. A semaphore name starts with an ASCII letter or digit
+and then uses letters, digits, periods, underscores, or hyphens. Taskalisk
+reserves the `taskalisk-hex-` prefix in its lock stores. A meter name outside
+the semaphore grammar, or starting with the reserved prefix, maps to that
+prefix followed by the lowercase hexadecimal encoding of its bytes. Set
+up the semaphore under the emitted name in the store used for admission.
+
+Holds become repo-relative subtree keys with a trailing slash. Leading
+hyphens are escaped with `./` so they remain positional arguments.
+Taskalisk marks the entire projection unavailable if a hold has an absolute
+path, an empty, dot, or parent component, or an ASCII control character.
+The batch is advice. Admission requires a `git locks with` implementation that
+takes all emitted semaphores and holds in one acquisition.
+
 ### Pull requests across repositories
 
 A live plan uses the `taskalisk/cross-repository-pull-requests/1` profile.
@@ -109,7 +134,7 @@ The table gives each one's version. A version is a draft until a release names i
 | --- | --- | --- | --- |
 | `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted), 1.2.0 (`issue-dag-planning/3`), 1.3.0 (`issue-dag-planning/4`) | `plan` | plan (always first among a plan's results) |
 | `taskalisk.frontier_node` | 1.0.0, 1.1.0 with qualified PR identities | `frontier_node` | Wave 0 node, rank 1 first |
-| `taskalisk.batch` | 1.0.0 | `batch` | plan that compiled |
+| `taskalisk.batch` | 1.1.0 with lock arguments | `batch` | plan that compiled |
 | `taskalisk.node` | 1.0.0, 1.1.0 with qualified PR identities | `node` | node in Wave 1 or later |
 | `taskalisk.wave` | 1.0.0 | `wave` | wave, with its ids in rank order |
 | `taskalisk.edge` | 1.0.0 | `edge` | edge of the reduced graph, with its evidence |
