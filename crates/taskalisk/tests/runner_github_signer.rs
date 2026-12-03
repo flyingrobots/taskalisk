@@ -16,7 +16,10 @@ use time::OffsetDateTime;
 
 #[test]
 fn signs_an_app_assertion_with_a_private_operator_key() {
-    let host = tempfile::tempdir().expect("operator directory");
+    let host = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .expect("private operator directory");
     let target = tempfile::tempdir().expect("task worktree");
     let key = host.path().join("key.pem");
     generate_ephemeral_key(&key);

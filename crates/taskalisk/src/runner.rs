@@ -4,6 +4,8 @@
 mod broker_data;
 #[cfg(target_os = "macos")]
 mod github_issuer;
+#[cfg(target_os = "macos")]
+mod github_signer;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod invocation;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -23,6 +25,8 @@ mod unix_broker;
 pub use broker_data::{UnixBrokerIssueService, read_broker_issue};
 #[cfg(target_os = "macos")]
 pub use github_issuer::{GitHubIssueCredential, GitHubIssueCredentialIssuer};
+#[cfg(target_os = "macos")]
+pub use github_signer::GitHubAppSigner;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use invocation::{
     AgentOutcome, AgentRun, AgentRunner, AgentSandbox, AgentTarget, RunError, SandboxCommand,
