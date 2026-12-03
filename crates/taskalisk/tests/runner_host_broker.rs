@@ -47,11 +47,17 @@ fn ending_the_broker_session_cancels_an_active_credential_renewal() {
     exercise_broker(false, CredentialFixture::CancelRenewal);
 }
 
+#[test]
+fn ending_the_broker_session_cancels_an_active_issue_read() {
+    exercise_broker(false, CredentialFixture::CancelRead);
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum CredentialFixture {
     Fixed,
     Rotating,
     CancelRenewal,
+    CancelRead,
 }
 
 #[test]
@@ -103,8 +109,14 @@ fn exercise_broker(native: bool, credentials: CredentialFixture) {
             .success()
     );
 
-    if credentials != CredentialFixture::Fixed {
+    if matches!(
+        credentials,
+        CredentialFixture::Rotating | CredentialFixture::CancelRenewal
+    ) {
         fs::write(host.path().join("rotate"), "").expect("use short-lived credential fixture");
+    }
+    if credentials == CredentialFixture::CancelRead {
+        fs::write(host.path().join("slow-read"), "").expect("delay the issue lookup");
     }
     let http_client = executable(
         host.path(),
@@ -120,8 +132,10 @@ if test -f "$root/rotate"; then
         token=ghs_first
         lifetime=+20S
     elif ! test -f "$root/issued-wider"; then
-        : > "$root/renewal-started"
-        /bin/sleep 4
+        /bin/sleep 4 &
+        child=$!
+        printf '%s\n' "$child" > "$root/active-child"
+        wait "$child"
         : > "$root/issued-wider"
         token=ghs_wider
     else
@@ -145,6 +159,13 @@ installation/repositories'?per_page=100&page=1')
         printf '%s\n' '{"total_count":1,"repositories":[{"id":89,"full_name":"flyingrobots/taskalisk"}]}'
     fi ;;
 repos/flyingrobots/taskalisk/issues/13)
+    root=${0%/*}
+    if test -f "$root/slow-read"; then
+        /bin/sleep 4 &
+        child=$!
+        printf '%s\n' "$child" > "$root/active-child"
+        wait "$child"
+    fi
     printf '%s\n' "$GH_TOKEN" >> "${0%/*}/issue-token"
     printf '%s\n' '{"number":13,"repository_url":"https://api.github.com/repos/flyingrobots/taskalisk","title":"Broker integration","state":"open"}' ;;
 *) exit 73 ;;
@@ -172,7 +193,7 @@ esac
     .expect("host issuer");
     let authority = HostGitHubIssueBroker::new(&signer, &issuer, &reader, &mappings);
     let timeout = match credentials {
-        CredentialFixture::Fixed => Duration::from_secs(30),
+        CredentialFixture::Fixed | CredentialFixture::CancelRead => Duration::from_secs(30),
         CredentialFixture::Rotating | CredentialFixture::CancelRenewal => Duration::from_mins(90),
     };
 
@@ -216,19 +237,24 @@ esac
                 );
             }
             let grant = broker.grant(&target, timeout).expect("admitted grant");
-            if credentials == CredentialFixture::CancelRenewal {
+            if matches!(
+                credentials,
+                CredentialFixture::CancelRenewal | CredentialFixture::CancelRead
+            ) {
                 let socket = grant.socket.clone();
                 let issue = issue.clone();
                 let read = thread::spawn(move || read_broker_issue(&socket, &issue));
                 let deadline = Instant::now() + Duration::from_secs(3);
-                while !host.path().join("renewal-started").is_file() {
-                    assert!(
-                        Instant::now() < deadline,
-                        "credential renewal never started"
-                    );
+                let child = loop {
+                    if let Ok(contents) = fs::read_to_string(host.path().join("active-child"))
+                        && let Ok(pid) = contents.trim().parse::<u32>()
+                    {
+                        break pid;
+                    }
+                    assert!(Instant::now() < deadline, "broker subprocess never started");
                     thread::sleep(Duration::from_millis(10));
-                }
-                return (grant.socket, Some(read));
+                };
+                return (grant.socket, Some((read, child, Instant::now())));
             }
             if credentials == CredentialFixture::Rotating {
                 assert_eq!(
@@ -263,8 +289,21 @@ esac
         })
         .expect("broker session");
     assert!(!endpoint.exists(), "closed session owns no socket");
-    if let Some(read) = pending_read {
+    if let Some((read, child, shutdown)) = pending_read {
+        assert!(
+            shutdown.elapsed() < Duration::from_millis(1500),
+            "session waited for the provider's ordinary timeout"
+        );
         assert!(read.join().expect("broker client").is_err());
+        let observed = Command::new("/bin/ps")
+            .args(["-o", "stat=", "-p", &child.to_string()])
+            .output()
+            .expect("observe provider descendant state");
+        assert!(
+            !observed.status.success() || observed.stdout.trim_ascii_start().starts_with(b"Z"),
+            "provider descendant is still running"
+        );
+        assert!(!host.path().join("issue-token").exists());
         assert!(
             !host.path().join("issued-wider").exists(),
             "credential provider completed after the session ended"
