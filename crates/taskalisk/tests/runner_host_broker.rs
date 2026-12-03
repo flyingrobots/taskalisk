@@ -21,13 +21,30 @@ use taskalisk::runner::{
 
 #[test]
 fn configured_broker_serves_only_the_approved_run_and_removes_its_socket() {
-    exercise_broker(false);
+    exercise_broker(false, CredentialFixture::Fixed);
 }
 
 #[test]
 #[ignore = "requires native Seatbelt outside the outer test sandbox"]
 fn configured_broker_serves_a_confined_agent() {
-    exercise_broker(true);
+    exercise_broker(true, CredentialFixture::Fixed);
+}
+
+#[test]
+fn a_ninety_minute_broker_session_rotates_and_rechecks_scope() {
+    exercise_broker(false, CredentialFixture::Rotating);
+}
+
+#[test]
+#[ignore = "requires native Seatbelt outside the outer test sandbox"]
+fn a_ninety_minute_confined_agent_uses_the_rotated_credential() {
+    exercise_broker(true, CredentialFixture::Rotating);
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum CredentialFixture {
+    Fixed,
+    Rotating,
 }
 
 #[test]
@@ -48,7 +65,7 @@ fn confined_broker_client() {
     fs::write("confined-read", "done").expect("completion inside the worktree");
 }
 
-fn exercise_broker(native: bool) {
+fn exercise_broker(native: bool, credentials: CredentialFixture) {
     let host = tempfile::Builder::new()
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir()
@@ -71,24 +88,47 @@ fn exercise_broker(native: bool) {
             .success()
     );
 
+    if credentials == CredentialFixture::Rotating {
+        fs::write(host.path().join("rotate"), "").expect("use short-lived credential fixture");
+    }
     let http_client = executable(
         host.path(),
         "fixture-curl",
         r#"#!/bin/sh
-/bin/cat > "${0%/*}/mint-request"
-expires=$(/bin/date -u -v+30M '+%Y-%m-%dT%H:%M:%SZ') || exit 71
-printf '{"token":"ghs_fixture_credential","expires_at":"%s","permissions":{"issues":"read"}}\n201' "$expires"
+root=${0%/*}
+/bin/cat > "$root/mint-request"
+token=ghs_fixture_credential
+lifetime=+30M
+if test -f "$root/rotate"; then
+    if ! test -f "$root/issued-first"; then
+        : > "$root/issued-first"
+        token=ghs_first
+        lifetime=+20S
+    elif ! test -f "$root/issued-wider"; then
+        : > "$root/issued-wider"
+        token=ghs_wider
+    else
+        : > "$root/issued-renewed"
+        token=ghs_renewed
+    fi
+fi
+expires=$(/bin/date -u -v"$lifetime" '+%Y-%m-%dT%H:%M:%SZ') || exit 71
+printf '{"token":"%s","expires_at":"%s","permissions":{"issues":"read"}}\n201' "$token" "$expires"
 "#,
     );
     let reader = executable(
         host.path(),
         "fixture-gh",
         r#"#!/bin/sh
-test "$GH_TOKEN" = "ghs_fixture_credential" || exit 72
 case "$6" in
 installation/repositories'?per_page=100&page=1')
-    printf '%s\n' '{"total_count":1,"repositories":[{"full_name":"flyingrobots/taskalisk"}]}' ;;
+    if test "$GH_TOKEN" = ghs_wider; then
+        printf '%s\n' '{"total_count":1,"repositories":[{"full_name":"other/private"}]}'
+    else
+        printf '%s\n' '{"total_count":1,"repositories":[{"full_name":"flyingrobots/taskalisk"}]}'
+    fi ;;
 repos/flyingrobots/taskalisk/issues/13)
+    printf '%s\n' "$GH_TOKEN" >> "${0%/*}/issue-token"
     printf '%s\n' '{"number":13,"repository_url":"https://api.github.com/repos/flyingrobots/taskalisk","title":"Broker integration","state":"open"}' ;;
 *) exit 73 ;;
 esac
@@ -114,7 +154,10 @@ esac
     )
     .expect("host issuer");
     let authority = HostGitHubIssueBroker::new(&signer, &issuer, &reader, &mappings);
-    let timeout = Duration::from_secs(30);
+    let timeout = match credentials {
+        CredentialFixture::Fixed => Duration::from_secs(30),
+        CredentialFixture::Rotating => Duration::from_mins(90),
+    };
 
     let other_scope = BTreeSet::from([Repo::of(&issue), Repo::of(&outside)]);
     let wider = AgentTarget {
@@ -146,6 +189,15 @@ esac
                     .is_err()
             );
             let grant = broker.grant(&target, timeout).expect("admitted grant");
+            if credentials == CredentialFixture::Rotating {
+                assert_eq!(
+                    read_broker_issue(&grant.socket, &issue)
+                        .expect_err("reject replacement token with altered inventory")
+                        .kind(),
+                    ErrorKind::PermissionDenied
+                );
+                assert!(!host.path().join("issue-token").exists());
+            }
             for _ in 0..2 {
                 assert_eq!(
                     read_broker_issue(&grant.socket, &issue).expect("broker issue result")["title"],
@@ -159,12 +211,20 @@ esac
                 );
             }
             if native {
-                run_confined(broker, &target);
+                run_confined(broker, &target, timeout);
             }
             grant.socket
         })
         .expect("broker session");
     assert!(!endpoint.exists(), "closed session owns no socket");
+    if credentials == CredentialFixture::Rotating {
+        let tokens = fs::read_to_string(host.path().join("issue-token")).expect("lookup tokens");
+        assert!(host.path().join("issued-first").exists());
+        assert!(host.path().join("issued-wider").exists());
+        assert!(host.path().join("issued-renewed").exists());
+        assert_eq!(tokens.lines().count(), if native { 3 } else { 2 });
+        assert!(tokens.lines().all(|token| token == "ghs_renewed"));
+    }
     let mint = fs::read_to_string(host.path().join("mint-request")).expect("signed request");
     let header = mint
         .lines()
@@ -173,7 +233,7 @@ esac
     assert_eq!(header.trim_end_matches('"').split('.').count(), 3);
 }
 
-fn run_confined(broker: &dyn SeatbeltBroker, target: &AgentTarget<'_>) {
+fn run_confined(broker: &dyn SeatbeltBroker, target: &AgentTarget<'_>, timeout: Duration) {
     // The fixture needs a local checkout layout but performs no Git mutation.
     fs::create_dir_all(target.worktree.join(".git/objects")).expect("local object directory");
     let other = std::os::unix::net::UnixListener::bind(target.worktree.join("host-other.sock"))
@@ -196,7 +256,7 @@ fn run_confined(broker: &dyn SeatbeltBroker, target: &AgentTarget<'_>) {
                     "--exact".into(),
                     "confined_broker_client".into(),
                 ],
-                timeout: Duration::from_secs(5),
+                timeout,
             }],
             max_concurrent_agents: NonZeroUsize::MIN,
             ignored_repository_settings: false,
