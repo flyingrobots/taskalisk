@@ -311,7 +311,7 @@ mod tests {
         let upstream = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let address = upstream.local_addr().unwrap();
         let connections = Arc::new(AtomicUsize::new(0));
-        let (port, mut tunnel, mut server) = with_egress(
+        let (mut tunnel, mut server) = with_egress(
             LocalDial {
                 upstream: address,
                 connections: Arc::clone(&connections),
@@ -344,12 +344,19 @@ mod tests {
                 let mut from_server = [0; 6];
                 tunnel.read_exact(&mut from_server).unwrap();
                 assert_eq!(&from_server, b"server");
-                (proxy.port(), tunnel, server)
+                (tunnel, server)
             },
         )
         .unwrap();
-        assert!(BlockingStream::connect((Ipv4Addr::LOCALHOST, port)).is_err());
-        assert_eq!(tunnel.read(&mut [0; 1]).unwrap(), 0);
-        assert_eq!(server.read(&mut [0; 1]).unwrap(), 0);
+        // Check the session's actual connections. The OS may already have
+        // assigned the released loopback port to a parallel fixture.
+        for result in [tunnel.read(&mut [0; 1]), server.read(&mut [0; 1])] {
+            assert!(
+                matches!(result, Ok(0))
+                    || matches!(result, Err(ref error) if error.kind() == io::ErrorKind::ConnectionReset),
+                "{result:?}"
+            );
+        }
+        assert_eq!(connections.load(Ordering::Relaxed), 1);
     }
 }
