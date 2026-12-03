@@ -251,6 +251,22 @@ fn assert_denied_connections(other: &UnixListener, tcp: &TcpListener) {
 }
 
 #[test]
+fn sandbox_refuses_a_tool_directory_that_cannot_form_a_path_entry() {
+    let fixture = tempfile::tempdir().expect("tool fixture directory");
+    let directory = fixture.path().join("invalid:path");
+    fs::create_dir(&directory).expect("tool directory");
+    let tool = directory.join("agent");
+    fs::write(&tool, "#!/bin/sh\nexit 0\n").expect("fixture executable");
+    fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).expect("fixture mode");
+    let provider = LocalBroker {
+        socket: fixture.path().join("unused.sock"),
+        expires_at: Instant::now() + Duration::from_secs(60),
+    };
+    let result = SeatbeltSandbox::new(&provider, [tool]);
+    assert!(matches!(result, Err(error) if error.kind() == ErrorKind::PermissionDenied));
+}
+
+#[test]
 #[ignore = "requires native Seatbelt"]
 fn linked_worktree_is_refused_at_verification() {
     let fixture = tempfile::tempdir().expect("Git fixture directory");
