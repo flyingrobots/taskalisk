@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 use issue_dag_core::{IssueRef, Repo};
 use serde_json::{Value, json};
 use taskalisk::runner::{
-    AgentTarget, SeatbeltBroker, SeatbeltGrant, UnixSeatbeltBroker, UnixSeatbeltBrokerService,
+    AgentTarget, SeatbeltBroker, SeatbeltGrant, UnixBrokerIssueService, UnixSeatbeltBroker,
+    UnixSeatbeltBrokerService, read_broker_issue,
 };
 
 #[test]
@@ -96,6 +97,72 @@ fn broker_replies_are_bound_to_the_requested_scope_and_a_separate_socket() {
         }
         server.join().expect("broker fixture assertions");
     });
+}
+
+#[test]
+fn issue_data_socket_denies_reads_outside_the_grant() {
+    let fixture = tempfile::tempdir_in("/tmp").expect("short private fixture path");
+    fs::set_permissions(fixture.path(), fs::Permissions::from_mode(0o700))
+        .expect("private broker directory");
+    let socket = fixture.path().join("issue.sock");
+    let listener = UnixListener::bind(&socket).expect("data socket");
+    listener
+        .set_nonblocking(true)
+        .expect("bounded fixture accept");
+    let worktree = fixture.path().join("worktree");
+    fs::create_dir(&worktree).expect("worktree");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("target issue");
+    let dependency = IssueRef::parse("flyingrobots/dependency#4").expect("authorized dependency");
+    let outside = IssueRef::parse("elsewhere/private#4").expect("unauthorized reference");
+    let repos = BTreeSet::from([Repo::of(&issue), Repo::of(&dependency)]);
+    let target = AgentTarget {
+        worktree: &worktree,
+        issue: &issue,
+        repositories: &repos,
+    };
+    let grant = SeatbeltGrant {
+        socket,
+        credential_valid_until: Instant::now() + Duration::from_secs(20),
+    };
+    let reads = AtomicUsize::new(0);
+    let reader = |reference: &IssueRef| {
+        assert_eq!(reference, &dependency);
+        reads.fetch_add(1, Ordering::Relaxed);
+        Ok(json!({"title":"Fixture issue"}))
+    };
+    let service =
+        UnixBrokerIssueService::new(&target, &grant, &reader).expect("bound issue service");
+
+    thread::scope(|thread| {
+        let serve = thread.spawn(|| {
+            for allowed in [false, true] {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                let result = loop {
+                    let result = service.serve_next(&listener);
+                    if !matches!(&result, Err(error) if error.kind() == ErrorKind::WouldBlock)
+                        || Instant::now() >= deadline
+                    {
+                        break result;
+                    }
+                    thread::sleep(Duration::from_millis(5));
+                };
+                assert_eq!(result.is_ok(), allowed, "{result:?}");
+            }
+        });
+        let denied = read_broker_issue(&grant.socket, &outside).expect_err("outside grant refused");
+        assert_eq!(denied.kind(), ErrorKind::PermissionDenied);
+        assert_eq!(
+            read_broker_issue(&grant.socket, &dependency).expect("authorized issue read"),
+            json!({"title":"Fixture issue"})
+        );
+        serve.join().expect("serve fixture data requests");
+    });
+    assert_eq!(reads.load(Ordering::Relaxed), 1);
+    let expired = SeatbeltGrant {
+        credential_valid_until: Instant::now(),
+        ..grant
+    };
+    assert!(UnixBrokerIssueService::new(&target, &expired, &reader).is_err());
 }
 
 struct FixtureGrantProvider {
