@@ -4,12 +4,12 @@ use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::ExitStatus;
 use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
 
-use super::{AgentSlots, OperatorSettings, PromptFile, SettingsError, process::supervise};
+use super::{AgentSlots, OperatorSettings, PromptFile, SettingsError, process::supervise_agent};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -226,15 +226,6 @@ impl dyn AgentSandbox + '_ {
                 "sandbox supervisor must have an absolute path",
             ));
         }
-        let mut command = Command::new(launch.executable);
-        command
-            .current_dir("/")
-            .env_clear()
-            .envs(launch.environment)
-            .args(launch.arguments)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
         if needs_credential
             && launch.credential_valid_until.is_none_or(|valid_until| {
                 valid_until.saturating_duration_since(Instant::now()) <= timeout
@@ -245,6 +236,11 @@ impl dyn AgentSandbox + '_ {
                 "scoped credential validity does not cover the agent deadline",
             ));
         }
-        supervise(&mut command, timeout)
+        supervise_agent(
+            &launch.executable,
+            &launch.arguments,
+            &launch.environment,
+            timeout,
+        )
     }
 }

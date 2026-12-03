@@ -1,8 +1,10 @@
 //! Supervision for one process group started by the trusted sandbox adapter.
 
+use std::ffi::OsString;
 use std::io;
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -26,6 +28,38 @@ pub(super) fn supervise_until(
         return Err(cancelled_error());
     }
     wait_for_group(command.process_group(0).spawn()?, timeout, cancelled)
+}
+
+pub(super) fn supervise_agent(
+    program: &Path,
+    args: &[OsString],
+    environment: &[(OsString, OsString)],
+    timeout: Duration,
+) -> io::Result<AgentOutcome> {
+    // The watcher is a member of the group it signals, which pins the group
+    // identity even if the runner or the group leader has already exited.
+    // The write end belongs to the runner. Only the watcher reads the pipe.
+    const WATCH_PARENT: &str = r#"
+group=$$
+exec 3<&0
+(
+    IFS= read -r unused <&3 || kill -KILL -- "-$group"
+) &
+exec 3<&-
+exec "$@" </dev/null
+"#;
+    let mut command = Command::new("/bin/sh");
+    command
+        .current_dir("/")
+        .env_clear()
+        .envs(environment.iter().cloned())
+        .args(["-c", WATCH_PARENT, "taskalisk-agent-supervisor"])
+        .arg(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    supervise(&mut command, timeout)
 }
 
 fn cancelled_error() -> io::Error {
@@ -171,12 +205,94 @@ fn darwin_group_has_no_live_members(group: Pid) -> io::Result<bool> {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsString;
     use std::fs;
-    use std::process::Command;
+    use std::path::Path;
+    use std::process::{Command, Stdio};
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use super::{AgentOutcome, supervise};
+    use super::{AgentOutcome, Pid, Signal, kill_process_group, supervise, supervise_agent};
+
+    #[test]
+    fn killing_the_runner_stops_its_supervised_group() {
+        let fixture = tempfile::tempdir().expect("fixture directory");
+        let marker = fixture.path().join("process-group");
+        let member = fixture.path().join("process-member");
+        let mut runner = Command::new(std::env::current_exe().expect("fixture binary"))
+            .args([
+                "--exact",
+                "runner::process::tests::parent_exit_fixture",
+                "--ignored",
+            ])
+            .env("TASKALISK_TEST_GROUP_FILE", &marker)
+            .env("TASKALISK_TEST_MEMBER_FILE", &member)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("start the runner fixture");
+        let started = Instant::now();
+        let (group, child) = loop {
+            if let Ok(group) = fs::read_to_string(&marker)
+                && let Ok(child) = fs::read_to_string(&member)
+                && let Ok(group) = group.trim().parse()
+                && let Ok(child) = child.trim().parse::<u32>()
+                && let Some(group) = Pid::from_raw(group)
+            {
+                break (group, child);
+            }
+            if started.elapsed() >= Duration::from_secs(3) {
+                let _ = runner.kill();
+                runner.wait().expect("reap runner fixture");
+                panic!("the sandbox process group did not start");
+            }
+            thread::sleep(Duration::from_millis(10));
+        };
+        runner
+            .kill()
+            .expect("kill the runner while its group is active");
+        runner.wait().expect("reap killed runner");
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            let ids = format!("{},{}", group.as_raw_pid(), child);
+            let ps = Command::new("/bin/ps")
+                .args(["-o", "stat=", "-p", &ids])
+                .output()
+                .expect("observe the supervised group");
+            if ps.stdout.split(|byte| *byte == b'\n').all(|row| {
+                row.trim_ascii_start()
+                    .first()
+                    .is_none_or(|state| *state == b'Z')
+            }) {
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        let _ = kill_process_group(group, Signal::KILL);
+        panic!("runner termination left a supervised process alive");
+    }
+
+    #[test]
+    #[ignore = "subprocess fixture for parent exit"]
+    fn parent_exit_fixture() {
+        let group = std::env::var_os("TASKALISK_TEST_GROUP_FILE").expect("fixture group path");
+        let member = std::env::var_os("TASKALISK_TEST_MEMBER_FILE").expect("fixture member path");
+        let args = [
+            OsString::from("-c"),
+            OsString::from(
+                r#"/bin/sleep 12 &
+child=$!
+printf '%s\n' "$$" > "$1"
+printf '%s\n' "$child" > "$2"
+wait "$child""#,
+            ),
+            OsString::from("process-fixture"),
+            group,
+            member,
+        ];
+        supervise_agent(Path::new("/bin/sh"), &args, &[], Duration::from_secs(10))
+            .expect("supervise parent-exit fixture");
+    }
 
     #[test]
     fn timeout_stops_the_group_including_a_spawned_child() {
