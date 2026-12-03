@@ -297,15 +297,12 @@ esac
         let deadline = shutdown + Duration::from_millis(1500);
         let child = child.to_string();
         loop {
-            let observed = Command::new("/bin/ps")
-                .args(["-o", "stat=", "-p", &child])
-                .output()
-                .expect("observe provider descendant state");
+            let stopped = provider_descendant_stopped(&child, deadline);
             assert!(
                 Instant::now() < deadline,
                 "provider descendant did not stop before the shutdown deadline"
             );
-            if !observed.status.success() || observed.stdout.trim_ascii_start().starts_with(b"Z") {
+            if stopped {
                 break;
             }
             thread::sleep(Duration::from_millis(10));
@@ -340,6 +337,33 @@ esac
         .find_map(|line| line.strip_prefix("header = \"Authorization: Bearer "))
         .expect("private assertion");
     assert_eq!(header.trim_end_matches('"').split('.').count(), 3);
+}
+
+fn provider_descendant_stopped(pid: &str, deadline: Instant) -> bool {
+    let mut probe = Command::new("/bin/ps")
+        .args(["-o", "stat=", "-p", pid])
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("start the descendant observation");
+    loop {
+        if probe
+            .try_wait()
+            .expect("poll the descendant observation")
+            .is_some()
+        {
+            let output = probe
+                .wait_with_output()
+                .expect("collect the descendant observation");
+            return !output.status.success() || output.stdout.trim_ascii_start().starts_with(b"Z");
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            let _ = probe.kill();
+            probe.wait().expect("reap the descendant observation");
+            panic!("descendant observation exceeded the shutdown deadline");
+        }
+        thread::sleep(remaining.min(Duration::from_millis(10)));
+    }
 }
 
 fn run_confined(
