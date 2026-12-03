@@ -50,6 +50,13 @@ fn native_git() -> PathBuf {
     PathBuf::from(String::from_utf8(output.stdout).expect("Git path").trim())
 }
 
+fn installed_git_data(tool: &Path) -> PathBuf {
+    tool.parent()
+        .and_then(Path::parent)
+        .expect("Git installation root")
+        .join("share/git-core")
+}
+
 fn git(tool: &Path, worktree: &Path, args: &[&str]) -> Output {
     let output = Command::new(tool)
         .env_clear()
@@ -116,8 +123,11 @@ fn runner_isolates_files_executables_and_sockets() {
 
     let client = std::env::current_exe().expect("fixture executable");
     let broker_provider = LocalBroker { socket };
+    let git_data = installed_git_data(&git_tool);
     let sandbox = SeatbeltSandbox::new(&broker_provider, [client.clone(), git_tool.clone()])
-        .expect("construct native sandbox");
+        .expect("construct native sandbox")
+        .with_read_only_files([git_data.join("gitconfig"), git_data.join("gitattributes")])
+        .expect("admit installed Git data files");
     let runner = AgentRunner::new(
         OperatorSettings {
             agents: vec![AgentSettings {
@@ -147,7 +157,8 @@ fn runner_isolates_files_executables_and_sockets() {
     });
     assert!(
         matches!(result, Ok(AgentOutcome::Exited(status)) if status.success()),
-        "{result:?}"
+        "{result:?}\n{}",
+        fs::read_to_string(worktree.join("child-panic")).unwrap_or_default()
     );
     assert!(worktree.join("created").is_file());
     assert_eq!(
@@ -226,6 +237,9 @@ fn linked_worktree_is_refused_at_verification() {
 #[test]
 #[ignore = "child fixture launched by runner_isolates_files_executables_and_sockets"]
 fn sandboxed_socket_fixture() {
+    std::panic::set_hook(Box::new(|panic| {
+        let _ = fs::write("child-panic", panic.to_string());
+    }));
     let socket = std::env::var_os("TASKALISK_BROKER_SOCKET").expect("broker socket");
     drop(UnixStream::connect(socket).expect("connect to broker in sandbox"));
     assert!(UnixStream::connect("other.sock").is_err());
@@ -238,10 +252,29 @@ fn sandboxed_socket_fixture() {
     assert!(fs::write("../outside", "outside").is_err());
     assert!(Command::new("/bin/echo").arg("unlisted").status().is_err());
     let tool = PathBuf::from(fs::read_to_string("git-tool").expect("approved Git path"));
-    git(&tool, Path::new("."), &["add", "created"]);
-    git(
-        &tool,
-        Path::new("."),
+    let config = installed_git_data(&tool).join("gitconfig");
+    assert!(fs::File::open(&config).is_ok());
+    assert!(fs::OpenOptions::new().write(true).open(config).is_err());
+    for args in [
+        &["add", "created"][..],
         &["commit", "--quiet", "-m", "Sandbox fixture"],
-    );
+    ] {
+        let log = fs::File::create("git-error").expect("Git diagnostics in the worktree");
+        let status = Command::new(&tool)
+            .args([
+                "-c",
+                "user.name=Runner Fixture",
+                "-c",
+                "user.email=runner@example.invalid",
+            ])
+            .args(args)
+            .stderr(log)
+            .status()
+            .expect("start Git in the sandbox");
+        assert!(
+            status.success(),
+            "{args:?} {status}: {}",
+            fs::read_to_string("git-error").unwrap_or_default()
+        );
+    }
 }

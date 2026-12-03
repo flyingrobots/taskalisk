@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
+use std::fs;
 use std::io;
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -46,6 +47,7 @@ pub struct SeatbeltGrant {
 pub struct SeatbeltSandbox<'a> {
     broker: &'a dyn SeatbeltBroker,
     tools: BTreeSet<PathBuf>,
+    read_only_files: BTreeSet<PathBuf>,
 }
 
 impl<'a> SeatbeltSandbox<'a> {
@@ -70,7 +72,32 @@ impl<'a> SeatbeltSandbox<'a> {
                 Ok(tool)
             })
             .collect::<io::Result<BTreeSet<_>>>()?;
-        Ok(Self { broker, tools })
+        Ok(Self {
+            broker,
+            tools,
+            read_only_files: BTreeSet::new(),
+        })
+    }
+
+    /// Admit exact read-only data files required by the operator's tools.
+    ///
+    /// # Errors
+    /// Refuses relative paths and paths that do not resolve to regular files.
+    pub fn with_read_only_files(
+        mut self,
+        files: impl IntoIterator<Item = PathBuf>,
+    ) -> io::Result<Self> {
+        for file in files {
+            if !file.is_absolute() {
+                return Err(refused("Seatbelt data files must have absolute paths"));
+            }
+            let file = file.canonicalize()?;
+            if !file.is_file() {
+                return Err(refused("Seatbelt data files must be regular files"));
+            }
+            self.read_only_files.insert(file);
+        }
+        Ok(self)
     }
 
     fn tool(&self, requested: &OsStr) -> Option<&Path> {
@@ -99,6 +126,7 @@ impl<'a> SeatbeltSandbox<'a> {
         socket: Option<&Path>,
     ) -> Vec<OsString> {
         let mut source = BASE.to_owned();
+        source.push_str("(allow process-fork)\n");
         source.push_str("(allow file-read* file-write* (subpath (param \"WORKTREE\")))\n");
         source.push_str(
             "(allow process-exec file-read* (literal \"/usr/bin/env\") (literal \"/bin/test\"))\n",
@@ -113,6 +141,14 @@ impl<'a> SeatbeltSandbox<'a> {
                 "(allow process-exec file-read* file-map-executable (literal (param \"{key}\")))"
             );
             add_parameter(&mut parameters, &key, tool);
+        }
+        for (index, file) in self.read_only_files.iter().enumerate() {
+            let key = format!("DATA{index}");
+            let _ = writeln!(
+                source,
+                "(allow file-read* file-test-existence (literal (param \"{key}\")))"
+            );
+            add_parameter(&mut parameters, &key, file);
         }
         if let Some(temporary) = temporary {
             source.push_str("(allow file-read* file-write* (subpath (param \"OWNED_TEMP\")))\n");
@@ -137,15 +173,17 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
         if !target.worktree.is_dir() || target.worktree.parent().is_none() {
             return Err(refused("Seatbelt needs a dedicated worktree directory"));
         }
+        verify_git_layout(target.worktree)?;
         for tool in self
             .tools
             .iter()
+            .chain(&self.read_only_files)
             .map(PathBuf::as_path)
             .chain([ENV, TEST, TRUE, SEATBELT].map(Path::new))
         {
             if path_within(tool, target.worktree)? {
                 return Err(refused(
-                    "Seatbelt tools must be outside the writable worktree",
+                    "Seatbelt tools and their data files must be outside the writable worktree",
                 ));
             }
         }
@@ -238,6 +276,33 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
             credential_valid_until,
         })
     }
+}
+
+fn verify_git_layout(worktree: &Path) -> io::Result<()> {
+    let git = worktree.join(".git");
+    for directory in [&git, &git.join("objects")] {
+        if !fs::symlink_metadata(directory).is_ok_and(|entry| entry.is_dir()) {
+            return Err(refused(
+                "Seatbelt needs a standalone checkout with a local Git object store",
+            ));
+        }
+    }
+    for pointer in [
+        "commondir",
+        "objects/info/alternates",
+        "objects/info/http-alternates",
+    ] {
+        match fs::symlink_metadata(git.join(pointer)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error),
+            Ok(_) => {
+                return Err(refused(
+                    "Seatbelt does not use Git metadata or object stores shared with another checkout",
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn add_parameter(args: &mut Vec<OsString>, key: &str, path: &Path) {
