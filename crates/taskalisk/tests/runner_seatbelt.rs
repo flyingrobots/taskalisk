@@ -541,3 +541,78 @@ fn confined_model_client_fixture() {
             .is_err()
     );
 }
+
+#[test]
+#[ignore = "requires native Seatbelt outside the outer test sandbox"]
+fn probe_skips_an_executable_whose_interpreter_cannot_launch() {
+    let fixture = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir_in("/tmp")
+        .expect("private fixture");
+    let worktree = fixture.path().join("worktree");
+    fs::create_dir_all(worktree.join(".git/objects")).expect("standalone fixture");
+    let unavailable = fixture.path().join("unlaunchable-agent");
+    let missing_interpreter = fixture.path().join("missing-interpreter");
+    fs::write(
+        &unavailable,
+        format!("#!{}\n", missing_interpreter.display()),
+    )
+    .expect("fixture with an unavailable interpreter");
+    fs::set_permissions(&unavailable, fs::Permissions::from_mode(0o700))
+        .expect("candidate looks executable");
+    let socket = fixture.path().join("issues.sock");
+    let _listener = UnixListener::bind(&socket).expect("fixture broker socket");
+    let provider = LocalBroker {
+        socket,
+        expires_at: Instant::now() + Duration::from_secs(60),
+    };
+    let healthy = std::env::current_exe().expect("usable test executable");
+    let sandbox = SeatbeltSandbox::new(&provider, [unavailable.clone(), healthy.clone()])
+        .expect("native sandbox");
+    let runner = AgentRunner::new(
+        OperatorSettings {
+            agents: vec![
+                AgentSettings {
+                    name: "unlaunchable".into(),
+                    argv: vec![unavailable.to_string_lossy().into_owned()],
+                    timeout: Duration::from_secs(5),
+                },
+                AgentSettings {
+                    name: "usable".into(),
+                    argv: vec![
+                        healthy.to_string_lossy().into_owned(),
+                        "--ignored".into(),
+                        "--exact".into(),
+                        "usable_agent_fixture".into(),
+                    ],
+                    timeout: Duration::from_secs(5),
+                },
+            ],
+            max_concurrent_agents: std::num::NonZeroUsize::MIN,
+            ignored_repository_settings: false,
+        },
+        Some(&sandbox),
+    );
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue");
+    let outcome = runner
+        .run(&AgentRun {
+            target: AgentTarget {
+                issue: &issue,
+                worktree: &worktree,
+                repositories: &BTreeSet::from([Repo::of(&issue)]),
+            },
+            prompt: "Run the local agent selection fixture.",
+        })
+        .expect("agent selection");
+    assert!(
+        matches!(outcome, AgentOutcome::Exited(status) if status.success()),
+        "{outcome:?}"
+    );
+    assert!(worktree.join("usable-agent-invoked").is_file());
+}
+
+#[test]
+#[ignore = "child fixture launched by the native agent selection test"]
+fn usable_agent_fixture() {
+    fs::write("usable-agent-invoked", "").expect("observable agent work");
+}
