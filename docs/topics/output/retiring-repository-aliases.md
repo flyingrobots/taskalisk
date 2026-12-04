@@ -24,8 +24,9 @@ comparison_checkout=$(mktemp -d)
 git fetch origin 35f62d8467150058770919dae1335d28e2a33f52
 git worktree add --detach "$comparison_checkout" 35f62d8467150058770919dae1335d28e2a33f52
 comparison_target="$comparison_checkout/out"
-cargo build --locked --manifest-path "$comparison_checkout/Cargo.toml" --target-dir "$comparison_target" -p taskalisk
-comparison="$comparison_target/debug/taskalisk"
+comparison_host=$(rustc -vV | sed -n 's/^host: //p')
+cargo build --locked --manifest-path "$comparison_checkout/Cargo.toml" --target-dir "$comparison_target" --target "$comparison_host" -p taskalisk
+comparison="$comparison_target/$comparison_host/debug/taskalisk"
 fixtures=tests/fixtures/live/alias-retirement
 "$comparison" plan --offline --from-bundle "$fixtures/alias-refuses-reuse.json"
 "$comparison" compare-repo-moves --baseline "$fixtures/alias-intact.json" --candidate "$fixtures/retired-too-soon.json"
@@ -43,8 +44,9 @@ policy_checkout=$(mktemp -d)
 git fetch origin bd8b2a66fe496986497f6e300b87e21948ece4f8
 git worktree add --detach "$policy_checkout" bd8b2a66fe496986497f6e300b87e21948ece4f8
 policy_target="$policy_checkout/out"
-cargo build --locked --manifest-path "$policy_checkout/Cargo.toml" --target-dir "$policy_target" -p taskalisk
-policy="$policy_target/debug/taskalisk"
+policy_host=$(rustc -vV | sed -n 's/^host: //p')
+cargo build --locked --manifest-path "$policy_checkout/Cargo.toml" --target-dir "$policy_target" --target "$policy_host" -p taskalisk
+policy="$policy_target/$policy_host/debug/taskalisk"
 "$policy" plan --alias-settings "$candidate_settings" --check-alias-destination "$canonical_issue" --capture-bundle
 ```
 
