@@ -676,8 +676,9 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
         stderr,
         recorded
             .as_ref()
-            .filter(|_| !arguments.writer.help)
-            .map(|(_, path)| path.as_path()),
+            .map(|(_, path)| path.as_path())
+            .or(alias_settings.as_deref())
+            .filter(|_| !arguments.writer.help),
     ) {
         Ok(run) => run,
         Err(failure) => {

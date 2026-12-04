@@ -1296,10 +1296,11 @@ fn destination_result(run: &Run) -> Value {
     row
 }
 
-fn refuses_destination(run: &Run, reason: &str) {
+fn refuses_destination(run: &Run, target: &str, reason: &str) {
     assert_eq!(run.status(), 2, "{:?}", run.errors());
     let result = destination_result(run);
     assert_eq!(result["verdict"], "refused");
+    assert_eq!(result["target"], target);
     assert_eq!(result["reason"], reason);
     assert_eq!(result["launch_authorized"], false);
     let errors = run.errors();
@@ -1463,15 +1464,15 @@ fn live_alias_destination_check_is_read_only_and_refuses_ineligible_targets() {
     assert!(!is_read_variable("operationName"));
 
     let off_batch = check(&fixture, "new/r#1");
-    refuses_destination(&off_batch, "ineligible_target");
+    refuses_destination(&off_batch, "new/r#1", "ineligible_target");
     validate_destination_row(&destination_result(&off_batch), &schema);
     let historical = check(&fixture, "old/r#2");
-    refuses_destination(&historical, "outside_effect_scope");
+    refuses_destination(&historical, "old/r#2", "outside_effect_scope");
     validate_destination_row(&destination_result(&historical), &schema);
     state["advance_rules_after_read"]["new/r"] = json!([]);
     let weakened = Fixture::new(&state);
     let refusal = check(&weakened, "new/r#2");
-    refuses_destination(&refusal, "branch_policy_insufficient");
+    refuses_destination(&refusal, "new/r#2", "branch_policy_insufficient");
     validate_destination_row(&destination_result(&refusal), &schema);
     assert_eq!(
         weakened
@@ -1493,9 +1494,38 @@ fn live_alias_destination_check_is_read_only_and_refuses_ineligible_targets() {
     });
     let revoked = Fixture::new(&state);
     let refusal = check(&revoked, "new/r#2");
-    refuses_destination(&refusal, "operator_settings_changed");
+    refuses_destination(&refusal, "new/r#2", "operator_settings_changed");
     validate_destination_row(&destination_result(&refusal), &schema);
     for fixture in [&fixture, &weakened, &revoked] {
         assert_github_reads_only(fixture);
     }
+}
+
+#[test]
+fn live_alias_settings_survive_receipt_retention() {
+    let fixture = Fixture::new(&alias_destination_state());
+    let receipts = fixture.dir.join("cwd/.parley/receipts");
+    let sidecars = receipts.join("AA00");
+    fs::create_dir_all(&sidecars).expect("retained inputs");
+    let settings = sidecars.join("operator.json");
+    fs::write(&settings, alias_cli_settings().to_string()).expect("operator settings");
+    let complete = "{\"event\":\"receipt.head\",\"tool\":\"taskalisk\"}\n{\"event\":\"end\"}\n";
+    fs::write(receipts.join("AA00.jsonl"), complete).expect("settings receipt");
+    for n in 0..49 {
+        fs::write(receipts.join(format!("ZZ{n:02}.jsonl")), complete).expect("completed receipt");
+    }
+
+    let output = fixture
+        .command_for(
+            "plan",
+            &["--alias-settings", settings.to_str().expect("path")],
+        )
+        .output()
+        .expect("plan runs");
+    assert!(output.status.success(), "{:?}", lines(&output.stderr));
+    assert!(settings.is_file(), "operator input survives retention");
+    assert!(
+        !receipts.join("ZZ00.jsonl").exists(),
+        "unselected receipts can be pruned"
+    );
 }
