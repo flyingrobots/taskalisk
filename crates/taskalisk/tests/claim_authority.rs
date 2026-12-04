@@ -350,3 +350,38 @@ for record in sys.stdin:
     drop(stdin);
     assert!(validator.wait().expect("schema validator exit").success());
 }
+
+#[test]
+fn replay_requires_explicit_nullable_evidence() {
+    let current = request(Operation::Acquire);
+    let mut authority = fake(subject(1, 1), None, Mutation::Unconfirmed);
+    authority.observation = Observation::available(subject(1, 1), INSTANT, None, None);
+    let complete = attempt(&mut authority, &current, Eligibility::Eligible);
+    let value: serde_json::Value =
+        serde_json::from_str(&complete.to_json().expect("JSON")).expect("evidence");
+
+    for (parent, field) in [
+        ("/observation", "lease"),
+        ("/observation", "revision"),
+        ("/mutation", "reply"),
+        ("/mutation/reply/transition", "predecessor"),
+        ("/receipt", "acquisition"),
+        ("/receipt", "expires_at"),
+    ] {
+        let mut incomplete = value.clone();
+        assert!(
+            incomplete
+                .pointer_mut(parent)
+                .expect("parent")
+                .as_object_mut()
+                .expect("object")
+                .remove(field)
+                .is_some()
+        );
+        assert_eq!(
+            replay(&incomplete.to_string()),
+            Err(taskalisk::claim_authority::ReplayError::InvalidEvidence),
+            "{parent}/{field}"
+        );
+    }
+}

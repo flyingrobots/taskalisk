@@ -104,7 +104,9 @@ pub enum Observation {
     Available {
         subject: Subject,
         observed_at: u64,
+        #[serde(deserialize_with = "required_nullable")]
         revision: Option<StoreRevision>,
+        #[serde(deserialize_with = "required_nullable")]
         lease: Option<Lease>,
     },
     /// The authority could not establish the current state.
@@ -166,6 +168,7 @@ pub struct Transition {
     /// The original request, including its scope, operation, and attempt.
     pub request: Request,
     /// The original write guard. None records authoritative absence.
+    #[serde(deserialize_with = "required_nullable")]
     pub predecessor: Option<StoreRevision>,
 }
 
@@ -243,4 +246,12 @@ pub fn attempt(
 /// correlated disposition. Retain both receipts when the disposition changes.
 pub fn reconcile(authority: &mut impl Authority, evidence: &Evidence) -> Evidence {
     evidence.reconcile(authority)
+}
+
+fn required_nullable<'de, D, T>(decoder: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(decoder)
 }

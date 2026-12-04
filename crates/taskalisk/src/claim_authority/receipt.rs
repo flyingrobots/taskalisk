@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AcquisitionId, Authority, Eligibility, Lease, Mutation, MutationReply, Observation, Operation,
-    Request, transition,
+    Request, required_nullable, transition,
 };
 
 const FORMAT: &str = "taskalisk.claim-evidence/1";
@@ -63,8 +63,11 @@ enum Reason {
 #[serde(deny_unknown_fields)]
 pub struct Receipt {
     request: Request,
+    #[serde(deserialize_with = "required_nullable")]
     observed_at: Option<u64>,
+    #[serde(deserialize_with = "required_nullable")]
     acquisition: Option<AcquisitionId>,
+    #[serde(deserialize_with = "required_nullable")]
     expires_at: Option<u64>,
     outcome: Outcome,
     reason: Reason,
@@ -104,6 +107,7 @@ pub struct Evidence {
     request: Request,
     eligibility: Eligibility,
     observation: Observation,
+    #[serde(deserialize_with = "required_nullable")]
     mutation: Option<Submission>,
     receipt: Receipt,
 }
@@ -111,6 +115,7 @@ pub struct Evidence {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Submission {
+    #[serde(deserialize_with = "required_nullable")]
     pub(super) reply: Option<MutationReply>,
 }
 
