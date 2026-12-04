@@ -12,6 +12,8 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **Verified repository aliases preview** (flyingrobots/taskalisk#209). The internal planner accepts explicit GitHub identity evidence and resolves historical references while keeping baseline ordering for rank and batch ties.
+
 - **Repository move diagnostics** (flyingrobots/taskalisk#208). Run `taskalisk doctor --repository-moves --repo OWNER/NAME` to capture GitHub repository IDs and compare them after a move. Supply `--bundle` to locate references from a captured graph. The report can identify continuity without changing the planner or issue bodies.
 
 - **Batch lock arguments** (flyingrobots/taskalisk#6). Batch schema 1.1.0 adds `members[].lock_args` for Git Locks 0.9.0 atomic admission of resource-bearing tasks. A null projection asks the caller to resolve an unrepresentable claim before admission.

@@ -19,6 +19,7 @@ use crate::observation::{
 };
 use crate::record::{FormatVersion, Kind, MeterClaim, Status, TaskType};
 use crate::reference::{IssueRef, MAX_NUMBER};
+use crate::repository_aliases::AliasEvaluation;
 use crate::{Judgement, judge_through};
 
 /// The status of an open node (rule S2).
@@ -383,6 +384,15 @@ pub fn plan_with_profile<F: Forge + ?Sized>(
     forge: &F,
     profile: PlanningProfile,
 ) -> Result<Outcome, Missing> {
+    plan_with_alias_evaluation(parameters, forge, profile, None)
+}
+
+pub fn plan_with_alias_evaluation<'a, F: Forge + ?Sized>(
+    parameters: &'a Parameters,
+    forge: &'a F,
+    profile: PlanningProfile,
+    aliases: Option<&'a mut AliasEvaluation>,
+) -> Result<Outcome, Missing> {
     if parameters.trust.policy != TRUST_POLICY {
         return Ok(Outcome::Rejected(Rejection::UnknownPolicy(
             parameters.trust.policy.clone(),
@@ -400,7 +410,7 @@ pub fn plan_with_profile<F: Forge + ?Sized>(
         }
         roots.push(root);
     }
-    match Run::new(parameters, forge).execute(roots, profile) {
+    match Run::new(parameters, forge, aliases).execute(roots, profile) {
         Ok(outcome) => Ok(outcome),
         Err(Undecided::Unavailable(unavailable)) => Ok(Outcome::Incomplete {
             unavailable,
@@ -601,13 +611,19 @@ struct Run<'a, F: Forge + ?Sized> {
     parameters: &'a Parameters,
     forge: &'a F,
     admission: Admission<'a, F>,
+    aliases: Option<&'a mut AliasEvaluation>,
 }
 
 impl<'a, F: Forge + ?Sized> Run<'a, F> {
-    fn new(parameters: &'a Parameters, forge: &'a F) -> Self {
+    fn new(
+        parameters: &'a Parameters,
+        forge: &'a F,
+        aliases: Option<&'a mut AliasEvaluation>,
+    ) -> Self {
         Self {
             parameters,
             forge,
+            aliases,
             admission: Admission::new(
                 forge,
                 &parameters.read_scope,
@@ -630,12 +646,17 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
         let has_roots = !roots.is_empty();
         let mut gaps = Gaps::default();
         // D1: the seeds.
-        let seeds = if has_roots {
+        let mut seeds = if has_roots {
             roots
         } else {
             gaps.note(lookup(self.forge.home_open_issues()))
                 .unwrap_or_default()
         };
+        if !has_roots && let Some(aliases) = &self.aliases {
+            for seed in &mut seeds {
+                *seed = aliases.canonical_issue(seed);
+            }
+        }
         let home = self.parameters.home.clone();
         let mut linked = Linked::new();
         let mut untrusted_pull_requests = Vec::new();
@@ -688,9 +709,28 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             if pull.closes.is_empty() {
                 continue;
             }
-            match gaps.note(self.admission.pull_request_not_admitted(&pull, repository)) {
+            let permission = if self.aliases.is_some()
+                && (pull.repository != *repository
+                    || pull
+                        .head_repository
+                        .as_ref()
+                        .is_some_and(|head| head != repository))
+            {
+                Ok(Some(PullNotAdmitted::NotSameRepository))
+            } else {
+                self.admission.pull_request_not_admitted(&pull, repository)
+            };
+            match gaps.note(permission) {
                 Some(None) => {
-                    for closed in pull.closes {
+                    let mut closes = pull.closes;
+                    if let Some(aliases) = &self.aliases {
+                        let mut seen = BTreeSet::new();
+                        closes.retain_mut(|closed| {
+                            *closed = aliases.canonical_issue(closed);
+                            seen.insert(closed.clone())
+                        });
+                    }
+                    for closed in closes {
                         linked.entry(closed).or_default().push((
                             repository.clone(),
                             pull.number,
@@ -852,7 +892,10 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             ));
         }
         // One parse serves both the judgement and the reading.
-        let parsed = parse(&body.text);
+        let mut parsed = parse(&body.text);
+        if let Some(aliases) = &mut self.aliases {
+            aliases.canonicalize_document(reference, &mut parsed);
+        }
         let judgement = judge_through(&parsed, Some(&issue.address), latest);
         if judgement == Judgement::NoDocument {
             return Ok(Visit::NoDocument(Box::new(issue)));
