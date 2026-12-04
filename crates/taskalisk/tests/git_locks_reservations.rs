@@ -4,7 +4,9 @@ use std::process::Command;
 use std::collections::BTreeSet;
 
 use issue_dag_core::{IssueRef, MeterClaim};
-use taskalisk::git_locks_reservations::{GitLocksStore, ReservationError, wrapper_args};
+use taskalisk::git_locks_reservations::{
+    GitLocksStore, ReservationError, ReserveFailure, wrapper_args,
+};
 
 #[test]
 fn one_wrapper_invocation_reserves_the_canonical_task_and_all_resources() {
@@ -141,14 +143,14 @@ fn released_git_locks_holds_the_whole_reservation_for_the_caller() {
             &no_holds,
             std::slice::from_ref(&net)
         ),
-        Err(ReservationError::Contended)
+        Err(ReserveFailure::Rejected(ReservationError::Contended))
     ));
-    let sibling_claim = backend
+    let mut sibling_claim = backend
         .reserve(&sibling, "sibling", 45, &no_holds, &[net])
         .expect("independent sibling");
     assert!(matches!(
         backend.reserve(&contender, "loser", 45, &no_holds, &[cpu(1)]),
-        Err(ReservationError::Contended)
+        Err(ReserveFailure::Rejected(ReservationError::Contended))
     ));
     backend
         .reserve(&contender, "loser", 45, &no_holds, &[])
@@ -284,4 +286,53 @@ fn verify_snapshot_damage(
     backend
         .verify_current(reservation)
         .expect("valid after restoring the original scratch store");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("working clock")
+        .as_nanos();
+    let directory =
+        std::env::temp_dir().join(format!("taskalisk-pending-{}-{nonce}", std::process::id()));
+    std::fs::create_dir(&directory).expect("isolated reservation fixture");
+    let client = directory.join("client");
+    std::fs::write(
+        &client,
+        concat!(
+            "#!/bin/sh\ncase \"$1\" in\n",
+            "version) printf '%s\\n' '{\"name\":\"git-locks\",\"version\":\"0.9.0\"}' ;;\n",
+            "store) printf '{\"store\":\"%s\"}\\n' \"$PWD\" ;;\n",
+            "with) printf 'unexpected output\\n';\n",
+            "  n=0; while [ ! -f settled ] && [ \"$n\" -lt 250 ]; do\n",
+            "    /bin/sleep 0.01; n=$((n + 1)); done;\n",
+            "  test -f settled ;;\nesac\n",
+        ),
+    )
+    .expect("write isolated reservation client");
+    std::fs::set_permissions(&client, std::fs::Permissions::from_mode(0o700))
+        .expect("make fixture executable");
+    let backend = GitLocksStore::open(&client, &directory, std::ffi::OsStr::new("/usr/bin:/bin"))
+        .expect("open fixture client");
+    let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
+    let Err(ReserveFailure::Pending(mut pending)) =
+        backend.reserve(&task, "executor", 45, &BTreeSet::new(), &[])
+    else {
+        panic!("unexpected lifecycle evidence must preserve the exact submission");
+    };
+    assert!(pending.acquisition().is_none());
+    assert_eq!(pending.poll_cleanup(), Err(ReservationError::Unconfirmed));
+    std::fs::write(directory.join("settled"), b"cleanup completed")
+        .expect("allow original fixture process to exit");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while pending.poll_cleanup().is_err() {
+        assert!(Instant::now() < deadline, "original process did not exit");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(pending.poll_cleanup(), Ok(()));
 }
