@@ -2,6 +2,8 @@
 
 mod grant;
 mod process;
+mod snapshot;
+pub mod staged;
 
 use std::collections::BTreeSet;
 
@@ -56,12 +58,17 @@ pub fn wrapper_args(
         "--ttl".to_owned(),
         ttl_seconds.to_string(),
     ];
-    let mut resources = holds.clone();
-    // A declared hold on the exact task key already covers that task.
-    let task_subtree = format!("{task_key}/");
-    let task_covered = resources.remove(&task_key) | resources.remove(&task_subtree);
-    args.extend(render::lock_args(&resources, meters)?);
-    args.push(if task_covered { task_subtree } else { task_key });
+    if holds.iter().any(|hold| {
+        let path = hold.strip_suffix('/').unwrap_or(hold);
+        task_key == path
+            || task_key
+                .strip_prefix(path)
+                .is_some_and(|tail| tail.starts_with('/'))
+    }) {
+        return None;
+    }
+    args.extend(render::lock_args(holds, meters)?);
+    args.push(task_key);
     args.push("--".to_owned());
     Some(args)
 }

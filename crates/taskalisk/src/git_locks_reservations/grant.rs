@@ -10,7 +10,7 @@ use super::ReservationError;
 
 pub(super) struct Expected {
     pub(super) job: String,
-    paths: BTreeSet<String>,
+    pub(super) paths: BTreeSet<String>,
     meters: BTreeMap<String, u32>,
 }
 
@@ -60,47 +60,37 @@ impl Expected {
             .map(|(name, count)| (name.as_str(), *count))
     }
 
-    pub(super) fn matches_task(&self, state: &Value, handle: &str, expires_at: u64) -> bool {
-        state["job"] == self.job
-            && state["state"] == "live"
-            && state["acquisition"] == handle
-            && deadline(state) == Some(expires_at)
-            && self.matches_paths(state)
-    }
-
-    pub(super) fn matches_meter(
-        &self,
-        state: &Value,
-        meter: &str,
-        count: u32,
-        handle: &str,
-        expires_at: u64,
-    ) -> bool {
-        state["semaphore"] == meter
-            && state["slots"].as_array().is_some_and(|slots| {
-                slots.iter().any(|slot| {
-                    slot["job"] == self.job
-                        && slot["acquisition"] == handle
-                        && deadline(slot) == Some(expires_at)
-                        && slot.get("count").map_or(Some(1), Value::as_u64)
-                            == Some(u64::from(count))
-                })
-            })
-    }
-
-    fn matches_paths(&self, state: &Value) -> bool {
-        state["paths"].as_array().is_some_and(|paths| {
-            let observed = paths
-                .iter()
-                .map(Value::as_str)
-                .collect::<Option<BTreeSet<_>>>();
-            observed.is_some_and(|observed| {
-                observed.len() == paths.len()
-                    && observed
-                        .into_iter()
-                        .eq(self.paths.iter().map(String::as_str))
-            })
-        })
+    fn matches_refusal(&self, line: &Value) -> bool {
+        match line.get("reason").and_then(Value::as_str) {
+            Some("active") => {
+                line["job"] == self.job
+                    && line.get("semaphore").is_none_or(|meter| {
+                        meter
+                            .as_str()
+                            .is_some_and(|name| self.meters.contains_key(name))
+                    })
+            }
+            Some("capacity") => {
+                line["semaphore"]
+                    .as_str()
+                    .is_some_and(|name| self.meters.contains_key(name))
+                    && line["capacity"]
+                        .as_u64()
+                        .is_some_and(|capacity| capacity > 0)
+                    && line["live"].is_u64()
+            }
+            None if line.get("reason").is_none() => {
+                line["path"]
+                    .as_str()
+                    .is_some_and(|path| self.paths.contains(path))
+                    && line["job"].as_str().is_some_and(|job| !job.is_empty())
+                    && line["holder"]
+                        .as_str()
+                        .is_some_and(|holder| !holder.is_empty())
+                    && deadline(line).is_some()
+            }
+            _ => false,
+        }
     }
 }
 
@@ -125,7 +115,7 @@ impl Found {
         let line: Value = issue_dag_bundle::parse_strict_json(line, "Git Locks lifecycle")
             .map_err(|_| ReservationError::Unconfirmed)?;
         match line.get("event").and_then(Value::as_str) {
-            Some("refused") if self.identity.is_none() => {
+            Some("refused") if self.identity.is_none() && expected.matches_refusal(&line) => {
                 self.refused = true;
                 return Ok(());
             }

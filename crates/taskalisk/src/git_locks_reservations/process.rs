@@ -16,6 +16,7 @@ use serde_json::Value;
 use crate::claim_authority::Lease;
 
 use super::grant::{Expected, Found};
+use super::snapshot::Snapshot;
 use super::{ReservationError, wrapper_args};
 
 const READY: &str = "taskalisk-reserved-v1";
@@ -134,16 +135,15 @@ impl GitLocksStore {
                 };
             }
         };
-        if store_identity(&self.directory).ok() != Some(self.identity) || !is_live(&lease) {
-            return Err(ReservationError::Unconfirmed);
-        }
-        Ok(Reservation {
+        let mut reservation = Reservation {
             process,
             store: self.identity,
             expected,
             private_handle,
             lease,
-        })
+        };
+        self.verify_current(&mut reservation)?;
+        Ok(reservation)
     }
 
     /// Checks ownership against the current store before the protected effect.
@@ -155,26 +155,16 @@ impl GitLocksStore {
         if grant.store != self.identity || !grant.process.is_running() || !is_live(&grant.lease) {
             return Err(ReservationError::Unconfirmed);
         }
-        let state = self.read(&["show", "--job", &grant.expected.job])?;
-        if !grant
-            .expected
-            .matches_task(&state, &grant.private_handle, grant.lease.expires_at)
+        let snapshot = Snapshot::open(&self.directory, &self.utilities)?;
+        snapshot.verify(
+            &grant.expected,
+            &grant.private_handle,
+            grant.lease.expires_at,
+        )?;
+        if store_identity(&self.directory)? == self.identity
+            && grant.process.is_running()
+            && is_live(&grant.lease)
         {
-            return Err(ReservationError::Unconfirmed);
-        }
-        for (meter, count) in grant.expected.meters() {
-            let state = self.read(&["sem", "show", meter])?;
-            if !grant.expected.matches_meter(
-                &state,
-                meter,
-                count,
-                &grant.private_handle,
-                grant.lease.expires_at,
-            ) {
-                return Err(ReservationError::Unconfirmed);
-            }
-        }
-        if grant.process.is_running() && is_live(&grant.lease) {
             Ok(())
         } else {
             Err(ReservationError::Unconfirmed)
@@ -215,7 +205,8 @@ impl Reservation {
 enum Output {
     Ready,
     Lifecycle(String),
-    Closed,
+    StdoutClosed,
+    LifecycleClosed,
     Invalid,
 }
 
@@ -226,15 +217,24 @@ fn await_grant(
     let deadline = Instant::now() + WAIT;
     let mut found = Found::default();
     let mut ready = false;
+    let mut stdout_closed = false;
+    let mut lifecycle_closed = false;
     loop {
         let timeout = deadline.saturating_duration_since(Instant::now());
         match messages.recv_timeout(timeout) {
             Ok(Output::Ready) if !ready => ready = true,
-            Ok(Output::Closed) => (),
+            Ok(Output::StdoutClosed) => stdout_closed = true,
+            Ok(Output::LifecycleClosed) => lifecycle_closed = true,
             Ok(Output::Lifecycle(line)) => {
                 found.observe(expected, &line).map_err(|e| (e, false))?;
             }
-            _ => return Err((ReservationError::Unconfirmed, found.definitely_refused())),
+            _ => return Err((ReservationError::Unconfirmed, false)),
+        }
+        if lifecycle_closed && (ready || stdout_closed) {
+            return Err((
+                ReservationError::Unconfirmed,
+                !ready && found.definitely_refused(),
+            ));
         }
         if ready && expected.complete(&found) {
             return found.finish().map_err(|error| (error, false));
@@ -301,7 +301,7 @@ impl HeldProcess {
         let ready = sender.clone();
         thread::spawn(move || {
             let event = match BufReader::new(stdout).lines().next() {
-                None => Output::Closed,
+                None => Output::StdoutClosed,
                 Some(Ok(line)) if line == READY => Output::Ready,
                 _ => Output::Invalid,
             };
@@ -354,4 +354,5 @@ fn drain_lifecycle(reader: impl Read, sender: &Sender<Output>) {
         // Drain the pipe even after the admission side stops reading.
         let _ = sender.send(event);
     }
+    let _ = sender.send(Output::LifecycleClosed);
 }

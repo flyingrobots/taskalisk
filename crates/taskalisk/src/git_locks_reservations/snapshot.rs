@@ -1,0 +1,214 @@
+//! Read a complete reservation from one Git Locks v0.9.0 state tree.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsStr;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use super::ReservationError;
+use super::grant::Expected;
+
+const STATE_REF: &str = "refs/locks/state";
+const MAX_OUTPUT: u64 = 64 * 1024;
+
+pub(super) struct Snapshot<'a> {
+    directory: &'a Path,
+    utilities: &'a OsStr,
+    deadline: Instant,
+    root: String,
+}
+
+impl<'a> Snapshot<'a> {
+    pub(super) fn open(
+        directory: &'a Path,
+        utilities: &'a OsStr,
+    ) -> Result<Self, ReservationError> {
+        let mut snapshot = Self {
+            directory,
+            utilities,
+            deadline: Instant::now() + Duration::from_secs(5),
+            root: String::new(),
+        };
+        snapshot.root = snapshot.oid(&["rev-parse", "--verify", STATE_REF], None)?;
+        Ok(snapshot)
+    }
+
+    pub(super) fn verify(
+        &self,
+        expected: &Expected,
+        handle: &str,
+        expires_at: u64,
+    ) -> Result<(), ReservationError> {
+        let job_oid = self.lookup(&format!("jobs/{}", expected.job))?;
+        let job_body = self.blob(&job_oid)?;
+        let job = Record::parse(&job_body)?;
+        if job.field("schema") != Some("git-locks/1")
+            || !job.matches(&expected.job, handle, expires_at)
+            || !job
+                .paths
+                .iter()
+                .copied()
+                .eq(expected.paths.iter().map(String::as_str))
+        {
+            return Err(ReservationError::Unconfirmed);
+        }
+        for path in &expected.paths {
+            let hash = self.oid(&["hash-object", "--stdin"], Some(path.as_bytes()))?;
+            if self.lookup(&format!("paths/{hash}"))? != job_oid {
+                return Err(ReservationError::Unconfirmed);
+            }
+        }
+        for (meter, count) in expected.meters() {
+            let slot = self.lookup(&format!("sem/{meter}/slots/{}", expected.job))?;
+            let slot_body = self.blob(&slot)?;
+            let slot = Record::parse(&slot_body)?;
+            let slot_count = match (slot.field("schema"), slot.field("count")) {
+                (Some("git-locks-slot/1"), None) => Some(1),
+                (Some("git-locks-slot/2"), Some(count)) => {
+                    count.parse::<u32>().ok().filter(|n| *n > 1)
+                }
+                _ => None,
+            };
+            if slot.field("semaphore") != Some(meter)
+                || slot_count != Some(count)
+                || !slot.matches(&expected.job, handle, expires_at)
+            {
+                return Err(ReservationError::Unconfirmed);
+            }
+        }
+        if self.oid(&["rev-parse", "--verify", STATE_REF], None)? != self.root {
+            return Err(ReservationError::Unconfirmed);
+        }
+        Ok(())
+    }
+
+    fn lookup(&self, path: &str) -> Result<String, ReservationError> {
+        self.oid(
+            &["rev-parse", "--verify", &format!("{}:{path}", self.root)],
+            None,
+        )
+    }
+
+    fn blob(&self, oid: &str) -> Result<String, ReservationError> {
+        self.read(&["cat-file", "blob", oid], None)
+    }
+
+    fn oid(&self, args: &[&str], input: Option<&[u8]>) -> Result<String, ReservationError> {
+        let output = self.read(args, input)?;
+        let oid = output.trim_end_matches('\n');
+        if matches!(oid.len(), 40 | 64)
+            && oid
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            Ok(oid.to_owned())
+        } else {
+            Err(ReservationError::Unconfirmed)
+        }
+    }
+
+    fn read(&self, args: &[&str], input: Option<&[u8]>) -> Result<String, ReservationError> {
+        if Instant::now() >= self.deadline {
+            return Err(ReservationError::Unconfirmed);
+        }
+        let mut child = Command::new("git")
+            .env_clear()
+            .env("PATH", self.utilities)
+            .env("GIT_NO_REPLACE_OBJECTS", "1")
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .current_dir(self.directory)
+            .arg("--git-dir=.")
+            .args(args)
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| ReservationError::Unavailable)?;
+        if let (Some(input), Some(mut pipe)) = (input, child.stdin.take()) {
+            let input = input.to_vec();
+            thread::spawn(move || {
+                let _ = pipe.write_all(&input);
+            });
+        }
+        let (sender, receiver) = mpsc::sync_channel(1);
+        if let Some(stdout) = child.stdout.take() {
+            thread::spawn(move || {
+                let mut output = Vec::new();
+                let result = stdout.take(MAX_OUTPUT + 1).read_to_end(&mut output);
+                let _ = sender.send(result.map(|_| output));
+            });
+        }
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => break,
+                Ok(None) if Instant::now() < self.deadline => {
+                    thread::sleep(Duration::from_millis(2));
+                }
+                _ => {
+                    let _ = child.kill();
+                    thread::spawn(move || {
+                        let _ = child.wait();
+                    });
+                    return Err(ReservationError::Unconfirmed);
+                }
+            }
+        }
+        let bytes = receiver
+            .recv_timeout(self.deadline.saturating_duration_since(Instant::now()))
+            .ok()
+            .and_then(Result::ok)
+            .filter(|bytes| (bytes.len() as u64) <= MAX_OUTPUT)
+            .ok_or(ReservationError::Unconfirmed)?;
+        String::from_utf8(bytes).map_err(|_| ReservationError::Unconfirmed)
+    }
+}
+
+struct Record<'a> {
+    fields: BTreeMap<&'a str, &'a str>,
+    paths: BTreeSet<&'a str>,
+}
+
+impl<'a> Record<'a> {
+    fn parse(record: &'a str) -> Result<Self, ReservationError> {
+        let mut fields = BTreeMap::new();
+        let mut paths = BTreeSet::new();
+        let mut lines = record.lines();
+        for line in lines.by_ref() {
+            if line == "paths:" {
+                break;
+            }
+            let (key, value) = line.split_once(": ").ok_or(ReservationError::Unconfirmed)?;
+            if fields.insert(key, value).is_some() {
+                return Err(ReservationError::Unconfirmed);
+            }
+        }
+        for path in lines {
+            if path.is_empty() || !paths.insert(path) {
+                return Err(ReservationError::Unconfirmed);
+            }
+        }
+        Ok(Self { fields, paths })
+    }
+
+    fn field(&self, name: &str) -> Option<&'a str> {
+        self.fields.get(name).copied()
+    }
+
+    fn matches(&self, job: &str, handle: &str, expires_at: u64) -> bool {
+        self.field("job") == Some(job)
+            && self.field("acquisition") == Some(handle)
+            && self
+                .field("expires")
+                .and_then(|seconds| seconds.parse::<u64>().ok())
+                .and_then(|seconds| seconds.checked_mul(1000))
+                == Some(expires_at)
+    }
+}
