@@ -1,10 +1,28 @@
 //! Argument construction for one atomic task and resource reservation.
 
+mod grant;
+mod process;
+
 use std::collections::BTreeSet;
 
 use issue_dag_core::{IssueRef, MeterClaim};
 
 use crate::{render, sha256};
+
+pub use process::{GitLocksStore, Reservation};
+
+/// A refused or incompletely observed reservation operation.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReservationError {
+    /// The request cannot be represented in Git Locks.
+    InvalidRequest,
+    /// The configured store or executable is unavailable or changed.
+    Unavailable,
+    /// The authority definitively refused the request without a grant.
+    Contended,
+    /// The exact authority outcome still needs reconciliation.
+    Unconfirmed,
+}
 
 /// Builds a Git Locks v0.9.0 wrapper invocation up to the command boundary.
 ///
