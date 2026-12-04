@@ -388,3 +388,33 @@ fn a_bound_home_rejects_mixed_repository_issue_pages() {
             .any(|arg| arg.contains("TaskaliskEditHistories"))
     }));
 }
+
+#[test]
+fn a_cross_repository_pr_without_head_identity_refuses_live_alias_planning() {
+    let mut input = state();
+    input["prs_by_repo"][CURRENT][0]["isCrossRepository"] = json!(true);
+    input["pull_details"]["moved/zeta#21"]["head"]["repo"] = Value::Null;
+    let fake = Fake::new(&input);
+    assert!(matches!(
+        fake.forge(OLD)
+            .plan_verified_aliases(&parameters(), &metadata_scope(), &approvals()),
+        Err(LiveAliasError::Adapter(_))
+    ));
+}
+
+#[test]
+fn an_unknown_cross_repository_flag_never_changes_task_status() {
+    let mut input = state();
+    input["prs_by_repo"][CURRENT][0]["isCrossRepository"] = Value::Null;
+    let fake = Fake::new(&input);
+    let live = fake
+        .forge(OLD)
+        .plan_verified_aliases(&parameters(), &metadata_scope(), &approvals())
+        .expect("the untrusted PR should not invalidate the graph");
+    let Outcome::Planned { graph, .. } = &live.plan.outcome else {
+        panic!("expected a compiled alias graph");
+    };
+    let root = IssueRef::parse("moved/zeta#1").expect("issue");
+    assert_eq!(graph.nodes[&root].pull_requests.as_slice(), []);
+    assert_eq!(graph.untrusted_pull_requests, BTreeSet::from([21]));
+}
