@@ -232,13 +232,13 @@ function renderDoctorRight(width: number, height: number, ctx: BijouContext): Su
 
 function renderBundlesLeft(width: number, height: number, ctx: BijouContext): Surface {
   const lines = [
-    '> bundle-2026-12-03T1510.json',
-    '    27 issues | live capture',
+    '> .parley/bundles/2026-12-03T1510/bundle.json',
+    '    27 issues | observation bundle',
     '',
-    '  bundle-2026-12-02T2100.json',
-    '    25 issues | release check',
+    '  .parley/evals/2026-12-03T1510/evaluation.json',
+    '    25 issues | evaluation record',
     '',
-    '  receipt-191-edit.jsonl',
+    '  .parley/receipts/receipt-191-edit.jsonl',
     '    edge_edit | 2026-12-03',
   ];
   const bundlesContent = createSurface(Math.max(20, width - 4), Math.max(4, height - 2));
@@ -258,7 +258,7 @@ function renderBundlesRight(width: number, height: number, ctx: BijouContext): S
   const innerW = Math.max(24, width - 4);
   const s = createSurface(innerW, Math.max(10, height - 2));
   s.blit(badge('OFFLINE REPLAY', { variant: 'info', ctx }), 0, 0);
-  s.blit(stringToSurface('bundle-2026-12-03T1510.json', innerW - 18, 1), 16, 0);
+  s.blit(stringToSurface('bundle.json (titles omitted)', innerW - 18, 1), 16, 0);
   const tbl = tableSurface({
     columns: [
       { header: 'Order' },
@@ -322,49 +322,64 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
   const boardSurface = extractSurface(
     createTuiAppSkeleton({
       ctx,
-      title: 'Taskalisk — Milestone: #144 Rust cutover [m to switch]',
+      title: 'Taskalisk — Board: #144 Rust cutover (8-column adopted partition)',
       tabs: buildTabs('board', {
         id: 'board',
         title: 'Board',
         layout: () => ({
           kind: 'grid',
           gridId: 'board-grid',
-          columns: ['1fr', '1fr', '1fr', '1fr', '1fr'],
-          rows: ['1fr'],
-          areas: ['c1 c2 c3 c4 c5'],
+          columns: ['1fr', '1fr', '1fr', '1fr'],
+          rows: ['1fr', '1fr'],
+          areas: ['c1 c2 c3 c4', 'c5 c6 c7 c8'],
           gap: 1,
           cells: {
             c1: {
               kind: 'pane',
-              paneId: 'col-blocked',
-              render: (w, h) => renderBoardColumn('Blocked', ['#193 Stop', '#194 Gate', '#198 Store'], 'muted', w, h, ctx),
+              paneId: 'col-done',
+              render: (w, h) => renderBoardColumn('Done', ['#175', '#170'], 'primary', w, h, ctx),
             },
             c2: {
               kind: 'pane',
-              paneId: 'col-frontier',
-              render: (w, h) => renderBoardColumn('Frontier', ['> #191 Clm', '#192 Lease', '#196 Host'], 'success', w, h, ctx),
+              paneId: 'col-not-planned',
+              render: (w, h) => renderBoardColumn('NotPlan', ['#140'], 'muted', w, h, ctx),
             },
             c3: {
               kind: 'pane',
-              paneId: 'col-inflight',
-              render: (w, h) => renderBoardColumn('In Flight', ['#201 Pilot', '#15 Resume'], 'info', w, h, ctx),
+              paneId: 'col-in-review',
+              render: (w, h) => renderBoardColumn('InRev', ['#10 [PR]'], 'warning', w, h, ctx),
             },
             c4: {
               kind: 'pane',
-              paneId: 'col-gate',
-              render: (w, h) => renderBoardColumn('Gate', ['#10 Life'], 'warning', w, h, ctx),
+              paneId: 'col-active',
+              render: (w, h) => renderBoardColumn('Active', ['#201 [L]'], 'info', w, h, ctx),
             },
             c5: {
               kind: 'pane',
-              paneId: 'col-settled',
-              render: (w, h) => renderBoardColumn('Settled', ['#175 Lock', '#170 Prly'], 'primary', w, h, ctx),
+              paneId: 'col-parked',
+              render: (w, h) => renderBoardColumn('Parked', ['#189'], 'muted', w, h, ctx),
+            },
+            c6: {
+              kind: 'pane',
+              paneId: 'col-blocked',
+              render: (w, h) => renderBoardColumn('Blocked', ['#193', '#194'], 'muted', w, h, ctx),
+            },
+            c7: {
+              kind: 'pane',
+              paneId: 'col-ready',
+              render: (w, h) => renderBoardColumn('Ready', ['> #191', '#192'], 'success', w, h, ctx),
+            },
+            c8: {
+              kind: 'pane',
+              paneId: 'col-waiting',
+              render: (w, h) => renderBoardColumn('Waiting', ['#198'], 'info', w, h, ctx),
             },
           },
         }),
       }),
       defaultTabId: 'board',
       keyLegend: 'h/l column | j/k card | m milestone | enter inspect | o drawer | q quit',
-      statusMessage: 'Board showing #144 Rust cutover (15 issues)',
+      statusMessage: 'Board: #144 Rust cutover (8 adopted columns, 13 members)',
     }),
   );
 
@@ -461,12 +476,12 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
   // Compose the Propose-then-apply confirmation modal over the Frontier surface
   const modalBase = frontierSurface.clone();
   const modalBody = [
-    'Command: taskalisk edit --add-edge',
-    'Target:  flyingrobots/taskalisk#192',
-    'Diff:    .blocked_by: [#191] -> [#191, #189]',
-    'Digest:  sha256:9f4c...a12e',
+    'Proposal: edge_edit.v2 (backend-bound)',
+    'Target:   flyingrobots/taskalisk#192',
+    'Diff:     .blocked_by: [#191] -> [#191, #189]',
+    'Binding:  sha256:9f4c...a12e (C9 body digest)',
     '',
-    '[y] Apply edit to GitHub    [n/esc] Cancel',
+    '[n/esc] Cancel (default)    [y] Apply proposal',
   ].join('\n');
   const modalBox = boxSurface(modalBody, {
     width: 54,
