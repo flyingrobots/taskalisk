@@ -1285,10 +1285,15 @@ fn alias_destination_state() -> Value {
 }
 
 fn destination_result(run: &Run) -> Value {
-    run.stdout()
+    let mut results = run
+        .stdout()
         .into_iter()
-        .find(|line| line["event"] == "repository_alias_destination")
-        .unwrap_or_else(|| panic!("missing destination check result: {:?}", run.errors()))
+        .filter(|line| line["event"] == "repository_alias_destination");
+    let row = results
+        .next()
+        .unwrap_or_else(|| panic!("missing destination check result: {:?}", run.errors()));
+    assert_eq!(results.next(), None, "one destination result per run");
+    row
 }
 
 fn refuses_destination(run: &Run, reason: &str) {
@@ -1315,6 +1320,39 @@ fn is_rest_read(args: &[&str]) -> bool {
     }
 }
 
+fn is_single_query(document: &str) -> bool {
+    if document.contains(['#', '"']) {
+        return false;
+    }
+    let Some((prefix, selection)) = document.trim_start().split_once('{') else {
+        return false;
+    };
+    if !prefix.is_empty() && !prefix.starts_with("query ") && !prefix.starts_with("query(") {
+        return false;
+    }
+    let mut depth = 1;
+    for (i, ch) in selection.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return selection[i + 1..].trim().is_empty();
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn is_read_variable(key: &str) -> bool {
+    ["owner", "name", "number", "after"].iter().any(|prefix| {
+        key.strip_prefix(prefix)
+            .is_some_and(|suffix| suffix.bytes().all(|byte| byte.is_ascii_digit()))
+    })
+}
+
 fn assert_github_reads_only(fixture: &Fixture) {
     for call in fixture.calls() {
         let args: Vec<&str> = call.iter().map(String::as_str).collect();
@@ -1329,12 +1367,14 @@ fn assert_github_reads_only(fixture: &Fixture) {
                 let mut queries = 0;
                 for pair in fields {
                     assert!(matches!(pair[0], "-f" | "-F"));
-                    if let Some(query) = pair[1].strip_prefix("query=") {
+                    let (key, value) = pair[1].split_once('=').expect("a GraphQL request field");
+                    if key == "query" {
                         queries += 1;
+                        assert!(is_single_query(value), "unsafe GraphQL operation");
+                    } else {
                         assert!(
-                            ["query ", "query(", "{"]
-                                .iter()
-                                .any(|start| query.trim_start().starts_with(start))
+                            is_read_variable(key),
+                            "unexpected GraphQL request field: {key}"
                         );
                     }
                 }
@@ -1351,47 +1391,33 @@ fn assert_github_reads_only(fixture: &Fixture) {
 }
 
 fn validate_destination_row(result: &Value, schema: &Value) {
+    let file: Value = serde_json::from_str(include_str!(
+        "../../../skills/taskalisk/schemas/taskalisk.repository_alias_destination.schema.json"
+    ))
+    .expect("checked-in destination schema");
+    assert_eq!(
+        schema["schema"], file,
+        "help advertises the schema the validator reads"
+    );
     assert_eq!(schema["version"], result["_schema"]["version"]);
-    let specification = &schema["schema"];
-    let required = specification["required"]
-        .as_array()
-        .expect("required properties");
-    assert_eq!(result.as_object().expect("result").len(), required.len());
-    for property in required {
-        assert!(result.get(property.as_str().expect("property")).is_some());
-    }
-    assert_eq!(
-        result["_schema"],
-        json!({"id":schema["id"], "version":schema["version"]})
-    );
-    assert!(result["t"].as_u64().is_some());
-    assert!(result["seq"].as_u64().is_some_and(|seq| seq > 0));
-    assert!(result["run"].as_str().is_some_and(|run| !run.is_empty()));
+    let mut validator = Command::new("python3")
+        .current_dir(root().join("tests"))
+        .arg("validate_lines.py")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("vendored schema validator");
+    std::io::Write::write_all(
+        validator.stdin.as_mut().expect("validator stdin"),
+        format!("{result}\n").as_bytes(),
+    )
+    .expect("send destination result");
+    let output = validator.wait_with_output().expect("validation finishes");
     assert!(
-        result["target"]
-            .as_str()
-            .and_then(issue_dag_core::IssueRef::parse)
-            .is_some()
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
     );
-    let repo_id = result["repository_id"].as_u64().is_some_and(|id| id > 0);
-    assert_eq!(
-        result["launch_authorized"],
-        specification["properties"]["launch_authorized"]["const"]
-    );
-    let reason = &result["reason"];
-    assert!(
-        specification["properties"]["reason"]["enum"]
-            .as_array()
-            .expect("reason enum")
-            .contains(reason)
-    );
-    match result["verdict"].as_str() {
-        Some("verified") => assert!(repo_id && reason.is_null()),
-        Some("refused") => {
-            assert!((repo_id || result["repository_id"].is_null()) && reason.is_string());
-        }
-        _ => panic!("unsupported destination verdict: {result:?}"),
-    }
 }
 
 #[test]
@@ -1431,6 +1457,10 @@ fn live_alias_destination_check_is_read_only_and_refuses_ineligible_targets() {
     validate_destination_row(&result, &schema);
     assert!(!is_rest_read(&["repos/new/r", "-XPOST"]));
     assert!(!is_rest_read(&["repos/new/r", "-Fbody=changed"]));
+    assert!(!is_single_query(
+        "query Read { viewer { login } } mutation Update { updateIssue }"
+    ));
+    assert!(!is_read_variable("operationName"));
 
     let off_batch = check(&fixture, "new/r#1");
     refuses_destination(&off_batch, "ineligible_target");

@@ -681,6 +681,13 @@ fn dispatch_recheck_rejects_a_replacement_plan_with_the_same_settings() {
         forge.recheck_alias_effect(&replacement, &settings, &check),
         Err(AliasEffectError::Aliases(LiveAliasError::SettingsChanged))
     ));
+    assert!(
+        matches!(
+            forge.recheck_alias_effect(&plan, &settings, &check),
+            Err(AliasEffectError::AuthorityChanged)
+        ),
+        "the original plan cannot admit dispatch after a different batch is observed"
+    );
 }
 
 #[test]

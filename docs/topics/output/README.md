@@ -739,7 +739,7 @@ Use the numeric ID and historical name from a verified pre-move observation. Set
 
 ### Check live destination policy
 
-Run `taskalisk plan --alias-settings FILE --check-alias-destination 'new/widgets#17' --capture-bundle` with the current canonical issue address. The issue must be in the proposed batch. The command verifies the repository identity, actor, execution scope and current rules on `main`, then rechecks for changes. A refusal exits with status 2. The plan and any completed capture remain available for comparison and replay.
+Run `taskalisk plan --alias-settings FILE --check-alias-destination 'new/widgets#17' --capture-bundle` with the current canonical issue address. The issue must be in the proposed batch. The command verifies the repository identity, actor, execution scope and current rules on `main`, then rechecks for changes in the graph, rank, batch and destination authority. For a move comparison, use the bundle captured by this same run. A refusal exits with status 2. The plan and any completed capture remain available for comparison and replay.
 
 The `taskalisk.repository_alias_destination` result records the target and policy verdict. The command performs GitHub reads only. The executor still needs a current claim, the approved runtime and fresh admission at launch. [Result schema](../../../skills/taskalisk/schemas/taskalisk.repository_alias_destination.schema.json)
 

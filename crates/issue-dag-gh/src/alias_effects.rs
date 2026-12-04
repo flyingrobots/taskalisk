@@ -308,6 +308,13 @@ impl GhForge {
             return Err(AliasEffectError::AuthorityChanged);
         }
 
+        if kind == AliasEffectKind::Dispatch
+            && (plan.plan().outcome != current.plan().outcome
+                || plan.plan().ranking != current.plan().ranking
+                || plan.plan().batch != current.plan().batch)
+        {
+            return Err(AliasEffectError::AuthorityChanged);
+        }
         self.observe_destination_authority(plan, settings, target, body, kind)
     }
 
