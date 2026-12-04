@@ -661,10 +661,14 @@ fn refuse_contradictory_dispatch_rules(
     check: &issue_dag_gh::AliasEffectCheck,
 ) {
     for detail_rules in [
-        json!([{"type":"pull_request","parameters":{"require_code_owner_review":true}}]),
+        json!([
+            {"type":"pull_request","parameters":{"require_code_owner_review":true}},
+            {"type":"deletion"}
+        ]),
         json!([
             {"type":"required_signatures"},
-            {"type":"pull_request","parameters":{"require_code_owner_review":false}}
+            {"type":"pull_request","parameters":{"require_code_owner_review":false}},
+            {"type":"deletion"}
         ]),
     ] {
         let mut contradictory = initial.clone();
