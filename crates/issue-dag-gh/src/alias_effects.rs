@@ -638,7 +638,6 @@ fn ruleset_bypasses(
     let source = "GitHub active branch ruleset authority";
     let ids = rules
         .iter()
-        .filter(|rule| is_dispatch_protection(rule))
         .map(|rule| {
             rule["ruleset_id"]
                 .as_u64()
@@ -662,17 +661,21 @@ fn ruleset_bypasses(
             let current_rules = result["rules"]
                 .as_array()
                 .ok_or_else(|| GhError::invalid(source, "ruleset details omit its rules"))?;
-            for rule in rules.iter().filter(|rule| {
-                is_dispatch_protection(rule) && rule["ruleset_id"].as_u64() == Some(id.get())
-            }) {
-                if !current_rules.iter().any(|current| {
-                    current["type"] == rule["type"] && current["parameters"] == rule["parameters"]
-                }) {
-                    return Err(GhError::invalid(
-                        source,
-                        "active branch rules disagree with their ruleset details",
-                    ));
-                }
+            let listed = rules
+                .iter()
+                .filter(|rule| rule["ruleset_id"].as_u64() == Some(id.get()));
+            if !listed.clone().all(|rule| {
+                current_rules
+                    .iter()
+                    .any(|current| same_branch_rule(current, rule))
+            }) || !current_rules
+                .iter()
+                .all(|current| listed.clone().any(|rule| same_branch_rule(current, rule)))
+            {
+                return Err(GhError::invalid(
+                    source,
+                    "active branch rules disagree with their ruleset details",
+                ));
             }
             let mut actors = result["bypass_actors"].as_array().cloned().ok_or_else(|| {
                 GhError::invalid(source, "GitHub did not disclose ruleset bypass authority")
@@ -692,11 +695,8 @@ fn ruleset_bypasses(
         .collect()
 }
 
-fn is_dispatch_protection(rule: &Value) -> bool {
-    matches!(
-        rule["type"].as_str(),
-        Some("pull_request" | "required_signatures")
-    )
+fn same_branch_rule(left: &Value, right: &Value) -> bool {
+    left["type"] == right["type"] && left["parameters"] == right["parameters"]
 }
 
 fn json_read(runner: &Runner, source: &str, args: &[&str]) -> Result<Value, GhError> {

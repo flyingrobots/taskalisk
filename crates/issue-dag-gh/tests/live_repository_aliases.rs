@@ -432,11 +432,13 @@ fn effect_state() -> Value {
     input["branch_rules"][CURRENT] = json!([
         {"type":"required_signatures", "ruleset_id":8},
         {"type":"pull_request", "ruleset_id":8, "parameters":{"require_code_owner_review":true}},
+        {"type":"deletion","ruleset_id":8},
     ]);
     input["ruleset_details"][CURRENT] = json!({
         "8": {"id":8, "target":"branch", "enforcement":"active", "bypass_actors":[],"rules":[
             {"type":"required_signatures"},
-            {"type":"pull_request","parameters":{"require_code_owner_review":true}}
+            {"type":"pull_request","parameters":{"require_code_owner_review":true}},
+            {"type":"deletion"}
         ]},
         "9": {"id":9, "target":"branch", "enforcement":"active", "bypass_actors":[],"rules":[
             {"type":"required_signatures"}
@@ -574,27 +576,7 @@ fn dispatch_refuses_changed_or_incomplete_active_main_rules() {
         .recheck_alias_effect(&plan, &settings, &check)
         .expect("unchanged active rules");
 
-    for detail_rules in [
-        json!([{"type":"pull_request","parameters":{"require_code_owner_review":true}}]),
-        json!([
-            {"type":"required_signatures"},
-            {"type":"pull_request","parameters":{"require_code_owner_review":false}}
-        ]),
-    ] {
-        let mut contradictory = initial.clone();
-        contradictory["ruleset_details"][CURRENT]["8"]["rules"] = detail_rules;
-        let fake = Fake::new(&contradictory);
-        let changed = fake.forge(OLD);
-        assert!(matches!(
-            changed.check_alias_effect(&plan, &settings, &target, AliasEffectKind::Dispatch),
-            Err(AliasEffectError::Observation(_))
-        ));
-        assert!(matches!(
-            changed.recheck_alias_effect(&plan, &settings, &check),
-            Err(AliasEffectError::Observation(_))
-        ));
-        assert_eq!(mutation_count(&fake), 0);
-    }
+    refuse_contradictory_dispatch_rules(&initial, &settings, &plan, &target, &check);
 
     let mut closed = initial.clone();
     closed["issues"]["moved/zeta#1"]["state"] = json!("closed");
@@ -616,6 +598,10 @@ fn dispatch_refuses_changed_or_incomplete_active_main_rules() {
 
     let mut changed = initial.clone();
     changed["branch_rules"][CURRENT][0]["ruleset_id"] = json!(9);
+    changed["ruleset_details"][CURRENT]["8"]["rules"]
+        .as_array_mut()
+        .expect("ruleset")
+        .remove(0);
     let fake = Fake::new(&changed);
     assert!(matches!(
         fake.forge(OLD)
@@ -651,13 +637,50 @@ fn dispatch_refuses_changed_or_incomplete_active_main_rules() {
         Err(AliasEffectError::Observation(_))
     ));
     let mut insufficient = initial;
-    insufficient["branch_rules"][CURRENT][0]["type"] = json!("deletion");
+    insufficient["branch_rules"][CURRENT]
+        .as_array_mut()
+        .expect("destination rules")
+        .remove(0);
+    insufficient["ruleset_details"][CURRENT]["8"]["rules"]
+        .as_array_mut()
+        .expect("ruleset")
+        .remove(0);
     let fake = Fake::new(&insufficient);
     assert!(matches!(
         fake.forge(OLD)
             .recheck_alias_effect(&plan, &settings, &check),
         Err(AliasEffectError::BranchPolicyInsufficient)
     ));
+}
+
+fn refuse_contradictory_dispatch_rules(
+    initial: &Value,
+    settings: &AliasEffectSettings<'_>,
+    plan: &LiveAliasPlan,
+    target: &IssueRef,
+    check: &issue_dag_gh::AliasEffectCheck,
+) {
+    for detail_rules in [
+        json!([{"type":"pull_request","parameters":{"require_code_owner_review":true}}]),
+        json!([
+            {"type":"required_signatures"},
+            {"type":"pull_request","parameters":{"require_code_owner_review":false}}
+        ]),
+    ] {
+        let mut contradictory = initial.clone();
+        contradictory["ruleset_details"][CURRENT]["8"]["rules"] = detail_rules;
+        let fake = Fake::new(&contradictory);
+        let changed = fake.forge(OLD);
+        assert!(matches!(
+            changed.check_alias_effect(plan, settings, target, AliasEffectKind::Dispatch),
+            Err(AliasEffectError::Observation(_))
+        ));
+        assert!(matches!(
+            changed.recheck_alias_effect(plan, settings, check),
+            Err(AliasEffectError::Observation(_))
+        ));
+        assert_eq!(mutation_count(&fake), 0);
+    }
 }
 
 #[test]
@@ -879,7 +902,11 @@ fn refuse_changed_or_unavailable_issue_edit_rules(
     changed_rules["branch_rules"][CURRENT]
         .as_array_mut()
         .expect("destination rules")
-        .push(json!({"type": "deletion", "ruleset_id": 8}));
+        .push(json!({"type": "non_fast_forward", "ruleset_id": 8}));
+    changed_rules["ruleset_details"][CURRENT]["8"]["rules"]
+        .as_array_mut()
+        .expect("ruleset")
+        .push(json!({"type":"non_fast_forward"}));
     let changed = Fake::new(&changed_rules);
     assert!(matches!(
         changed
@@ -890,6 +917,21 @@ fn refuse_changed_or_unavailable_issue_edit_rules(
         ))
     ));
     assert_eq!(mutation_count(&changed), 0);
+
+    let mut contradictory = initial.clone();
+    contradictory["ruleset_details"][CURRENT]["8"]["rules"]
+        .as_array_mut()
+        .expect("ruleset")
+        .retain(|rule| rule["type"] != "deletion");
+    let fake = Fake::new(&contradictory);
+    assert!(matches!(
+        fake.forge(OLD)
+            .apply_alias_edit(plan, settings, prepare(), || true),
+        Err(LiveAliasEditError::Authority(
+            AliasEffectError::Observation(_)
+        ))
+    ));
+    assert_eq!(mutation_count(&fake), 0);
 
     let mut unavailable_rules = initial.clone();
     unavailable_rules["fail_paths"] = json!({
