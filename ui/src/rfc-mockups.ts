@@ -218,7 +218,7 @@ function renderDoctorRight(width: number, height: number, ctx: BijouContext): Su
   const innerW = Math.max(20, width - 4);
   const s = createSurface(innerW, Math.max(10, height - 2));
   s.blit(
-    alertSurface('taskalisk.untrusted-author: not in allowlist', {
+    alertSurface('untrusted-author: not in allowlist', {
       variant: 'warning',
       ctx,
     }),
@@ -267,7 +267,7 @@ function renderBundlesRight(width: number, height: number, ctx: BijouContext): S
   const innerW = Math.max(24, width - 4);
   const s = createSurface(innerW, Math.max(10, height - 2));
   s.blit(badge('OFFLINE REPLAY', { variant: 'info', ctx }), 0, 0);
-  s.blit(stringToSurface('bundle.json (titles omitted)', innerW - 18, 1), 16, 0);
+  s.blit(stringToSurface('titles omitted', 14, 1), 16, 0);
   const tbl = tableSurface({
     columns: [
       { header: 'Step' },
@@ -495,7 +495,35 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
     }),
   );
 
-  const modalBase = frontierSurface.clone();
+  const modalBase = extractSurface(
+    createTuiAppSkeleton({
+      ctx,
+      title: 'Taskalisk — flyingrobots/taskalisk (33 open nodes, 3 frontier, 2 batch)',
+      tabs: buildTabs('frontier', {
+        id: 'frontier',
+        title: 'Frontier',
+        layout: () => ({
+          kind: 'split',
+          splitId: 'frontier-modal-split',
+          direction: 'row',
+          state: createSplitPaneState({ ratio: 0.36 }),
+          paneA: {
+            kind: 'pane',
+            paneId: 'frontier-list',
+            render: (w, h) => renderFrontierPaneLeft(w, h, ctx),
+          },
+          paneB: {
+            kind: 'pane',
+            paneId: 'frontier-detail',
+            render: (w, h) => renderFrontierPaneRight(w, h, ctx),
+          },
+        }),
+      }),
+      defaultTabId: 'frontier',
+      keyLegend: 'n/esc cancel (default) | y confirm',
+      statusMessage: 'Awaiting confirmation for proposal on #191',
+    }),
+  );
   const modalBody = [
     'Proposal:         edge_edit proposal (A03)',
     'Target:           flyingrobots/taskalisk#191',
@@ -511,6 +539,7 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
   });
   const mx = Math.max(0, Math.floor((modalBase.width - modalBox.width) / 2));
   const my = Math.max(0, Math.floor((modalBase.height - modalBox.height) / 2));
+  modalBase.fill({ char: ' ', empty: false }, mx, my, modalBox.width, modalBox.height);
   modalBase.blit(modalBox, mx, my);
 
   return [
