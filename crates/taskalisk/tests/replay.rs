@@ -2310,3 +2310,41 @@ fn an_unsupported_alias_record_names_a_compatible_evaluator_as_the_remedy() {
     );
     assert_eq!(fixture.reads(), "");
 }
+
+#[test]
+fn a_future_alias_record_still_has_alias_specific_guidance_without_a_known_bundle() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let capture = include_str!("../../../tests/fixtures/live/alias-replay.json");
+    let record = evaluate(capture, &evaluator()).expect("an alias evaluation record");
+    let original: Value = serde_json::from_str(&record.to_json()).expect("record JSON");
+    for (record_tag, observations) in [
+        (
+            "taskalisk-repository-alias-evaluation/99",
+            json!({"unavailable": "not retained"}),
+        ),
+        (
+            "taskalisk-evaluation/99",
+            json!({"unavailable": "not retained"}),
+        ),
+    ] {
+        let mut input = original.clone();
+        input["record"] = json!(record_tag);
+        input["profile"] = json!("taskalisk/verified-repository-aliases-preview/99");
+        input["observations"] = observations;
+        let path = fixture.dir.join("future-alias-record.json");
+        fs::write(&path, input.to_string()).expect("future alias record");
+        let run = fixture.replay(
+            "future-alias-record",
+            &["--from-record", path.to_str().expect("path")],
+        );
+        let errors = run.errors();
+        assert_eq!(errors[0]["code"], "evaluation.invalid");
+        assert!(
+            errors[0]["remedy"]
+                .as_str()
+                .expect("remedy")
+                .contains("recorded alias format")
+        );
+        assert_eq!(fixture.reads(), "");
+    }
+}
