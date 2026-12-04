@@ -73,14 +73,6 @@ impl Expected {
 
     fn matches_refusal(&self, line: &Value) -> bool {
         match line.get("reason").and_then(Value::as_str) {
-            Some("active") => {
-                line["job"] == self.job
-                    && line.get("semaphore").is_none_or(|meter| {
-                        meter
-                            .as_str()
-                            .is_some_and(|name| self.meters.contains_key(name))
-                    })
-            }
             Some("capacity") => {
                 line["semaphore"]
                     .as_str()
@@ -100,6 +92,8 @@ impl Expected {
                         .is_some_and(|holder| !holder.is_empty())
                     && deadline(line).is_some()
             }
+            // An active job may be this attempt after a committed write lost
+            // its acknowledgement. That refusal carries no acquisition handle.
             _ => false,
         }
     }

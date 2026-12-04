@@ -20,7 +20,7 @@ use super::barrier::{self, Barrier};
 use super::grant::{Expected, Found};
 use super::observer::read_output;
 use super::snapshot::Snapshot;
-use super::{ReservationError, wrapper_args};
+use super::{ReservationError, task_job, wrapper_args};
 
 const READY: &str = "taskalisk-reserved-v1";
 const WAIT: Duration = Duration::from_secs(5);
@@ -130,6 +130,31 @@ impl GitLocksStore {
         Ok(result)
     }
 
+    /// Looks for the pending attempt's task lease using read-only observations.
+    ///
+    /// An observed lease identifies one stored acquisition. It does not establish
+    /// worker shutdown, settlement of another resource authority, or eligibility.
+    ///
+    /// # Errors
+    /// If a marker exists, a missing or unrelated Git Locks job leaves its
+    /// disposition unconfirmed. Unavailable observations are errors.
+    pub fn observe_pending_task_lease(
+        &self,
+        task: &IssueRef,
+    ) -> Result<Option<(AttemptId, Lease)>, ReservationError> {
+        let deadline = Instant::now() + WAIT;
+        let Some(attempt) = self.pending_attempt(task)? else {
+            return Ok(None);
+        };
+        let key = format!("task/{task}");
+        let snapshot = Snapshot::open(&self.directory, &self.utilities, deadline)?;
+        let lease = snapshot.task_lease(&task_job(&key), &key, &attempt_note(attempt))?;
+        if self.pending_attempt(task)? != Some(attempt) || Instant::now() >= deadline {
+            return Err(ReservationError::Unconfirmed);
+        }
+        Ok(Some((attempt, lease)))
+    }
+
     /// Holds the canonical task key, holds, and meters together.
     ///
     /// The wrapper starts an internal hold process after verifying the grant.
@@ -151,7 +176,7 @@ impl GitLocksStore {
         let deadline = Instant::now() + WAIT;
         let mut args = wrapper_args(task, holder, ttl_seconds, holds, meters)
             .ok_or(ReservationError::InvalidRequest)?;
-        let note = format!("taskalisk-attempt-v1:{}", sha256::hex(attempt.as_bytes()));
+        let note = attempt_note(attempt);
         args.splice(7..7, ["--note".to_owned(), note]);
         let expected = Expected::from_args(&args)?;
         let mut command = self.command()?;
@@ -426,6 +451,10 @@ fn await_grant(
                 .map_err(|_| false);
         }
     }
+}
+
+fn attempt_note(attempt: AttemptId) -> String {
+    format!("taskalisk-attempt-v1:{}", sha256::hex(attempt.as_bytes()))
 }
 
 fn is_live(lease: &Lease) -> bool {

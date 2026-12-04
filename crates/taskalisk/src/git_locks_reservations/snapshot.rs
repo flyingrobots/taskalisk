@@ -6,6 +6,8 @@ use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
 
+use crate::claim_authority::{AcquisitionId, Lease};
+
 use super::ReservationError;
 use super::grant::Expected;
 use super::observer::read_output;
@@ -91,6 +93,37 @@ impl<'a> Snapshot<'a> {
             return Err(ReservationError::Unconfirmed);
         }
         Ok(())
+    }
+
+    pub(super) fn task_lease(
+        &self,
+        job: &str,
+        task_key: &str,
+        note: &str,
+    ) -> Result<Lease, ReservationError> {
+        let job_oid = self.lookup(&format!("jobs/{job}"))?;
+        let record = self.blob(&job_oid)?;
+        let record = Record::parse(&record)?;
+        let handle = record
+            .field("acquisition")
+            .ok_or(ReservationError::Unconfirmed)?;
+        let expires_at = record
+            .number("expires")
+            .and_then(|seconds| seconds.checked_mul(1000))
+            .ok_or(ReservationError::Unconfirmed)?;
+        if !record.matches_job(job, handle, expires_at)
+            || record.field("note") != Some(note)
+            || !record.paths.contains(task_key)
+        {
+            return Err(ReservationError::Unconfirmed);
+        }
+        let hash = self.oid(&["hash-object", "--stdin"], Some(task_key.as_bytes()))?;
+        if self.lookup(&format!("paths/{hash}"))? != job_oid || self.root()? != self.root {
+            return Err(ReservationError::Unconfirmed);
+        }
+        let acquisition = AcquisitionId::from_backend_handle(handle.as_bytes())
+            .ok_or(ReservationError::Unconfirmed)?;
+        Ok(Lease::new(acquisition, expires_at))
     }
 
     fn root(&self) -> Result<String, ReservationError> {

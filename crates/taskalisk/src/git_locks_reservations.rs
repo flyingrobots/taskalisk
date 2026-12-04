@@ -30,6 +30,10 @@ pub enum ReservationError {
     Unconfirmed,
 }
 
+fn task_job(task_key: &str) -> String {
+    format!("taskalisk-{}", sha256::hex(task_key.as_bytes()))
+}
+
 /// Builds a Git Locks v0.9.0 wrapper invocation up to the command boundary.
 ///
 /// The task is always a path in the reservation. The backend publishes that
@@ -52,7 +56,7 @@ pub fn wrapper_args(
     }
 
     let task_key = format!("task/{task}");
-    let job = format!("taskalisk-{}", sha256::hex(task_key.as_bytes()));
+    let job = task_job(&task_key);
     let mut args = vec![
         "with".to_owned(),
         "--job".to_owned(),
