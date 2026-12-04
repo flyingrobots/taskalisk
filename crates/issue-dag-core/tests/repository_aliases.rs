@@ -58,6 +58,7 @@ fn inputs() -> RepositoryAliasInputs {
         historical_ids: BTreeMap::from([(repo(OLD), id(23))]),
         bindings: BTreeMap::from([(repo(OLD), bound(NEW, 23)), (repo(NEW), bound(NEW, 23))]),
         approved_destinations: BTreeSet::from([repo(NEW)]),
+        enrolled_repositories: BTreeMap::new(),
         ordering: BTreeMap::from([(id(23), repo(OLD))]),
     }
 }
@@ -523,6 +524,7 @@ fn an_enrolled_ordering_name_is_used_before_any_alias_is_needed() {
     let evidence = RepositoryAliasInputs {
         historical_ids: BTreeMap::from([(repo(OLD), id(23))]),
         bindings: BTreeMap::from([(repo(NEW), bound(NEW, 23))]),
+        enrolled_repositories: BTreeMap::from([(repo(NEW), id(23))]),
         ordering: BTreeMap::from([(id(23), repo(OLD))]),
         ..RepositoryAliasInputs::default()
     };
@@ -532,4 +534,67 @@ fn an_enrolled_ordering_name_is_used_before_any_alias_is_needed() {
     let selected = before.batch.expect("ordered batch").selected;
     assert!(selected.contains(&issue(&format!("{NEW}#1"))));
     assert!(!selected.contains(&issue(&format!("{PEER}#1"))));
+}
+
+#[test]
+fn enrolled_ordering_refuses_incomplete_or_conflicting_evidence_before_forge_reads() {
+    let mut params = parameters(&[]);
+    params.home = repo(NEW);
+    let observed = Observations::default();
+    let forge = RecordedForge::new(&observed);
+    let baseline = RepositoryAliasInputs {
+        historical_ids: BTreeMap::from([(repo(OLD), id(23))]),
+        bindings: BTreeMap::from([(repo(NEW), bound(NEW, 23))]),
+        enrolled_repositories: BTreeMap::from([(repo(NEW), id(23))]),
+        ordering: BTreeMap::from([(id(23), repo(OLD))]),
+        ..RepositoryAliasInputs::default()
+    };
+    for binding in [
+        None,
+        Some(RepositoryBinding::Unavailable),
+        Some(RepositoryBinding::Absent),
+        Some(bound(NEW, 24)),
+        Some(bound(OLD, 23)),
+    ] {
+        let mut candidate = baseline.clone();
+        candidate.bindings.remove(&repo(NEW));
+        candidate
+            .bindings
+            .extend(binding.map(|value| (repo(NEW), value)));
+        assert_eq!(
+            plan_with_repository_aliases(&params, &forge, &candidate)
+                .expect_err("binding required"),
+            AliasRefusal::OrderingUnverified(repo(NEW))
+        );
+    }
+    let mut missing_anchor = baseline.clone();
+    missing_anchor.ordering.clear();
+    assert_eq!(
+        plan_with_repository_aliases(&params, &forge, &missing_anchor)
+            .expect_err("anchor required"),
+        AliasRefusal::OrderingUnverified(repo(NEW))
+    );
+    let mut missing_enrollment = baseline;
+    missing_enrollment.enrolled_repositories.clear();
+    assert_eq!(
+        plan_with_repository_aliases(&params, &forge, &missing_enrollment)
+            .expect_err("enrollment required"),
+        AliasRefusal::OrderingNotEnrolled(id(23))
+    );
+}
+
+#[test]
+fn alias_free_home_outside_scope_is_refused_without_inventory_observations() {
+    let mut params = parameters(&[]);
+    params.read_scope.owners.clear();
+    let observed = Observations::default();
+    assert_eq!(
+        plan_with_repository_aliases(
+            &params,
+            &RecordedForge::new(&observed),
+            &RepositoryAliasInputs::default(),
+        )
+        .expect_err("home scope required"),
+        AliasRefusal::HomeOutsideScope(repo(OLD))
+    );
 }

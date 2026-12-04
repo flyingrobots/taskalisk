@@ -53,6 +53,8 @@ pub struct RepositoryAliasInputs {
     pub bindings: BTreeMap<Repo, RepositoryBinding>,
     /// Independently approved canonical destinations.
     pub approved_destinations: BTreeSet<Repo>,
+    /// Current repositories explicitly enrolled for stable ordering.
+    pub enrolled_repositories: BTreeMap<Repo, NonZeroU64>,
     /// Baseline names used to break ranking ties, keyed by repository ID.
     pub ordering: BTreeMap<NonZeroU64, Repo>,
 }
@@ -78,6 +80,10 @@ pub enum AliasRefusal {
     ConflictingIdentity(Repo),
     /// The ordering name is missing or unverified.
     OrderingUnverified(Repo),
+    /// A baseline ordering key has no enrolled repository.
+    OrderingNotEnrolled(NonZeroU64),
+    /// The resolved home is outside the current read scope.
+    HomeOutsideScope(Repo),
     /// A graph observation required by the evaluator was not recorded.
     Missing(Missing),
 }
