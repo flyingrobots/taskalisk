@@ -78,7 +78,11 @@ impl GitLocksStore {
             ]);
         let location =
             read_output(git, None, deadline).map_err(|_| ReservationError::Unavailable)?;
-        if Path::new(location.trim_end_matches('\n')) != store.directory
+        if Path::new(
+            location
+                .strip_suffix('\n')
+                .ok_or(ReservationError::Unavailable)?,
+        ) != store.directory
             || store_identity(&store.directory)? != store.identity
         {
             return Err(ReservationError::Unavailable);
@@ -142,8 +146,14 @@ impl GitLocksStore {
         ]);
         let (mut process, messages) = HeldProcess::start(command)?;
         let mut found = Found::default();
-        let (private_handle, lease) = match await_grant(&expected, &messages, &mut found, deadline)
-        {
+        let mut lifecycle_closed = false;
+        let (private_handle, lease) = match await_grant(
+            &expected,
+            &messages,
+            &mut found,
+            &mut lifecycle_closed,
+            deadline,
+        ) {
             Ok(grant) => grant,
             Err(observed_refusal) => {
                 process.request_stop();
@@ -158,6 +168,7 @@ impl GitLocksStore {
                     messages,
                     expected,
                     found,
+                    lifecycle_closed,
                     observed_refusal,
                     store: self.identity,
                     directory: self.directory.clone(),
@@ -179,6 +190,7 @@ impl GitLocksStore {
                 messages,
                 expected: reservation.expected,
                 found,
+                lifecycle_closed,
                 observed_refusal: false,
                 store: self.identity,
                 directory: self.directory.clone(),
@@ -256,6 +268,7 @@ pub struct PendingReservation {
     messages: Receiver<Output>,
     expected: Expected,
     found: Found,
+    lifecycle_closed: bool,
     observed_refusal: bool,
     store: StoreIdentity,
     directory: PathBuf,
@@ -274,14 +287,19 @@ impl PendingReservation {
     /// A still-running wrapper or an unsuccessful exit leaves cleanup unknown.
     pub fn poll_cleanup(&mut self) -> Result<(), ReservationError> {
         for message in self.messages.try_iter().take(32) {
-            if let Output::Lifecycle(line) = message
-                && self.found.observe(&self.expected, &line).is_err()
-            {
-                self.observed_refusal = false;
+            match message {
+                Output::Lifecycle(line) => {
+                    if self.found.observe(&self.expected, &line).is_err() {
+                        self.observed_refusal = false;
+                    }
+                }
+                Output::LifecycleClosed => self.lifecycle_closed = true,
+                Output::Ready | Output::StdoutClosed | Output::Invalid => (),
             }
         }
         let exit = self.process.poll_exit()?;
-        if (exit == Some(0) || (exit == Some(1) && self.observed_refusal))
+        if self.lifecycle_closed
+            && (exit == Some(0) || (exit == Some(1) && self.observed_refusal))
             && store_identity(&self.directory).ok() == Some(self.store)
         {
             Ok(())
@@ -339,11 +357,11 @@ fn await_grant(
     expected: &Expected,
     messages: &Receiver<Output>,
     found: &mut Found,
+    lifecycle_closed: &mut bool,
     deadline: Instant,
 ) -> Result<(String, Lease), bool> {
     let mut ready = false;
     let mut stdout_closed = false;
-    let mut lifecycle_closed = false;
     loop {
         let now = Instant::now();
         if now >= deadline {
@@ -353,13 +371,13 @@ fn await_grant(
         match messages.recv_timeout(timeout) {
             Ok(Output::Ready) if !ready => ready = true,
             Ok(Output::StdoutClosed) => stdout_closed = true,
-            Ok(Output::LifecycleClosed) => lifecycle_closed = true,
+            Ok(Output::LifecycleClosed) => *lifecycle_closed = true,
             Ok(Output::Lifecycle(line)) => {
                 found.observe(expected, &line).map_err(|_| false)?;
             }
             _ => return Err(false),
         }
-        if lifecycle_closed && (ready || stdout_closed) {
+        if *lifecycle_closed && (ready || stdout_closed) {
             return Err(!ready && found.definitely_refused());
         }
         if ready && expected.complete(found) && Instant::now() < deadline {
@@ -574,11 +592,54 @@ mod tests {
             .send(Output::Invalid)
             .expect("send invalid readiness");
         let mut found = Found::default();
-        let result = await_grant(&expected, &receiver, &mut found, Instant::now() + WAIT);
+        let result = await_grant(
+            &expected,
+            &receiver,
+            &mut found,
+            &mut false,
+            Instant::now() + WAIT,
+        );
         assert!(matches!(result, Err(false)));
         let (handle, lease) = found.evidence().expect("retain exact acquisition");
         assert_eq!(handle, "original");
         assert_eq!(lease.expires_at, 60_000);
+    }
+
+    #[test]
+    fn a_terminal_process_waits_for_late_receipts_before_confirming_cleanup() {
+        let (expected, response) = expected_grant();
+        let (sender, messages) = mpsc::sync_channel(4);
+        let directory = std::env::temp_dir();
+        let store = store_identity(&directory).expect("scratch directory");
+        let mut pending = PendingReservation {
+            process: HeldProcess {
+                child: None,
+                input: None,
+                exit: Some(0),
+            },
+            messages,
+            expected,
+            found: Found::default(),
+            lifecycle_closed: false,
+            observed_refusal: false,
+            directory,
+            store,
+        };
+        assert_eq!(pending.poll_cleanup(), Err(ReservationError::Unconfirmed));
+        sender
+            .send(Output::Lifecycle(response))
+            .expect("send late receipt");
+        sender
+            .send(Output::LifecycleClosed)
+            .expect("finish lifecycle stream");
+        assert_eq!(pending.poll_cleanup(), Ok(()));
+        assert_eq!(
+            pending
+                .acquisition()
+                .expect("retain late receipt")
+                .expires_at,
+            60_000
+        );
     }
 
     #[test]
@@ -590,7 +651,7 @@ mod tests {
             .expect("send receipt");
         sender.send(Output::Ready).expect("send readiness");
         let mut found = Found::default();
-        let result = await_grant(&expected, &receiver, &mut found, Instant::now());
+        let result = await_grant(&expected, &receiver, &mut found, &mut false, Instant::now());
         assert!(matches!(result, Err(false)));
         assert!(matches!(receiver.try_recv(), Ok(Output::Lifecycle(_))));
     }
