@@ -137,6 +137,7 @@ impl EvaluationRecord {
         if alias_record {
             members.extend([
                 "canonical_home",
+                "node_attributes",
                 "roots",
                 "references",
                 "rank",

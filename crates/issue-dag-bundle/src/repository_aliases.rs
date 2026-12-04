@@ -81,7 +81,8 @@ impl AliasCapture {
             VERIFIED_REPOSITORY_ALIASES_PROFILE,
         )?;
         expect_text(&top["format"], "format", PROFILE.latest_format().as_str())?;
-        let parameters = parameters(&top["parameters"])?;
+        // The alias planner checks scope after it resolves the home.
+        let parameters = parameters(&top["parameters"], false)?;
         let evidence = exact(
             &top["alias_evidence"],
             "alias_evidence",
@@ -364,7 +365,32 @@ pub fn alias_refusal(refusal: &AliasRefusal) -> Value {
 }
 
 pub fn plan_result(plan: &AliasedPlan) -> Value {
-    let (mut result, _) = outcome_graph_json(&plan.outcome, PROFILE);
+    let (mut result, graph) = outcome_graph_json(&plan.outcome, PROFILE);
+    if let Some(graph) = graph {
+        // A task may keep its rank and batch membership while changing the
+        // resource claims that the CLI projects as lock arguments.
+        let node_attributes: Map<String, Value> = graph
+            .nodes
+            .iter()
+            .map(|(id, node)| {
+                let meters: Vec<_> = node
+                    .meters
+                    .iter()
+                    .map(|meter| json!({"name": meter.name, "slots": meter.slots}))
+                    .collect();
+                (
+                    id.to_string(),
+                    json!({
+                        "holds": node.holds,
+                        "meters": meters,
+                        "type": node.task_type.map(issue_dag_core::TaskType::as_str),
+                        "size_hours": node.size_hours,
+                    }),
+                )
+            })
+            .collect();
+        result.insert("node_attributes".to_owned(), Value::Object(node_attributes));
+    }
     result.insert(
         "canonical_home".to_owned(),
         json!(plan.canonical_home.to_string()),

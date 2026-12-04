@@ -90,11 +90,11 @@ pub struct Display {
 
 /// Rendering evidence produced by the alias planning profile.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AliasPreview {
-    /// Use the planner's enrolled ranking and batch.
-    Ranked(Box<(Ranking, Batch)>),
-    /// Report the invalid outcome without suggesting a dispatch batch.
-    Unranked,
+pub struct AliasPreview {
+    /// The planner's enrolled ranking and batch, when the graph is valid.
+    pub ranked: Option<Box<(Ranking, Batch)>>,
+    /// The replay command flag that accepts the original input file.
+    pub input_flag: &'static str,
 }
 
 /// Why a run has no result lines.
@@ -185,7 +185,13 @@ fn built(
     let shown = Shown { display };
     let alias_preview = display.and_then(|display| display.alias_preview.as_ref());
     let compiled = match (graph, alias_preview) {
-        (Some(graph), Some(AliasPreview::Ranked(ranked))) => Some(Compiled::of(
+        (
+            Some(graph),
+            Some(AliasPreview {
+                ranked: Some(ranked),
+                ..
+            }),
+        ) => Some(Compiled::of(
             graph,
             ranked.0.clone(),
             ranked.1.clone(),

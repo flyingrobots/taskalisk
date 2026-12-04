@@ -29,8 +29,9 @@ use std::io::Read as _;
 use std::path::Path;
 
 use issue_dag_bundle::{
-    ALIAS_BUNDLE_VERSION, AliasCapture, BundleError, Evaluator, Evaluators, Replay, alias_refusal,
-    envelope_for_profile, evaluate, load_for_ranking, replay as replay_record,
+    ALIAS_BUNDLE_VERSION, ALIAS_RECORD_VERSION, AliasCapture, BundleError, Evaluator, Evaluators,
+    Replay, alias_refusal, envelope_for_profile, evaluate, load_for_ranking,
+    replay as replay_record,
 };
 use issue_dag_core::{
     AliasRefusal, Bundle, Missing, Observations, Observed, Outcome, Parameters, PlanningProfile,
@@ -228,9 +229,9 @@ fn replay_aliases(run: &mut Run<'_>, source: Source, text: &str, emit: Option<Vi
     };
     let mut parameters = capture.bundle.parameters;
     parameters.home = plan.canonical_home;
-    let ranking = match (plan.ranking, plan.batch) {
-        (Some(ranking), Some(batch)) => AliasPreview::Ranked(Box::new((ranking, batch))),
-        _ => AliasPreview::Unranked,
+    let preview = AliasPreview {
+        ranked: plan.ranking.zip(plan.batch).map(Box::new),
+        input_flag: source.flag(),
     };
     run.step(
         "planned from the retained repository alias observations",
@@ -244,7 +245,7 @@ fn replay_aliases(run: &mut Run<'_>, source: Source, text: &str, emit: Option<Vi
         &plan.outcome,
         emit,
         PlanningProfile::V4,
-        Some(ranking),
+        Some(preview),
     );
 }
 
@@ -384,13 +385,26 @@ pub fn unavailable(run: &mut Run<'_>, unavailable: &str) {
 /// The bundle a record retains, once [`replay_record`] has planned it
 /// again and found the recorded result; `None` after reporting why not.
 fn retained(run: &mut Run<'_>, text: &str) -> Option<String> {
-    let remedy = "capture the plan again with --capture-bundle";
+    let record = serde_json::from_str::<Value>(text).ok();
+    let alias_record = record.as_ref().is_some_and(|record| {
+        record["record"] == ALIAS_RECORD_VERSION
+            || record["observations"]["value"]["bundle"] == ALIAS_BUNDLE_VERSION
+    });
+    let remedy = if alias_record {
+        "use a Taskalisk evaluator that supports the recorded alias format and supply the complete retained alias evidence"
+    } else {
+        "capture the plan again with --capture-bundle"
+    };
     match replay_record(text, &evaluator()) {
         Err(e) => {
             run.error(
                 "evaluation.invalid",
                 &cli::one_sentence(&format!("not a supported Taskalisk evaluation record: {e}")),
-                Some("give the evaluation.json that plan --capture-bundle wrote"),
+                Some(if alias_record {
+                    "give the complete evaluation record written by the alias capture evaluator"
+                } else {
+                    "give the evaluation.json that plan --capture-bundle wrote"
+                }),
                 Some(false),
                 Some(json!({"at": e.at, "problem": e.problem, "phase": "replay"})),
             );
@@ -416,6 +430,8 @@ fn retained(run: &mut Run<'_>, text: &str) -> Option<String> {
                 "the plan made again from the record's bundle differs from the result it records",
                 Some(if e.changed() {
                     "the evaluator changed since the record was made; compare the two results"
+                } else if alias_record {
+                    "the recorded result no longer matches; regenerate the evaluation from verified alias evidence"
                 } else {
                     "the record or its bundle was changed after it was written; capture the plan again"
                 }),
@@ -442,8 +458,7 @@ fn retained(run: &mut Run<'_>, text: &str) -> Option<String> {
                     "evaluators": evaluators(&e),
                 })),
             );
-            let record: Value = serde_json::from_str(text).ok()?;
-            Some(record["observations"]["value"].to_string())
+            Some(record?["observations"]["value"].to_string())
         }
     }
 }
