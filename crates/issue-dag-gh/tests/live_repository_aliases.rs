@@ -432,6 +432,7 @@ fn effect_state() -> Value {
         "8": {"id":8, "target":"branch", "enforcement":"active", "bypass_actors":[]},
         "9": {"id":9, "target":"branch", "enforcement":"active", "bypass_actors":[]}
     });
+    input["contents_main"][CURRENT] = json!([{"name":"README.md", "type":"file"}]);
     input["issues"]["moved/zeta#1"]["node_id"] = json!("I_ready_1");
     input
 }
@@ -485,6 +486,24 @@ fn live_write_authority_refuses_a_downgraded_or_changed_actor() {
         Err(AliasEffectError::EffectScopeChanged)
     ));
     assert_eq!(fake.calls(), Vec::<Vec<String>>::new());
+
+    let mut replacement_parameters = parameters.clone();
+    replacement_parameters
+        .trust
+        .logins
+        .push("another-maintainer".to_owned());
+    let fresh = fake.forge(OLD);
+    let replacement = fresh
+        .plan_verified_aliases(&replacement_parameters, &scope, &approvals)
+        .expect("replacement plan");
+    let replacement_settings = AliasEffectSettings {
+        parameters: &replacement_parameters,
+        ..settings
+    };
+    assert!(matches!(
+        fresh.recheck_alias_effect(&replacement, &replacement_settings, &check),
+        Err(AliasEffectError::Aliases(LiveAliasError::SettingsChanged))
+    ));
 
     let mut edit = initial.clone();
     edit["issues"]["moved/zeta#1"]["body"] = json!("a different body");
@@ -570,6 +589,25 @@ fn dispatch_refuses_changed_or_incomplete_active_main_rules() {
         fake.forge(OLD)
             .recheck_alias_effect(&plan, &settings, &check),
         Err(AliasEffectError::AuthorityChanged)
+    ));
+
+    assert!(matches!(
+        fake.forge(OLD)
+            .check_alias_effect(&plan, &settings, &target, AliasEffectKind::Dispatch),
+        Err(AliasEffectError::BranchPolicyInsufficient)
+    ));
+
+    let mut hidden_contents = initial.clone();
+    hidden_contents["branch_rules"][CURRENT][1]["parameters"]["require_code_owner_review"] =
+        json!(false);
+    hidden_contents["fail_paths"] = json!({
+        format!("repos/{CURRENT}/contents?ref=main"): "gh: Not Found (HTTP 404)",
+    });
+    let fake = Fake::new(&hidden_contents);
+    assert!(matches!(
+        fake.forge(OLD)
+            .check_alias_effect(&plan, &settings, &target, AliasEffectKind::Dispatch),
+        Err(AliasEffectError::Observation(_))
     ));
 
     let mut redacted = initial.clone();

@@ -424,6 +424,12 @@ def main(argv):
         if state.get("collaborators_forbidden"):
             fail("gh: Must have push access to view repository collaborators (HTTP 403)")
         fail("gh: Not Found (HTTP 404)")
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/contents\?ref=main", path)
+    if m:
+        entries = state.get("contents_main", {}).get(m.group(1).lower())
+        if entries is None:
+            fail("gh: Not Found (HTTP 404)")
+        print(json.dumps(entries)); return
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/contents/(.+)", path)
     if m:
         if state.get("contents_fail"):
