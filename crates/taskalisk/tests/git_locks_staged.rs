@@ -16,6 +16,7 @@ struct Fixture {
     lookup_available: bool,
     release_available: bool,
     stale_stage: Option<Stage>,
+    lose_release_reply_at: Option<Stage>,
 }
 
 impl Fixture {
@@ -34,6 +35,7 @@ impl Fixture {
             lookup_available: false,
             release_available: true,
             stale_stage: None,
+            lose_release_reply_at: None,
         }
     }
 }
@@ -76,6 +78,10 @@ impl ReservationAuthority for Fixture {
             return false;
         }
         self.active.retain(|active| active != grant);
+        if self.lose_release_reply_at == Some(grant.submission.stage) {
+            self.lose_release_reply_at = None;
+            return false;
+        }
         true
     }
 }
@@ -100,7 +106,10 @@ fn submission() -> Submission {
 }
 
 fn grant(submission: Submission) -> Grant {
-    let proof = format!("{}-{}", submission.task, submission.stage as u8);
+    let proof = format!(
+        "{}-{}-{:?}",
+        submission.task, submission.stage as u8, submission.attempt
+    );
     Grant {
         submission,
         lease: Lease::new(
@@ -205,4 +214,31 @@ fn a_stale_task_lease_prevents_the_resource_submission() {
     assert_eq!(authority.called[0].stage, Stage::Task);
     assert_eq!(authority.release_order.len(), 1);
     assert_eq!(authority.active.len(), 1, "unrelated grant survives");
+}
+
+#[test]
+fn a_committed_release_with_a_lost_reply_preserves_its_successor() {
+    let mut authority = Fixture::new();
+    authority.stop_at = Stage::Combined;
+    let plan = Plan::new(submission(), &[store(2)]).expect("one resource authority");
+    let Admission::Ready(reservation) = plan.acquire(&mut authority) else {
+        panic!("expected the task and resource stages");
+    };
+    let first_attempt = reservation.grants()[1].clone();
+    authority.lose_release_reply_at = Some(Stage::Resources);
+    let pending = reservation
+        .release(&mut authority)
+        .expect("lost release reply");
+    assert!(!authority.active.contains(&first_attempt));
+    let mut successor_submission = first_attempt.submission;
+    successor_submission.attempt = AttemptId::from_bytes([14; 16]);
+    let successor = grant(successor_submission);
+    authority.active.push(successor.clone());
+
+    assert!(matches!(
+        pending.reconcile(&mut authority),
+        Admission::Refused(Refusal::Recovered)
+    ));
+    assert_eq!(authority.active.len(), 2, "successor and unrelated grant");
+    assert!(authority.active.contains(&successor));
 }

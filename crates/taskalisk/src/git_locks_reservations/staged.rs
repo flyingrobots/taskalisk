@@ -64,7 +64,9 @@ pub trait ReservationAuthority {
     /// Checks the exact acquisition and its current authority deadline.
     fn current(&mut self, grant: &Grant) -> bool;
 
-    /// Releases only this acquisition. False leaves cleanup unconfirmed.
+    /// Releases only this acquisition. Repeating after a lost reply must be
+    /// safe. True means this acquisition is absent, whether removed by this
+    /// call, already gone, or superseded. False leaves cleanup unconfirmed.
     fn release(&mut self, grant: &Grant) -> bool;
 }
 

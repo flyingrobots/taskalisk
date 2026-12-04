@@ -174,6 +174,7 @@ fn verify_meter_loss(
     let mut successor = backend
         .reserve(task, "next", 45, &no_holds, &meters)
         .expect("task and meters are free after scope exit");
+    verify_snapshot_damage(backend, &mut successor, authority);
     let command = |args: &[&str]| {
         let output = Command::new(bin)
             .args(args)
@@ -181,7 +182,11 @@ fn verify_meter_loss(
             .current_dir(authority)
             .output()
             .expect("invoke pinned Git Locks");
-        assert!(output.status.success());
+        assert!(
+            output.status.success(),
+            "Git Locks {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         serde_json::from_slice::<serde_json::Value>(&output.stdout).expect("JSON observation")
     };
     let args = wrapper_args(task, "next", 45, &no_holds, &meters).expect("wrapper arguments");
@@ -206,4 +211,55 @@ fn verify_meter_loss(
         Err(ReservationError::Unconfirmed)
     ));
     let _ = successor.release();
+}
+
+fn verify_snapshot_damage(
+    backend: &GitLocksStore,
+    reservation: &mut taskalisk::git_locks_reservations::Reservation,
+    authority: &Path,
+) {
+    const STATE: &str = "refs/locks/state";
+    const ALIAS_TARGET: &str = "refs/taskalisk/snapshot-test";
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(authority)
+            .args(["--git-dir=.", "--work-tree=."])
+            .args(args)
+            .output()
+            .expect("invoke git in scratch store");
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).expect("git text")
+    };
+    let original = git(&["rev-parse", "--verify", STATE]);
+    let original = original.trim();
+    git(&["update-ref", ALIAS_TARGET, original]);
+    git(&["symbolic-ref", STATE, ALIAS_TARGET]);
+    assert_eq!(git(&["rev-parse", "--verify", STATE]).trim(), original);
+    assert!(matches!(
+        backend.verify_current(reservation),
+        Err(ReservationError::Unconfirmed)
+    ));
+    git(&["update-ref", "--no-deref", STATE, original]);
+
+    git(&["read-tree", original]);
+    git(&["update-index", "--force-remove", "sem/cpu/meta"]);
+    let damaged = git(&["write-tree"]);
+    let damaged = damaged.trim();
+    git(&["update-ref", STATE, damaged, original]);
+    assert!(
+        !git(&["rev-parse", &format!("{damaged}:sem/cpu/slots")]).is_empty(),
+        "slot directory remains"
+    );
+    assert!(matches!(
+        backend.verify_current(reservation),
+        Err(ReservationError::Unconfirmed)
+    ));
+    git(&["update-ref", STATE, original, damaged]);
+    backend
+        .verify_current(reservation)
+        .expect("valid after restoring the original scratch store");
 }

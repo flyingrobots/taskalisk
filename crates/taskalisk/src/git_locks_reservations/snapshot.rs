@@ -33,7 +33,7 @@ impl<'a> Snapshot<'a> {
             deadline: Instant::now() + Duration::from_secs(5),
             root: String::new(),
         };
-        snapshot.root = snapshot.oid(&["rev-parse", "--verify", STATE_REF], None)?;
+        snapshot.root = snapshot.root()?;
         Ok(snapshot)
     }
 
@@ -63,6 +63,20 @@ impl<'a> Snapshot<'a> {
             }
         }
         for (meter, count) in expected.meters() {
+            let meta = self.lookup(&format!("sem/{meter}/meta"))?;
+            let meta_body = self.blob(&meta)?;
+            let meta = Record::parse(&meta_body)?;
+            if meta.field("schema") != Some("git-locks-sem/1")
+                || meta.field("semaphore") != Some(meter)
+                || meta
+                    .field("capacity")
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .is_none_or(|capacity| capacity < u64::from(count))
+            {
+                return Err(ReservationError::Unconfirmed);
+            }
+            let generation = self.lookup(&format!("sem/{meter}/gen"))?;
+            self.blob(&generation)?;
             let slot = self.lookup(&format!("sem/{meter}/slots/{}", expected.job))?;
             let slot_body = self.blob(&slot)?;
             let slot = Record::parse(&slot_body)?;
@@ -80,10 +94,33 @@ impl<'a> Snapshot<'a> {
                 return Err(ReservationError::Unconfirmed);
             }
         }
-        if self.oid(&["rev-parse", "--verify", STATE_REF], None)? != self.root {
+        if self.root()? != self.root {
             return Err(ReservationError::Unconfirmed);
         }
         Ok(())
+    }
+
+    fn root(&self) -> Result<String, ReservationError> {
+        let row = self.read(
+            &[
+                "for-each-ref",
+                "--count=2",
+                "--format=%(refname)%09%(objecttype)%09%(objectname)%09%(symref)",
+                STATE_REF,
+            ],
+            None,
+        )?;
+        let mut fields = row.trim_end_matches('\n').split('\t');
+        if fields.next() == Some(STATE_REF)
+            && fields.next() == Some("tree")
+            && let Some(oid) = fields.next().filter(|oid| valid_oid(oid))
+            && fields.next() == Some("")
+            && fields.next().is_none()
+        {
+            Ok(oid.to_owned())
+        } else {
+            Err(ReservationError::Unconfirmed)
+        }
     }
 
     fn lookup(&self, path: &str) -> Result<String, ReservationError> {
@@ -100,11 +137,7 @@ impl<'a> Snapshot<'a> {
     fn oid(&self, args: &[&str], input: Option<&[u8]>) -> Result<String, ReservationError> {
         let output = self.read(args, input)?;
         let oid = output.trim_end_matches('\n');
-        if matches!(oid.len(), 40 | 64)
-            && oid
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        {
+        if valid_oid(oid) {
             Ok(oid.to_owned())
         } else {
             Err(ReservationError::Unconfirmed)
@@ -169,6 +202,13 @@ impl<'a> Snapshot<'a> {
             .ok_or(ReservationError::Unconfirmed)?;
         String::from_utf8(bytes).map_err(|_| ReservationError::Unconfirmed)
     }
+}
+
+fn valid_oid(oid: &str) -> bool {
+    matches!(oid.len(), 40 | 64)
+        && oid
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 struct Record<'a> {
