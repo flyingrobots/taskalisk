@@ -3,15 +3,16 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::num::NonZeroU64;
 
 use issue_dag_core::{
     Actor, Body, CodeownersFile, Issue, IssueRef, IssueState, Observed, PullRequest, Repo,
 };
 use serde_json::{Map, Value};
 
-use crate::Limits;
 use crate::error::GhError;
 use crate::run::{Refusal, Runner};
+use crate::{Limits, RepositoryIdentity};
 
 /// The body and the actor of every body edit, the first edit being the
 /// creation, in one query, so the editors are those of the body read. The
@@ -111,6 +112,38 @@ pub fn repository(runner: &Runner) -> Result<Repo, GhError> {
     // The server's text is left out of the reason.
     Repo::parse(text.trim())
         .ok_or_else(|| GhError::invalid(source, "the answer is not a repository owner/name"))
+}
+
+pub fn repository_identity(
+    runner: &Runner,
+    repo: &Repo,
+) -> Result<Option<RepositoryIdentity>, GhError> {
+    let source = "GitHub repository metadata";
+    let valid_path =
+        |repo: &Repo| !matches!(repo.owner(), "." | "..") && !matches!(repo.name(), "." | "..");
+    if !valid_path(repo) {
+        return Err(GhError::invalid(
+            source,
+            "repository address contains a dot segment",
+        ));
+    }
+    let path = format!("repos/{repo}");
+    let out = match runner.run(source, &args(&["api", &path])) {
+        Ok(out) => out,
+        Err(Refusal::NotFound) => return Ok(None),
+        Err(Refusal::Failed(error)) => return Err(error),
+    };
+    let value = json(source, &out)?;
+    let canonical = value["full_name"]
+        .as_str()
+        .and_then(Repo::parse)
+        .filter(valid_path)
+        .ok_or_else(|| GhError::invalid(source, "missing or invalid canonical repository name"))?;
+    let id = value["id"]
+        .as_u64()
+        .and_then(NonZeroU64::new)
+        .ok_or_else(|| GhError::invalid(source, "missing or invalid numeric repository ID"))?;
+    Ok(Some(RepositoryIdentity { canonical, id }))
 }
 
 /// The open issues of `home` that are not pull requests (bundle rule OB6),

@@ -1313,6 +1313,8 @@ fn doctor_declares_its_live_github_read_effects() {
             "github:issue owner and repository lookups (when a reference cannot be found)",
             "github:blocked-by relationships and sub-issues (with --relationships)",
             "<bundle> (with --bundle)",
+            "github:repository identities (with --repository-moves)",
+            "<file> (with --repository-baseline)",
         ])
     );
 }
@@ -2830,6 +2832,17 @@ fn doctor_repository_moves_preserves_identity_and_read_scope() {
     ] {
         assert!(!requests.contains(forbidden), "{forbidden}: {requests}");
     }
+    for line in requests.lines() {
+        assert!(
+            !["archive", "reused", "hidden", "down", "novel"]
+                .iter()
+                .any(|repo| {
+                    line.contains(&format!("/{repo}/issues/"))
+                        || line.contains(&format!("={repo}\""))
+                }),
+            "a moved, reused or unverified name reached an issue request: {line}"
+        );
+    }
     assert_eq!(
         requests.matches("repos/flyingrobots/archive\"").count(),
         1,
@@ -2839,4 +2852,58 @@ fn doctor_repository_moves_preserves_identity_and_read_scope() {
         fs::read_to_string(fixture.dir.join("state.json")).expect("state"),
         after
     );
+}
+
+#[test]
+fn doctor_repository_moves_does_not_follow_a_moved_home_into_issue_reads() {
+    let state = changed_state(&repository_move_state(), |state| {
+        state["repository_identities"][HOME]["full_name"] = json!("another-owner/moved");
+    });
+    let fixture = Fixture::new(&state);
+    let run = fixture.run_in(
+        "moved-home",
+        &["doctor", "--repo", HOME, "--repository-moves"],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let output = run.stdout();
+    assert_valid(&output);
+    let report = of(&output, "taskalisk.doctor.repositories")[0];
+    assert_eq!(report["discovery_complete"], false);
+    assert_eq!(report["repositories"][0]["status"], "missing_baseline");
+    assert_eq!(
+        report["repositories"][0]["canonical"],
+        "another-owner/moved"
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
+        "[\"api\", \"repos/flyingrobots/geordi\"]\n"
+    );
+}
+
+#[test]
+fn doctor_repository_moves_refuses_an_invalid_baseline_without_github_reads() {
+    let fixture = Fixture::new(&repository_move_state());
+    let baseline = fixture.dir.join("baseline.jsonl");
+    fs::write(&baseline, "{\"event\":\"doctor.repositories\"}\n").expect("invalid baseline");
+    let run = fixture.run_in(
+        "invalid-baseline",
+        &[
+            "doctor",
+            "--repo",
+            HOME,
+            "--repository-moves",
+            "--repository-baseline",
+            baseline.to_str().expect("baseline path"),
+        ],
+    );
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    assert_eq!(
+        of(&run.stderr(), "parley.error")[0]["code"],
+        "doctor.repository_baseline_invalid"
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
+        ""
+    );
+    assert_valid(&run.stderr());
 }

@@ -17,6 +17,7 @@ tests are indexed in the [test plan](test-plan.md).
 | `create ... --approve DIGEST` | the same draft and the GitHub writer's access | a new issue and its self ID |
 | `doctor` | GitHub observations for the home repository or `--repo OWNER/NAME` | nothing |
 | `doctor --bundle FILE` | a saved observation bundle | nothing |
+| `doctor --repository-moves --repo OWNER/NAME` | GitHub repository identities, scoped issue discovery, and an optional baseline | nothing |
 | `compare-plans --from-bundle FILE --before PROFILE --after PROFILE` | one saved observation bundle | nothing |
 | `budget-plan --from-bundle FILE --catalog FILE [--order ISSUE,ISSUE]` | one saved observation bundle and one budget catalog | nothing |
 
@@ -672,3 +673,20 @@ The Rust workspace checks live-mode CLI behavior against the fake GitHub,
 the pinned issue-dag corpus and saved Python reference output. The CLI
 tests check emitted lines with the independent Parley validator in
 `tests/vendor/parley/`. Historical protocol captures are in `tests/fixtures/doctor/`.
+
+### Repository move diagnostics
+
+Use `doctor --repository-moves` to capture GitHub repository IDs before a rename or transfer and compare the same names afterward. The result records identity continuity and affected issue fields for operator review.
+
+```sh
+taskalisk doctor --repo flyingrobots/taskalisk --repository-moves > repository-baseline.jsonl
+taskalisk doctor --repo flyingrobots/taskalisk --repository-moves --repository-baseline repository-baseline.jsonl
+```
+
+_Listing. Capture and compare repository identities. Keep the pre-move JSON Lines file as the baseline._
+
+Supply the historical home repository explicitly during comparison. The home owner defines the initial read scope. Repeat `--trust-repo OWNER/NAME` to extend discovery to individual repositories. An out-of-scope reference is reported without reading that repository. Reached trusted closed prerequisites and container members contribute their authored reference locations.
+
+The `taskalisk.doctor.repositories` result reports `unchanged`, `verified_move`, `missing_baseline`, `old_name_reused`, `ambiguous_absence`, `unavailable`, or `out_of_scope` for each name. `verified_move` means the new observed address has the numeric ID recorded at the historical name. GitHub can use the same HTTP 404 response for missing and inaccessible repositories, so a 404 remains ambiguous. An unchanged identity is the only result that can be reused as baseline evidence or used to request issue data during this diagnostic.
+
+A successful report exits 0 even when individual identities are unresolved. Check `discovery_complete` before relying on the completeness of the location inventory. A bad baseline exits 2. This report changes no issue bodies, planning identities, or execution authority.
