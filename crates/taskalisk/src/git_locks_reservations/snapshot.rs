@@ -2,18 +2,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
-use std::io::{Read, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::process::Command;
+use std::time::Instant;
 
 use super::ReservationError;
 use super::grant::Expected;
+use super::observer::read_output;
 
 const STATE_REF: &str = "refs/locks/state";
-const MAX_OUTPUT: u64 = 64 * 1024;
 
 pub(super) struct Snapshot<'a> {
     directory: &'a Path,
@@ -26,11 +23,12 @@ impl<'a> Snapshot<'a> {
     pub(super) fn open(
         directory: &'a Path,
         utilities: &'a OsStr,
+        deadline: Instant,
     ) -> Result<Self, ReservationError> {
         let mut snapshot = Self {
             directory,
             utilities,
-            deadline: Instant::now() + Duration::from_secs(5),
+            deadline,
             root: String::new(),
         };
         snapshot.root = snapshot.root()?;
@@ -139,62 +137,16 @@ impl<'a> Snapshot<'a> {
     }
 
     fn read(&self, args: &[&str], input: Option<&[u8]>) -> Result<String, ReservationError> {
-        if Instant::now() >= self.deadline {
-            return Err(ReservationError::Unconfirmed);
-        }
-        let mut child = Command::new("git")
+        let mut command = Command::new("git");
+        command
             .env_clear()
             .env("PATH", self.utilities)
             .env("GIT_NO_REPLACE_OBJECTS", "1")
             .env("GIT_NO_LAZY_FETCH", "1")
             .current_dir(self.directory)
             .arg("--git-dir=.")
-            .args(args)
-            .stdin(if input.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| ReservationError::Unavailable)?;
-        if let (Some(input), Some(mut pipe)) = (input, child.stdin.take()) {
-            let input = input.to_vec();
-            thread::spawn(move || {
-                let _ = pipe.write_all(&input);
-            });
-        }
-        let (sender, receiver) = mpsc::sync_channel(1);
-        if let Some(stdout) = child.stdout.take() {
-            thread::spawn(move || {
-                let mut output = Vec::new();
-                let result = stdout.take(MAX_OUTPUT + 1).read_to_end(&mut output);
-                let _ = sender.send(result.map(|_| output));
-            });
-        }
-        loop {
-            match child.try_wait() {
-                Ok(Some(status)) if status.success() => break,
-                Ok(None) if Instant::now() < self.deadline => {
-                    thread::sleep(Duration::from_millis(2));
-                }
-                _ => {
-                    let _ = child.kill();
-                    thread::spawn(move || {
-                        let _ = child.wait();
-                    });
-                    return Err(ReservationError::Unconfirmed);
-                }
-            }
-        }
-        let bytes = receiver
-            .recv_timeout(self.deadline.saturating_duration_since(Instant::now()))
-            .ok()
-            .and_then(Result::ok)
-            .filter(|bytes| (bytes.len() as u64) <= MAX_OUTPUT)
-            .ok_or(ReservationError::Unconfirmed)?;
-        String::from_utf8(bytes).map_err(|_| ReservationError::Unconfirmed)
+            .args(args);
+        read_output(command, input, self.deadline)
     }
 }
 

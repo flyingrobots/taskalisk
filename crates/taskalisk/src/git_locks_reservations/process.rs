@@ -6,7 +6,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -16,11 +16,13 @@ use serde_json::Value;
 use crate::claim_authority::Lease;
 
 use super::grant::{Expected, Found};
+use super::observer::read_output;
 use super::snapshot::Snapshot;
 use super::{ReservationError, wrapper_args};
 
 const READY: &str = "taskalisk-reserved-v1";
 const WAIT: Duration = Duration::from_secs(5);
+const MAX_LIFECYCLE_LINE: u64 = 64 * 1024;
 
 /// A configured, existing Git Locks store and its trusted client.
 pub struct GitLocksStore {
@@ -59,12 +61,15 @@ impl GitLocksStore {
             directory,
             utilities: utilities.to_owned(),
         };
-        let version = store.read(&["version"])?;
+        let deadline = Instant::now() + WAIT;
+        let version = store.read(&["version"], deadline)?;
         if version["name"] != "git-locks" || version["version"] != "0.9.0" {
             return Err(ReservationError::Unavailable);
         }
-        let location = store.read(&["store"])?;
-        if location["store"].as_str().map(Path::new) != Some(store.directory.as_path()) {
+        let location = store.read(&["store"], deadline)?;
+        if location["store"].as_str().map(Path::new) != Some(store.directory.as_path())
+            || store_identity(&store.directory)? != store.identity
+        {
             return Err(ReservationError::Unavailable);
         }
         Ok(store)
@@ -78,24 +83,21 @@ impl GitLocksStore {
         command
             .env_clear()
             .env("PATH", &self.utilities)
-            .env("GIT_LOCKS_STORE", &self.directory)
+            // Discover the configured Git directory through the process cwd.
+            // An absolute selector would allow Git Locks to initialize it if it disappeared.
+            .env("GIT_LOCKS_STORE", "self")
+            .env("GIT_DIR", ".")
             .current_dir(&self.directory)
             .stdin(Stdio::null());
         Ok(command)
     }
 
-    fn read(&self, args: &[&str]) -> Result<Value, ReservationError> {
-        let output = self
-            .command()?
-            .args(args)
-            .output()
-            .map_err(|_| ReservationError::Unavailable)?;
-        if !output.status.success() {
-            return Err(ReservationError::Unavailable);
-        }
+    fn read(&self, args: &[&str], deadline: Instant) -> Result<Value, ReservationError> {
+        let mut command = self.command()?;
+        command.args(args);
         let text =
-            std::str::from_utf8(&output.stdout).map_err(|_| ReservationError::Unavailable)?;
-        issue_dag_bundle::parse_strict_json(text, "Git Locks store observation")
+            read_output(command, None, deadline).map_err(|_| ReservationError::Unavailable)?;
+        issue_dag_bundle::parse_strict_json(&text, "Git Locks store observation")
             .map_err(|_| ReservationError::Unavailable)
     }
 
@@ -106,7 +108,8 @@ impl GitLocksStore {
     ///
     /// # Errors
     ///
-    /// Refuses an invalid request, an unavailable store, or incomplete evidence.
+    /// An invalid request or a definitive refusal is returned as rejected.
+    /// Retain a pending operation until its outcome is reconciled.
     pub fn reserve(
         &self,
         task: &IssueRef,
@@ -114,7 +117,8 @@ impl GitLocksStore {
         ttl_seconds: u64,
         holds: &BTreeSet<String>,
         meters: &[MeterClaim],
-    ) -> Result<Reservation, ReservationError> {
+    ) -> Result<Reservation, ReserveFailure> {
+        let deadline = Instant::now() + WAIT;
         let args = wrapper_args(task, holder, ttl_seconds, holds, meters)
             .ok_or(ReservationError::InvalidRequest)?;
         let expected = Expected::from_args(&args)?;
@@ -125,24 +129,43 @@ impl GitLocksStore {
             "printf '%s\n' taskalisk-reserved-v1; /bin/cat >/dev/null",
         ]);
         let (mut process, messages) = HeldProcess::start(command)?;
-        let (private_handle, lease) = match await_grant(&expected, &messages) {
+        let (private_handle, lease) = match await_grant(&expected, &messages, deadline) {
             Ok(grant) => grant,
-            Err((error, observed_refusal)) => {
-                let exists = process.finish();
-                return match exists {
-                    Ok(1) if observed_refusal => Err(ReservationError::Contended),
-                    _ => Err(error),
-                };
+            Err(observed_refusal) => {
+                process.request_stop();
+                if observed_refusal
+                    && process.finish_by(deadline) == Ok(1)
+                    && store_identity(&self.directory).ok() == Some(self.identity)
+                {
+                    return Err(ReservationError::Contended.into());
+                }
+                return Err(ReserveFailure::Pending(Box::new(PendingReservation {
+                    process,
+                    acquisition: None,
+                    observed_refusal,
+                    store: self.identity,
+                    directory: self.directory.clone(),
+                })));
             }
         };
         let mut reservation = Reservation {
             process,
             store: self.identity,
+            directory: self.directory.clone(),
             expected,
             private_handle,
             lease,
         };
-        self.verify_current(&mut reservation)?;
+        if self.verify_before(&mut reservation, deadline).is_err() {
+            reservation.process.request_stop();
+            return Err(ReserveFailure::Pending(Box::new(PendingReservation {
+                process: reservation.process,
+                acquisition: Some(reservation.lease),
+                observed_refusal: false,
+                store: self.identity,
+                directory: self.directory.clone(),
+            })));
+        }
         Ok(reservation)
     }
 
@@ -152,10 +175,22 @@ impl GitLocksStore {
     ///
     /// Refuses an unavailable store, lost process, or stale acquisition.
     pub fn verify_current(&self, grant: &mut Reservation) -> Result<(), ReservationError> {
-        if grant.store != self.identity || !grant.process.is_running() || !is_live(&grant.lease) {
+        self.verify_before(grant, Instant::now() + WAIT)
+    }
+
+    fn verify_before(
+        &self,
+        grant: &mut Reservation,
+        deadline: Instant,
+    ) -> Result<(), ReservationError> {
+        if grant.store != self.identity
+            || store_identity(&self.directory)? != self.identity
+            || !grant.process.is_running()
+            || !is_live(&grant.lease)
+        {
             return Err(ReservationError::Unconfirmed);
         }
-        let snapshot = Snapshot::open(&self.directory, &self.utilities)?;
+        let snapshot = Snapshot::open(&self.directory, &self.utilities, deadline)?;
         snapshot.verify(
             &grant.expected,
             &grant.private_handle,
@@ -172,10 +207,68 @@ impl GitLocksStore {
     }
 }
 
+/// The reservation was rejected before its effect, or requires reconciliation.
+pub enum ReserveFailure {
+    /// The request was invalid, unavailable before submission, or definitively refused.
+    Rejected(ReservationError),
+    /// A submitted operation might have acquired resources.
+    Pending(Box<PendingReservation>),
+}
+
+impl std::fmt::Debug for ReserveFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Rejected(error) => formatter.debug_tuple("Rejected").field(error).finish(),
+            Self::Pending(_) => formatter.write_str("Pending"),
+        }
+    }
+}
+
+impl From<ReservationError> for ReserveFailure {
+    fn from(error: ReservationError) -> Self {
+        Self::Rejected(error)
+    }
+}
+
+/// Owns a submitted reservation whose cleanup has not been confirmed.
+#[must_use = "retain the operation until cleanup is established"]
+pub struct PendingReservation {
+    process: HeldProcess,
+    acquisition: Option<Lease>,
+    observed_refusal: bool,
+    store: StoreIdentity,
+    directory: PathBuf,
+}
+
+impl PendingReservation {
+    /// Returns the observed acquisition when the complete grant was received.
+    #[must_use]
+    pub const fn acquisition(&self) -> Option<&Lease> {
+        self.acquisition.as_ref()
+    }
+
+    /// Polls cleanup of this exact wrapper without starting a new operation.
+    ///
+    /// # Errors
+    /// A still-running wrapper or an unsuccessful exit leaves cleanup unknown.
+    pub fn poll_cleanup(&mut self) -> Result<(), ReservationError> {
+        let exit = self.process.poll_exit()?;
+        if (exit == Some(0) || (exit == Some(1) && self.observed_refusal))
+            && store_identity(&self.directory).ok() == Some(self.store)
+        {
+            Ok(())
+        } else {
+            Err(ReservationError::Unconfirmed)
+        }
+    }
+}
+
 /// The lifetime of a verified reservation held by the Git Locks wrapper.
+#[must_use = "retain the reservation until cleanup is established"]
 pub struct Reservation {
     process: HeldProcess,
     store: StoreIdentity,
+    directory: PathBuf,
     expected: Expected,
     private_handle: String,
     lease: Lease,
@@ -193,8 +286,12 @@ impl Reservation {
     /// # Errors
     ///
     /// Reports an unconfirmed result when cleanup cannot be established.
-    pub fn release(mut self) -> Result<(), ReservationError> {
-        if self.process.finish()? == 0 {
+    /// Retain the reservation and retry this stop-and-observe operation.
+    pub fn release(&mut self) -> Result<(), ReservationError> {
+        self.process.request_stop();
+        if self.process.finish_by(Instant::now() + WAIT)? == 0
+            && store_identity(&self.directory).ok() == Some(self.store)
+        {
             Ok(())
         } else {
             Err(ReservationError::Unconfirmed)
@@ -213,31 +310,32 @@ enum Output {
 fn await_grant(
     expected: &Expected,
     messages: &Receiver<Output>,
-) -> Result<(String, Lease), (ReservationError, bool)> {
-    let deadline = Instant::now() + WAIT;
+    deadline: Instant,
+) -> Result<(String, Lease), bool> {
     let mut found = Found::default();
     let mut ready = false;
     let mut stdout_closed = false;
     let mut lifecycle_closed = false;
     loop {
-        let timeout = deadline.saturating_duration_since(Instant::now());
+        let now = Instant::now();
+        if now >= deadline {
+            return Err(false);
+        }
+        let timeout = deadline - now;
         match messages.recv_timeout(timeout) {
             Ok(Output::Ready) if !ready => ready = true,
             Ok(Output::StdoutClosed) => stdout_closed = true,
             Ok(Output::LifecycleClosed) => lifecycle_closed = true,
             Ok(Output::Lifecycle(line)) => {
-                found.observe(expected, &line).map_err(|e| (e, false))?;
+                found.observe(expected, &line).map_err(|_| false)?;
             }
-            _ => return Err((ReservationError::Unconfirmed, false)),
+            _ => return Err(false),
         }
         if lifecycle_closed && (ready || stdout_closed) {
-            return Err((
-                ReservationError::Unconfirmed,
-                !ready && found.definitely_refused(),
-            ));
+            return Err(!ready && found.definitely_refused());
         }
         if ready && expected.complete(&found) {
-            return found.finish().map_err(|error| (error, false));
+            return found.finish().map_err(|_| false);
         }
     }
 }
@@ -276,6 +374,7 @@ fn store_identity(_path: &Path) -> Result<StoreIdentity, ReservationError> {
 struct HeldProcess {
     child: Option<Child>,
     input: Option<ChildStdin>,
+    exit: Option<i32>,
 }
 
 impl HeldProcess {
@@ -289,6 +388,7 @@ impl HeldProcess {
         let mut process = Self {
             child: Some(child),
             input: None,
+            exit: None,
         };
         let child = process
             .child
@@ -297,12 +397,13 @@ impl HeldProcess {
         process.input = child.stdin.take();
         let stdout = child.stdout.take().ok_or(ReservationError::Unconfirmed)?;
         let stderr = child.stderr.take().ok_or(ReservationError::Unconfirmed)?;
-        let (sender, receiver) = mpsc::channel();
+        let (sender, receiver) = mpsc::sync_channel(32);
         let ready = sender.clone();
         thread::spawn(move || {
-            let event = match BufReader::new(stdout).lines().next() {
-                None => Output::StdoutClosed,
-                Some(Ok(line)) if line == READY => Output::Ready,
+            let mut line = String::new();
+            let event = match read_line(&mut BufReader::new(stdout), &mut line) {
+                Ok(false) => Output::StdoutClosed,
+                Ok(true) if line == READY => Output::Ready,
                 _ => Output::Invalid,
             };
             let _ = ready.send(event);
@@ -312,25 +413,33 @@ impl HeldProcess {
     }
 
     fn is_running(&mut self) -> bool {
-        self.child
-            .as_mut()
-            .is_some_and(|child| matches!(child.try_wait(), Ok(None)))
+        self.input.is_some() && matches!(self.poll_exit(), Ok(None))
     }
 
-    fn finish(&mut self) -> Result<i32, ReservationError> {
+    fn request_stop(&mut self) {
         self.input.take();
-        let deadline = Instant::now() + WAIT;
-        let child = self.child.as_mut().ok_or(ReservationError::Unconfirmed)?;
+    }
+
+    fn poll_exit(&mut self) -> Result<Option<i32>, ReservationError> {
+        let Some(child) = self.child.as_mut() else {
+            return self.exit.map(Some).ok_or(ReservationError::Unconfirmed);
+        };
+        let Some(status) = child
+            .try_wait()
+            .map_err(|_| ReservationError::Unconfirmed)?
+        else {
+            return Ok(None);
+        };
+        self.child.take();
+        self.exit = status.code();
+        self.exit.map(Some).ok_or(ReservationError::Unconfirmed)
+    }
+
+    fn finish_by(&mut self, deadline: Instant) -> Result<i32, ReservationError> {
         loop {
-            match child
-                .try_wait()
-                .map_err(|_| ReservationError::Unconfirmed)?
-            {
-                Some(status) => {
-                    self.child.take();
-                    return status.code().ok_or(ReservationError::Unconfirmed);
-                }
-                None if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+            match self.poll_exit()? {
+                Some(status) => return Ok(status),
+                None if Instant::now() < deadline => thread::sleep(Duration::from_millis(2)),
                 None => return Err(ReservationError::Unconfirmed),
             }
         }
@@ -348,11 +457,38 @@ impl Drop for HeldProcess {
     }
 }
 
-fn drain_lifecycle(reader: impl Read, sender: &Sender<Output>) {
-    for line in BufReader::new(reader).lines() {
-        let event = line.map_or(Output::Invalid, Output::Lifecycle);
-        // Drain the pipe even after the admission side stops reading.
-        let _ = sender.send(event);
+fn read_line(reader: &mut impl BufRead, line: &mut String) -> Result<bool, ReservationError> {
+    line.clear();
+    reader
+        .take(MAX_LIFECYCLE_LINE + 1)
+        .read_line(line)
+        .map_err(|_| ReservationError::Unconfirmed)?;
+    if line.is_empty() {
+        Ok(false)
+    } else if (line.len() as u64) > MAX_LIFECYCLE_LINE || !line.ends_with('\n') {
+        Err(ReservationError::Unconfirmed)
+    } else {
+        line.pop();
+        Ok(true)
     }
-    let _ = sender.send(Output::LifecycleClosed);
+}
+
+fn drain_lifecycle(reader: impl Read, sender: &SyncSender<Output>) {
+    let mut reader = BufReader::new(reader);
+    let mut line = String::new();
+    loop {
+        match read_line(&mut reader, &mut line) {
+            Ok(true) => {
+                let _ = sender.send(Output::Lifecycle(line.clone()));
+            }
+            Ok(false) => {
+                let _ = sender.send(Output::LifecycleClosed);
+                break;
+            }
+            Err(_) => {
+                let _ = sender.send(Output::Invalid);
+                break;
+            }
+        }
+    }
 }

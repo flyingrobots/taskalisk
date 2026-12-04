@@ -1,6 +1,7 @@
 //! Argument construction for one atomic task and resource reservation.
 
 mod grant;
+mod observer;
 mod process;
 mod snapshot;
 pub mod staged;
@@ -11,7 +12,7 @@ use issue_dag_core::{IssueRef, MeterClaim};
 
 use crate::{render, sha256};
 
-pub use process::{GitLocksStore, Reservation};
+pub use process::{GitLocksStore, PendingReservation, Reservation, ReserveFailure};
 
 /// A refused or incompletely observed reservation operation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
