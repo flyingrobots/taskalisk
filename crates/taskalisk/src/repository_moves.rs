@@ -280,7 +280,7 @@ fn projection(compared: &Compared) -> Result<(bool, Value), String> {
         let issues = discovered.visit_order.iter()
             .filter(|issue| matches!(
                 compared.capture.bundle.observations.issues.get(*issue),
-                Some(Observed::Value(value)) if &value.address == *issue
+                Some(Observed::Value(value)) if &value.address == *issue && !value.pull_request
             ))
             .map(diagnostic_key).collect::<BTreeSet<_>>();
         let unknown = unknown.iter().map(|edge| (diagnostic_key(&edge.from), diagnostic_key(&edge.to)))

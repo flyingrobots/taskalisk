@@ -233,4 +233,31 @@ fn partial_digests_distinguish_unresolved_prerequisites() {
             .expect("discovered issues")
             .contains(&json!("github:23#3"))
     );
+
+    let mut wrong_kind = partial(7);
+    let mut pr = wrong_kind["observations"]["issues"]["moved/zeta#1"].clone();
+    pr["value"]["address"] = json!("moved/zeta#9");
+    pr["value"]["pull_request"] = json!(true);
+    pr["value"]
+        .as_object_mut()
+        .expect("pull request")
+        .remove("body");
+    wrong_kind["observations"]["issues"]["moved/zeta#9"] = pr;
+    wrong_kind["parameters"]["roots"]
+        .as_array_mut()
+        .expect("roots")
+        .push(json!("moved/zeta#9"));
+    let candidate = f.write("pull-request.json", &wrong_kind);
+    let report = f.compare(&one, &candidate, None);
+    let diagnostics = &report["graph"]["candidate_diagnostics"];
+    assert_eq!(
+        diagnostics["discovered_issues"],
+        json!(["github:123#1", "github:23#1"])
+    );
+    assert!(
+        diagnostics["findings"]
+            .as_array()
+            .expect("findings")
+            .contains(&json!(["profile.D4", "github:23#9", null]))
+    );
 }
