@@ -4,7 +4,7 @@ Before removing an alias, pause dispatch and settle claims in the affected scope
 
 ## Worked example
 
-The alias replay fixture maps `legacy/alpha#1` to `moved/zeta#1`. Both addresses resolve to GitHub repository ID 23 before reuse. The ready task competes with `middle/work#1` for a hold and wins under its retained ordering name. In the example, a new repository with ID 99 takes the old name and has its own issue #1. The fixture gives it an independently observed ordering name, `aaa/replacement`. The table shows the observed results of replay and identity-mapped comparison. [Alias replay fixture](../../../tests/fixtures/live/alias-replay.json)
+The alias replay fixture maps `legacy/alpha#1` to `moved/zeta#1`. Both addresses resolve to GitHub repository ID 23 before reuse. The ready task competes with `middle/work#1` for a hold and wins under its retained ordering name. In the example, a new repository with ID 99 takes the old name and has its own issue #1. The fixture gives it an independently observed ordering name, `aaa/replacement`. The second task, `middle/work#1`, is independently enrolled as repository ID 123. The two alias-free cases set the configured home to `moved/zeta` and verify that it is repository ID 23. The table shows the observed results of replay and identity-mapped comparison. [Alias replay fixture](../../../tests/fixtures/live/alias-replay.json)
 
 | Case | Planner result | Identity comparison | Dispatch decision |
 | --- | --- | --- | --- |
@@ -15,10 +15,25 @@ The alias replay fixture maps `legacy/alpha#1` to `moved/zeta#1`. Both addresses
 
 *Table 1. Reusing an issue number can change the selected task while producing a valid plan.*
 
+## Reproduce the retirement check
+
+The [baseline](../../../tests/fixtures/live/alias-retirement/alias-intact.json), [refused alias](../../../tests/fixtures/live/alias-retirement/alias-refuses-reuse.json), [premature removal](../../../tests/fixtures/live/alias-retirement/retired-too-soon.json) and [corrected removal](../../../tests/fixtures/live/alias-retirement/retired-and-corrected.json) captures retain the exact evaluated inputs. Run from the repository root with a build that includes the repository-move comparison command. [Taskalisk comparison issue #212](https://github.com/flyingrobots/taskalisk/issues/212)
+
+```sh
+fixtures=tests/fixtures/live/alias-retirement
+taskalisk plan --offline --from-bundle "$fixtures/alias-refuses-reuse.json"
+taskalisk compare-repo-moves --baseline "$fixtures/alias-intact.json" --candidate "$fixtures/retired-too-soon.json"
+taskalisk compare-repo-moves --baseline "$fixtures/alias-intact.json" --candidate "$fixtures/retired-and-corrected.json"
+```
+
+*Listing 1. The alias replay refuses reuse. The comparison reports `different` for premature removal and `equivalent` for the corrected graph.*
+
+Both comparison commands exit 0 because they produced receipts. Use the complete projections and the explicit `graph.verdict` to decide whether the graph matches. Keep dispatch paused if the verdict is missing, different or unverifiable. A verified graph still needs a passing fresh live destination check and the executor’s current claim admission.
+
 ## Evidence to review
 
 1. Retain the alias-enabled baseline captured before reuse. Preserve the original repository ID, the canonical destination, the authored references and their source locations. Use the retained baseline even if the latest live alias check now refuses.
-2. Inspect every authorized root, `.id`, `.blocked_by` and `.children` that uses the historical name. Include closed prerequisites and containers reached by discovery. An unreadable required issue or an out-of-scope reference leaves the check unresolved.
+2. Verify the configured home by numeric repository ID. Inspect every authorized root, `.id`, `.blocked_by` and `.children` that uses the historical name. Include closed prerequisites and containers reached by discovery. An unreadable required issue or an out-of-scope reference leaves the check unresolved.
 3. Capture the candidate after approved root or frontmatter corrections and deliberate alias removal. Preserve the other inputs, including ordering anchors. Replay both snapshots from their retained evidence. Compare enrolled task and container identities, typed edges, frontier, rank and ordered batch. A valid plan alone can still select repository ID 99, as Table 1 shows.
 4. Retain both capture digests, the identity comparison and a separate live destination policy result. Keep affected work paused on a mismatch, an unverifiable observation or a policy refusal. A matching comparison leaves the executor responsible for fresh eligibility and claim checks.
 
