@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AcquisitionId, Authority, Eligibility, Lease, Mutation, MutationReply, Observation, Operation,
-    Request, required_nullable, transition,
+    Request, transition,
 };
 
 const FORMAT: &str = "taskalisk.claim-evidence/1";
@@ -63,11 +63,8 @@ enum Reason {
 #[serde(deny_unknown_fields)]
 pub struct Receipt {
     request: Request,
-    #[serde(deserialize_with = "required_nullable")]
     observed_at: Option<u64>,
-    #[serde(deserialize_with = "required_nullable")]
     acquisition: Option<AcquisitionId>,
-    #[serde(deserialize_with = "required_nullable")]
     expires_at: Option<u64>,
     outcome: Outcome,
     reason: Reason,
@@ -92,7 +89,9 @@ impl Receipt {
         self.observed_at
     }
 
-    /// Returns the reported acquisition and its authority deadline, if known.
+    /// Returns the reported acquisition and deadline, if known.
+    ///
+    /// This historical observation cannot establish current ownership.
     #[must_use]
     pub fn lease(&self) -> Option<(&AcquisitionId, u64)> {
         self.acquisition.as_ref().zip(self.expires_at)
@@ -100,14 +99,17 @@ impl Receipt {
 }
 
 /// Retained inputs and the explanation produced from them.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct Evidence(Record);
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Evidence {
+struct Record {
     format: String,
     request: Request,
     eligibility: Eligibility,
     observation: Observation,
-    #[serde(deserialize_with = "required_nullable")]
     mutation: Option<Submission>,
     receipt: Receipt,
 }
@@ -115,7 +117,6 @@ pub struct Evidence {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Submission {
-    #[serde(deserialize_with = "required_nullable")]
     pub(super) reply: Option<MutationReply>,
 }
 
@@ -133,33 +134,33 @@ impl Evidence {
                 .filter(|reply| Some(&reply.transition) == submitted.as_ref()),
         });
         let receipt = decide(&request, eligibility, &observation, mutation.as_ref());
-        Self {
+        Self(Record {
             format: FORMAT.to_owned(),
             request,
             eligibility,
             observation,
             mutation,
             receipt,
-        }
+        })
     }
 
     pub(super) fn reconcile(&self, authority: &mut impl Authority) -> Self {
-        if self.receipt.outcome != Outcome::Unconfirmed || validate(self).is_err() {
+        if self.0.receipt.outcome != Outcome::Unconfirmed || validate(&self.0).is_err() {
             return self.clone();
         }
-        let Some(submitted) = transition(&self.request, &self.observation) else {
+        let Some(submitted) = transition(&self.0.request, &self.0.observation) else {
             return self.clone();
         };
         let Some(reply) = authority.reconcile(&submitted) else {
             return self.clone();
         };
-        if reply.transition != submitted {
+        if reply.transition != submitted || reply.outcome == Mutation::Unconfirmed {
             return self.clone();
         }
         Self::new(
-            self.request.clone(),
-            self.eligibility,
-            self.observation.clone(),
+            self.0.request.clone(),
+            self.0.eligibility,
+            self.0.observation.clone(),
             Some(Submission { reply: Some(reply) }),
         )
     }
@@ -176,7 +177,7 @@ impl Evidence {
     /// Returns the decision stored alongside its evidence.
     #[must_use]
     pub const fn receipt(&self) -> &Receipt {
-        &self.receipt
+        &self.0.receipt
     }
 
     /// Serializes replay evidence without credentials or host paths.
@@ -204,20 +205,27 @@ pub enum ReplayError {
 ///
 /// Refuses malformed, unsupported, or inconsistent evidence.
 pub fn replay(text: &str) -> Result<Receipt, ReplayError> {
-    Ok(read(text)?.receipt)
+    Ok(read(text)?.0.receipt)
 }
 
 fn read(text: &str) -> Result<Evidence, ReplayError> {
     let value = issue_dag_bundle::parse_strict_json(text, "claim evidence")
         .map_err(|_| ReplayError::InvalidEvidence)?;
-    let evidence: Evidence =
-        serde_json::from_value(value).map_err(|_| ReplayError::InvalidEvidence)?;
+    let evidence: Record =
+        serde_json::from_value(value.clone()).map_err(|_| ReplayError::InvalidEvidence)?;
+    let canonical = serde_json::to_value(&evidence).map_err(|_| ReplayError::InvalidEvidence)?;
+    if canonical != value {
+        return Err(ReplayError::InvalidEvidence);
+    }
     validate(&evidence)?;
-    Ok(evidence)
+    Ok(Evidence(evidence))
 }
 
-fn validate(evidence: &Evidence) -> Result<(), ReplayError> {
-    if evidence.format != FORMAT {
+fn validate(evidence: &Record) -> Result<(), ReplayError> {
+    if evidence.format != FORMAT
+        || matches!(&evidence.observation, Observation::Available { subject, .. }
+            if subject != &evidence.request.subject)
+    {
         return Err(ReplayError::InvalidEvidence);
     }
     let allowed = permission(
@@ -384,9 +392,15 @@ fn match_reply<'a>(
         }
         (_, Some(Mutation::Contended)) => (O::Contended, R::CompetingTransition, observed),
         (_, Some(Mutation::Unavailable)) => (O::Unavailable, R::MutationUnavailable, observed),
-        (_, Some(Mutation::Unconfirmed)) => (O::Unconfirmed, R::MutationUnconfirmed, observed),
-        (_, Some(Mutation::Superseded)) => (O::Superseded, R::AcquisitionChanged, observed),
-        (_, Some(Mutation::Expired)) => (O::Expired, R::DeadlinePassed, observed),
+        (_, None | Some(Mutation::Unconfirmed)) => {
+            (O::Unconfirmed, R::MutationUnconfirmed, observed)
+        }
+        (Operation::Renew(_) | Operation::Release(_), Some(Mutation::Superseded)) => {
+            (O::Superseded, R::AcquisitionChanged, observed)
+        }
+        (Operation::Renew(_) | Operation::Release(_), Some(Mutation::Expired)) => {
+            (O::Expired, R::DeadlinePassed, observed)
+        }
         _ => (O::Unconfirmed, R::InconsistentReply, observed),
     };
     (Decision::new(outcome, reason), lease)

@@ -13,6 +13,7 @@ struct Fake {
     mutation: Mutation,
     calls: Vec<Request>,
     binding_override: Option<Transition>,
+    lose_reply: bool,
     lookup: Option<MutationReply>,
     queried: Vec<Transition>,
 }
@@ -24,7 +25,7 @@ impl Authority for Fake {
 
     fn mutate(&mut self, transition: &Transition) -> Option<MutationReply> {
         self.calls.push(transition.request.clone());
-        Some(MutationReply {
+        (!self.lose_reply).then(|| MutationReply {
             transition: self
                 .binding_override
                 .clone()
@@ -72,6 +73,7 @@ const fn fake(observed: Subject, lease: Option<Lease>, mutation: Mutation) -> Fa
         mutation,
         calls: Vec::new(),
         binding_override: None,
+        lose_reply: false,
         lookup: None,
         queried: Vec::new(),
     }
@@ -336,6 +338,12 @@ for record in sys.stdin:
     value = json.loads(record)
     checked = check_record(value, expanded)
     assert checked.ok, checked
+    edge = value['request']['subject']['task']
+    edge['issue'] = 'example/taskalisk#2147483647'
+    assert check_record(value, expanded).ok
+    edge['issue'] = 'example/taskalisk#2147483648'
+    assert not check_record(value, expanded).ok
+    edge['issue'] = 'example/taskalisk#12'
     value['receipt']['reason'] = 'invalid-reason'
     assert not check_record(value, expanded).ok
 ",
@@ -384,4 +392,92 @@ fn replay_requires_explicit_nullable_evidence() {
             "{parent}/{field}"
         );
     }
+}
+
+#[test]
+fn replay_rejects_surplus_fields_and_unredacted_foreign_observations() {
+    use serde_json::json;
+    let current = request(Operation::Acquire);
+    let mut authority = fake(
+        subject(1, 2),
+        Some(Lease::new(acquisition(2), EXPIRY)),
+        Mutation::Unconfirmed,
+    );
+    let refused = attempt(&mut authority, &current, Eligibility::Eligible);
+    let value: serde_json::Value =
+        serde_json::from_str(&refused.to_json().expect("JSON")).expect("evidence");
+    for observation in [
+        json!({"kind":"foreign", "lease": null}),
+        serde_json::to_value(&authority.observation).expect("foreign observation"),
+    ] {
+        let mut malformed = value.clone();
+        malformed["observation"] = observation;
+        assert_eq!(
+            replay(&malformed.to_string()),
+            Err(taskalisk::claim_authority::ReplayError::InvalidEvidence)
+        );
+    }
+    let mut malformed = value;
+    malformed["request"]["operation"]["acquisition"] = serde_json::Value::Null;
+    assert_eq!(
+        replay(&malformed.to_string()),
+        Err(taskalisk::claim_authority::ReplayError::InvalidEvidence)
+    );
+}
+
+#[test]
+fn a_late_reconciled_grant_describes_the_original_transition() {
+    let current = request(Operation::Acquire);
+    let mut authority = fake(subject(1, 1), None, Mutation::Unconfirmed);
+    let pending = attempt(&mut authority, &current, Eligibility::Eligible);
+    let historical = acquisition(6);
+    authority.observation = Observation::available(
+        subject(1, 1),
+        EXPIRY + 1,
+        Some(StoreRevision::from_bytes([7; 32])),
+        Some(Lease::new(acquisition(7), EXPIRY + 100)),
+    );
+    authority.lookup = Some(MutationReply {
+        transition: Transition {
+            request: current.clone(),
+            predecessor: Some(StoreRevision::from_bytes([9; 32])),
+        },
+        outcome: Mutation::Granted(Lease::new(historical.clone(), EXPIRY)),
+    });
+    let receipt = reconcile(&mut authority, &pending);
+    assert_eq!(receipt.receipt().outcome(), Outcome::Acquired);
+    assert_eq!(receipt.receipt().observed_at(), Some(INSTANT));
+    assert_eq!(receipt.receipt().lease(), Some((&historical, EXPIRY)));
+    assert_eq!(authority.calls, vec![current]);
+}
+
+#[test]
+fn an_acquire_without_a_lease_cannot_be_confirmed_as_superseded_or_expired() {
+    let current = request(Operation::Acquire);
+    for outcome in [Mutation::Superseded, Mutation::Expired] {
+        let mut authority = fake(subject(1, 1), None, outcome);
+        let pending = attempt(&mut authority, &current, Eligibility::Eligible);
+        assert_eq!(pending.receipt().outcome(), Outcome::Unconfirmed);
+        assert_eq!(reconcile(&mut authority, &pending), pending);
+        assert_eq!(authority.queried.len(), 1);
+    }
+}
+
+#[test]
+fn a_lookup_that_still_reports_unknown_preserves_the_lost_reply_record() {
+    let current = request(Operation::Acquire);
+    let mut authority = fake(subject(1, 1), None, Mutation::Unconfirmed);
+    authority.lose_reply = true;
+    let pending = attempt(&mut authority, &current, Eligibility::Eligible);
+    authority.lookup = Some(MutationReply {
+        transition: Transition {
+            request: current.clone(),
+            predecessor: Some(StoreRevision::from_bytes([9; 32])),
+        },
+        outcome: Mutation::Unconfirmed,
+    });
+    assert_eq!(pending.receipt().outcome(), Outcome::Unconfirmed);
+    assert_eq!(reconcile(&mut authority, &pending), pending);
+    assert_eq!(authority.calls, vec![current]);
+    assert_eq!(authority.queried.len(), 1);
 }
