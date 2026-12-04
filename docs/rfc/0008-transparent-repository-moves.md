@@ -72,7 +72,9 @@ The diagnostic should report the original name, current name, expected and obser
 
 Once adopted, the alias applies to the home name, explicit roots and the `.id`, `.blocked_by` and `.children` values in the admitted graph. Plans display canonical issue addresses and retain the authored reference as provenance. Old and new names for the same issue collapse to one node before cycle detection, readiness, ranking and dispatch selection. A transfer of a single issue outside its verified repository remains subject to the current transferred-issue rule.
 
-The destination must independently pass the current read scope, editor trust and review attribution rules. Dispatch and writes also require the current destination authorization, branch rules and execution scope. Repository identity continuity preserves references. Authority comes from the destination's current policy.
+Enroll the planning scope before resolving the home name. Store the baseline's effective owner and repository grants in operator-approved settings. With the alias-capable profile, a move or a fresh clone at the new address never recomputes the implicit home-owner grant. An operator must explicitly grant the canonical destination repository before Taskalisk can fetch its issues. Other repositories under either owner keep only the access given by the recorded grants or an explicit policy amendment.
+
+The destination must independently pass editor trust and review attribution rules. Dispatch and writes also require current destination authorization, branch rules and execution scope. Repository identity continuity preserves references. Authority comes from the destination's current policy.
 
 ## Technical design
 
@@ -80,8 +82,10 @@ Apply repository aliases as an explicit input to evaluation. The GitHub adapter 
 
 ```mermaid
 flowchart LR
-    storedReference[Stored issue reference] --> aliasApproved{Approved repository alias?}
-    aliasApproved -->|No| existingRules[Use existing resolution rules]
+    storedReference[Stored issue reference] --> historicalName{Enrolled historical name?}
+    historicalName -->|No| existingRules[Use existing resolution rules]
+    historicalName -->|Yes| aliasApproved{Active approved alias?}
+    aliasApproved -->|No| unresolvedReference
     aliasApproved -->|Yes| repositoryVerified{Repository ID and scope verified?}
     repositoryVerified -->|No| unresolvedReference[Report unresolved reference]
     repositoryVerified -->|Yes| canonicalAddress[Resolve canonical address]
@@ -93,11 +97,15 @@ flowchart LR
 
 _Figure 2. Issue resolution with an approved repository alias. An identity or scope failure leaves the reference unresolved._
 
-The initial alias record should carry the provider, historical qualified repo name, expected repository ID, and approved canonical name. Store it in operator-approved settings. Treat the baseline and the new observation as evidence, and the alias record as authorization to interpret the historical name. Check the proposed target directly on each fresh live run, including its current address and ID. If the old name now resolves to a different repository, fail closed and report the collision. Handle repeated moves by approving each historical name directly against the latest canonical name and the same repository ID. Reject ambiguous mappings and alias chains in the initial version.
+The initial alias record should carry the provider, historical qualified repo name, expected repository ID, approved canonical name and whether resolution is active or quarantined. Store it in operator-approved settings. Treat the baseline and the new observation as evidence, and the active alias record as authorization to interpret the historical name. Check the proposed target directly on each fresh live run, including its current address and ID. If the old name now resolves to a different repository, fail closed and report the collision. Handle repeated moves by approving each historical name directly against the latest canonical name and the same repository ID. Reject ambiguous mappings and alias chains in the initial version.
+
+When the operator disables a move, keep the historical name and its repository ID quarantined. Graph resolution refuses that name even if a replacement repository has the same issue number and lies within the read scope. Restore an alias only after verifying the original repository identity and destination grant. A former historical name may be released for reuse through a separate operator-approved migration after checking and removing historical references. Before that, scope admission must preserve the quarantine, including when the operator tries to use an older planning profile through the same Taskalisk deployment.
 
 Normalize an issue number within the verified repository only. Check that the fetched issue has the expected number, belongs to the verified repository and is an issue rather than a pull request. Run discovery, trust and graph admission against canonical references while retaining authored strings. Normalize once at the planning boundary so diagnostics, edit previews, linked PR evidence and preflight agree about node identity. A write or dispatch path that cannot consume that verified identity must refuse aliased inputs until its contract supports them. Active claims need explicit migration or settlement before the coordinator restarts. Alias resolution by itself does not transfer a lease.
 
-The planning profile determines how references are interpreted. Add an explicit alias-capable profile under [ADR 0001](../decisions/0001-rust-issue-dag-contract.md), while preserving the old profiles and the issue-dag/2 syntax. Capture the selected profile, approved alias input, old and current repository identity observations, canonical issue and scope observations, and any unresolved evidence used by the evaluation. Replay consumes those retained inputs offline and reports missing inputs or unsupported identities. Preserve old capture artifacts as written.
+The planning profile determines how references are interpreted. Add an explicit alias-capable profile under [ADR 0001](../decisions/0001-rust-issue-dag-contract.md), while preserving the old profiles and the issue-dag/2 syntax. Capture the selected profile, approved alias and quarantine inputs, the enrolled read scope, old and current identity observations, canonical issue observations, and any unresolved evidence used by the evaluation. Replay consumes those retained inputs offline and reports missing inputs or unsupported identities. Preserve old capture artifacts as written.
+
+Preserve order under a move by enrolling the baseline repository name as a stable ordering key for the repository ID. Use that name with the issue number wherever canonical text previously broke rank or critical-path ties. Unenrolled repositories use their canonical names. Resolve semantic graph identity separately, and refuse conflicting ordering keys among distinct graph members. Run both sides of the comparison with the same enrollment and profile. Edges, readiness, ranking and batch decisions should agree under the address mapping when trust, state and resource inputs are equivalent. Report differences caused by a change in destination policy separately.
 
 Before implementation, check whether the current observation bundle, evaluation record and finding schemas can represent the evidence. Introduce versioned schema changes where the existing formats are insufficient. This keeps the frontmatter format tool-neutral and lets each evaluator declare exactly what it understands.
 
@@ -108,13 +116,13 @@ Prove the read-only path first. Move the live repositories only after operators 
 | Stage | Taskalisk work | Evidence to advance |
 | --- | --- | --- |
 | 1. Detect | Add repository identity observations and a read-only `doctor` move report | A fixture covers unchanged names, a verified move, a redirect with missing prior identity, an unavailable destination and old-name reuse. Evidence includes a repository found only through a closed cross-repo prerequisite. |
-| 2. Plan | Add the approved-alias profile and canonical graph admission | Before and after move fixtures produce equivalent edges, cycles, rank, frontier and batch under the identity mapping. Mixed spellings produce one node. A moved single issue, conflicting alias and out-of-scope owner each fail closed. |
-| 3. Replay and enforce | Retain the observations, support offline replay and verify execution boundaries | Live and offline outcomes agree for successful and refused moves. Existing records reproduce under their original profiles. Missing evidence fails. Trust, PR checks, write admission and claim handling use the canonical destination or refuse the operation. |
+| 2. Plan | Add the approved-alias profile and canonical graph admission | Equivalent trust and graph inputs produce the same edges, cycles, rank, frontier and batch under the identity mapping. Equal-rank tasks in different repos with a shared hold keep the same batch winner. Test mixed spellings, single-issue moves and conflicting aliases. For a moved home, check previously granted repos and prove that ungranted repos under the new owner remain unread. |
+| 3. Replay and enforce | Retain the observations, support offline replay and verify execution boundaries | Live and offline outcomes agree for successful and refused moves. Existing records reproduce under their original profiles. Missing evidence fails. Disabling an alias after name reuse leaves the replacement issue unread and unresolved. Trust, PR checks, write admission and claim handling use the canonical destination or refuse the operation. |
 | 4. Exercise the cutover | Capture a baseline, rehearse a repo move, then move Taskalisk and issue-dag if authorized | Compare the rehearsal with baseline under the same identity mapping. For each authorized live move, verify the destination rules and scope, compare the DAG and run read-only preflight before resuming dispatch. |
 
 _Table 2. Delivery order and evidence gates. Each stage gives the next stage a reproducible input._
 
-Implementation tasks should be created in the milestone after the proposal is reviewed, with stages 2 through 4 depending on the evidence they consume. At cutover, pause dispatch and settle active claims. Keep the baseline, alias approvals and comparison receipts. On disagreement, keep dispatch paused and repair the alias or destination policy before another comparison. Removing the alias returns reference validation to its prior behavior, so references that still carry old names can again be unresolved.
+Implementation tasks should be created in the milestone after the proposal is reviewed, with stages 2 through 4 depending on the evidence they consume. At cutover, pause dispatch and settle active claims. Keep the baseline, alias approvals and comparison receipts. On disagreement, quarantine affected names and keep dispatch paused. Resume dispatch only after a fresh successful comparison and read-only preflight. Read-only diagnostics remain available during quarantine.
 
 The first live cutover is complete when Taskalisk compiles and replays the same work graph using the existing issue bodies and fresh destination policy.
 
