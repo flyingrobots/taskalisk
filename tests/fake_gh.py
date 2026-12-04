@@ -430,7 +430,7 @@ def main(argv):
         if entries is None:
             fail("gh: Not Found (HTTP 404)")
         print(json.dumps(entries)); return
-    m = re.fullmatch(r"repos/([^/]+/[^/]+)/contents/(.+)", path)
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/contents/([^?]+)(?:\?ref=main)?", path)
     if m:
         if state.get("contents_fail"):
             fail("gh: Internal Server Error (HTTP 500)")

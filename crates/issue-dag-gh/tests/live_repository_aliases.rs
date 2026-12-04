@@ -588,7 +588,7 @@ fn dispatch_refuses_changed_or_incomplete_active_main_rules() {
     assert!(matches!(
         fake.forge(OLD)
             .recheck_alias_effect(&plan, &settings, &check),
-        Err(AliasEffectError::AuthorityChanged)
+        Err(AliasEffectError::BranchPolicyInsufficient)
     ));
 
     assert!(matches!(

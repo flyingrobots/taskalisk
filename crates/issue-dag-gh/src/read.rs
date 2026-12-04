@@ -1227,8 +1227,20 @@ pub fn permission(runner: &Runner, repo: &Repo, login: &str) -> Result<Option<St
 /// The first CODEOWNERS file of `repo` (bundle rule OB11), `None` when
 /// every path answers HTTP 404. Any other failure ends the search.
 pub fn codeowners(runner: &Runner, repo: &Repo) -> Result<Option<CodeownersFile>, GhError> {
+    codeowners_on(runner, repo, "")
+}
+
+pub fn codeowners_on(
+    runner: &Runner,
+    repo: &Repo,
+    query: &str,
+) -> Result<Option<CodeownersFile>, GhError> {
     for path in CODEOWNERS_PATHS {
-        let api = format!("repos/{}/{}/contents/{path}", repo.owner(), repo.name());
+        let api = format!(
+            "repos/{}/{}/contents/{path}{query}",
+            repo.owner(),
+            repo.name()
+        );
         let source = format!("gh api {api}");
         let argv = args(&["api", &api, "-H", "Accept: application/vnd.github.raw+json"]);
         match runner.run(&source, &argv) {

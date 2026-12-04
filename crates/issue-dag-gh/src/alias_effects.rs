@@ -9,7 +9,10 @@ use issue_dag_core::{
 };
 use serde_json::Value;
 
-use crate::{GhError, GhForge, LiveAliasError, LiveAliasPlan, read, run::Runner};
+use crate::{
+    GhError, GhForge, LiveAliasError, LiveAliasPlan, read, repository_aliases::AliasPlanBasis,
+    run::Runner,
+};
 
 /// The current operator settings for an effect.
 pub struct AliasEffectSettings<'a> {
@@ -58,6 +61,7 @@ pub enum AliasEffectError {
 pub struct AliasEffectCheck {
     target: IssueRef,
     kind: AliasEffectKind,
+    basis: AliasPlanBasis,
     effect_scope: ReadScope,
     authority: EffectAuthority,
 }
@@ -99,6 +103,7 @@ impl GhForge {
         Ok(AliasEffectCheck {
             target: target.clone(),
             kind,
+            basis: plan.effect_basis(),
             effect_scope: settings.effect_scope.clone(),
             authority: self.observe_alias_effect(plan, settings, target, kind)?,
         })
@@ -116,6 +121,9 @@ impl GhForge {
     ) -> Result<(), AliasEffectError> {
         if settings.effect_scope != &check.effect_scope {
             return Err(AliasEffectError::EffectScopeChanged);
+        }
+        if plan.effect_basis() != check.basis {
+            return Err(AliasEffectError::Aliases(LiveAliasError::SettingsChanged));
         }
         let now = self.observe_alias_effect(plan, settings, &check.target, check.kind)?;
         if now != check.authority {
@@ -342,19 +350,41 @@ fn main_branch_policy(
         }
         rules.extend(items.iter().cloned());
     }
-    let codeowners = read::codeowners(runner, repository).map_err(AliasEffectError::Observation)?;
+    let codeowners = read::codeowners_on(runner, repository, "?ref=main")
+        .map_err(AliasEffectError::Observation)?;
+    if codeowners.is_none() {
+        let path = format!("repos/{repository}/contents?ref=main");
+        let contents =
+            json_read(runner, source, &["api", &path]).map_err(AliasEffectError::Observation)?;
+        if !contents.is_array() {
+            return Err(AliasEffectError::Observation(GhError::invalid(
+                source,
+                "could not establish access to main branch contents",
+            )));
+        }
+    }
+    let bypasses =
+        ruleset_bypasses(runner, repository, &rules).map_err(AliasEffectError::Observation)?;
+    // The branch rules response does not prove who may act through a role,
+    // team or integration. Count only protections whose ruleset has no bypass.
+    let enforced = |rule: &Value| {
+        rule["ruleset_id"]
+            .as_u64()
+            .and_then(NonZeroU64::new)
+            .and_then(|id| bypasses.get(&id))
+            .is_some_and(Vec::is_empty)
+    };
     let signed_commits = rules
         .iter()
-        .any(|rule| rule["type"] == "required_signatures");
+        .any(|rule| rule["type"] == "required_signatures" && enforced(rule));
     let pull_request_rule = rules.iter().any(|rule| {
         rule["type"] == "pull_request"
+            && enforced(rule)
             && (codeowners.is_none() || rule["parameters"]["require_code_owner_review"] == true)
     });
     if !signed_commits || !pull_request_rule {
         return Err(AliasEffectError::BranchPolicyInsufficient);
     }
-    let bypasses =
-        ruleset_bypasses(runner, repository, &rules).map_err(AliasEffectError::Observation)?;
     rules.sort_by_cached_key(Value::to_string);
     Ok(BranchPolicy {
         rules,

@@ -40,7 +40,24 @@ pub struct LiveAliasPlan {
     metadata_scope: ReadScope,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct AliasPlanBasis {
+    home_id: NonZeroU64,
+    parameters: Parameters,
+    metadata_scope: ReadScope,
+    inputs: RepositoryAliasInputs,
+}
+
 impl LiveAliasPlan {
+    pub(crate) fn effect_basis(&self) -> AliasPlanBasis {
+        AliasPlanBasis {
+            home_id: self.home_id,
+            parameters: self.parameters.clone(),
+            metadata_scope: self.metadata_scope.clone(),
+            inputs: self.inputs.clone(),
+        }
+    }
+
     /// The resulting canonical graph and alias provenance.
     #[must_use]
     pub const fn plan(&self) -> &AliasedPlan {
