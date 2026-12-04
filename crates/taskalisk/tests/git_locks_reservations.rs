@@ -259,6 +259,28 @@ fn verify_snapshot_damage(
         Err(ReservationError::Unconfirmed)
     ));
     git(&["update-ref", STATE, original, damaged]);
+    let malformed_meta = authority.join("malformed-metadata");
+    for content in [
+        "schema: git-locks-sem/1\nsemaphore: cpu\ncapacity: 2",
+        "schema: git-locks-sem/1\nsemaphore: cpu\ncapacity: 9223372036854775808\ncreated: 0",
+    ] {
+        std::fs::write(&malformed_meta, content).expect("write scratch metadata");
+        let blob = git(&["hash-object", "-w", "malformed-metadata"]);
+        git(&["read-tree", original]);
+        git(&[
+            "update-index",
+            "--cacheinfo",
+            &format!("100644,{},sem/cpu/meta", blob.trim()),
+        ]);
+        let damaged = git(&["write-tree"]);
+        let damaged = damaged.trim();
+        git(&["update-ref", STATE, damaged, original]);
+        assert!(matches!(
+            backend.verify_current(reservation),
+            Err(ReservationError::Unconfirmed)
+        ));
+        git(&["update-ref", STATE, original, damaged]);
+    }
     backend
         .verify_current(reservation)
         .expect("valid after restoring the original scratch store");
