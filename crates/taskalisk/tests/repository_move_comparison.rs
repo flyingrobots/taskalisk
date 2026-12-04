@@ -64,6 +64,7 @@ impl Fixture {
         }
         let output = command.output().expect("Taskalisk runs");
         let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
         let stdout = String::from_utf8_lossy(&output.stdout);
         let report = stdout
             .lines()
@@ -128,6 +129,24 @@ fn compares_a_rename_a_dependency_change_and_revoked_execution_scope() {
     assert_ne!(
         result["baseline"]["capture_sha256"],
         result["candidate"]["capture_sha256"]
+    );
+
+    let meters = |claims| {
+        let mut capture = moved.clone();
+        capture["parameters"]["capacities"] = json!({"runner":4,"test":4});
+        let body = &mut capture["observations"]["issues"]["moved/zeta#1"]["value"]["body"]["value"]
+            ["text"];
+        *body = json!(body.as_str().expect("body").replace(
+            ".holds: [shared]",
+            &format!(".holds: [shared]\n.meters: {claims}")
+        ));
+        capture
+    };
+    let ordered = f.write("ordered-meters.json", &meters("[runner, test*2]"));
+    let reversed = f.write("reversed-meters.json", &meters("[test*2, runner]"));
+    assert_eq!(
+        f.compare(&ordered, &reversed, None)["graph"]["verdict"],
+        "equivalent"
     );
 
     let scope = f.write(
@@ -286,6 +305,55 @@ fn partial_digests_distinguish_unresolved_prerequisites() {
             .expect("findings")
             .contains(&json!({"code":"profile.D4","subject":"github:23#9","concerns":null}))
     );
+}
+
+#[test]
+fn preserves_incomplete_evidence_and_scope_refusals_independently() {
+    let f = Fixture::new();
+    let capture: Value = serde_json::from_str(CAPTURE).expect("capture");
+    let mut unavailable = capture.clone();
+    unavailable["observations"]["issues"]["middle/work#1"] =
+        json!({"unavailable":"issue transport offline"});
+    let scope = f.write(
+        "scope.json",
+        &json!({"owners": [], "repositories": ["middle/work"]}),
+    );
+    let input = f.write("unavailable.json", &unavailable);
+    let result = f.compare(&input, &input, Some(&scope));
+    assert_eq!(result["graph"]["verdict"], "unverifiable");
+    assert_eq!(result["graph"]["candidate_projection"], "partial");
+    assert_eq!(
+        result["graph"]["candidate_diagnostics"]["unavailable_observation"]["reason"],
+        "issue transport offline"
+    );
+    assert_eq!(result["destination_preflight"]["verdict"], "refused");
+
+    let mut invalid = capture;
+    let mut pr = invalid["observations"]["issues"]["moved/zeta#1"].clone();
+    pr["value"]["address"] = json!("moved/zeta#9");
+    pr["value"]["pull_request"] = json!(true);
+    pr["value"]
+        .as_object_mut()
+        .expect("pull request")
+        .remove("body");
+    invalid["observations"]["issues"]["moved/zeta#9"] = pr;
+    invalid["parameters"]["roots"]
+        .as_array_mut()
+        .expect("roots")
+        .push(json!("moved/zeta#9"));
+    let input = f.write("invalid-with-unenrolled-node.json", &invalid);
+    let result = f.compare(&input, &input, Some(&scope));
+    assert_eq!(result["graph"]["verdict"], "unverifiable");
+    assert_eq!(result["graph"]["candidate_projection"], "partial");
+    assert_eq!(
+        result["graph"]["candidate_diagnostics"]["discovered_issues"],
+        json!(["github:23#1", "unverified:middle/work#1"])
+    );
+    assert_eq!(
+        result["graph"]["candidate_diagnostics"]["findings"][0]["code"],
+        "profile.D4"
+    );
+    assert_eq!(result["destination_preflight"]["verdict"], "refused");
 }
 
 #[test]

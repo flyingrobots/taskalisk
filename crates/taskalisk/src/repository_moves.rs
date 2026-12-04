@@ -7,7 +7,9 @@ use std::path::Path;
 use issue_dag_bundle::{
     AliasCapture, Evaluator, Replay, parse_strict_json, replay as replay_record,
 };
-use issue_dag_core::{AliasedPlan, Graph, IssueRef, Observed, Outcome, Repo, Rule, Severity, Skip};
+use issue_dag_core::{
+    AliasedPlan, Cause, Graph, IssueRef, Observed, Outcome, Repo, Rule, Severity, Skip, meter_needs,
+};
 use serde_json::{Value, json};
 
 use crate::cli::{self, TOOL, VERSION};
@@ -258,6 +260,10 @@ fn projection(compared: &Compared) -> Result<(bool, Value), String> {
         "the canonical home was not enrolled with a verified repository ID".to_owned()
     })?;
     let key = |reference: &IssueRef| key(&ids, reference);
+    // A partial digest describes available diagnostics, including references
+    // whose repositories have no verified identity.
+    let diagnostic_key =
+        |issue: &IssueRef| key(issue).unwrap_or_else(|_| format!("unverified:{issue}"));
     let (graph, findings, unknown) = match &compared.plan.outcome {
         Outcome::Planned { graph, findings } => (Some(graph), findings, None),
         Outcome::Invalid {
@@ -266,12 +272,15 @@ fn projection(compared: &Compared) -> Result<(bool, Value), String> {
             unknown,
             discovered,
         } => (graph.as_ref(), findings, Some((unknown, discovered))),
-        _ => return Err("a capture has no complete evaluated graph".to_owned()),
+        Outcome::Incomplete { unavailable, cause } => {
+            let diagnostics = unavailable_diagnostics(unavailable, cause.as_ref(), diagnostic_key);
+            return Ok((
+                false,
+                json!({"home":home,"cycles":[],"diagnostics":diagnostics}),
+            ));
+        }
+        Outcome::Rejected(_) => return Err("a capture has no evaluated graph".to_owned()),
     };
-    // A partial digest describes available diagnostics. A repository outside
-    // the observed scope may have no verified identity to use in a diagnostic.
-    let diagnostic_key =
-        |issue: &IssueRef| key(issue).unwrap_or_else(|_| format!("unverified:{issue}"));
     let cycles = findings
         .iter()
         .filter(|finding| finding.code() == Rule::G4.code())
@@ -312,7 +321,13 @@ fn projection(compared: &Compared) -> Result<(bool, Value), String> {
             json!({"home":home,"cycles":cycles,"diagnostics":diagnostics}),
         ));
     };
-    let mut value = graph_fields(graph, &ids)?;
+    let mut value = graph_fields(graph, |issue| {
+        if diagnostics.is_some() {
+            Ok(diagnostic_key(issue))
+        } else {
+            key(issue)
+        }
+    })?;
     value["home"] = json!(home);
     value["cycles"] = json!(cycles);
     if let Some(diagnostics) = diagnostics {
@@ -338,10 +353,27 @@ fn projection(compared: &Compared) -> Result<(bool, Value), String> {
     Ok((true, value))
 }
 
-fn graph_fields(graph: &Graph, ids: &BTreeMap<Repo, u64>) -> Result<Value, String> {
-    let key = |reference: &IssueRef| key(ids, reference);
+fn unavailable_diagnostics(
+    reason: &str,
+    cause: Option<&Cause>,
+    key: impl Fn(&IssueRef) -> String,
+) -> Value {
+    let cause = cause.map(
+        |cause| json!({"code":cause.not_found.code().as_str(),"reference":key(&cause.reference)}),
+    );
+    json!({
+        "discovered_issues":[],"unknown_prerequisites":[],
+        "findings":[],"declared_relationships":[],
+        "unavailable_observation":{"reason":reason,"cause":cause},
+    })
+}
+
+fn graph_fields(
+    graph: &Graph,
+    key: impl Fn(&IssueRef) -> Result<String, String> + Copy,
+) -> Result<Value, String> {
     let nodes = graph.nodes.iter().map(|(issue,node)| {
-        let meters: Vec<_> = node.meters.iter().map(|meter| json!([meter.name,meter.slots])).collect();
+        let meters: Vec<_> = meter_needs(&node.meters).into_iter().collect();
         Ok((key(issue)?,json!({"complete":node.complete,"opaque":node.opaque,"untrusted":node.untrusted,
             "status":node.status.map(issue_dag_core::NodeStatus::as_str), "declared_status":node.declared_status.map(issue_dag_core::Status::as_str),
             "holds":node.holds,"meters":meters,"task_type":node.task_type.map(issue_dag_core::TaskType::as_str),
