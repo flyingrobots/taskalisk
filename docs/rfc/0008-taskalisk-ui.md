@@ -85,7 +85,7 @@ Taskalisk already computes a transitively reduced dependency graph, ranked front
 | Option | Pros | Cons | Remarks |
 | --- | --- | --- | --- |
 | Bijou TUI consuming `taskalisk` Parley NDJSON via `TaskaliskPort` | Zero duplicated DAG logic; enforces existing trust, `gh` auth, and receipt boundaries; works locally and over SSH; keeps a clean seam for WASM later | Subprocess spawn latency on refresh and what-if simulations | Recommended for Phase 1; aligns with `docs/topics/output/README.md` and `ui/` |
-| Rust `issue-dag-core` compiled to WASM + TypeScript/Bijou (`bijou-node` / `bijou-web`) | In-memory library calls for instant what-if planning and bundle replay; runs in browsers via a `GitBrowserAdapter` (GitHub REST/GraphQL `fetch`) | Requires `wasm-bindgen` build plumbing and re-implementing `gh`/`git` adapters in TS/browser | Recommended Phase 2+ target behind the same `TaskaliskPort` seam |
+| Rust `issue-dag-core` compiled to WASM + TypeScript/Bijou (`bijou-node` / `bijou-web`) | In-memory library calls for instant what-if planning and bundle replay; optional browser viewer via `GitBrowserAdapter` | Requires `wasm-bindgen` build plumbing and separate browser authority design | Optional experiment triggered by `OD-5` evidence behind `TaskaliskPort` |
 | Extend `taskalisk --human` prose only | No new package or runtime dependencies | Cannot support live filtering, split-pane inspection, interactive diffing, or keyboard navigation | Insufficient for multi-agent dispatch and triage |
 
 _Table 1. Architectural options for presenting Taskalisk state. Consuming Parley NDJSON through TaskaliskPort keeps the Rust compiler as the single source of truth while leaving the door open for WASM._
@@ -142,7 +142,7 @@ _Table 2. Screen 1 (Splash) component-to-message mapping. The shell renders imme
 
 ### Screen 2: Frontier tab
 
-Once `plan` completes, the `Frontier` tab opens as the default workspace in a 1/3 + 2/3 horizontal split. The left pane lists ranked dispatchable frontier tasks and marks membership in the single proposed dispatch batch (`[Batch]` vs `[Skipped]`); the right pane displays the selected issue's frontmatter metadata, `.holds`/`.meters`, per-member `git locks with` preview arguments (not acquired grants), linked open pull requests, and home-checkout recoverable branches. Figure 3 shows the Bijou-rendered SVG mockup, and Listing 2 provides its accessible text layout.
+Once `plan` completes, the `Frontier` tab opens as the default workspace in a 1/3 + 2/3 horizontal split. The left pane lists dependency-ready frontier tasks sorted by planning rank and shows dispatch eligibility (`Q2`) alongside single-batch selection (`[Batch]` vs `[Skipped]`); the right pane displays the selected issue's frontmatter metadata, `.holds`/`.meters`, per-member `git locks with` preview arguments (not acquired grants), linked open pull requests, and home-checkout recoverable branches. Figure 3 shows the Bijou-rendered SVG mockup, and Listing 2 provides its accessible text layout.
 
 ![Taskalisk UI Screen 2: Frontier tab rendered from Bijou Surface cells](mockups/02-frontier.svg)
 
@@ -150,7 +150,7 @@ _Figure 3. Bijou cell-rendered SVG mockup of Screen 2 (Frontier tab) using `crea
 
 ```text
  Frontier | Board | DAG | Doctor | Bundles
- Taskalisk — flyingrobots/taskalisk (13 members, 3 frontier, 2 in batch)
+ Taskalisk — flyingrobots/taskalisk (33 open graph nodes, 3 frontier, 2 batch)
 +-------------------------+----------------------------------------------------+
 | > #191 Claim authority  | #191 Define the task-claim authority               |
 |     [Batch] 4h  ready   | Kind: task   Type: decision   Size: 4h   Rank: #1  |
@@ -165,16 +165,16 @@ _Figure 3. Bijou cell-rendered SVG mockup of Screen 2 (Frontier tab) using `crea
 +-------------------------+----------------------------------------------------+
 \------------------------------------------------------------------------------/
  Status: Frontier ready (3 frontier, 2 in batch; Doctor not run)
- j/k select | [ ] tabs | b batch | e propose edge | o inspector | ctrl+p | q quit
+ j/k select | [ ] tabs | b batch | e propose | o inspector | ctrl+p | q quit
 ```
 
 _Listing 2. Mocked Frontier tab (1/3 + 2/3 split). Operators see planning rank, single-batch selection (`[Batch]`/`[Skipped]`), per-member `lock_args` preview, and an honest `Doctor not run` status._
 
-On `Frontier`, operators can move selection (`j`/`k` or arrows), toggle the `o` inspector drawer for full `explanation` score breakdown, press `b` to preview the selected batch's combined `git locks with` command, press `e` to propose a `.blocked_by` edge edit, or press `r` to re-run `taskalisk plan`. Table 3 details how every component on Screen 2 binds to Parley messages.
+On `Frontier`, operators can move selection (`j`/`k` or arrows), toggle the `o` inspector drawer for `score.terms` or run a live `plan --explain OWNER/REPO#N`, press `b` to inspect per-member `lock_args` previews (which acquire no locks), press `e` to propose a `.blocked_by` edge edit once A03 ships, or press `r` to re-run `taskalisk plan`. Table 3 details how every component on Screen 2 binds to Parley messages.
 
 | Component / region | Bijou primitive | Parley `_schema` & fields | How it powers the UI |
 | --- | --- | --- | --- |
-| Header bar | `createTuiAppSkeleton` | `taskalisk.plan` (`source.repository`, `metrics.open_node_count`, `metrics.open_frontier_count`, `batch.length`) | Shows qualified repo name, member count, frontier count, and proposed batch size |
+| Header bar | `createTuiAppSkeleton` | `taskalisk.plan` (`source.repository`, `metrics.open_node_count`, `open_frontier_count`, `batch.length`) | Shows qualified repo name, open graph node count, top-level frontier count, and batch size |
 | Left frontier list | `explorationListBlock` | `taskalisk.frontier_node` (`rank`, `id`, `title`, `size_hours`, `status`) | Sorts rows strictly by `rank` ascending; anchors cursor to `selectedIssueId` |
 | Batch / Skipped pill | `badge` | `taskalisk.batch` (`members[].id`, `skipped[].id`, `skipped[].reason`) | Renders `[Batch]` if `id` is in `members`, or `[Skipped]` with core exclusion reason |
 | Right detail header | `stringToSurface`, `badge` | `taskalisk.frontier_node` (`id`, `title`, `type`, `size_hours`, `derived_status`, `status`, `rank`) | Displays sanitized title, type/size pills, and Q1/Q2 readiness flags |
@@ -240,7 +240,7 @@ Keeping observation groups independent ensures an operator sees every relevant f
 | Component / region | Bijou primitive | Parley `_schema` & fields | How it powers the UI |
 | --- | --- | --- | --- |
 | Milestone header | `createTuiAppSkeleton` | `taskalisk.plan` (`source.repository`) + `UiModel.activeMilestoneId` | Displays active milestone root and member count; marks board unavailable if inputs are incomplete |
-| 8-column `grid` | `grid`, `boxSurface` | `taskalisk.node` + `taskalisk.frontier_node` (`derived_status`, `status`, `linked_open_prs`, `untrusted`, `opaque`) | Assigns cards via adopted closed-first precedence (`Done`, `Not planned`, `In review`, `Active`, `Parked`, `Blocked`, `Ready`, `Waiting`) |
+| 8-column `grid` | `grid`, `boxSurface` | A02 producer/view capability (complete member domain, closure state/reason, profile status, Q1/Q2, completeness) | Assigns cards via closed-first precedence (`Done`, `Not planned`, `In review`, `Active`, `Parked`, `Blocked`, `Ready`, `Waiting`); stays unavailable until A02 ships |
 | Card status badges | `badge` | `linked_open_prs[].isDraft`, claim observation (A04), merge evidence (A04) | Overlays `[PR]`, `[Leased]`, or `[Stalled]` badges without altering column placement |
 | Footer totals | `inlineStatusBlock` | Sum of members across the 8 `BoardPartition` columns | Reports exact member total and active milestone filter |
 
@@ -263,11 +263,11 @@ _Figure 6. Bijou cell-rendered SVG mockup of Screen 4 (DAG tab) showing the tran
 |   |   +-- #194 Gate task writes   | Upstream blockers (.blocked_by):         |
 |   +-- #198 Store task claims      |   (none — root of frontier)              |
 |       +-- #200 Verify multi-host  |                                          |
-| v #10 Task lifecycle [InRev PR]   | Downstream dependents (4):               |
+| v #10 Task lifecycle [InRev PR]   | Downstream reachable (4):                |
 |   +-- #15 Resume stalled tasks    |   -> #192 Reserve task leases [open]     |
 |   +-- #9 Executor preflight       |   -> #198 Store task claims [open]       |
-|       +-- (ext) locks#126 [closed]|   -> #194 Gate task writes [open]        |
-|                                   |   -> #200 Verify multi-host [open]       |
+|       +-- (ext) locks#126 [closed]|   -> #194 Gate task writes (indirect)    |
+|                                   |   -> #200 Verify multi-host (indirect)   |
 +-----------------------------------+------------------------------------------+
 \------------------------------------------------------------------------------/
  Status: DAG focused on #191 (depth 0, unblocks 4 downstream)
@@ -290,7 +290,7 @@ _Table 5. Screen 4 (DAG) component-to-message mapping. Adjacency comes from `tas
 
 ### Screen 5: Doctor tab
 
-The `Doctor` tab groups `taskalisk doctor` findings by severity and issue (`issue.untrusted`, cycle errors, transferred issue references, missing `.size_hours`, or relationship drift). Because `taskalisk doctor` exits `1` when findings or `--strict` warnings are present, the UI publishes those findings directly instead of treating exit `1` as a transport failure, and preserves C3 content exclusion by never fetching or displaying untrusted issue titles or bodies. Figure 7 shows the Bijou-rendered SVG mockup, and Listing 5 provides its accessible text layout.
+The `Doctor` tab groups `taskalisk doctor` findings by severity and issue (`taskalisk.untrusted-author`, `taskalisk.estimate-missing`, `profile.D5`, or `profile.X3`). Exit `1` means an error finding—or a warning under `--strict`—is present, while warning-only runs with `--strict` off finish at exit `0`; in both cases, the UI publishes the complete findings instead of treating exit `1` as a transport failure, and preserves C3 content exclusion by never fetching or displaying untrusted issue titles or bodies. Figure 7 shows the Bijou-rendered SVG mockup, and Listing 5 provides its accessible text layout.
 
 ![Taskalisk UI Screen 5: Doctor tab rendered from Bijou Surface cells](mockups/05-doctor.svg)
 
@@ -300,12 +300,12 @@ _Figure 7. Bijou cell-rendered SVG mockup of Screen 5 (Doctor tab) using `badge`
  Frontier | Board | DAG | Doctor | Bundles
  Taskalisk — Doctor Diagnostics (1 error, 2 warnings, strict=off)
 +-------------------------------+----------------------------------------------+
-| [ERR] #210 [excluded:             | Finding: issue.untrusted                     |
-|   issue.untrusted]              | Issue: flyingrobots/taskalisk#210            |
-| [WRN] #189 Phase resources    | Author: external-user (not in trust allow)   |
-|   frontmatter.size_missing    |----------------------------------------------|
-| [WRN] #42 Doctor checks       | Impact:                                      |
-|   ref.transferred_hint        |   Excluded from compiled DAG and Frontier.   |
+| [WRN] #210 [excluded]         | Finding: taskalisk.untrusted-author          |
+|   taskalisk.untrusted-author  | Issue: flyingrobots/taskalisk#210            |
+| [WRN] #189 [no estimate]      | Author: external-user (not in trust allow)   |
+|   taskalisk.estimate-missing  |----------------------------------------------|
+| [ERR] #42 Transferred ref     | Impact:                                      |
+|   profile.D5                  |   Excluded from compiled DAG and Frontier.   |
 |                               |   No edges from #210 are trusted.            |
 |                               |----------------------------------------------|
 |                               | Remediation:                                 |
@@ -324,7 +324,7 @@ Operators can toggle `--strict` (`s`), jump to an admitted issue in the `DAG` ta
 | Component / region | Bijou primitive | Parley `_schema` & fields | How it powers the UI |
 | --- | --- | --- | --- |
 | Header summary | `createTuiAppSkeleton` | `taskalisk.doctor` (`errors`, `warnings`, `strict`, `outcome`) | Displays total errors/warnings and `strict=on/off`; publishes cleanly even on exit `1` |
-| Left findings list | `explorationListBlock`, `badge` | `taskalisk.doctor.issue` (`subject`, `errors`, `warnings`, `findings[].code`) | Groups issues with findings; renders `[ERR]`/`[WRN]` badges; masks excluded seeds as `#N [excluded: issue.untrusted]` |
+| Left findings list | `explorationListBlock`, `badge` | `taskalisk.doctor.issue` (`subject`, `errors`, `warnings`, `findings[].code`) | Groups issues with non-empty findings; renders `[ERR]`/`[WRN]` badges; labels excluded seeds `#N [excluded]` |
 | Right alert & detail | `alertSurface`, `separatorSurface` | `taskalisk.doctor.issue.findings[]` (`code`, `severity`, `message`) | Renders sanitized finding message, C3 exclusion impact, and remediation guidance |
 | Navigation action | `shortcutCueBlock` | `doctor.issue.subject` checked against `UiModel.plan?.nodesById` | Enables `enter` ("Jump to DAG") only when `subject` is an admitted graph node |
 
@@ -342,11 +342,11 @@ _Figure 8. Bijou cell-rendered SVG mockup of Screen 6 (Bundles tab) using `badge
  Frontier | Board | DAG | Doctor | Bundles
  Taskalisk — Offline Bundles & Budget Plans (.parley/receipts/)
 +-----------------------------------+------------------------------------------+
-| > .parley/receipts/01M8Z/bundle.j | Bundle: .parley/receipts/01M8Z/bundle.js |
-|     27 issues | observation bundle| Mode: offline replay (titles omitted)    |
-|   .parley/receipts/01M8Z/eval.json|------------------------------------------|
-|     25 issues | evaluation record | Budget: ci-runtime-mb (cap=100 MB)       |
-|   .parley/receipts/01M8Z.jsonl    |   Baseline (2026-12-03): 95 MB (+5 MB)   |
+| > receipts/01M8Z/bundle.json      | Bundle: .parley/receipts/01M8Z/bundle... |
+|     33 nodes | observation bundle | Mode: offline replay (titles omitted)    |
+|   receipts/01M8Z/evaluation.json  |------------------------------------------|
+|     33 nodes | evaluation record  | Budget: ci-runtime-mb (cap=100 MB)       |
+|   receipts/01M8Z.jsonl            |   Baseline (2026-12-03): 95 MB (+5 MB)   |
 |     plan | 2026-12-03             |   1. #191 (Merge A): -20 MB -> 75 (+25)  |
 |                                   |   2. #197 (Merge B): +15 MB -> 90 (+10)  |
 |                                   |   If reversed: #197 first -> 110 [OVER]  |
@@ -356,14 +356,14 @@ _Figure 8. Bijou cell-rendered SVG mockup of Screen 6 (Bundles tab) using `badge
  j/k select | enter load into tabs | c compare-plans | b budget-plan | q quit
 ```
 
-_Listing 6. Mocked Bundles tab. Loading a bundle populates Frontier, Board, DAG, and Doctor with deterministic offline data._
+_Listing 6. Mocked Bundles tab. Loading a bundle populates `PlanObservation` in offline mode; Doctor requires its own `doctor --bundle FILE` invocation._
 
-Pressing `enter` activates the selected bundle across all tabs (updating the header badge to `[OFFLINE]`), while `c` runs `compare-plans` between two profiles and `b` recalculates `budget-plan`. Table 7 maps each Bundles component to its Parley and artifact inputs.
+Pressing `enter` activates the selected bundle across plan-backed tabs (updating the header badge to `[OFFLINE]` via `provenance.source`), while `c` runs `compare-plans` between two profiles and `b` recalculates `budget-plan`. Table 7 maps each Bundles component to its Parley and artifact inputs.
 
 | Component / region | Bijou primitive | Parley `_schema` & inputs | How it powers the UI |
 | --- | --- | --- | --- |
-| Left artifact list | `explorationListBlock` | `.parley/receipts/<run>/bundle.json`, `evaluation.json`, `*.jsonl` metadata | Lists retained artifacts with kind, issue count, and capture timestamp |
-| Source & omission banner | `badge`, `stringToSurface` | `taskalisk.plan` (`mode`, `artifact_hash`) + `frontier_node.title` | Displays `OFFLINE REPLAY` badge and notes omitted titles, URLs, and branches |
+| Left artifact list | `explorationListBlock` | `.parley/receipts/<run>/bundle.json`, `evaluation.json`, `*.jsonl` metadata | Lists retained artifacts with kind, compiled node count, and capture timestamp |
+| Source & omission banner | `badge`, `stringToSurface` | `UiModel.plan.provenance.source`, `plan.artifact_hash`, `frontier_node.title` | Binds `OFFLINE REPLAY` badge strictly to `provenance.source` and notes omitted titles/branches |
 | Budget table | `tableSurface` | `taskalisk.budget_plan` (`catalog`, `estimates`, `recommended`, `requested_order`, `ignored_untrusted`) | Renders baseline usage, signed deltas, prefix headroom, `[OVER]` steps, and missing estimates |
 | Profile comparison | `denseComparisonBlock` | `taskalisk.plan_comparison` (`v1.2.0`) | Shows semantic changes between `--before` and `--after` profiles on the same bundle |
 
@@ -402,8 +402,8 @@ No mutating CLI command (`edit`, `create --approve`) can run without passing thr
 
 | Component / region | Bijou primitive | Parley `_schema` & fields | How it powers the UI |
 | --- | --- | --- | --- |
-| Write confirmation modal | `binaryDecisionBlock`, `transientOverlayBlock`, `boxSurface` | Backend proposal contract (A03) / `taskalisk.create` (`digest`) | Freezes target, YAML diff, and `Proposal approval binding` with Cancel (`n`/`esc`) as default |
-| Post-apply outcome banner | `alertSurface` | `taskalisk.edge_edit` (`changed`, `error_codes`) + process exit status | Preserves `changed: true` on exit `2`/`4`, flags unknown effect on lost output, and triggers separate live `plan` |
+| Write confirmation modal | `binaryDecisionBlock`, `transientOverlayBlock`, `boxSurface` | Backend proposal contract (A03) / `taskalisk.create` (`approval`) | Freezes target, YAML diff, and `Proposal approval binding` with Cancel (`n`/`esc`) as default |
+| Post-apply outcome banner | `alertSurface` | `taskalisk.edge_edit` (`changed`) + `parley.error` + process exit + post-edit `plan.error_codes` | Derives effect independently: valid `changed: true` survives exit `2`/`4`; missing conclusive evidence stays unknown |
 | Command palette (`ctrl+p`) | `createTuiAppSkeleton` | `KeyMap` + `UiModel.plan?.provenance.source` + backend capability manifest | Filters actions to those supported by the active source mode and pinned CLI version |
 
 _Table 8. Screen 7 (Modals & overlays) component-to-message mapping. Proposals bind target, diff, and policy context before any write runs._
@@ -444,7 +444,7 @@ This workflow takes an operator from launch to selecting a collision-free dispat
 
 _Table 9. Panel-by-panel walkthrough of Workflow A (Morning triage and batch dispatch). Zero GitHub writes occur during triage._
 
-At the end of Workflow A, the operator has verified both DAG readiness and `git-locks` compatibility before dispatching workers.
+At the end of Workflow A, the operator has inspected planner readiness, single-batch selection, and per-member resource arguments; actual claim acquisition and admission remain the executor's responsibility.
 
 ### Workflow B: Diagnosing a finding and proposing an edge edit
 
@@ -460,13 +460,14 @@ sequenceDiagram
 
     Op->>UI: Press e to propose blocker edge
     UI->>CLI: Request immutable edge-edit proposal
-    CLI-->>UI: Parley proposal + target + C9 body digest
+    CLI-->>UI: Proposal + target + proposal approval binding
     UI->>Modal: Freeze target, diff, and binding (Cancel default)
     Op->>Modal: Confirm with y (or cancel with n / esc)
     Modal->>CLI: Apply bound proposal to backend
     CLI->>GH: Optimistic E8 write (reread + PATCH)
     GH-->>CLI: Write response
-    CLI-->>UI: edge_edit result (applied / no-op / unknown)
+    CLI-->>UI: edge_edit result + parley.error + exit status
+    Note over UI: UI projects applied / no-op / unknown
     UI->>CLI: Separate live plan for reconciliation
     UI-->>Op: Update DAG, provenance, and status footer
 ```
@@ -509,8 +510,8 @@ Every screen composes existing primitives and standard blocks from `@flyingrobot
 
 | UI region | Bijou package | Primitives and blocks used | Composition role |
 | --- | --- | --- | --- |
-| Outer shell, tabs, header, footer, command palette | `@flyingrobots/bijou-tui-app` | `createTuiAppSkeleton` | Owns tab bar, title line, `[ ]` navigation, `ctrl+p` palette, and 2-line footer |
-| Split & grid layouts | `@flyingrobots/bijou-tui` | `split`, `grid`, `pane` (`FrameLayoutNode`) | Powers `Frontier` (1/3+2/3), `Board` (5-col grid), `DAG`, `Doctor`, and `Bundles` |
+| Outer shell, tabs, header, footer, command palette | `@flyingrobots/bijou-tui-app` | `createTuiAppSkeleton` | Owns tab bar, title line, `[ ]` navigation, `ctrl+p` palette, and 2-line footer (ordinary quit exits cleanly unless a pending operation exists) |
+| Split & grid layouts | `@flyingrobots/bijou-tui` | `split`, `grid`, `pane` (`FrameLayoutNode`) | Powers `Frontier` (1/3+2/3), `Board` (4x2 8-col grid), `DAG`, `Doctor`, and `Bundles` |
 | Splash & centered title | `@flyingrobots/bijou` | `createSurface`, `stringToSurface`, `surface.blit` | Renders centered `"Taskalisk"` + status subtitle (`ui/src/app.ts`) |
 | Selectable lists & trees | `@flyingrobots/bijou` | `explorationListBlock`, `hierarchyBlock`, `browsableList` | Renders ranked `Frontier`, `Doctor` findings, `Bundles`, and `DAG` tree |
 | Right-hand detail & comparison panes | `@flyingrobots/bijou` | `inspectorPanelBlock`, `denseComparisonBlock`, `tableSurface`, `badge` | Formats issue metadata, `budget-plan` tables, and `compare-plans` diffs |
@@ -567,7 +568,7 @@ Because Taskalisk already isolates pure DAG compilation (`issue-dag-core`) and b
 flowchart LR
     UI["Bijou Views & State (ui/)"] --> Port["TaskaliskPort"]
     Port -->|"Phase 1: Terminal"| Sub["CliSubprocessAdapter (taskalisk + gh + git)"]
-    Port -->|"Phase 2+: Terminal / Web"| Wasm["WasmCoreAdapter (issue-dag-core WASM)"]
+    Port -->|"Phase 2+: Optional (OD-5)"| Wasm["WasmCoreAdapter (issue-dag-core WASM)"]
     Wasm -->|"Browser (bijou-web)"| GitBrowser["GitBrowserAdapter (GitHub REST / GraphQL)"]
     Wasm -->|"Offline"| Bundle["BundleBytesAdapter (.parley bundle)"]
 ```
@@ -644,7 +645,7 @@ export type LockArgsState =
 export interface ObservationProvenance {
   readonly generation: number;
   readonly source: DataSourceMode;
-  readonly schemaVersion: string;
+  readonly projectionVersion: string;
   readonly observedAt: string | null;
   readonly basisId: string | null;
   readonly complete: boolean;
@@ -665,11 +666,17 @@ export interface DoctorObservation {
   readonly issues: readonly DoctorIssueSummary[];
 }
 
+export interface ExplanationObservation {
+  readonly provenance: ObservationProvenance;
+  readonly issueId: string;
+  readonly explanation: FrontierExplanation;
+}
+
 export interface UiModel {
   readonly generation: number;
   readonly plan: PlanObservation | null;
   readonly doctor: DoctorObservation | null;
-  readonly explanationsById: ReadonlyMap<string, FrontierExplanation>;
+  readonly explanationsById: ReadonlyMap<string, ExplanationObservation>;
   readonly selectedIssueId: string | null;
   readonly activeMilestoneId: string | null;
   readonly showTransitiveEdges: boolean;
@@ -683,39 +690,46 @@ _Listing 8. Core TypeScript state structures in ui/src/model.ts. Plan, Doctor, a
 
 ### Parley stream to UI projection
 
-Every UI screen is constructed deterministically from the Parley NDJSON lines emitted on stdout by `taskalisk`. Listing 9 shows an abridged real stream from `taskalisk plan --offline --from-bundle`, `taskalisk doctor --bundle`, and `taskalisk budget-plan`, illustrating the exact `_schema` records and permitted `seq` gaps (such as `seq=0` jumping to `seq=3` when receipt-only lines are omitted from stdout).
+The following excerpts illustrate separate `plan`, `doctor`, and `budget-plan` invocations. They are shortened for reading and are not parser fixtures. Each excerpt preserves its source command and record semantics. Complete, schema-valid transcripts with producer and input identities are required as decoder fixtures before accepting this mapping. Receipt-only records may create sequence gaps; sequence numbers never reset within one run. Usable result admission requires the supported `parley.end` record, drained streams, process completion, and the command's semantic rules.
 
 ```json
+// 1) taskalisk plan --offline --from-bundle tests/fixtures/bundles/flyingrobots-taskalisk.bundle.json (run 01M8ZPH5Y7...)
 {"_schema":{"id":"parley.run.bootstrap","version":"1.1.1"},"event":"run","paths":{"receipt":".parley/receipts/01M8ZPH5Y7DWRJ3VQ27M0N567X.jsonl"},"run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","seq":0,"t":1796360148936,"tool":"taskalisk","v":"0.1.0"}
-{"_schema":{"id":"taskalisk.plan","version":"1.0.0"},"artifact_hash":"316b74b5...","batch":["flyingrobots/taskalisk#1"],"error_codes":[],"event":"plan","frontier":["flyingrobots/taskalisk#1","flyingrobots/taskalisk#59"],"metrics":{"critical_path":["flyingrobots/taskalisk#68","flyingrobots/taskalisk#32"],"critical_path_length":6,"open_frontier_count":11,"open_node_count":33,"reduced_open_edge_count":25,"transitive_redundant_edges_removed_count":1},"mode":"github","ok":true,"outcome":"compiled","run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","seq":3,"source":{"kind":"issue-frontmatter","repository":"flyingrobots/taskalisk","schema":"issue-dag/2"}}
-{"_schema":{"id":"taskalisk.frontier_node","version":"1.0.0"},"completed_parents":["flyingrobots/taskalisk#31"],"critical_path_remaining_depth":6,"derived_status":"open-frontier","directly_unlocks":["flyingrobots/taskalisk#32"],"event":"frontier_node","holds":[],"id":"flyingrobots/taskalisk#1","linked_open_prs":[{"isDraft":true,"number":19}],"meters":[],"open_parents":[],"priority_score":2961,"rank":1,"recoverable_branches":[],"run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","score":{"terms":{"critical_path_depth":{"points":60},"descendants":{"points":1900},"in_flight":{"points":1000}}},"seq":4,"size_hours":5,"status":"wip","title":"(title not recorded in the bundle)","transitive_unblocks_count":19,"type":"bug","untrusted":false,"url":null,"wave":0,"workstream":"bug"}
+{"_schema":{"id":"taskalisk.plan","version":"1.0.0"},"artifact_hash":"316b74b5...","batch":["flyingrobots/taskalisk#1"],"error_codes":[],"event":"plan","frontier":["flyingrobots/taskalisk#1"],"metrics":{"critical_path":["flyingrobots/taskalisk#68"],"critical_path_length":6,"open_node_count":33,"reduced_open_edge_count":25,"transitive_redundant_edges_removed_count":1},"mode":"github","ok":true,"open_frontier_count":11,"outcome":"compiled","run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","seq":3,"source":{"kind":"issue-frontmatter","repository":"flyingrobots/taskalisk","schema":"issue-dag/2"}}
+{"_schema":{"id":"taskalisk.frontier_node","version":"1.0.0"},"completed_parents":["flyingrobots/taskalisk#31"],"derived_status":"open-frontier","directly_unlocks":["flyingrobots/taskalisk#32"],"event":"frontier_node","holds":[],"id":"flyingrobots/taskalisk#1","linked_open_prs":[{"isDraft":true,"number":19}],"meters":[],"open_parents":[],"priority_score":2961,"rank":1,"recoverable_branches":[],"run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","score":{"terms":{"critical_path_depth":{"points":60}}},"seq":4,"size_hours":5,"status":"wip","title":"(title not recorded in the bundle)","type":"bug","untrusted":false,"url":null,"wave":0,"workstream":"bug"}
 {"_schema":{"id":"taskalisk.batch","version":"1.0.0"},"event":"batch","members":[{"id":"flyingrobots/taskalisk#1","holds":[],"meters":[],"priority_score":2961}],"run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","semaphores_with_unknown_capacity_treated_as_1":[],"seq":15,"skipped":[]}
 {"_schema":{"id":"taskalisk.node","version":"1.0.0"},"derived_status":"blocked","directly_unlocks":["flyingrobots/taskalisk#10"],"event":"node","id":"flyingrobots/taskalisk#9","open_parents":["flyingrobots/taskalisk#3"],"priority_score":331,"run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","seq":31,"size_hours":6,"status":"open","wave":3,"workstream":"feature"}
 {"_schema":{"id":"taskalisk.edge","version":"1.0.0"},"event":"edge","evidence":"declared","from":"flyingrobots/taskalisk#3","run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","seq":44,"to":"flyingrobots/taskalisk#9"}
-{"_schema":{"id":"taskalisk.doctor","version":"1.0.0"},"errors":0,"event":"doctor","home":"flyingrobots/taskalisk","ok":true,"outcome":"clean","run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","seq":3,"strict":false,"warnings":0}
-{"_schema":{"id":"taskalisk.doctor.issue","version":"1.0.0"},"errors":0,"event":"doctor.issue","findings":[],"run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","seq":4,"subject":"flyingrobots/taskalisk#1","warnings":0}
-{"_schema":{"id":"taskalisk.budget_plan","version":"1.0.0"},"batch":[],"bundle_sha256":"...","catalog":{},"catalog_sha256":"...","estimates":{},"event":"budget_plan","ignored_untrusted":[],"recommended":{},"requested_order":[]}
-{"_schema":{"id":"parley.end","version":"1.0.0"},"event":"end","receipt":".parley/receipts/01M8ZPH5Y7DWRJ3VQ27M0N567X.jsonl","redacted":false,"run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","seq":80,"status":"ok"}
+{"_schema":{"id":"parley.end","version":"1.0.0"},"event":"end","receipt":".parley/receipts/01M8ZPH5Y7DWRJ3VQ27M0N567X.jsonl","redacted":false,"run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","seq":80,"status":0}
+
+// 2) taskalisk doctor --bundle tests/fixtures/bundles/flyingrobots-taskalisk.bundle.json (run 01M8ZDOC01...)
+{"_schema":{"id":"parley.run.bootstrap","version":"1.1.1"},"event":"run","paths":{"receipt":".parley/receipts/01M8ZDOC01.jsonl"},"run":"01M8ZDOC01","seq":0,"t":1796360150000,"tool":"taskalisk","v":"0.1.0"}
+{"_schema":{"id":"taskalisk.doctor","version":"1.0.0"},"errors":0,"event":"doctor","home":"flyingrobots/taskalisk","ok":true,"outcome":"planned","run":"01M8ZDOC01","seq":3,"strict":false,"warnings":1}
+{"_schema":{"id":"taskalisk.doctor.issue","version":"1.0.0"},"errors":0,"event":"doctor.issue","findings":[{"code":"taskalisk.estimate-missing","message":"missing .size_hours","severity":"warning"}],"run":"01M8ZDOC01","seq":4,"subject":"flyingrobots/taskalisk#189","warnings":1}
+{"_schema":{"id":"parley.end","version":"1.0.0"},"event":"end","receipt":".parley/receipts/01M8ZDOC01.jsonl","redacted":false,"run":"01M8ZDOC01","seq":17,"status":0}
+
+// 3) taskalisk budget-plan --from-bundle ... --catalog tests/fixtures/budgets/catalog.json (run 01M8ZBUD01...)
+{"_schema":{"id":"parley.run.bootstrap","version":"1.1.1"},"event":"run","paths":{"receipt":".parley/receipts/01M8ZBUD01.jsonl"},"run":"01M8ZBUD01","seq":0,"t":1796360151000,"tool":"taskalisk","v":"0.1.0"}
+{"_schema":{"id":"taskalisk.budget_plan","version":"1.0.0"},"batch":{"fits":true,"members":[],"violations":[]},"bundle_sha256":"...","catalog":{},"catalog_sha256":"...","estimates":{},"event":"budget_plan","ignored_untrusted":[],"recommended":{},"requested_order":null}
+{"_schema":{"id":"parley.end","version":"1.0.0"},"event":"end","receipt":".parley/receipts/01M8ZBUD01.jsonl","redacted":false,"run":"01M8ZBUD01","seq":5,"status":0}
 ```
 
-_Listing 9. Abridged Parley NDJSON lines observed from `taskalisk plan`, `doctor`, and `budget-plan`. The UI folds records into a candidate snapshot and promotes it only when `parley.end` closes with a valid completion state._
+_Listing 9. Separate non-executable reading excerpts for `plan`, `doctor`, and `budget-plan`. Each run maintains its own monotonic `seq` counter and numeric `parley.end.status`._
 
-Table 13 maps each screen and UI region directly to the Parley `_schema` event and fields that populate it.
+Table 13 summarizes the authoritative command-to-screen contract; per-component field bindings live in Tables 2–8 so the wire specification has a single source of truth.
 
-| Screen / region | Primary Parley `_schema` events | Fields consumed | How the UI constructs the view |
-| --- | --- | --- | --- |
-| Splash & header bar | `parley.run.bootstrap`, `taskalisk.plan`, `parley.end` | `paths.receipt`, `source.repository`, `metrics.open_node_count`, `metrics.open_frontier_count`, `ok`, `outcome` | Shows centered `Taskalisk` until `parley.end`; header displays `source.repository` and counts; `ok: false` surfaces `error_codes` |
-| `Frontier` left pane | `taskalisk.frontier_node`, `taskalisk.batch` | `rank`, `id`, `title`, `size_hours`, `status`, `members[].id`, `skipped[]` | Sorts by `rank` (ascending); badges tasks present in `batch.members` (`[B1]`) vs `batch.skipped` with exclusion reason |
-| `Frontier` right pane & `o` drawer | `taskalisk.frontier_node`, `taskalisk.batch` (`1.1.0`), `parley.end` | `type`, `workstream`, `derived_status`, `holds`, `meters`, `members[].lock_args`, `linked_open_prs`, `recoverable_branches`, `score.terms`, `receipt` | Renders `badge`s for `type`/`size_hours`/`derived_status`, `lock_args` (`none` vs `null` vs `args`), PR links, and `score.terms` breakdown |
-| `Board` (8-column grid) | `taskalisk.plan`, `taskalisk.frontier_node`, `taskalisk.node` | `derived_status`, `status`, `linked_open_prs`, `untrusted`, `opaque` | Maps adopted board partition + PR/claim badges; requires complete view inputs or marks canonical board unavailable |
-| `DAG` tree & neighborhood | `taskalisk.edge`, `taskalisk.node`, `taskalisk.frontier_node`, `taskalisk.plan` | `edge.from`, `edge.to`, `edge.evidence`, `open_parents`, `completed_parents`, `directly_unlocks`, `metrics.transitive_redundant_edges_removed_count` | Builds adjacency lists from `taskalisk.edge`; renders collapsible `hierarchyBlock` tree on left and `open_parents`/`directly_unlocks` on right |
-| `Doctor` tab | `taskalisk.doctor`, `taskalisk.doctor.issue`, `taskalisk.finding` | `doctor.errors`, `doctor.warnings`, `doctor.strict`, `doctor.issue.subject`, `doctor.issue.findings[]`, `finding.code`, `finding.severity`, `finding.message` | Groups issues with non-zero errors/warnings; renders `ERR`/`WRN` `badge`s and `alertSurface` detail; keeps `untrusted` bodies excluded |
-| `Bundles` tab | `taskalisk.budget_plan`, `taskalisk.plan_comparison`, `taskalisk.frontier_change` | `budget_plan.catalog`, `budget_plan.estimates`, `budget_plan.recommended`, `budget_plan.ignored_untrusted`, `plan_comparison.*` | Renders `tableSurface` of recommended merge order, headroom per step, and omitted-estimate indicators |
-| Write confirmation modal | `taskalisk.edge_edit` (`2.0.0`), `taskalisk.create` | `changed`, target issue, diff, proposal/digest binding | Freezes proposal target/diff/digest with Cancel default; preserves `changed: true` on exit `2` and unknown outcome on exit `4` |
+| Command | Authoritative `_schema` family | Target UI observations & screens |
+| --- | --- | --- |
+| `taskalisk plan` | `parley.run.bootstrap`, `taskalisk.plan`, `taskalisk.frontier_node`, `taskalisk.batch`, `taskalisk.node`, `taskalisk.edge`, `parley.end` | `PlanObservation` -> Splash (Table 2), `Frontier` (Table 3), `DAG` (Table 5); `open_frontier_count` is top-level on `taskalisk.plan` |
+| `taskalisk plan --explain OWNER/REPO#N` | `taskalisk.explanation` | `ExplanationObservation` -> `o` Inspector Drawer on live runs |
+| `taskalisk doctor` | `taskalisk.doctor`, `taskalisk.doctor.issue` (nested `findings[]`) | `DoctorObservation` -> `Doctor` (Table 6); exit `1` on error or `--strict` warning still publishes findings |
+| `taskalisk compare-plans` / `budget-plan` | `taskalisk.plan_comparison`, `taskalisk.budget_plan` | `Bundles` (Table 7) |
+| `taskalisk create` / `edit` + A03 proposal | Backend proposal contract (A03), `taskalisk.create` (`approval`), `taskalisk.edge_edit` (`2.0.0`), `parley.error` | Write modal (Table 8); UI derives `applied`/`no-op`/`unknown` from `changed` + `parley.error` + exit status |
+| Future A02 Board / A04 Claims | A02 view capability; `taskalisk.claim-evidence/1` (PR 222) | `Board` (Table 4) and execution/claim badges |
 
-_Table 13. Exact binding from Taskalisk Parley `_schema` messages to every taskalisk-ui screen and widget._
+_Table 13. Authoritative command-to-observation map. Screen component tables (Tables 2–8) reference these exact command families without duplicating conflicting schemas._
 
-Because every screen reads exclusively from these normalized Parley records, live runs and offline bundle replays share the exact same projection code._
+Because every screen reads exclusively from these normalized Parley observations, live runs and offline bundle replays share the exact same projection code.
 
 ### Storage details and caches
 
@@ -794,8 +808,8 @@ Table 15 summarizes how each UI capability behaves when online with `gh` versus 
 | --- | --- | --- |
 | `Frontier`, `Board`, `DAG`, `Doctor` | Live `taskalisk plan` / `doctor`; `doctor` exit `1` publishes findings cleanly | Deterministic replay from `bundle.json` / `evaluation.json`; zero live observation attempts even with cached credentials present; header shows `[OFFLINE]` |
 | `Bundles`, `compare-plans`, `budget-plan` | Works identically (reads local `.parley/` + `budget` catalog) | Works identically with zero network calls |
-| Transient network failure mid-session | Preserves last valid `TaskaliskSnapshot`; warning badge in footer | Operator switches to `Bundles` tab via `l` or `]` |
-| Edge edits & issue creation | Previewed via `--dry-run`, gated by Confirm Modal | Disabled with clear `[OFFLINE: writes unavailable]` badge in modal/footer |
+| Transient network failure mid-session | Preserves earlier observations as historical/stale and reports the failure | Operator may explicitly select a retained bundle or evaluation record (advances generation, cancels pending proposals; Doctor requires `doctor --bundle FILE`) |
+| Edge edits & issue creation | Previewed via backend proposal contract (A03), gated by Confirm Modal | Disabled with clear `[OFFLINE: writes unavailable]` badge in modal/footer |
 
 _Table 15. Online vs. offline-first capability matrix. Supported offline analyses use retained evidence; unrecorded fields and live-only capabilities remain explicitly unavailable._
 
@@ -909,7 +923,8 @@ _Table 18. Glossary of Taskalisk and UI terms._
 `taskalisk-ui` draws on three existing patterns in the FlyingRobots ecosystem and terminal tooling:
 
 - **DOGFOOD (`flyingrobots/bijou`):** Demonstrates Bijou's `createFramedApp()` and `createTuiAppSkeleton()` patterns, inspector drawer, command palette, and deterministic `createTestContext()` surface testing.
-- **Generated container views (`docs/views.md`):** Defines the milestone board columns (`Blocked`, `Frontier`, `In Flight`, `Merge Gate`, `Settled`) and dependency graph presentation that `taskalisk-ui` makes interactive.
+- **Generated container views (`docs/views.md`):** Defines the adopted eight-column milestone board (`Done`, `Not planned`, `In review`, `Active`, `Parked`, `Blocked`, `Ready`, `Waiting`) and dependency graph presentation that `taskalisk-ui` makes interactive when the A02 view capability is present.
+- **Claim evidence (`taskalisk.claim-evidence/1`, PR 222):** Supplies the core claim-evidence contract for future A04 execution supervision while keeping historical replay separate from live leases.
 - **Lazygit / k9s:** Established keyboard-first terminal workbenches that shell out to an authoritative CLI (`git`, `kubectl`) and gate destructive writes behind explicit confirmation modals.
 
 ### References
