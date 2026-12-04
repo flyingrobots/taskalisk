@@ -227,3 +227,70 @@ fn a_move_during_pr_listing_discards_the_observation_and_publishes_no_plan() {
         .expect("GitHub returned a PR inventory before the binding changed");
     assert_eq!(&calls[listing + 1..], &[vec!["api", "repos/moved/zeta"]]);
 }
+
+#[test]
+fn live_recheck_detects_identity_changes_after_a_successful_plan() {
+    let initial = state();
+    let fake = Fake::new(&initial);
+    let parameters = parameters();
+    let scope = metadata_scope();
+    let approvals = approvals();
+    let plan = fake
+        .forge(OLD)
+        .plan_verified_aliases(&parameters, &scope, &approvals)
+        .expect("the original plan compiles");
+
+    let stable = Fake::new(&initial);
+    stable
+        .forge(OLD)
+        .recheck_live_aliases(&plan, &parameters, &scope, &approvals)
+        .expect("unchanged bindings pass");
+    assert_eq!(
+        stable.calls(),
+        [["api", "repos/legacy/alpha"], ["api", "repos/moved/zeta"]]
+    );
+
+    let mut drifted = initial;
+    drifted["repository_identities"][CURRENT]["id"] = json!(18);
+    let moved = Fake::new(&drifted);
+    assert!(matches!(
+        moved.forge(OLD).recheck_live_aliases(&plan, &parameters, &scope, &approvals),
+        Err(LiveAliasError::Plan(AliasRefusal::DestinationUnverified(address))) if address == repo(CURRENT)
+    ));
+    assert_eq!(
+        moved.calls(),
+        [["api", "repos/legacy/alpha"], ["api", "repos/moved/zeta"]]
+    );
+}
+
+#[test]
+fn live_recheck_does_not_read_after_approval_or_scope_is_revoked() {
+    let initial = state();
+    let fake = Fake::new(&initial);
+    let parameters = parameters();
+    let scope = metadata_scope();
+    let approvals = approvals();
+    let plan = fake
+        .forge(OLD)
+        .plan_verified_aliases(&parameters, &scope, &approvals)
+        .expect("the original plan compiles");
+    let revoked = Fake::new(&initial);
+
+    let mut removed_approval = approvals.clone();
+    removed_approval.approved_destinations.clear();
+    assert!(matches!(
+        revoked
+            .forge(OLD)
+            .recheck_live_aliases(&plan, &parameters, &scope, &removed_approval),
+        Err(LiveAliasError::SettingsChanged)
+    ));
+    let mut removed_scope = parameters;
+    removed_scope.read_scope.repositories.clear();
+    assert!(matches!(
+        revoked
+            .forge(OLD)
+            .recheck_live_aliases(&plan, &removed_scope, &scope, &approvals),
+        Err(LiveAliasError::SettingsChanged)
+    ));
+    assert_eq!(revoked.calls(), Vec::<Vec<String>>::new());
+}

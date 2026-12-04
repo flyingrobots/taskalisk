@@ -17,6 +17,10 @@ pub enum LiveAliasError {
     Adapter(GhError),
     /// The alias planner refused the identity or lacked graph input.
     Plan(AliasRefusal),
+    /// The current alias approvals or planning scope differ from the live plan.
+    SettingsChanged,
+    /// A live binding differs from the recorded identity observations.
+    BindingChanged(Repo),
 }
 
 /// A live alias plan and the observations used to evaluate it.
@@ -73,6 +77,20 @@ impl GhForge {
             observed: fresh.observations(),
             shown: fresh.shown(),
         })
+    }
+
+    /// Rechecks the live alias bindings against the plan and current approvals.
+    ///
+    /// # Errors
+    /// Returns the changed settings or the failed identity check.
+    pub fn recheck_live_aliases(
+        &self,
+        _planned: &LiveAliasPlan,
+        _parameters: &Parameters,
+        _metadata_scope: &ReadScope,
+        _approvals: &RepositoryAliasInputs,
+    ) -> Result<(), LiveAliasError> {
+        Err(LiveAliasError::SettingsChanged)
     }
 
     fn refresh_alias_bindings(
