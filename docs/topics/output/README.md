@@ -7,6 +7,8 @@ stderr is one JSON object that conforms to the [Parley protocol](https://github.
 The decision behind this page is [0002](../../decisions/0002-parley-output-contract.md); the
 tests are indexed in the [test plan](test-plan.md).
 
+For the operator procedure and a worked name-reuse example, see [Validate retirement of a repository alias](retiring-repository-aliases.md).
+
 ## Commands
 
 | Command | Reads | Writes beyond its receipt |
