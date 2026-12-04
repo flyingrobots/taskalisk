@@ -1,0 +1,49 @@
+//! Argument construction for one atomic task and resource reservation.
+
+use std::collections::BTreeSet;
+
+use issue_dag_core::{IssueRef, MeterClaim};
+
+use crate::{render, sha256};
+
+/// Builds a Git Locks v0.9.0 wrapper invocation up to the command boundary.
+///
+/// The task is always a path in the reservation. The backend publishes that
+/// path, the declared holds, and all weighted meters in one transaction. The
+/// caller supplies the trusted command after the final separator.
+#[must_use]
+pub fn wrapper_args(
+    task: &IssueRef,
+    holder: &str,
+    ttl_seconds: u64,
+    holds: &BTreeSet<String>,
+    meters: &[MeterClaim],
+) -> Option<Vec<String>> {
+    if holder.is_empty()
+        || holder.contains(['\n', '\r', '\0'])
+        || ttl_seconds == 0
+        || i64::try_from(ttl_seconds).is_err()
+    {
+        return None;
+    }
+
+    let task_key = format!("task/{task}");
+    let job = format!("taskalisk-{}", sha256::hex(task_key.as_bytes()));
+    let mut args = vec![
+        "with".to_owned(),
+        "--job".to_owned(),
+        job,
+        "--holder".to_owned(),
+        holder.to_owned(),
+        "--ttl".to_owned(),
+        ttl_seconds.to_string(),
+    ];
+    let mut resources = holds.clone();
+    // A declared hold on the exact task key already covers that task.
+    let task_subtree = format!("{task_key}/");
+    let task_covered = resources.remove(&task_key) | resources.remove(&task_subtree);
+    args.extend(render::lock_args(&resources, meters)?);
+    args.push(if task_covered { task_subtree } else { task_key });
+    args.push("--".to_owned());
+    Some(args)
+}

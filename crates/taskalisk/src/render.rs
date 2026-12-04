@@ -536,7 +536,7 @@ fn login(entry: &str) -> String {
     }
 }
 
-fn lock_args(holds: &BTreeSet<String>, meters: &[MeterClaim]) -> Option<Vec<String>> {
+pub(crate) fn lock_args(holds: &BTreeSet<String>, meters: &[MeterClaim]) -> Option<Vec<String>> {
     let mut args = Vec::new();
     for (name, slots) in meter_needs(meters) {
         let slots = u32::try_from(slots).ok()?;
