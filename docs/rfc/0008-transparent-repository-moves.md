@@ -4,7 +4,7 @@ summary: Preserve Taskalisk graphs across verified GitHub repository renames and
 type: decision
 audience: Taskalisk maintainers and operators
 visibility: public
-status: draft
+status: historical
 created: 2026-12-03T16:26:19-08:00
 related: [flyingrobots/taskalisk#204, ../decisions/0001-rust-issue-dag-contract.md, 0003-issue-sources.md, ../adr/0016-transparent-repository-moves.md]
 ---
@@ -23,7 +23,7 @@ The proposal starts with the operator experience, then defines the evidence need
 - [Design proposal](#design-proposal)
 - [Technical design](#technical-design)
 - [Verification and rollout](#verification-and-rollout)
-- [Open decisions](#open-decisions)
+- [Original design questions](#original-design-questions)
 - [References](#references)
 
 Start with the summary for the recommended design and alternatives.
@@ -130,7 +130,7 @@ Implementation tasks should be created in the milestone after the proposal is re
 
 The first live cutover is complete when Taskalisk compiles and replays the same work graph using the existing issue bodies and fresh destination policy.
 
-## Open decisions
+## Original design questions
 
 The proposal raised three questions about how operators share alias approvals and how clients consume canonical output. ADR 0016 records the accepted rollout policy.
 
@@ -140,7 +140,7 @@ The proposal raised three questions about how operators share alias approvals an
 | How should output consumers correlate pre-move and post-move results? | Emit canonical references in plans and expose authored aliases and resolution evidence in diagnostics and capture. Add a stable public issue field only if comparison clients need it. |
 | How should claims spanning a cutover be handled? | Require settlement before resuming dispatch. Add identity-preserving claim migration separately if an operator needs to move with live claims. |
 
-_Table 3. Choices to settle before the new profile controls work. Each default keeps the first rollout small enough to verify._
+_Table 3. Questions and defaults recorded in the original proposal._
 
 The core acceptance condition is unchanged by these choices. A verified move preserves graph meaning and keeps destination authorization explicit.
 
