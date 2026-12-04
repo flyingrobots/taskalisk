@@ -4,7 +4,7 @@ use std::process::Command;
 use std::collections::BTreeSet;
 
 use issue_dag_core::{IssueRef, MeterClaim};
-use taskalisk::claim_authority::AttemptId;
+use taskalisk::claim_authority::{AcquisitionId, AttemptId, Lease};
 use taskalisk::git_locks_reservations::{
     GitLocksStore, ReservationError, ReserveFailure, wrapper_args,
 };
@@ -213,8 +213,18 @@ fn scratch_intent(authority: &Path) -> PathBuf {
         .expect("fixture task's intent")
 }
 
+fn fixture_git() -> Command {
+    let mut git = Command::new("git");
+    git.env_clear()
+        .env("PATH", std::env::var_os("PATH").expect("test PATH"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_TERMINAL_PROMPT", "0");
+    git
+}
+
 fn scratch_git(authority: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
+    let output = fixture_git()
         .current_dir(authority)
         .args(["--git-dir=.", "--work-tree=."])
         .args(args)
@@ -236,7 +246,7 @@ fn native_store(bin: &Path) -> PathBuf {
     let temp = std::env::temp_dir().join(format!("taskalisk-locks-{}-{nonce}", std::process::id()));
     let authority = temp.join("authority");
     assert!(
-        Command::new("git")
+        fixture_git()
             .args(["init", "--bare", "-q"])
             .arg(&authority)
             .status()
@@ -388,7 +398,7 @@ fn uncertain_store() -> (PathBuf, PathBuf) {
     let directory =
         std::env::temp_dir().join(format!("taskalisk-pending-{}-{nonce}", std::process::id()));
     assert!(
-        Command::new("git")
+        fixture_git()
             .args(["init", "--bare", "-q"])
             .arg(&directory)
             .status()
@@ -479,12 +489,6 @@ fn recovery_observation_verifies_the_exact_tree_and_intent() {
     let git = |args: &[&str]| scratch_git(&directory, args).trim().to_owned();
     let empty_root = git(&["write-tree"]);
     git(&["update-ref", STATE, &empty_root]);
-    assert_eq!(
-        backend.observe_pending_task_lease(&task),
-        Err(ReservationError::Unconfirmed),
-        "an initialized store can lack the job"
-    );
-
     let args = wrapper_args(&task, "executor", 45, &BTreeSet::new(), &[]).expect("job key");
     let job = &args[2];
     let key = format!("task/{task}");
@@ -524,15 +528,42 @@ fn recovery_observation_verifies_the_exact_tree_and_intent() {
     ]);
     let valid_root = git(&["write-tree"]);
     git(&["update-ref", STATE, &valid_root, &wrong_path_root]);
-    let (observed_attempt, observed_lease) = backend
-        .observe_pending_task_lease(&task)
-        .expect("observe stored job")
-        .expect("marker");
-    assert_eq!(observed_attempt, attempt);
+    let marker = scratch_intent(&directory);
+    let saved_marker = std::fs::read(&marker).expect("original intent");
+    let invocations = std::fs::read(directory.join("starts")).expect("one wrapper invocation");
+    let acquisition = AcquisitionId::from_backend_handle(b"fixture").expect("fixture handle");
     assert_eq!(
-        observed_lease.expires_at, 60_000,
-        "expired data identifies the lease"
+        backend.observe_pending_task_lease(&task),
+        Ok(Some((attempt, Lease::new(acquisition, 60_000)))),
+        "expired data identifies the exact lease and retains its original deadline"
     );
+    assert_eq!(git(&["rev-parse", STATE]), valid_root);
+    assert_eq!(
+        std::fs::read(&marker).expect("unchanged marker"),
+        saved_marker
+    );
+    assert_eq!(
+        std::fs::read(directory.join("starts")).expect("unchanged invocations"),
+        invocations
+    );
+
+    git(&["update-index", "--force-remove", &format!("jobs/{job}")]);
+    let missing_job_root = git(&["write-tree"]);
+    git(&["update-ref", STATE, &missing_job_root, &valid_root]);
+    assert_eq!(
+        git(&["rev-parse", &format!("{missing_job_root}:paths/{path_oid}")]),
+        job_oid
+    );
+    assert_eq!(
+        backend.observe_pending_task_lease(&task),
+        Err(ReservationError::Unconfirmed)
+    );
+    assert_eq!(git(&["rev-parse", STATE]), missing_job_root);
+    assert_eq!(
+        std::fs::read(&marker).expect("unchanged marker"),
+        saved_marker
+    );
+    git(&["update-ref", STATE, &valid_root, &missing_job_root]);
 
     verify_intervening_changes(
         &directory,
@@ -586,12 +617,24 @@ fn verify_intervening_changes(
     let path = std::env::join_paths([helper.as_path(), Path::new("/usr/bin"), Path::new("/bin")])
         .expect("trusted fixture PATH");
     let observer = GitLocksStore::open(client, directory, &path).expect("open observer");
+    let marker = scratch_intent(directory);
+    let previous = std::fs::read(&marker).expect("original marker");
+    let invocations = std::fs::read(directory.join("starts")).expect("one wrapper invocation");
     std::fs::write(helper.join("change-root"), format!("{empty_root}\n")).expect("arm root change");
     assert_eq!(
         observer.observe_pending_task_lease(task),
         Err(ReservationError::Unconfirmed)
     );
     assert_eq!(observer.pending_attempt(task), Ok(Some(attempt)));
+    assert_eq!(std::fs::read(&marker).expect("unchanged marker"), previous);
+    assert_eq!(
+        scratch_git(directory, &["rev-parse", "refs/locks/state"]).trim(),
+        empty_root
+    );
+    assert_eq!(
+        std::fs::read(directory.join("starts")).expect("unchanged invocations"),
+        invocations
+    );
 
     let root_trigger = helper.join("change-root");
     std::fs::rename(&root_trigger, helper.join("root-change-used"))
@@ -600,14 +643,12 @@ fn verify_intervening_changes(
         directory,
         &["update-ref", "refs/locks/state", valid_root, empty_root],
     );
-    let marker = scratch_intent(directory);
-    let previous = std::fs::read(&marker).expect("original marker");
     let mut replacement: serde_json::Value =
         serde_json::from_slice(&previous).expect("marker JSON");
     let successor = AttemptId::from_bytes([19; 16]);
     replacement["attempt"] = serde_json::to_value(successor).expect("serialize attempt");
-    std::fs::write(helper.join("replacement"), format!("{replacement}\n"))
-        .expect("replacement intent");
+    let replacement_bytes = format!("{replacement}\n").into_bytes();
+    std::fs::write(helper.join("replacement"), &replacement_bytes).expect("replacement intent");
     std::fs::write(
         helper.join("change-intent"),
         format!("{}\n", marker.display()),
@@ -619,6 +660,18 @@ fn verify_intervening_changes(
         Err(ReservationError::Unconfirmed)
     );
     assert_eq!(observer.pending_attempt(task), Ok(Some(successor)));
+    assert_eq!(
+        std::fs::read(&marker).expect("exact replacement marker"),
+        replacement_bytes
+    );
+    assert_eq!(
+        scratch_git(directory, &["rev-parse", "refs/locks/state"]).trim(),
+        valid_root
+    );
+    assert_eq!(
+        std::fs::read(directory.join("starts")).expect("unchanged invocations"),
+        invocations
+    );
 }
 
 #[cfg(unix)]
