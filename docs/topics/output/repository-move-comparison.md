@@ -12,6 +12,8 @@ taskalisk compare-repo-moves --baseline before.json --candidate after.json
 
 Pass two alias observation bundles, two retained evaluation records, or one of each. A record must first reproduce its recorded result. Every compared issue and the canonical home require verified repository enrollment on their respective sides. The receipt identifies the exact input bytes and the canonical capture separately, so a record and the bundle it retains share a capture digest.
 
+Exit 0 means Taskalisk produced a receipt. Read the graph and destination verdicts before using the result. A valid receipt can report a graph difference, incomplete graph evidence or an execution scope refusal.
+
 The graph verdict is `equivalent`, `different`, or `unverifiable`. The graph digests cover the identity-mapped comparison fields. An invalid evaluation yields a partial digest and an unverifiable verdict. Its diagnostics retain known declared relationships, errors and unresolved prerequisites. An identity remains explicitly unverified when its repository could not be enrolled.
 
 Pass `--execution-scope FILE` to check a separate JSON object with `owners` and `repositories` arrays. If an enrolled candidate repository is outside this scope, the receipt records a preflight refusal and the excluded repositories. Otherwise the preflight verdict remains `unverified` until live destination checks run. An unreadable or invalid scope file also leaves the preflight verdict unverified, with a reason. These outcomes leave the graph verdict and digests available.

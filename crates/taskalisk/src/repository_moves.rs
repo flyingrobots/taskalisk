@@ -111,7 +111,8 @@ pub fn main(
         human: human_asked.then_some(human::render as parley::Human),
         retention: 50,
     };
-    let mut run = match Run::start(start, stdout, stderr) {
+    let protected: Vec<_> = files.iter().map(std::path::PathBuf::as_path).collect();
+    let mut run = match Run::start_with_inputs(start, stdout, stderr, &protected) {
         Ok(run) => run,
         Err(error) => {
             return parley::startup_failed(TOOL, VERSION, &error, human_asked, secrets, stderr);

@@ -261,3 +261,41 @@ fn partial_digests_distinguish_unresolved_prerequisites() {
             .contains(&json!(["profile.D4", "github:23#9", null]))
     );
 }
+
+#[test]
+fn comparison_preserves_all_selected_inputs_during_receipt_retention() {
+    let f = Fixture::new();
+    let dir = f.0.join(".parley/receipts");
+    fs::create_dir_all(&dir).expect("receipt directory");
+    let complete = "{\"event\":\"receipt.head\",\"tool\":\"taskalisk\"}\n{\"event\":\"end\"}\n";
+    let receipt_input = |id: &str, text: &str| {
+        fs::write(dir.join(format!("{id}.jsonl")), complete).expect("receipt");
+        let sidecars = dir.join(id);
+        fs::create_dir_all(&sidecars).expect("sidecars");
+        let path = sidecars.join("file.json");
+        fs::write(&path, text).expect("input file");
+        path
+    };
+    let mut capture: Value = serde_json::from_str(CAPTURE).expect("capture");
+    let evidence = &mut capture["alias_evidence"];
+    evidence["enrolled_repositories"]["middle/work"] = json!(123);
+    evidence["historical_ids"]["middle/work"] = json!(123);
+    evidence["ordering"]["123"] = json!("middle/work");
+    evidence["bindings"]["middle/work"] = json!({"bound":{"canonical":"middle/work","id":123}});
+    let baseline = receipt_input("AA00", &capture.to_string());
+    let candidate = receipt_input("AA01", &capture.to_string());
+    let scope = receipt_input("AA02", r#"{"owners": [], "repositories": []}"#);
+    for n in 0..49 {
+        fs::write(dir.join(format!("ZZ{n:02}.jsonl")), complete).expect("completed receipt");
+    }
+    let report = f.compare(&baseline, &candidate, Some(&scope));
+    assert_eq!(report["graph"]["verdict"], "equivalent");
+    assert_eq!(report["destination_preflight"]["verdict"], "refused");
+    for path in [baseline, candidate, scope] {
+        assert!(path.exists(), "selected input survives retention: {path:?}");
+    }
+    assert!(
+        !dir.join("ZZ00.jsonl").exists(),
+        "retention still removes non-input receipts"
+    );
+}
