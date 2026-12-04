@@ -1,0 +1,58 @@
+{
+  "_schema": {
+    "id": "taskalisk.repository_move_comparison",
+    "version": "1.0.0"
+  },
+  "baseline": {
+    "alias_approvals": [
+      {
+        "canonical": "moved/zeta",
+        "historical": "legacy/alpha",
+        "id": 23
+      }
+    ],
+    "canonical_home": "moved/zeta",
+    "capture_sha256": "57d121c36b936c4ebf16d9e3b685f1bc963dbadfe2d1909a7e033b77702fb506",
+    "input_sha256": "2457ce0eec8a0f0d5e1b78b860c1b552221ccec8ba73e6cddd9a07231baeeac7",
+    "profile": "taskalisk/verified-repository-aliases-preview/1"
+  },
+  "candidate": {
+    "alias_approvals": [],
+    "canonical_home": "moved/zeta",
+    "capture_sha256": "233959a51333d3ea2bf0fd5b7c3a0cd17d0f4ad88af48c9e2198d2f57203df0d",
+    "input_sha256": "d2452c9585a0e7bce086f0b82b9bedd69d7e2649853b6934697e8e1cc345c238",
+    "profile": "taskalisk/verified-repository-aliases-preview/1"
+  },
+  "destination_preflight": {
+    "reason": "preflight_not_observed",
+    "verdict": "unverified"
+  },
+  "event": "repository_move_comparison",
+  "graph": {
+    "baseline_cycle_findings": [],
+    "baseline_diagnostics": null,
+    "baseline_projection": "complete",
+    "baseline_sha256": "54f72fba66524e92ecb74495b3f78ef5c891b9c05c3cb17ffb045986fe498ed1",
+    "candidate_cycle_findings": [],
+    "candidate_diagnostics": null,
+    "candidate_projection": "complete",
+    "candidate_sha256": "54f72fba66524e92ecb74495b3f78ef5c891b9c05c3cb17ffb045986fe498ed1",
+    "changed_fields": [],
+    "compared_fields": [
+      "batch",
+      "containers",
+      "cycles",
+      "dependencies",
+      "dispatchable",
+      "frontier",
+      "home",
+      "nodes",
+      "rank",
+      "ready"
+    ],
+    "verdict": "equivalent"
+  },
+  "run": "01M8ZMZJBNB0VXNXWMRAJZJ85D",
+  "seq": 2,
+  "t": 1796358523255
+}

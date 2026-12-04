@@ -31,6 +31,14 @@ fn texts(values: &Value) -> Vec<String> {
     values.as_array().into_iter().flatten().map(hs).collect()
 }
 
+fn repository_move_comparison(line: &Value) -> String {
+    format!(
+        "Graph {}. Destination preflight {}.",
+        hs(&line["graph"]["verdict"]),
+        hs(&line["destination_preflight"]["verdict"]),
+    )
+}
+
 /// One line as prose: `None` for the writer's default, `Some("")` for
 /// nothing.
 #[must_use]
@@ -43,6 +51,7 @@ pub fn render(line: &Value) -> Option<String> {
             hs(&line["target"]),
             hs(&line["verdict"]),
         )),
+        "repository_move_comparison" => Some(repository_move_comparison(line)),
         "budget_plan" => Some(budget_plan(line)),
         "explanation" => Some(explanation(line)),
         "frontier_node" => Some(format!(

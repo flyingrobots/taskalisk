@@ -24,6 +24,7 @@ mod not_found;
 pub mod parley;
 pub mod render;
 mod replay;
+mod repository_moves;
 mod sha256;
 mod task_body;
 pub mod views;
