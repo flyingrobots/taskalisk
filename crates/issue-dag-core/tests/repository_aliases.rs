@@ -1,11 +1,12 @@
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 
 use issue_dag_core::{
-    Actor, AliasRefusal, AliasedPlan, Body, Graph, Issue, IssueRef, IssueState, Observations,
-    Observed, Outcome, Parameters, PullRequest, ReadScope, RecordedForge, Repo, RepositoryAlias,
-    RepositoryAliasInputs, RepositoryBinding, TRUST_POLICY, TrustParameters,
-    VERIFIED_REPOSITORY_ALIASES_PROFILE, plan_with_repository_aliases,
+    Actor, AliasRefusal, AliasedPlan, Body, CodeownersFile, Edge, Forge, Graph, Issue, IssueRef,
+    IssueState, Lookup, Observations, Observed, Outcome, Parameters, PullRequest, ReadScope,
+    RecordedForge, Repo, RepositoryAlias, RepositoryAliasInputs, RepositoryBinding, TRUST_POLICY,
+    TrustParameters, VERIFIED_REPOSITORY_ALIASES_PROFILE, plan_with_repository_aliases,
 };
 
 const OLD: &str = "legacy/alpha";
@@ -91,6 +92,56 @@ fn record(observations: &mut Observations, address: &str, document: &str, closed
             editors: vec![Some(actor)],
         }),
     );
+}
+
+struct ReadCounter<'a> {
+    inner: RecordedForge<'a>,
+    calls: Cell<usize>,
+}
+
+impl<'a> ReadCounter<'a> {
+    const fn new(observations: &'a Observations) -> Self {
+        Self {
+            inner: RecordedForge::new(observations),
+            calls: Cell::new(0),
+        }
+    }
+
+    fn count(&self) {
+        self.calls.set(self.calls.get() + 1);
+    }
+}
+
+impl Forge for ReadCounter<'_> {
+    fn home_open_issues(&self) -> Lookup<Vec<IssueRef>> {
+        self.count();
+        self.inner.home_open_issues()
+    }
+
+    fn home_open_pull_requests(&self) -> Lookup<Vec<PullRequest>> {
+        self.count();
+        self.inner.home_open_pull_requests()
+    }
+
+    fn issue(&self, reference: &IssueRef) -> Lookup<Issue> {
+        self.count();
+        self.inner.issue(reference)
+    }
+
+    fn body(&self, reference: &IssueRef) -> Lookup<Body> {
+        self.count();
+        self.inner.body(reference)
+    }
+
+    fn permission(&self, repo: &Repo, login: &str) -> Lookup<Option<String>> {
+        self.count();
+        self.inner.permission(repo, login)
+    }
+
+    fn codeowners(&self, repo: &Repo) -> Lookup<Option<CodeownersFile>> {
+        self.count();
+        self.inner.codeowners(repo)
+    }
 }
 
 fn task(author_id: &str, prerequisites: &str, hold: bool) -> String {
@@ -180,12 +231,12 @@ fn assert_equivalent_graph(before: &Graph, after: &Graph) {
                 .map(old_spelling)
                 .collect::<BTreeSet<_>>()
         };
-        let edges = g
-            .edges
-            .iter()
-            .chain(&g.satisfied)
-            .map(|edge| (old_spelling(&edge.from), old_spelling(&edge.to)))
-            .collect::<BTreeSet<_>>();
+        let edges = |edges: &BTreeSet<Edge>| {
+            edges
+                .iter()
+                .map(|edge| (old_spelling(&edge.from), old_spelling(&edge.to)))
+                .collect::<BTreeSet<_>>()
+        };
         let membership = g
             .containers
             .iter()
@@ -199,7 +250,8 @@ fn assert_equivalent_graph(before: &Graph, after: &Graph) {
         (
             refs(g.nodes.keys().collect()),
             refs(g.ready.iter().collect()),
-            edges,
+            edges(&g.edges),
+            edges(&g.satisfied),
             membership,
         )
     };
@@ -212,9 +264,15 @@ fn verified_move_keeps_graph_rank_and_ordered_batch_with_mixed_spelling() {
     let before = plan_with_repository_aliases(
         &parameters(&[format!("{OLD}#10")]),
         &RecordedForge::new(&before_obs),
-        &RepositoryAliasInputs::default(),
+        &RepositoryAliasInputs {
+            historical_ids: BTreeMap::from([(repo(OLD), id(23))]),
+            bindings: BTreeMap::from([(repo(OLD), bound(OLD, 23))]),
+            enrolled_repositories: BTreeMap::from([(repo(OLD), id(23))]),
+            ordering: BTreeMap::from([(id(23), repo(OLD))]),
+            ..RepositoryAliasInputs::default()
+        },
     )
-    .expect("baseline plan");
+    .expect("enrolled baseline plan");
     let after_obs = observations(NEW, "Legacy/Alpha", true);
     let after = plan_with_repository_aliases(
         &parameters(&[format!("{OLD}#10"), format!("{NEW}#10")]),
@@ -244,6 +302,11 @@ fn verified_move_keeps_graph_rank_and_ordered_batch_with_mixed_spelling() {
     let rank = |plan: &AliasedPlan| {
         let ranking = plan.ranking.as_ref().expect("ranking");
         (
+            ranking
+                .scores
+                .iter()
+                .map(|(reference, score)| (old_spelling(reference), *score))
+                .collect::<BTreeMap<_, _>>(),
             ranking.order.iter().map(old_spelling).collect::<Vec<_>>(),
             ranking.ready.iter().map(old_spelling).collect::<Vec<_>>(),
             ranking
@@ -334,12 +397,6 @@ fn verifies_both_names_baseline_scope_and_direct_mapping_before_issue_reads() {
             e.bindings.insert(repo(OLD), RepositoryBinding::Unavailable);
         },
         AliasRefusal::HistoricalBindingUnverified(repo(OLD)),
-    );
-    check(
-        |e| {
-            e.bindings.insert(repo(OLD), bound(OLD, 24));
-        },
-        AliasRefusal::HistoricalNameReused(repo(OLD)),
     );
     check(
         |e| e.ordering.clear(),
@@ -537,6 +594,59 @@ fn an_enrolled_ordering_name_is_used_before_any_alias_is_needed() {
 }
 
 #[test]
+fn a_recycled_name_refuses_a_matching_issue_number_before_reading_either_repository() {
+    let mut observed = observations(NEW, OLD, true);
+    let root = format!("{OLD}#1");
+    record(&mut observed, &root, &task(&root, "", false), false);
+    let forge = ReadCounter::new(&observed);
+    let mut evidence = inputs();
+    evidence.bindings.insert(repo(OLD), bound(OLD, 24));
+
+    assert_eq!(
+        plan_with_repository_aliases(&parameters(&[root]), &forge, &evidence)
+            .expect_err("a matching issue number cannot establish repository identity"),
+        AliasRefusal::HistoricalNameReused(repo(OLD))
+    );
+    assert_eq!(forge.calls.get(), 0);
+}
+
+#[test]
+fn an_editor_with_write_access_only_at_the_historical_name_is_untrusted() {
+    let mut observed = observations(NEW, OLD, true);
+    let reference = issue(&format!("{NEW}#1"));
+    let Some(Observed::Value(body)) = observed.bodies.get_mut(&reference) else {
+        panic!("fixture body is absent");
+    };
+    let editor = "editor";
+    body.editors.push(Some(Actor {
+        login: editor.to_owned(),
+        actor_type: "User".to_owned(),
+    }));
+    for (name, permission) in [(OLD, "write"), (NEW, "read")] {
+        observed.permissions.insert(
+            repo(name),
+            BTreeMap::from([(
+                editor.to_owned(),
+                Observed::Value(Some(permission.to_owned())),
+            )]),
+        );
+    }
+
+    let plan =
+        plan_with_repository_aliases(&parameters(&[]), &RecordedForge::new(&observed), &inputs())
+            .expect("plan with an untrusted editor");
+    assert_eq!(graph(&plan).untrusted, BTreeSet::from([reference.clone()]));
+    assert!(graph(&plan).nodes[&reference].opaque);
+    assert!(
+        !plan
+            .batch
+            .expect("ordered batch")
+            .selected
+            .contains(&reference)
+    );
+}
+
+#[test]
 fn enrolled_ordering_refuses_incomplete_or_conflicting_evidence_before_forge_reads() {
     let mut params = parameters(&[]);
     params.home = repo(NEW);
@@ -588,13 +698,11 @@ fn alias_free_home_outside_scope_is_refused_without_inventory_observations() {
     let mut params = parameters(&[]);
     params.read_scope.owners.clear();
     let observed = Observations::default();
+    let forge = ReadCounter::new(&observed);
     assert_eq!(
-        plan_with_repository_aliases(
-            &params,
-            &RecordedForge::new(&observed),
-            &RepositoryAliasInputs::default(),
-        )
-        .expect_err("home scope required"),
+        plan_with_repository_aliases(&params, &forge, &RepositoryAliasInputs::default())
+            .expect_err("home scope required"),
         AliasRefusal::HomeOutsideScope(repo(OLD))
     );
+    assert_eq!(forge.calls.get(), 0);
 }

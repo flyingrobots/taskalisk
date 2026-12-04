@@ -124,6 +124,16 @@ pub struct AliasedPlan {
 
 /// Plans the alias-capable profile against scoped canonical observations.
 ///
+/// The caller must obtain fresh bindings within the approved read scope and
+/// configure both home inventories on the forge for the verified canonical
+/// home. The planner resolves the home address in its parameters. The
+/// parameterless forge inventory methods use the home configured by the caller.
+///
+/// The preview inherits V4 semantics, including home-only open pull request
+/// inventory. Examine the embedded [`Outcome`] before using
+/// [`AliasedPlan::ranking`] or [`AliasedPlan::batch`]. A rejected, incomplete,
+/// or invalid outcome can be returned inside `Ok` without either preview.
+///
 /// # Errors
 /// Returns an explicit refusal when an approved alias or its evidence cannot
 /// be verified, or a required graph observation is missing.
@@ -135,6 +145,9 @@ pub fn plan_with_repository_aliases<F: Forge + ?Sized>(
     let mut aliases = AliasEvaluation::verify(inputs, &parameters.read_scope)?;
     let mut current = parameters.clone();
     current.home = aliases.canonical_repository(&parameters.home).clone();
+    if !current.read_scope.contains(&current.home) {
+        return Err(AliasRefusal::HomeOutsideScope(current.home));
+    }
     let mut roots = Vec::new();
     for root in &mut current.roots {
         if let Some(reference) = IssueRef::parse(root) {
@@ -185,40 +198,40 @@ impl AliasEvaluation {
             }
         }
         let mut destinations = BTreeMap::new();
-        let mut ordering = BTreeMap::new();
         let mut targets = BTreeMap::new();
         for alias in declarations.values() {
             if declarations.contains_key(&alias.canonical) {
                 return Err(AliasRefusal::ChainedAlias(alias.historical.clone()));
             }
             verify_alias(alias, inputs, read_scope)?;
-            let anchor = inputs
-                .ordering
-                .get(&alias.id)
-                .filter(|name| inputs.historical_ids.get(*name) == Some(&alias.id))
-                .ok_or_else(|| AliasRefusal::OrderingUnverified(alias.canonical.clone()))?;
-            if targets
-                .insert(alias.id, &alias.canonical)
-                .is_some_and(|previous| previous != &alias.canonical)
-            {
-                return Err(AliasRefusal::ConflictingIdentity(alias.canonical.clone()));
-            }
-            ordering.insert(alias.canonical.clone(), anchor.clone());
+            register_ordering_target(&mut targets, alias.id, &alias.canonical)?;
             destinations.insert(alias.historical.clone(), alias.canonical.clone());
         }
-        // A baseline evaluation can have an enrolled ordering name even when
-        // no alias is needed at its current addresses.
-        for (requested, binding) in &inputs.bindings {
-            if let RepositoryBinding::Bound { canonical, id } = binding
-                && requested == canonical
-                && read_scope.contains(canonical)
-                && let Some(anchor) = inputs.ordering.get(id)
+        for (repository, id) in &inputs.enrolled_repositories {
+            let expected = RepositoryBinding::Bound {
+                canonical: repository.clone(),
+                id: *id,
+            };
+            if !read_scope.contains(repository)
+                || inputs.bindings.get(repository) != Some(&expected)
             {
-                if inputs.historical_ids.get(anchor) != Some(id) {
-                    return Err(AliasRefusal::OrderingUnverified(canonical.clone()));
-                }
-                ordering.insert(canonical.clone(), anchor.clone());
+                return Err(AliasRefusal::OrderingUnverified(repository.clone()));
             }
+            register_ordering_target(&mut targets, *id, repository)?;
+        }
+        for id in inputs.ordering.keys() {
+            if !targets.contains_key(id) {
+                return Err(AliasRefusal::OrderingNotEnrolled(*id));
+            }
+        }
+        let mut ordering = BTreeMap::new();
+        for (id, repository) in targets {
+            let anchor = inputs
+                .ordering
+                .get(&id)
+                .filter(|name| inputs.historical_ids.get(*name) == Some(&id))
+                .ok_or_else(|| AliasRefusal::OrderingUnverified(repository.clone()))?;
+            ordering.insert(repository.clone(), anchor.clone());
         }
         Ok(Self {
             destinations,
@@ -305,6 +318,20 @@ impl AliasEvaluation {
         });
         Some(canonical)
     }
+}
+
+fn register_ordering_target<'a>(
+    targets: &mut BTreeMap<NonZeroU64, &'a Repo>,
+    id: NonZeroU64,
+    repository: &'a Repo,
+) -> Result<(), AliasRefusal> {
+    if targets
+        .insert(id, repository)
+        .is_some_and(|previous| previous != repository)
+    {
+        return Err(AliasRefusal::ConflictingIdentity(repository.clone()));
+    }
+    Ok(())
 }
 
 fn verify_alias(
