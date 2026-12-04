@@ -818,7 +818,9 @@ fn help_with_no_command_lists_the_supported_commands() {
             "compare-plans",
             "compare-repo-moves",
             "budget-plan",
-            "create"
+            "create",
+            #[cfg(target_os = "macos")]
+            "progress",
         ],
         "{}",
         run.explain()

@@ -33,6 +33,8 @@ relationship drift. Inventory, hand-written DAG verification, and receipt
 comparisons belonged to the previous compiler. Its released schema files
 remain available for readers of old receipts.
 
+On macOS, an agent in a progress-enabled runner session uses `taskalisk progress COMMIT` to report the full current head SHA of its approved draft. The broker chooses the draft from the grant and checks its current state. A confirmed comment produces a receipt step and exits 0. A definitive refusal or an unconfirmed write exits 2 with a distinct error code. Check the draft before repeating an unconfirmed write.
+
 ### Batch lock arguments
 
 Batch schema 1.1.0 adds `members[].lock_args`. Consume the batch only after Taskalisk exits successfully and its plan reports `ok: true`. Pass the array as individual
