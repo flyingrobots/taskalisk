@@ -12,6 +12,7 @@ pub(super) struct Expected {
     pub(super) job: String,
     pub(super) paths: BTreeSet<String>,
     meters: BTreeMap<String, u32>,
+    pub(super) note: Option<String>,
 }
 
 impl Expected {
@@ -22,9 +23,18 @@ impl Expected {
         let mut tokens = args.iter().skip(7);
         let mut paths = BTreeSet::new();
         let mut meters = BTreeMap::new();
+        let mut note = None;
         while let Some(arg) = tokens.next() {
             match arg.as_str() {
                 "--" => break,
+                "--note" => {
+                    note = Some(
+                        tokens
+                            .next()
+                            .ok_or(ReservationError::InvalidRequest)?
+                            .clone(),
+                    );
+                }
                 "--sem" => {
                     let charge = tokens.next().ok_or(ReservationError::InvalidRequest)?;
                     let (name, count) = match charge.split_once('*') {
@@ -47,6 +57,7 @@ impl Expected {
             job: job.clone(),
             paths,
             meters,
+            note,
         })
     }
 
@@ -145,6 +156,9 @@ impl Found {
     }
 
     fn observe_paths(&mut self, expected: &Expected, line: &Value) -> Result<(), ReservationError> {
+        if line["note"].as_str() != expected.note.as_deref() {
+            return Err(ReservationError::Unconfirmed);
+        }
         let paths = line["paths"]
             .as_array()
             .ok_or(ReservationError::Unconfirmed)?;

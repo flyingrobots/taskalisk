@@ -1,5 +1,6 @@
 //! Argument construction for one atomic task and resource reservation.
 
+mod barrier;
 mod grant;
 mod observer;
 mod process;
@@ -23,6 +24,8 @@ pub enum ReservationError {
     Unavailable,
     /// The authority definitively refused the request without a grant.
     Contended,
+    /// An earlier local attempt still owns the durable admission barrier.
+    RecoveryRequired,
     /// The exact authority outcome still needs reconciliation.
     Unconfirmed,
 }

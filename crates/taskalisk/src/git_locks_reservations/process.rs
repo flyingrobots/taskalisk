@@ -13,8 +13,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use issue_dag_core::{IssueRef, MeterClaim};
 use serde_json::Value;
 
-use crate::claim_authority::Lease;
+use crate::claim_authority::{AttemptId, Lease};
+use crate::sha256;
 
+use super::barrier::{self, Barrier};
 use super::grant::{Expected, Found};
 use super::observer::read_output;
 use super::snapshot::Snapshot;
@@ -117,6 +119,17 @@ impl GitLocksStore {
             .map_err(|_| ReservationError::Unavailable)
     }
 
+    /// Observes the durable intent for a task without making an admission decision.
+    ///
+    /// # Errors
+    /// An unreadable, malformed, or foreign intent requires recovery.
+    pub fn pending_attempt(&self, task: &IssueRef) -> Result<Option<AttemptId>, ReservationError> {
+        self.identity.require(&self.directory)?;
+        let result = barrier::pending_attempt(&self.directory, task)?;
+        self.identity.require(&self.directory)?;
+        Ok(result)
+    }
+
     /// Holds the canonical task key, holds, and meters together.
     ///
     /// The wrapper starts an internal hold process after verifying the grant.
@@ -129,14 +142,17 @@ impl GitLocksStore {
     pub fn reserve(
         &self,
         task: &IssueRef,
+        attempt: AttemptId,
         holder: &str,
         ttl_seconds: u64,
         holds: &BTreeSet<String>,
         meters: &[MeterClaim],
     ) -> Result<Reservation, ReserveFailure> {
         let deadline = Instant::now() + WAIT;
-        let args = wrapper_args(task, holder, ttl_seconds, holds, meters)
+        let mut args = wrapper_args(task, holder, ttl_seconds, holds, meters)
             .ok_or(ReservationError::InvalidRequest)?;
+        let note = format!("taskalisk-attempt-v1:{}", sha256::hex(attempt.as_bytes()));
+        args.splice(7..7, ["--note".to_owned(), note]);
         let expected = Expected::from_args(&args)?;
         let mut command = self.command()?;
         command.args(args).args([
@@ -144,7 +160,21 @@ impl GitLocksStore {
             "-c",
             "printf '%s\n' taskalisk-reserved-v1; /bin/cat >/dev/null",
         ]);
-        let (mut process, messages) = HeldProcess::start(command)?;
+        let mut barrier = Barrier::acquire(&self.directory, self.identity, task, attempt)?;
+        if Instant::now() >= deadline {
+            self.identity.require(&self.directory)?;
+            barrier.clear()?;
+            return Err(ReservationError::Unavailable.into());
+        }
+        let (mut process, messages) = match HeldProcess::start(command) {
+            Ok(process) => process,
+            Err(ReservationError::Unavailable) => {
+                self.identity.require(&self.directory)?;
+                barrier.clear()?;
+                return Err(ReservationError::Unavailable.into());
+            }
+            Err(_) => return Err(ReservationError::RecoveryRequired.into()),
+        };
         let mut found = Found::default();
         let mut lifecycle_closed = false;
         let (private_handle, lease) = match await_grant(
@@ -161,10 +191,12 @@ impl GitLocksStore {
                     && process.finish_by(deadline) == Ok(1)
                     && store_identity(&self.directory).ok() == Some(self.identity)
                 {
+                    barrier.clear()?;
                     return Err(ReservationError::Contended.into());
                 }
                 return Err(ReserveFailure::Pending(Box::new(PendingReservation {
                     process,
+                    barrier: Some(barrier),
                     messages,
                     expected,
                     found,
@@ -177,6 +209,7 @@ impl GitLocksStore {
         };
         let mut reservation = Reservation {
             process,
+            barrier,
             store: self.identity,
             directory: self.directory.clone(),
             expected,
@@ -187,6 +220,7 @@ impl GitLocksStore {
             reservation.process.request_stop();
             return Err(ReserveFailure::Pending(Box::new(PendingReservation {
                 process: reservation.process,
+                barrier: Some(reservation.barrier),
                 messages,
                 expected: reservation.expected,
                 found,
@@ -265,6 +299,7 @@ impl From<ReservationError> for ReserveFailure {
 #[must_use = "retain the operation until cleanup is established"]
 pub struct PendingReservation {
     process: HeldProcess,
+    barrier: Option<Barrier>,
     messages: Receiver<Output>,
     expected: Expected,
     found: Found,
@@ -302,6 +337,9 @@ impl PendingReservation {
             && (exit == Some(0) || (exit == Some(1) && self.observed_refusal))
             && store_identity(&self.directory).ok() == Some(self.store)
         {
+            if let Some(barrier) = &mut self.barrier {
+                barrier.clear()?;
+            }
             Ok(())
         } else {
             Err(ReservationError::Unconfirmed)
@@ -313,6 +351,7 @@ impl PendingReservation {
 #[must_use = "retain the reservation until cleanup is established"]
 pub struct Reservation {
     process: HeldProcess,
+    barrier: Barrier,
     store: StoreIdentity,
     directory: PathBuf,
     expected: Expected,
@@ -338,7 +377,7 @@ impl Reservation {
         if self.process.finish_by(Instant::now() + WAIT)? == 0
             && store_identity(&self.directory).ok() == Some(self.store)
         {
-            Ok(())
+            self.barrier.clear()
         } else {
             Err(ReservationError::Unconfirmed)
         }
@@ -396,9 +435,19 @@ fn is_live(lease: &Lease) -> bool {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-struct StoreIdentity {
+pub(super) struct StoreIdentity {
     device: u64,
     inode: u64,
+}
+
+impl StoreIdentity {
+    pub(super) fn require(self, directory: &Path) -> Result<(), ReservationError> {
+        if store_identity(directory)? == self {
+            Ok(())
+        } else {
+            Err(ReservationError::Unavailable)
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -618,6 +667,7 @@ mod tests {
                 exit: Some(0),
             },
             messages,
+            barrier: None,
             expected,
             found: Found::default(),
             lifecycle_closed: false,

@@ -45,6 +45,7 @@ impl<'a> Snapshot<'a> {
         let job_body = self.blob(&job_oid)?;
         let job = Record::parse(&job_body)?;
         if !job.matches_job(&expected.job, handle, expires_at)
+            || job.field("note") != expected.note.as_deref()
             || !job
                 .paths
                 .iter()

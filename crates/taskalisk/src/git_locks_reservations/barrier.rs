@@ -1,0 +1,182 @@
+//! Same-host admission intent retained until the original wrapper is settled.
+//!
+//! The lock store's taskalisk-admission directory has one file per canonical
+//! task, named by the SHA-256 of its task key. Exclusive creation serializes
+//! same-task submissions. A v1 file is a UTF-8 JSON object with format, task
+//! address and the 16 public attempt bytes, terminated by a newline.
+//!
+//! A wrapper can start only after the file and directory are synced. A crash
+//! before or during that sync can leave an unreadable file, which also blocks
+//! admission. A crash after submission leaves the same record for recovery,
+//! even if the Git Locks lease expires or the wrapper cleans up on its own.
+//! Only confirmed cleanup by the owning process clears the record here.
+//! The host recovery path must settle remaining records before restart handoff.
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{ErrorKind, Read, Write};
+use std::path::{Path, PathBuf};
+
+use issue_dag_core::IssueRef;
+use serde::{Deserialize, Serialize};
+
+use crate::claim_authority::AttemptId;
+use crate::sha256;
+
+use super::ReservationError;
+use super::process::StoreIdentity;
+
+const DIRECTORY: &str = "taskalisk-admission";
+const FORMAT: &str = "taskalisk.local-reservation-intent/1";
+const MAX_RECORD_BYTES: u64 = 4096;
+
+/// The exact local intent put on stable storage before a wrapper is started.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Intent {
+    format: String,
+    task: String,
+    attempt: AttemptId,
+}
+
+pub(super) struct Barrier {
+    file: File,
+    path: PathBuf,
+    directory: File,
+    removed: bool,
+}
+
+impl Barrier {
+    pub(super) fn acquire(
+        store: &Path,
+        store_identity: StoreIdentity,
+        task: &IssueRef,
+        attempt: AttemptId,
+    ) -> Result<Self, ReservationError> {
+        store_identity.require(store)?;
+        let directory_path = store.join(DIRECTORY);
+        directory(&directory_path)?;
+        let directory = File::open(&directory_path).map_err(|_| ReservationError::Unavailable)?;
+        File::open(store)
+            .and_then(|store| store.sync_all())
+            .map_err(|_| ReservationError::Unavailable)?;
+        let path = marker_path(store, task);
+        let encoded = serde_json::to_vec(&Intent {
+            format: FORMAT.to_owned(),
+            task: task.to_string(),
+            attempt,
+        })
+        .map_err(|_| ReservationError::InvalidRequest)?;
+        if encoded.len() as u64 >= MAX_RECORD_BYTES {
+            return Err(ReservationError::InvalidRequest);
+        }
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(|error| {
+                if error.kind() == ErrorKind::AlreadyExists {
+                    ReservationError::RecoveryRequired
+                } else {
+                    ReservationError::Unavailable
+                }
+            })?;
+        // Incomplete intent blocks later submissions too. Only the exact
+        // owner clears a barrier, and a write/sync failure cannot launch Git Locks.
+        file.write_all(&encoded)
+            .and_then(|()| file.write_all(b"\n"))
+            .and_then(|()| file.sync_all())
+            .and_then(|()| directory.sync_all())
+            .map_err(|_| ReservationError::RecoveryRequired)?;
+        store_identity.require(store)?;
+        Ok(Self {
+            file,
+            path,
+            directory,
+            removed: false,
+        })
+    }
+
+    pub(super) fn clear(&mut self) -> Result<(), ReservationError> {
+        if !self.removed {
+            if !same_file(&self.file, &self.path)? {
+                return Err(ReservationError::Unconfirmed);
+            }
+            fs::remove_file(&self.path).map_err(|_| ReservationError::Unconfirmed)?;
+            self.removed = true;
+        }
+        self.directory
+            .sync_all()
+            .map_err(|_| ReservationError::Unconfirmed)
+    }
+}
+
+pub(super) fn pending_attempt(
+    store: &Path,
+    task: &IssueRef,
+) -> Result<Option<AttemptId>, ReservationError> {
+    let path = marker_path(store, task);
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.is_file() => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        _ => return Err(ReservationError::RecoveryRequired),
+    }
+    let file = File::open(&path).map_err(|_| ReservationError::RecoveryRequired)?;
+    let mut record = Vec::new();
+    file.take(MAX_RECORD_BYTES + 1)
+        .read_to_end(&mut record)
+        .map_err(|_| ReservationError::RecoveryRequired)?;
+    if record.len() as u64 > MAX_RECORD_BYTES {
+        return Err(ReservationError::RecoveryRequired);
+    }
+    let text = std::str::from_utf8(&record).map_err(|_| ReservationError::RecoveryRequired)?;
+    let parsed = issue_dag_bundle::parse_strict_json(text, "local reservation intent")
+        .map_err(|_| ReservationError::RecoveryRequired)?;
+    let intent: Intent =
+        serde_json::from_value(parsed).map_err(|_| ReservationError::RecoveryRequired)?;
+    if intent.format != FORMAT || intent.task != task.to_string() {
+        return Err(ReservationError::RecoveryRequired);
+    }
+    Ok(Some(intent.attempt))
+}
+
+fn marker_path(store: &Path, task: &IssueRef) -> PathBuf {
+    let name = sha256::hex(format!("task/{task}").as_bytes());
+    store.join(DIRECTORY).join(name)
+}
+
+#[cfg(unix)]
+fn directory(path: &Path) -> Result<(), ReservationError> {
+    use std::os::unix::fs::DirBuilderExt;
+
+    match fs::DirBuilder::new().mode(0o700).create(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+            let metadata = fs::symlink_metadata(path).map_err(|_| ReservationError::Unavailable)?;
+            if metadata.is_dir() {
+                Ok(())
+            } else {
+                Err(ReservationError::Unavailable)
+            }
+        }
+        Err(_) => Err(ReservationError::Unavailable),
+    }
+}
+
+#[cfg(not(unix))]
+fn directory(_path: &Path) -> Result<(), ReservationError> {
+    Err(ReservationError::Unavailable)
+}
+
+#[cfg(unix)]
+fn same_file(file: &File, path: &Path) -> Result<bool, ReservationError> {
+    use std::os::unix::fs::MetadataExt;
+
+    let held = file.metadata().map_err(|_| ReservationError::Unconfirmed)?;
+    let current = fs::symlink_metadata(path).map_err(|_| ReservationError::Unconfirmed)?;
+    Ok(current.is_file() && held.dev() == current.dev() && held.ino() == current.ino())
+}
+
+#[cfg(not(unix))]
+fn same_file(_file: &File, _path: &Path) -> Result<bool, ReservationError> {
+    Err(ReservationError::Unavailable)
+}
