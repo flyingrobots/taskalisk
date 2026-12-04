@@ -27,13 +27,13 @@ pub enum LiveAliasError {
 #[derive(Debug)]
 pub struct LiveAliasPlan {
     /// The alias planner's result.
-    pub plan: AliasedPlan,
+    plan: AliasedPlan,
     /// The freshly observed ID of the canonical home.
     home_id: NonZeroU64,
     /// The alias inputs including the live bindings.
     inputs: RepositoryAliasInputs,
     /// The issue and permission observations read for the plan.
-    pub observed: Observations,
+    observed: Observations,
     /// Display metadata read for the plan.
     pub shown: Shown,
     parameters: Parameters,
@@ -41,6 +41,18 @@ pub struct LiveAliasPlan {
 }
 
 impl LiveAliasPlan {
+    /// The resulting canonical graph and alias provenance.
+    #[must_use]
+    pub const fn plan(&self) -> &AliasedPlan {
+        &self.plan
+    }
+
+    /// The immutable observations used to compute the plan.
+    #[must_use]
+    pub const fn observed(&self) -> &Observations {
+        &self.observed
+    }
+
     /// The directly observed identity of the canonical home.
     #[must_use]
     pub const fn home_id(&self) -> NonZeroU64 {
@@ -175,7 +187,7 @@ impl GhForge {
         Ok(inputs)
     }
 
-    fn alias_runner(&self) -> Runner {
+    pub(crate) fn alias_runner(&self) -> Runner {
         let mut runner = self.runner.clone();
         // Numeric repository IDs are scoped to one GitHub installation.
         runner.env.push(("GH_HOST".into(), "github.com".into()));

@@ -310,7 +310,7 @@ def main(argv):
         if skip:
             skip = False
             continue
-        if a in ("--paginate", "--silent"):
+        if a in ("--paginate", "--slurp", "--silent"):
             continue
         if a == "-H":
             skip = True
@@ -339,6 +339,13 @@ def main(argv):
         if name is None or is_private(state, name):
             fail("gh: Not Found (HTTP 404)")
         print(name if "--jq" in args else json.dumps({"full_name": name})); return
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/rulesets/(\d+)", path)
+    if m:
+        ruleset = state.get("ruleset_details", {}).get(m.group(1).lower(), {}).get(m.group(2))
+        if ruleset is None:
+            fail("gh: Not Found (HTTP 404)")
+        print(json.dumps(ruleset))
+        return
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/rules/branches/main", path)
     if m:
         rules = state.get("branch_rules", {}).get(m.group(1).lower())

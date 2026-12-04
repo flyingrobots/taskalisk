@@ -107,9 +107,9 @@ fn verified_live_planning_reads_only_canonical_inventories_and_links_the_current
         .forge(OLD)
         .plan_verified_aliases(&parameters(), &metadata_scope(), &approvals())
         .expect("verified live alias plan");
-    assert_eq!(live.plan.canonical_home, repo(CURRENT));
+    assert_eq!(live.plan().canonical_home, repo(CURRENT));
     assert_eq!(live.home_id(), id(17));
-    let Outcome::Planned { graph, .. } = &live.plan.outcome else {
+    let Outcome::Planned { graph, .. } = &live.plan().outcome else {
         panic!("expected a compiled alias graph");
     };
     let issue = IssueRef::parse("moved/zeta#1").expect("issue");
@@ -411,7 +411,7 @@ fn an_unknown_cross_repository_flag_never_changes_task_status() {
         .forge(OLD)
         .plan_verified_aliases(&parameters(), &metadata_scope(), &approvals())
         .expect("the untrusted PR should not invalidate the graph");
-    let Outcome::Planned { graph, .. } = &live.plan.outcome else {
+    let Outcome::Planned { graph, .. } = &live.plan().outcome else {
         panic!("expected a compiled alias graph");
     };
     let root = IssueRef::parse("moved/zeta#1").expect("issue");
@@ -428,6 +428,10 @@ fn effect_state() -> Value {
         {"type":"required_signatures", "ruleset_id":8},
         {"type":"pull_request", "ruleset_id":8, "parameters":{"require_code_owner_review":true}},
     ]);
+    input["ruleset_details"][CURRENT] = json!({
+        "8": {"id":8, "target":"branch", "enforcement":"active", "bypass_actors":[]},
+        "9": {"id":9, "target":"branch", "enforcement":"active", "bypass_actors":[]}
+    });
     input["issues"]["moved/zeta#1"]["node_id"] = json!("I_ready_1");
     input
 }
@@ -456,6 +460,45 @@ fn live_write_authority_refuses_a_downgraded_or_changed_actor() {
     forge
         .recheck_alias_effect(&plan, &settings, &check)
         .expect("unchanged actor and authority");
+
+    let excluded = ReadScope {
+        owners: BTreeSet::new(),
+        repositories: BTreeSet::new(),
+    };
+    let unauthorized = AliasEffectSettings {
+        effect_scope: &excluded,
+        ..settings
+    };
+    let fake = Fake::new(&initial);
+    assert!(matches!(
+        fake.forge(OLD).check_alias_effect(
+            &plan,
+            &unauthorized,
+            &target,
+            AliasEffectKind::IssueEdit
+        ),
+        Err(AliasEffectError::OutsideEffectScope)
+    ));
+    assert!(matches!(
+        fake.forge(OLD)
+            .recheck_alias_effect(&plan, &unauthorized, &check),
+        Err(AliasEffectError::EffectScopeChanged)
+    ));
+    assert_eq!(fake.calls(), Vec::<Vec<String>>::new());
+
+    let mut edit = initial.clone();
+    edit["issues"]["moved/zeta#1"]["body"] = json!("a different body");
+    let fake = Fake::new(&edit);
+    assert!(
+        fake.forge(OLD)
+            .recheck_alias_effect(&plan, &settings, &check)
+            .is_err()
+    );
+    assert!(
+        fake.calls()
+            .iter()
+            .all(|call| call.iter().all(|arg| arg != "PATCH"))
+    );
 
     let mut downgraded = initial.clone();
     downgraded["collaborators"][CURRENT]["maintainer"] = json!("read");
@@ -501,6 +544,15 @@ fn dispatch_refuses_changed_or_incomplete_active_main_rules() {
         .recheck_alias_effect(&plan, &settings, &check)
         .expect("unchanged active rules");
 
+    let mut closed = initial.clone();
+    closed["issues"]["moved/zeta#1"]["state"] = json!("closed");
+    let fake = Fake::new(&closed);
+    assert!(matches!(
+        fake.forge(OLD)
+            .recheck_alias_effect(&plan, &settings, &check),
+        Err(AliasEffectError::IneligibleTarget)
+    ));
+
     let mut changed = initial.clone();
     changed["branch_rules"][CURRENT][0]["ruleset_id"] = json!(9);
     let fake = Fake::new(&changed);
@@ -510,6 +562,27 @@ fn dispatch_refuses_changed_or_incomplete_active_main_rules() {
         Err(AliasEffectError::AuthorityChanged)
     ));
 
+    let mut bypass_changed = initial.clone();
+    bypass_changed["ruleset_details"][CURRENT]["8"]["bypass_actors"] =
+        json!([{"actor_type":"User","actor_id":65,"bypass_mode":"always"}]);
+    let fake = Fake::new(&bypass_changed);
+    assert!(matches!(
+        fake.forge(OLD)
+            .recheck_alias_effect(&plan, &settings, &check),
+        Err(AliasEffectError::AuthorityChanged)
+    ));
+
+    let mut redacted = initial.clone();
+    redacted["ruleset_details"][CURRENT]["8"]
+        .as_object_mut()
+        .expect("ruleset")
+        .remove("bypass_actors");
+    let fake = Fake::new(&redacted);
+    assert!(matches!(
+        fake.forge(OLD)
+            .recheck_alias_effect(&plan, &settings, &check),
+        Err(AliasEffectError::Observation(_))
+    ));
     let mut insufficient = initial;
     insufficient["branch_rules"][CURRENT][0]["type"] = json!("deletion");
     let fake = Fake::new(&insufficient);
