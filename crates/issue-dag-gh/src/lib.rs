@@ -39,6 +39,7 @@
 
 mod error;
 mod read;
+mod repository_aliases;
 mod run;
 mod write;
 
@@ -56,6 +57,7 @@ use issue_dag_core::{
 pub use error::GhError;
 use read::Label;
 pub use read::{CODEOWNERS_PATHS, EDIT_HISTORY_QUERY};
+pub use repository_aliases::{LiveAliasError, LiveAliasPlan};
 use run::Runner;
 pub use write::WriteFailure;
 

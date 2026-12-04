@@ -1,0 +1,189 @@
+//! Live alias discovery through the GitHub adapter, with the forge process logged.
+#![cfg(unix)]
+
+mod fake;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU64;
+
+use fake::Fake;
+use issue_dag_core::{
+    AliasRefusal, IssueRef, Outcome, Parameters, ReadScope, Repo, RepositoryAlias,
+    RepositoryAliasInputs, RepositoryBinding, TRUST_POLICY, TrustParameters,
+};
+use issue_dag_gh::LiveAliasError;
+use serde_json::{Value, json};
+
+const OLD: &str = "legacy/alpha";
+const CURRENT: &str = "moved/zeta";
+
+fn repo(value: &str) -> Repo {
+    Repo::parse(value).expect("repository")
+}
+
+fn id(number: u64) -> NonZeroU64 {
+    NonZeroU64::new(number).expect("repository ID")
+}
+
+fn parameters() -> Parameters {
+    Parameters {
+        home: repo(OLD),
+        roots: Vec::new(),
+        read_scope: ReadScope {
+            owners: BTreeSet::new(),
+            repositories: BTreeSet::from([repo(CURRENT)]),
+        },
+        trust: TrustParameters {
+            policy: TRUST_POLICY.to_owned(),
+            logins: Vec::new(),
+            codeowners: false,
+        },
+        capacities: BTreeMap::new(),
+    }
+}
+
+fn metadata_scope() -> ReadScope {
+    ReadScope {
+        owners: BTreeSet::new(),
+        repositories: BTreeSet::from([repo(OLD), repo(CURRENT)]),
+    }
+}
+
+fn approvals() -> RepositoryAliasInputs {
+    let binding = RepositoryBinding::Bound {
+        canonical: repo(CURRENT),
+        id: id(17),
+    };
+    RepositoryAliasInputs {
+        approvals: vec![RepositoryAlias {
+            historical: repo(OLD),
+            canonical: repo(CURRENT),
+            id: id(17),
+        }],
+        historical_ids: BTreeMap::from([(repo(OLD), id(17))]),
+        bindings: BTreeMap::from([(repo(OLD), binding.clone()), (repo(CURRENT), binding)]),
+        approved_destinations: BTreeSet::from([repo(CURRENT)]),
+        ordering: BTreeMap::from([(id(17), repo(OLD))]),
+        ..RepositoryAliasInputs::default()
+    }
+}
+
+fn state() -> Value {
+    let body = "```yaml\n.dag: issue-dag/2\n.id: legacy/alpha#1\n.kind: task\n.type: feature\n.blocked_by: []\n```\n";
+    json!({
+        "home": OLD,
+        "repository_identities": {
+            OLD: {"full_name": CURRENT, "id": 17},
+            CURRENT: {"full_name": CURRENT, "id": 17},
+        },
+        "issues": {
+            "legacy/alpha#1": {"id": 101, "state": "open", "author": "legacy", "association": "OWNER", "body": "decoy"},
+            "moved/zeta#1": {"id": 102, "state": "open", "author": "moved", "association": "OWNER", "body": body},
+        },
+        "prs_by_repo": {
+            CURRENT: [{
+                "number": 21,
+                "isDraft": true,
+                "isCrossRepository": false,
+                "url": "https://github.com/moved/zeta/pull/21",
+                "author": {"login": "maintainer", "is_bot": false},
+                "headRepository": {"name": "zeta", "owner": {"login": "moved"}},
+                "headRepositoryOwner": {"login": "moved"},
+                "closingIssuesReferences": [{"number": 1, "repository": {"name": "alpha", "owner": {"login": "legacy"}}}]
+            }]
+        },
+        "collaborators": {CURRENT: {"maintainer": "write"}}
+    })
+}
+
+#[test]
+fn verified_live_planning_reads_only_canonical_inventories_and_links_the_current_pr() {
+    let fake = Fake::new(&state());
+    let live = fake
+        .forge(OLD)
+        .plan_verified_aliases(&parameters(), &metadata_scope(), &approvals())
+        .expect("verified live alias plan");
+    assert_eq!(live.plan.canonical_home, repo(CURRENT));
+    assert_eq!(live.home_id, id(17));
+    let Outcome::Planned { graph, .. } = &live.plan.outcome else {
+        panic!("expected a compiled alias graph");
+    };
+    let issue = IssueRef::parse("moved/zeta#1").expect("issue");
+    assert_eq!(graph.nodes.len(), 1);
+    let pulls = &graph.nodes[&issue].pull_requests;
+    assert_eq!(pulls.len(), 1);
+    assert_eq!(pulls[0].number, 21);
+    assert_eq!(pulls[0].repository, repo(CURRENT));
+    assert!(
+        fake.calls()
+            .iter()
+            .any(|call| call.starts_with(&["pr".into(), "list".into()])
+                && call.iter().any(|arg| arg == CURRENT))
+    );
+    assert!(
+        fake.calls()
+            .iter()
+            .flatten()
+            .all(|arg| !arg.starts_with("repos/legacy/alpha/issues"))
+    );
+}
+
+#[test]
+fn changed_and_unavailable_bindings_never_use_the_planned_values() {
+    for (changed, observation, expected) in [
+        (
+            CURRENT,
+            Some(json!({"full_name":CURRENT, "id":18})),
+            AliasRefusal::DestinationUnverified(repo(CURRENT)),
+        ),
+        (
+            CURRENT,
+            Some(json!({"full_name":"moved/other", "id":17})),
+            AliasRefusal::DestinationUnverified(repo(CURRENT)),
+        ),
+        (
+            OLD,
+            Some(json!({"full_name":OLD, "id":18})),
+            AliasRefusal::HistoricalNameReused(repo(OLD)),
+        ),
+        (
+            OLD,
+            None,
+            AliasRefusal::HistoricalBindingUnverified(repo(OLD)),
+        ),
+    ] {
+        let mut state = state();
+        if let Some(observation) = observation {
+            state["repository_identities"][changed] = observation;
+        } else {
+            state["fail_paths"][format!("repos/{changed}")] = json!("gh: Not Found (HTTP 404)");
+        }
+        let fake = Fake::new(&state);
+        assert!(
+            matches!(
+                fake.forge(OLD).plan_verified_aliases(&parameters(), &metadata_scope(), &approvals()),
+                Err(LiveAliasError::Plan(actual)) if actual == expected
+            ),
+            "wrong refusal for {changed}: {expected:?}"
+        );
+        assert!(
+            fake.calls()
+                .iter()
+                .all(|call| call == &["api", "repos/legacy/alpha"]
+                    || call == &["api", "repos/moved/zeta"]),
+            "read beyond metadata"
+        );
+    }
+}
+
+#[test]
+fn an_unapproved_metadata_address_stops_the_entire_plan_before_a_request() {
+    let fake = Fake::new(&state());
+    let mut metadata = metadata_scope();
+    metadata.repositories.remove(&repo(OLD));
+    assert!(matches!(
+        fake.forge(OLD).plan_verified_aliases(&parameters(), &metadata, &approvals()),
+        Err(LiveAliasError::MetadataOutsideScope(repository)) if repository == repo(OLD)
+    ));
+    assert_eq!(fake.calls(), Vec::<Vec<String>>::new());
+}
