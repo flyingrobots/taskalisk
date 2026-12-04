@@ -126,7 +126,10 @@ pub struct AliasedPlan {
 
 /// A forge whose home inventories are bound to an observed repository.
 pub trait RepositoryAliasForge: Forge {
-    /// The configured home name and its observed ID, when available.
+    /// The one configured repository served by both home inventories.
+    ///
+    /// Return its directly observed canonical name and, when recorded, its
+    /// numeric identity. This reads the adapter's supplied binding without I/O.
     fn home_binding(&self) -> (&Repo, Option<NonZeroU64>);
 }
 
@@ -134,8 +137,9 @@ pub trait RepositoryAliasForge: Forge {
 ///
 /// The caller must obtain fresh bindings within the approved read scope and
 /// configure both home inventories on the forge for the verified canonical
-/// home. The planner resolves the home address in its parameters. The
-/// parameterless forge inventory methods use the home configured by the caller.
+/// home. The planner compares the forge's own home binding to the resolved
+/// address and, for an enrolled home, its verified repository ID before
+/// reading either inventory.
 ///
 /// The preview inherits V4 semantics, including home-only open pull request
 /// inventory. Examine the embedded [`Outcome`] before using
@@ -145,7 +149,7 @@ pub trait RepositoryAliasForge: Forge {
 /// # Errors
 /// Returns an explicit refusal when an approved alias or its evidence cannot
 /// be verified, or a required graph observation is missing.
-pub fn plan_with_repository_aliases<F: Forge + ?Sized>(
+pub fn plan_with_repository_aliases<F: RepositoryAliasForge + ?Sized>(
     parameters: &Parameters,
     forge: &F,
     inputs: &RepositoryAliasInputs,
@@ -155,6 +159,15 @@ pub fn plan_with_repository_aliases<F: Forge + ?Sized>(
     current.home = aliases.canonical_repository(&parameters.home).clone();
     if !current.read_scope.contains(&current.home) {
         return Err(AliasRefusal::HomeOutsideScope(current.home));
+    }
+    let (forge_home, forge_home_id) = forge.home_binding();
+    if forge_home != &current.home
+        || aliases
+            .ordering
+            .get(&current.home)
+            .is_some_and(|(id, _)| Some(*id) != forge_home_id)
+    {
+        return Err(AliasRefusal::HomeInventoryUnverified(current.home));
     }
     let mut roots = Vec::new();
     for root in &mut current.roots {
@@ -190,7 +203,7 @@ pub fn plan_with_repository_aliases<F: Forge + ?Sized>(
 
 pub struct AliasEvaluation {
     destinations: BTreeMap<Repo, Repo>,
-    ordering: BTreeMap<Repo, Repo>,
+    ordering: BTreeMap<Repo, (NonZeroU64, Repo)>,
     references: Vec<ReferenceResolution>,
 }
 
@@ -239,7 +252,7 @@ impl AliasEvaluation {
                 .get(&id)
                 .filter(|name| inputs.historical_ids.get(*name) == Some(&id))
                 .ok_or_else(|| AliasRefusal::OrderingUnverified(repository.clone()))?;
-            ordering.insert(repository.clone(), anchor.clone());
+            ordering.insert(repository.clone(), (id, anchor.clone()));
         }
         Ok(Self {
             destinations,
@@ -262,7 +275,7 @@ impl AliasEvaluation {
     fn ordering_key(&self, issue: &IssueRef) -> String {
         self.ordering.get(&Repo::of(issue)).map_or_else(
             || issue.to_string(),
-            |anchor| issue.in_repository(anchor).to_string(),
+            |(_, anchor)| issue.in_repository(anchor).to_string(),
         )
     }
 
@@ -270,7 +283,10 @@ impl AliasEvaluation {
         let mut repositories_by_key = BTreeMap::new();
         for reference in graph.nodes.keys() {
             let repository = Repo::of(reference);
-            let key = self.ordering.get(&repository).unwrap_or(&repository);
+            let key = self
+                .ordering
+                .get(&repository)
+                .map_or(&repository, |(_, anchor)| anchor);
             if repositories_by_key
                 .insert(key.clone(), repository.clone())
                 .is_some_and(|previous| previous != repository)

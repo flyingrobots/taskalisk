@@ -274,7 +274,7 @@ fn verified_move_keeps_graph_rank_and_ordered_batch_with_mixed_spelling() {
     let before_obs = observations(OLD, OLD, false);
     let before = plan_with_repository_aliases(
         &parameters(&[format!("{OLD}#10")]),
-        &RecordedForge::new(&before_obs),
+        &BoundForge::new(&before_obs, OLD, Some(id(23))),
         &RepositoryAliasInputs {
             historical_ids: BTreeMap::from([(repo(OLD), id(23))]),
             bindings: BTreeMap::from([(repo(OLD), bound(OLD, 23))]),
@@ -287,7 +287,7 @@ fn verified_move_keeps_graph_rank_and_ordered_batch_with_mixed_spelling() {
     let after_obs = observations(NEW, "Legacy/Alpha", true);
     let after = plan_with_repository_aliases(
         &parameters(&[format!("{OLD}#10"), format!("{NEW}#10")]),
-        &RecordedForge::new(&after_obs),
+        &BoundForge::new(&after_obs, NEW, Some(id(23))),
         &inputs(),
     )
     .expect("moved plan");
@@ -364,7 +364,7 @@ fn verified_move_keeps_graph_rank_and_ordered_batch_with_mixed_spelling() {
 #[test]
 fn verifies_both_names_baseline_scope_and_direct_mapping_before_issue_reads() {
     let observed = Observations::default();
-    let forge = RecordedForge::new(&observed);
+    let forge = BoundForge::new(&observed, NEW, Some(id(23)));
     let params = parameters(&[]);
     let check = |alter: fn(&mut RepositoryAliasInputs), expected: AliasRefusal| {
         let mut candidate = inputs();
@@ -434,9 +434,12 @@ fn canonical_destination_still_rejects_an_individually_transferred_issue_or_pr()
         } else {
             subject.address = issue("another/repository#3");
         }
-        let plan =
-            plan_with_repository_aliases(&parameters(&[]), &RecordedForge::new(&obs), &inputs())
-                .expect("evaluate the canonical graph");
+        let plan = plan_with_repository_aliases(
+            &parameters(&[]),
+            &BoundForge::new(&obs, NEW, Some(id(23))),
+            &inputs(),
+        )
+        .expect("evaluate the canonical graph");
         let Outcome::Invalid { findings, .. } = plan.outcome else {
             panic!("invalid issue observation should hold dependents");
         };
@@ -461,14 +464,17 @@ fn cycle_findings_and_aliased_self_references_keep_their_semantics() {
     let before_obs = cycle(OLD, OLD);
     let before = plan_with_repository_aliases(
         &parameters(&[]),
-        &RecordedForge::new(&before_obs),
+        &BoundForge::new(&before_obs, OLD, None),
         &RepositoryAliasInputs::default(),
     )
     .expect("baseline");
     let after_obs = cycle(NEW, OLD);
-    let after =
-        plan_with_repository_aliases(&parameters(&[]), &RecordedForge::new(&after_obs), &inputs())
-            .expect("moved graph");
+    let after = plan_with_repository_aliases(
+        &parameters(&[]),
+        &BoundForge::new(&after_obs, NEW, Some(id(23))),
+        &inputs(),
+    )
+    .expect("moved graph");
     let findings = |plan: AliasedPlan| {
         let Outcome::Invalid { findings, .. } = plan.outcome else {
             panic!("the plan must refuse a cycle");
@@ -499,7 +505,7 @@ fn cycle_findings_and_aliased_self_references_keep_their_semantics() {
     );
     let plan = plan_with_repository_aliases(
         &parameters(&[]),
-        &RecordedForge::new(&self_reference),
+        &BoundForge::new(&self_reference, NEW, Some(id(23))),
         &inputs(),
     )
     .expect("self-reference test");
@@ -520,9 +526,12 @@ fn moving_the_home_does_not_authorize_another_repository_at_the_destination_owne
         &task(&format!("{OLD}#3"), unexpected, false),
         false,
     );
-    let plan =
-        plan_with_repository_aliases(&parameters(&[]), &RecordedForge::new(&observed), &inputs())
-            .expect("the out-of-scope issue needs no observation");
+    let plan = plan_with_repository_aliases(
+        &parameters(&[]),
+        &BoundForge::new(&observed, NEW, Some(id(23))),
+        &inputs(),
+    )
+    .expect("the out-of-scope issue needs no observation");
     let Outcome::Invalid { findings, .. } = plan.outcome else {
         panic!("a move cannot widen the destination scope");
     };
@@ -539,9 +548,12 @@ fn a_definitive_absence_is_usable_with_direct_destination_and_historical_identit
     evidence
         .bindings
         .insert(repo(OLD), RepositoryBinding::Absent);
-    let plan =
-        plan_with_repository_aliases(&parameters(&[]), &RecordedForge::new(&observed), &evidence)
-            .expect("verified destination");
+    let plan = plan_with_repository_aliases(
+        &parameters(&[]),
+        &BoundForge::new(&observed, NEW, Some(id(23))),
+        &evidence,
+    )
+    .expect("verified destination");
     assert_eq!(plan.canonical_home, repo(NEW));
     assert!(graph(&plan).nodes.contains_key(&issue(&format!("{NEW}#1"))));
 }
@@ -573,9 +585,12 @@ fn pull_attribution_uses_the_verified_current_repository() {
             Observed::Value(Some("write".to_owned())),
         )]),
     );
-    let plan =
-        plan_with_repository_aliases(&parameters(&[]), &RecordedForge::new(&observed), &inputs())
-            .expect("plan");
+    let plan = plan_with_repository_aliases(
+        &parameters(&[]),
+        &BoundForge::new(&observed, NEW, Some(id(23))),
+        &inputs(),
+    )
+    .expect("plan");
     let graph = graph(&plan);
     assert_eq!(graph.untrusted_pull_requests, BTreeSet::from([1, 2]));
     let node = &graph.nodes[&issue(&format!("{NEW}#1"))];
@@ -596,9 +611,12 @@ fn an_enrolled_ordering_name_is_used_before_any_alias_is_needed() {
         ordering: BTreeMap::from([(id(23), repo(OLD))]),
         ..RepositoryAliasInputs::default()
     };
-    let before =
-        plan_with_repository_aliases(&parameters, &RecordedForge::new(&observed), &evidence)
-            .expect("enrolled baseline");
+    let before = plan_with_repository_aliases(
+        &parameters,
+        &BoundForge::new(&observed, NEW, Some(id(23))),
+        &evidence,
+    )
+    .expect("enrolled baseline");
     let selected = before.batch.expect("ordered batch").selected;
     assert!(selected.contains(&issue(&format!("{NEW}#1"))));
     assert!(!selected.contains(&issue(&format!("{PEER}#1"))));
@@ -643,9 +661,12 @@ fn an_editor_with_write_access_only_at_the_historical_name_is_untrusted() {
         );
     }
 
-    let plan =
-        plan_with_repository_aliases(&parameters(&[]), &RecordedForge::new(&observed), &inputs())
-            .expect("plan with an untrusted editor");
+    let plan = plan_with_repository_aliases(
+        &parameters(&[]),
+        &BoundForge::new(&observed, NEW, Some(id(23))),
+        &inputs(),
+    )
+    .expect("plan with an untrusted editor");
     assert_eq!(graph(&plan).untrusted, BTreeSet::from([reference.clone()]));
     assert!(graph(&plan).nodes[&reference].opaque);
     assert!(
@@ -662,7 +683,7 @@ fn enrolled_ordering_refuses_incomplete_or_conflicting_evidence_before_forge_rea
     let mut params = parameters(&[]);
     params.home = repo(NEW);
     let observed = Observations::default();
-    let forge = RecordedForge::new(&observed);
+    let forge = BoundForge::new(&observed, NEW, Some(id(23)));
     let baseline = RepositoryAliasInputs {
         historical_ids: BTreeMap::from([(repo(OLD), id(23))]),
         bindings: BTreeMap::from([(repo(NEW), bound(NEW, 23))]),
