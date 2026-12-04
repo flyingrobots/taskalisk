@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.doctor.repositories/1.0.0",
+  "title": "Taskalisk repository identity diagnostic",
+  "description": "Read-only repository identity observations and reference locations. An HTTP 404 is ambiguous. This report never approves an alias or authorizes issue reads at a move destination.",
+  "type": "object",
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "_schema",
+    "provider",
+    "home",
+    "discovery_complete",
+    "discovery",
+    "repositories"
+  ],
+  "properties": {
+    "event": {
+      "const": "doctor.repositories"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "POSIX time in milliseconds (Parley spec 1.3)."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The run's single counter (Parley spec 1.3)."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The execution this line belongs to (Parley spec 2.1)."
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "const": "taskalisk.doctor.repositories"
+        },
+        "version": {
+          "const": "1.0.0"
+        }
+      },
+      "additionalProperties": false
+    },
+    "provider": {
+      "const": "github"
+    },
+    "home": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+    },
+    "discovery_complete": {
+      "type": "boolean"
+    },
+    "discovery": {
+      "enum": ["captured", "capture_incomplete", "no_capture"]
+    },
+    "repositories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "requested",
+          "status",
+          "expected_id",
+          "canonical",
+          "observed_id",
+          "locations"
+        ],
+        "properties": {
+          "requested": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+          },
+          "status": {
+            "enum": [
+              "unchanged",
+              "verified_move",
+              "old_name_reused",
+              "ambiguous_absence",
+              "unavailable",
+              "missing_baseline",
+              "out_of_scope"
+            ]
+          },
+          "expected_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "canonical": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "observed_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "locations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "issue",
+                "field",
+                "reference"
+              ],
+              "properties": {
+                "issue": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9][0-9]*$"
+                },
+                "field": {
+                  "enum": [
+                    ".id",
+                    ".blocked_by",
+                    ".children"
+                  ]
+                },
+                "reference": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
