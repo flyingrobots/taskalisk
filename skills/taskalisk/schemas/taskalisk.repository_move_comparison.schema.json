@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:taskalisk:schema:repository-move-comparison:1.0.0",
+  "title": "Taskalisk repository move comparison",
+  "description": "An offline comparison of the evaluated graphs and independently supplied execution scope.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "_schema",
+    "baseline",
+    "candidate",
+    "graph",
+    "destination_preflight"
+  ],
+  "properties": {
+    "event": {
+      "const": "repository_move_comparison"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1
+    },
+    "_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "const": "taskalisk.repository_move_comparison"
+        },
+        "version": {
+          "const": "1.0.0"
+        }
+      }
+    },
+    "baseline": {
+      "$ref": "#/$defs/capture"
+    },
+    "candidate": {
+      "$ref": "#/$defs/capture"
+    },
+    "graph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verdict",
+        "compared_fields",
+        "changed_fields",
+        "baseline_sha256",
+        "candidate_sha256",
+        "baseline_cycle_findings",
+        "candidate_cycle_findings"
+      ],
+      "properties": {
+        "verdict": {
+          "enum": [
+            "equivalent",
+            "different",
+            "unverifiable"
+          ]
+        },
+        "compared_fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "changed_fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "baseline_sha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "candidate_sha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "baseline_cycle_findings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "candidate_cycle_findings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "destination_preflight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verdict",
+        "reason"
+      ],
+      "properties": {
+        "verdict": {
+          "enum": [
+            "unverified",
+            "refused"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "preflight_not_observed",
+            "remaining_live_preflight_not_observed",
+            "outside_execution_scope"
+          ]
+        },
+        "scope_sha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "repositories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/repository"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "repository": {
+      "type": "string",
+      "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+    },
+    "capture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capture_sha256",
+        "input_sha256",
+        "canonical_home",
+        "profile",
+        "alias_approvals"
+      ],
+      "properties": {
+        "capture_sha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "input_sha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "canonical_home": {
+          "$ref": "#/$defs/repository"
+        },
+        "profile": {
+          "const": "taskalisk/verified-repository-aliases-preview/1"
+        },
+        "alias_approvals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "historical",
+              "canonical",
+              "id"
+            ],
+            "properties": {
+              "historical": {
+                "$ref": "#/$defs/repository"
+              },
+              "canonical": {
+                "$ref": "#/$defs/repository"
+              },
+              "id": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

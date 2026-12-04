@@ -1,0 +1,435 @@
+//! Offline repository-move evidence comparison.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
+use std::path::Path;
+
+use issue_dag_bundle::{
+    AliasCapture, Evaluator, Replay, parse_strict_json, replay as replay_record,
+};
+use issue_dag_core::{AliasedPlan, Graph, IssueRef, Outcome, Repo, Rule, Skip};
+use serde_json::{Value, json};
+
+use crate::cli::{self, TOOL, VERSION};
+use crate::parley::{self, Run, Start, schemas};
+use crate::{human, replay, sha256};
+
+pub const COMMAND: &str = "compare-repo-moves";
+const RESULT: (&str, &str) = ("taskalisk.repository_move_comparison", "1.0.0");
+const SCHEMA: &str = include_str!(
+    "../../../skills/taskalisk/schemas/taskalisk.repository_move_comparison.schema.json"
+);
+
+struct Request<'a> {
+    baseline: &'a str,
+    candidate: &'a str,
+    scope: Option<&'a str>,
+}
+
+fn parse(args: &[String]) -> Result<Option<Request<'_>>, parley::StartupFailure> {
+    let (mut baseline, mut candidate, mut scope) = (None, None, None);
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let (flag, inline) = cli::split(arg);
+        let slot = match flag {
+            "--help" | "--schema" | "-h" if inline.is_none() => return Ok(None),
+            "--human" | "--humanize" if inline.is_none() => continue,
+            "--baseline" => &mut baseline,
+            "--candidate" => &mut candidate,
+            "--execution-scope" => &mut scope,
+            _ => return Err(cli::usage(format!("unknown {COMMAND} option {flag}"))),
+        };
+        if slot.is_some() {
+            return Err(cli::usage(format!("give {flag} once")));
+        }
+        let value = inline
+            .or_else(|| args.next().map(String::as_str))
+            .filter(|value| !value.is_empty() && !value.starts_with("--"));
+        *slot = Some(value.ok_or_else(|| cli::usage(format!("give a file for {flag}")))?);
+    }
+    match (baseline, candidate) {
+        (Some(baseline), Some(candidate)) => Ok(Some(Request {
+            baseline,
+            candidate,
+            scope,
+        })),
+        _ => Err(cli::usage("give --baseline FILE and --candidate FILE")),
+    }
+}
+
+pub fn main(
+    args: &[String],
+    cwd: &Path,
+    secrets: &[String],
+    secret_names: Vec<String>,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> u8 {
+    let human_asked = args
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "--human" | "--humanize"));
+    let request = match parse(args) {
+        Ok(request) => request,
+        Err(error) => {
+            return parley::startup_failed(TOOL, VERSION, &error, human_asked, secrets, stderr);
+        }
+    };
+    let files = request.as_ref().map_or_else(Vec::new, |request| {
+        [
+            Some(request.baseline),
+            Some(request.candidate),
+            request.scope,
+        ]
+        .into_iter()
+        .flatten()
+        .map(|name| cwd.join(name))
+        .collect()
+    });
+    let paths: Vec<_> = files.iter().map(|path| cli::relative(path, cwd)).collect();
+    let roles = ["baseline", "candidate", "execution_scope"];
+    let start = Start {
+        tool: TOOL,
+        v: VERSION,
+        command: COMMAND,
+        cwd,
+        argv: [TOOL, COMMAND]
+            .into_iter()
+            .map(str::to_owned)
+            .chain(args.iter().cloned())
+            .collect(),
+        resolved: json!({"command": COMMAND, "question": {
+            "baseline": paths.first(), "candidate": paths.get(1), "execution_scope": paths.get(2),
+        }}),
+        inputs: paths
+            .iter()
+            .zip(roles)
+            .map(|(path, role)| json!({"path": path, "role": role}))
+            .collect(),
+        effects: json!({"reads":paths,"writes":[],"network":false,"idempotent":true}),
+        secrets: secrets.to_vec(),
+        secret_names,
+        human: human_asked.then_some(human::render as parley::Human),
+        retention: 50,
+    };
+    let mut run = match Run::start(start, stdout, stderr) {
+        Ok(run) => run,
+        Err(error) => {
+            return parley::startup_failed(TOOL, VERSION, &error, human_asked, secrets, stderr);
+        }
+    };
+    if let Some(request) = request {
+        compare(&mut run, cwd, &request);
+    } else {
+        describe(&mut run, true);
+    }
+    run.end()
+}
+
+pub fn describe(run: &mut Run<'_>, errors: bool) {
+    let emits = [RESULT, schemas::ERROR, schemas::STARTUP_FAILED]
+        .map(|(id, version)| json!({"id": id, "version": version}));
+    run.describe(json!({
+        "event":"command", "name":COMMAND,
+        "intent":"Compare verified repository move captures or records offline. Give --baseline FILE and --candidate FILE and optionally --execution-scope FILE.",
+        "effects":{"reads":["baseline", "candidate", "execution scope"],"writes":[],"network":false,"idempotent":true,"bookkeeping":run.bookkeeping()},
+        "secrets":[],
+        "emits":emits,
+    }), schemas::COMMAND);
+    for ((id, version), text) in [
+        (RESULT, SCHEMA),
+        (
+            schemas::ERROR,
+            include_str!("../schemas/parley.error.schema.json"),
+        ),
+        (
+            schemas::STARTUP_FAILED,
+            include_str!("../schemas/parley.startup.failed.schema.json"),
+        ),
+    ]
+    .into_iter()
+    .take(if errors { 3 } else { 1 })
+    {
+        let schema: Value = serde_json::from_str(text).expect("checked-in output schema");
+        run.describe(
+            json!({"event":"schema", "id":id, "version":version, "schema":schema}),
+            schemas::SCHEMA,
+        );
+    }
+}
+
+fn compare(run: &mut Run<'_>, cwd: &Path, request: &Request<'_>) {
+    let Some(baseline) = replay::read_input(
+        run,
+        "--baseline",
+        "repository_move",
+        &cwd.join(request.baseline),
+        Some(0),
+    ) else {
+        return;
+    };
+    let Some(candidate) = replay::read_input(
+        run,
+        "--candidate",
+        "repository_move",
+        &cwd.join(request.candidate),
+        Some(1),
+    ) else {
+        return;
+    };
+    let scope = if let Some(path) = request.scope {
+        let Some(scope) = replay::read_input(
+            run,
+            "--execution-scope",
+            "repository_move",
+            &cwd.join(path),
+            Some(2),
+        ) else {
+            return;
+        };
+        Some(scope)
+    } else {
+        None
+    };
+    match receipt(&baseline, &candidate, scope.as_deref()) {
+        Ok(result) => run.result(result),
+        Err(error) => run.error("repository_move.comparison_refused",
+            &cli::one_sentence(&error),
+            Some("provide verified alias captures with complete repository identity and supported planning evidence"),
+            Some(false), Some(json!({"phase": "comparison"}))),
+    }
+}
+
+struct Compared {
+    capture: AliasCapture,
+    plan: AliasedPlan,
+    evidence: Value,
+}
+
+fn captured(text: &str) -> Result<Compared, String> {
+    let mut value = parse_strict_json(text, "input").map_err(|error| error.to_string())?;
+    let input_sha256 = sha256::hex(text.as_bytes());
+    if value["record"] == issue_dag_bundle::ALIAS_RECORD_VERSION {
+        let evaluator = Evaluator {
+            name: TOOL.to_owned(),
+            version: VERSION.to_owned(),
+        };
+        if !matches!(
+            replay_record(text, &evaluator),
+            Ok(Replay::Reproduced { .. })
+        ) {
+            return Err("the retained evaluation could not be reproduced".to_owned());
+        }
+        value = value["observations"]["value"].take();
+    }
+    let capture_text = parley::canonical(&value);
+    let capture = AliasCapture::read(&capture_text).map_err(|error| error.to_string())?;
+    let plan = capture
+        .plan()
+        .map_err(|error| format!("the alias evidence was refused: {error:?}"))?;
+    let evidence = json!({
+        "capture_sha256":sha256::hex(capture_text.as_bytes()), "input_sha256":input_sha256,
+        "canonical_home":plan.canonical_home.to_string(), "profile":plan.profile,
+        "alias_approvals":value["alias_evidence"]["approvals"],
+    });
+    Ok(Compared {
+        capture,
+        plan,
+        evidence,
+    })
+}
+
+fn identity_map(compared: &Compared) -> BTreeMap<Repo, u64> {
+    let inputs = &compared.capture.inputs;
+    inputs
+        .enrolled_repositories
+        .iter()
+        .map(|(repo, id)| (repo.clone(), id.get()))
+        .chain(
+            inputs
+                .approvals
+                .iter()
+                .map(|alias| (alias.canonical.clone(), alias.id.get())),
+        )
+        .collect()
+}
+
+fn key(ids: &BTreeMap<Repo, u64>, reference: &IssueRef) -> Result<String, String> {
+    ids.get(&Repo::of(reference))
+        .map(|id| format!("github:{id}#{}", reference.number()))
+        .ok_or_else(|| format!("no verified repository identity was enrolled for {reference}"))
+}
+
+fn projection(compared: &Compared) -> Result<(bool, Value), String> {
+    let ids = identity_map(compared);
+    let home = ids.get(&compared.plan.canonical_home).ok_or_else(|| {
+        "the canonical home was not enrolled with a verified repository ID".to_owned()
+    })?;
+    let key = |reference: &IssueRef| key(&ids, reference);
+    let (graph, findings) = match &compared.plan.outcome {
+        Outcome::Planned { graph, findings } => (Some(graph), findings),
+        Outcome::Invalid {
+            graph, findings, ..
+        } => (graph.as_ref(), findings),
+        _ => return Err("a capture has no complete evaluated graph".to_owned()),
+    };
+    let cycles = findings
+        .iter()
+        .filter(|finding| finding.code() == Rule::G4.code())
+        .map(|finding| key(&finding.subject))
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    let Some(graph) = graph else {
+        return Ok((false, json!({"home":home,"cycles":cycles})));
+    };
+    let mut value = graph_fields(graph, &ids)?;
+    value["home"] = json!(home);
+    value["cycles"] = json!(cycles);
+    let (Some(rank), Some(batch)) = (&compared.plan.ranking, &compared.plan.batch) else {
+        return Ok((false, value));
+    };
+    let ordered = |values: &[IssueRef]| values.iter().map(key).collect::<Result<Vec<_>, _>>();
+    value["rank"] = json!(
+        rank.order
+            .iter()
+            .map(|issue| Ok(json!([key(issue)?, rank.scores.get(issue)])))
+            .collect::<Result<Vec<_>, String>>()?
+    );
+    value["frontier"] = json!(ordered(&rank.ready)?);
+    value["batch"] = json!({
+        "selected":ordered(&batch.selected)?,
+        "skipped":batch.skipped.iter().map(|(issue, why)| Ok(json!([key(issue)?, why.reason(),
+            match why { Skip::HoldsConflict => None, Skip::SemaphoreFull(names) => Some(names) }]))).collect::<Result<Vec<_>, String>>()?,
+        "unknown_capacity":batch.unknown_capacity,
+    });
+    Ok((true, value))
+}
+
+fn graph_fields(graph: &Graph, ids: &BTreeMap<Repo, u64>) -> Result<Value, String> {
+    let key = |reference: &IssueRef| key(ids, reference);
+    let nodes = graph.nodes.iter().map(|(issue,node)| {
+        let meters: Vec<_> = node.meters.iter().map(|meter| json!([meter.name,meter.slots])).collect();
+        Ok((key(issue)?,json!({"complete":node.complete,"opaque":node.opaque,"untrusted":node.untrusted,
+            "status":node.status.map(issue_dag_core::NodeStatus::as_str), "declared_status":node.declared_status.map(issue_dag_core::Status::as_str),
+            "holds":node.holds,"meters":meters,"task_type":node.task_type.map(issue_dag_core::TaskType::as_str),
+            "size_hours":node.size_hours})))
+    }).collect::<Result<BTreeMap<_,_>, String>>()?;
+    let containers = graph
+        .containers
+        .iter()
+        .map(|(container, children)| {
+            Ok((
+                key(container)?,
+                json!({"closed":graph.closed_containers.contains(container),
+            "children":children.iter().map(key).collect::<Result<BTreeSet<_>,_>>()?}),
+            ))
+        })
+        .collect::<Result<BTreeMap<_, _>, String>>()?;
+    let edges = [
+        &graph.edges,
+        &graph.satisfied,
+        &graph.closed_unsatisfied,
+        &graph.not_planned,
+        &graph.redundant,
+    ];
+    let dependencies = [
+        "prerequisite",
+        "satisfied",
+        "closed_unsatisfied",
+        "not_planned",
+        "redundant",
+    ]
+    .into_iter()
+    .zip(edges)
+    .map(|(kind, edges)| {
+        Ok((
+            kind,
+            edges
+                .iter()
+                .map(|edge| Ok((key(&edge.from)?, key(&edge.to)?)))
+                .collect::<Result<BTreeSet<_>, String>>()?,
+        ))
+    })
+    .collect::<Result<BTreeMap<_, _>, String>>()?;
+    Ok(
+        json!({"nodes":nodes, "containers":containers, "dependencies":dependencies,
+        "ready":graph.ready.iter().map(key).collect::<Result<BTreeSet<_>, _>>()?,
+        "dispatchable":graph.dispatchable().iter().map(key).collect::<Result<BTreeSet<_>, _>>()?}),
+    )
+}
+
+fn scope_verdict(candidate: &Compared, scope: Option<&str>) -> Result<Value, String> {
+    let Some(scope) = scope else {
+        return Ok(json!({"verdict":"unverified","reason":"preflight_not_observed"}));
+    };
+    let value = parse_strict_json(scope, "execution_scope").map_err(|error| error.to_string())?;
+    let parse = |key: &str| {
+        value[key]
+            .as_array()
+            .ok_or_else(|| format!("execution scope requires {key}"))
+            .and_then(|values| {
+                values
+                    .iter()
+                    .map(|value| value.as_str().ok_or_else(|| format!("invalid {key} entry")))
+                    .collect::<Result<Vec<_>, _>>()
+            })
+    };
+    let owners = parse("owners")?;
+    let repositories = parse("repositories")?;
+    if value.as_object().is_none_or(|object| object.len() != 2)
+        || owners.iter().any(|name| !issue_dag_core::is_name(name))
+        || repositories.iter().any(|name| Repo::parse(name).is_none())
+    {
+        return Err("invalid execution scope".to_owned());
+    }
+    let outside: Vec<_> = identity_map(candidate)
+        .keys()
+        .filter(|repo| {
+            !owners
+                .iter()
+                .any(|name| repo.owner().eq_ignore_ascii_case(name))
+                && !repositories
+                    .iter()
+                    .any(|name| Repo::parse(name).as_ref() == Some(*repo))
+        })
+        .map(ToString::to_string)
+        .collect();
+    let scope_sha256 = sha256::hex(scope.as_bytes());
+    let result = if outside.is_empty() {
+        json!({"verdict":"unverified", "reason":"remaining_live_preflight_not_observed", "scope_sha256":scope_sha256})
+    } else {
+        json!({"verdict":"refused", "reason":"outside_execution_scope", "repositories":outside, "scope_sha256":scope_sha256})
+    };
+    Ok(result)
+}
+
+fn receipt(baseline: &str, candidate: &str, scope: Option<&str>) -> Result<Value, String> {
+    let baseline = captured(baseline)?;
+    let candidate = captured(candidate)?;
+    let (baseline_valid, old) = projection(&baseline)?;
+    let (candidate_valid, new) = projection(&candidate)?;
+    let checked: BTreeSet<_> = old
+        .as_object()
+        .expect("projection object")
+        .keys()
+        .chain(new.as_object().expect("projection object").keys())
+        .collect();
+    let changes: Vec<_> = checked
+        .iter()
+        .filter(|field| old.get(*field) != new.get(*field))
+        .collect();
+    let verdict = if !baseline_valid || !candidate_valid {
+        "unverifiable"
+    } else if changes.is_empty() {
+        "equivalent"
+    } else {
+        "different"
+    };
+    Ok(json!({
+        "event":"repository_move_comparison", "_schema":{"id":RESULT.0,"version":RESULT.1},
+        "baseline":baseline.evidence,"candidate":candidate.evidence,
+        "graph":{"verdict":verdict, "compared_fields":checked, "changed_fields":changes,
+            "baseline_sha256":sha256::hex(parley::canonical(&old).as_bytes()),
+            "candidate_sha256":sha256::hex(parley::canonical(&new).as_bytes()),
+            "baseline_cycle_findings":old["cycles"], "candidate_cycle_findings":new["cycles"]},
+        "destination_preflight":scope_verdict(&candidate, scope)?,
+    }))
+}

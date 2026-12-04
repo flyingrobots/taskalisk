@@ -19,7 +19,7 @@ fn before_rename(mut capture: Value) -> Value {
     evidence["home_inventory"]["repository"] = json!("legacy/alpha");
     evidence["approvals"] = json!([]);
     evidence["approved_destinations"] = json!([]);
-    evidence["enrolled_repositories"] = json!({"legacy/alpha": 23});
+    evidence["enrolled_repositories"]["legacy/alpha"] = json!(23);
     evidence["bindings"]["legacy/alpha"] = json!({"bound":{"canonical":"legacy/alpha","id":23}});
     evidence["bindings"]
         .as_object_mut()
@@ -77,6 +77,11 @@ impl Drop for Fixture {
 fn compares_a_rename_a_dependency_change_and_revoked_execution_scope() {
     let f = Fixture::new();
     let mut moved: Value = serde_json::from_str(CAPTURE).expect("capture fixture");
+    let evidence = &mut moved["alias_evidence"];
+    evidence["enrolled_repositories"]["middle/work"] = json!(123);
+    evidence["historical_ids"]["middle/work"] = json!(123);
+    evidence["ordering"]["123"] = json!("middle/work");
+    evidence["bindings"]["middle/work"] = json!({"bound":{"canonical":"middle/work","id":123}});
     let old = f.write("old.json", &before_rename(moved.clone()));
     let renamed = f.write("renamed.json", &moved);
     let result = f.compare(&old, &renamed, None);
@@ -94,7 +99,10 @@ fn compares_a_rename_a_dependency_change_and_revoked_execution_scope() {
         result["candidate"]["capture_sha256"]
     );
 
-    let scope = f.write("scope.json", &json!({"owners": [], "repositories": []}));
+    let scope = f.write(
+        "scope.json",
+        &json!({"owners": [], "repositories": ["middle/work"]}),
+    );
     let refused = f.compare(&old, &renamed, Some(&scope));
     assert_eq!(refused["graph"], result["graph"]);
     assert_eq!(refused["destination_preflight"]["verdict"], "refused");
@@ -122,5 +130,22 @@ fn compares_a_rename_a_dependency_change_and_revoked_execution_scope() {
             .as_array()
             .expect("changed fields")
             .contains(&json!("dependencies"))
+    );
+
+    let other =
+        &mut moved["observations"]["issues"]["middle/work#1"]["value"]["body"]["value"]["text"];
+    *other = json!(
+        other
+            .as_str()
+            .expect("body")
+            .replace(".blocked_by: []", ".blocked_by: [legacy/alpha#1]")
+    );
+    let cyclic = f.write("cycle.json", &moved);
+    let result = f.compare(&old, &cyclic, None);
+    assert_eq!(result["graph"]["verdict"], "unverifiable");
+    assert_eq!(result["graph"]["baseline_cycle_findings"], json!([]));
+    assert_eq!(
+        result["graph"]["candidate_cycle_findings"],
+        json!(["github:123#1", "github:23#1"])
     );
 }
