@@ -1,0 +1,126 @@
+#![cfg(unix)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde_json::{Value, json};
+
+const CAPTURE: &str = include_str!("../../../tests/fixtures/live/alias-replay.json");
+
+fn before_rename(mut capture: Value) -> Value {
+    let issues = capture["observations"]["issues"]
+        .as_object_mut()
+        .expect("issues");
+    let mut task = issues.remove("moved/zeta#1").expect("moved task");
+    task["value"]["address"] = json!("legacy/alpha#1");
+    issues.insert("legacy/alpha#1".to_owned(), task);
+    let evidence = &mut capture["alias_evidence"];
+    evidence["home_inventory"]["repository"] = json!("legacy/alpha");
+    evidence["approvals"] = json!([]);
+    evidence["approved_destinations"] = json!([]);
+    evidence["enrolled_repositories"] = json!({"legacy/alpha": 23});
+    evidence["bindings"]["legacy/alpha"] = json!({"bound":{"canonical":"legacy/alpha","id":23}});
+    evidence["bindings"]
+        .as_object_mut()
+        .expect("bindings")
+        .remove("moved/zeta");
+    capture
+}
+
+struct Fixture(PathBuf);
+
+impl Fixture {
+    fn new() -> Self {
+        let path =
+            std::env::temp_dir().join(format!("taskalisk-move-comparison-{}", std::process::id()));
+        fs::create_dir_all(&path).expect("fixture directory");
+        Self(path)
+    }
+
+    fn write(&self, path: &str, value: &Value) -> PathBuf {
+        let path = self.0.join(path);
+        fs::write(&path, value.to_string()).expect("write fixture");
+        path
+    }
+
+    fn compare(&self, old: &Path, new: &Path, scope: Option<&Path>) -> Value {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_taskalisk"));
+        command
+            .current_dir(&self.0)
+            .arg("compare-repo-moves")
+            .arg("--baseline")
+            .arg(old)
+            .arg("--candidate")
+            .arg(new);
+        if let Some(scope) = scope {
+            command.arg("--execution-scope").arg(scope);
+        }
+        let output = command.output().expect("Taskalisk runs");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        stdout
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .find(|row| row["event"] == "repository_move_comparison")
+            .unwrap_or_else(|| panic!("missing comparison receipt: {stderr}"))
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn compares_a_rename_a_dependency_change_and_revoked_execution_scope() {
+    let f = Fixture::new();
+    let mut moved: Value = serde_json::from_str(CAPTURE).expect("capture fixture");
+    let old = f.write("old.json", &before_rename(moved.clone()));
+    let renamed = f.write("renamed.json", &moved);
+    let result = f.compare(&old, &renamed, None);
+    assert_eq!(
+        result["_schema"]["id"],
+        "taskalisk.repository_move_comparison"
+    );
+    assert_eq!(result["graph"]["verdict"], "equivalent");
+    assert_eq!(
+        result["graph"]["baseline_sha256"],
+        result["graph"]["candidate_sha256"]
+    );
+    assert_ne!(
+        result["baseline"]["capture_sha256"],
+        result["candidate"]["capture_sha256"]
+    );
+
+    let scope = f.write("scope.json", &json!({"owners": [], "repositories": []}));
+    let refused = f.compare(&old, &renamed, Some(&scope));
+    assert_eq!(refused["graph"], result["graph"]);
+    assert_eq!(refused["destination_preflight"]["verdict"], "refused");
+    assert_eq!(
+        refused["destination_preflight"]["reason"],
+        "outside_execution_scope"
+    );
+
+    let body =
+        &mut moved["observations"]["issues"]["moved/zeta#1"]["value"]["body"]["value"]["text"];
+    *body = json!(
+        body.as_str()
+            .expect("body")
+            .replace(".blocked_by: []", ".blocked_by: [middle/work#1]")
+    );
+    let changed = f.write("changed.json", &moved);
+    let result = f.compare(&old, &changed, None);
+    assert_eq!(result["graph"]["verdict"], "different");
+    assert_ne!(
+        result["graph"]["baseline_sha256"],
+        result["graph"]["candidate_sha256"]
+    );
+    assert!(
+        result["graph"]["changed_fields"]
+            .as_array()
+            .expect("changed fields")
+            .contains(&json!("dependencies"))
+    );
+}
