@@ -118,7 +118,7 @@ _Figure 2. Bijou cell-rendered SVG mockup of Screen 1 (Splash and initial load),
 |                                                                              |
 |                                                                              |
 |                                  Taskalisk                                   |
-|                        Loading plan from origin/main...                      |
+|                            Loading live plan...                              |
 |                                                                              |
 |                                                                              |
 +------------------------------------------------------------------------------+
@@ -133,7 +133,7 @@ If `taskalisk` fails (missing `gh` auth or offline network), the centered subtit
 
 ### Screen 2: Frontier tab
 
-Once `plan` completes, the `Frontier` tab opens as the default workspace in a 1/3 + 2/3 horizontal split. The left pane lists ranked dispatchable frontier tasks and proposed lock-aware batch badges; the right pane displays the selected issue's frontmatter metadata, `.holds`/`.meters`, emitted `git locks with` arguments, linked open pull requests, and recoverable local branches. Figure 3 shows the Bijou-rendered SVG mockup, and Listing 2 provides its accessible text layout.
+Once `plan` completes, the `Frontier` tab opens as the default workspace in a 1/3 + 2/3 horizontal split. The left pane lists ranked dispatchable frontier tasks and marks membership in the single proposed dispatch batch (`[Batch]` vs `[Skipped]`); the right pane displays the selected issue's frontmatter metadata, `.holds`/`.meters`, per-member `git locks with` preview arguments (not acquired grants), linked open pull requests, and home-checkout recoverable branches. Figure 3 shows the Bijou-rendered SVG mockup, and Listing 2 provides its accessible text layout.
 
 ![Taskalisk UI Screen 2: Frontier tab rendered from Bijou Surface cells](mockups/02-frontier.svg)
 
@@ -141,25 +141,25 @@ _Figure 3. Bijou cell-rendered SVG mockup of Screen 2 (Frontier tab) using `crea
 
 ```text
  Frontier | Board | DAG | Doctor | Bundles
- Taskalisk — flyingrobots/taskalisk (27 open, 4 frontier, batch=2)
+ Taskalisk — flyingrobots/taskalisk (13 members, 3 frontier, 2 in batch)
 +-------------------------+----------------------------------------------------+
 | > #191 Claim authority  | #191 Define the task-claim authority               |
-|     [B1] 4h  ready      | Kind: task   Type: decision   Size: 4h   Rank: #1  |
-|   #192 Reserve leases   | Status: active   Frontier: Q1=true   Dispatch: Q2  |
-|     [B1] 6h  ready      |----------------------------------------------------|
-|   #196 Same-host claims | Holds: (none)   Meters: cargo-build*1              |
-|     [B2] 3h  ready      | Lock args: --sem cargo-build                       |
-|   #197 Explain holds    |----------------------------------------------------|
-|     [B2] 2h  ready      | Linked PRs: (none)                                 |
-|                         | Recoverable branches: (none)                       |
-|                         | Next: press 'b' to preview batch B1                |
+|     [Batch] 4h  ready   | Kind: task   Type: decision   Size: 4h   Rank: #1  |
+|   #197 Explain holds    | Status: active   Frontier: Q1=true   Dispatch: Q2  |
+|     [Batch] 2h  ready   |----------------------------------------------------|
+|   #196 Same-host claim  | Holds: (none)   Meters: cargo-build*1              |
+|     [Skipped] 3h ready  | Member lock_args (preview): --sem cargo-build      |
+|                         |----------------------------------------------------|
+|                         | Linked PRs: (none)                                 |
+|                         | Recoverable branches: (none in home checkout)      |
+|                         | Next: press 'b' to preview batch or 'e' propose    |
 +-------------------------+----------------------------------------------------+
 \------------------------------------------------------------------------------/
- Status: Frontier ready (4 dispatchable, 0 doctor errors)
- j/k select | [ ] tabs | b batch | e edit edge | o inspector | ctrl+p | q quit
+ Status: Frontier ready (3 frontier, 2 in batch; Doctor not run)
+ j/k select | [ ] tabs | b batch | e propose edge | o inspector | ctrl+p | q quit
 ```
 
-_Listing 2. Mocked Frontier tab (1/3 + 2/3 split). Operators see rank, batch grouping `[B1]`/`[B2]`, resource claims, and emitted `lock_args` at a glance._
+_Listing 2. Mocked Frontier tab (1/3 + 2/3 split). Operators see planning rank, single-batch selection (`[Batch]`/`[Skipped]`), per-member `lock_args` preview, and an honest `Doctor not run` status._
 
 On `Frontier`, operators can move selection (`j`/`k` or arrows), toggle the `o` inspector drawer for full `explanation` score breakdown, press `b` to preview the selected batch's combined `git locks with` command, press `e` to propose a `.blocked_by` edge edit, or press `r` to re-run `taskalisk plan`.
 
@@ -179,9 +179,9 @@ _Figure 4. Bijou cell-rendered SVG mockup of Screen 3 (Board tab) using a 4x2 `g
 | #175            | #140            | #10 [PR]        | #201 [Leased]   |
 | #170            |                 |                 |                 |
 +-----------------+-----------------+-----------------+-----------------+
-| Parked (1)      | Blocked (2)     | Ready (2)       | Waiting (1)     |
-| #189            | #193            | > #191          | #198            |
-|                 | #194            | #192            |                 |
+| Parked (1)      | Blocked (3)     | Ready (3)       | Waiting (1)     |
+| #189            | #192            | > #191          | #198            |
+|                 | #193, #194      | #196, #197      |                 |
 +-----------------+-----------------+-----------------+-----------------+
 \------------------------------------------------------------------------------/
  Status: Board: #144 Rust cutover (8 adopted columns, 13 members)
@@ -230,13 +230,13 @@ _Figure 6. Bijou cell-rendered SVG mockup of Screen 4 (DAG tab) showing the tran
 | v #191 Define claim authority     | Selected: flyingrobots/taskalisk#191     |
 |   +-- #192 Reserve task leases    |------------------------------------------|
 |   |   +-- #194 Gate task writes   | Upstream blockers (.blocked_by):         |
-|   |   +-- #196 Same-host verify   |   (none — root of frontier)              |
-|   +-- #198 Store task claims      |                                          |
-|       +-- #200 Verify multi-host  | Downstream dependents (blocks 4 tasks):  |
-| v #10 Task lifecycle [In Flight]  |   -> #192 Reserve task leases [open]     |
-|   +-- #15 Resume stalled tasks    |   -> #198 Store task claims [open]       |
-|   +-- #9 Executor preflight       |                                          |
-|       +-- (ext) locks#126 [closed]| Transitive edges hidden: 3 (x to show)   |
+|   +-- #198 Store task claims      |   (none — root of frontier)              |
+|       +-- #200 Verify multi-host  |                                          |
+| v #10 Task lifecycle [InRev PR]   | Downstream dependents (4):               |
+|   +-- #15 Resume stalled tasks    |   -> #192 Reserve task leases [open]     |
+|   +-- #9 Executor preflight       |   -> #198 Store task claims [open]       |
+|       +-- (ext) locks#126 [closed]|   -> #194 Gate task writes [open]        |
+|                                   |   -> #200 Verify multi-host [open]       |
 +-----------------------------------+------------------------------------------+
 \------------------------------------------------------------------------------/
  Status: DAG focused on #191 (depth 0, unblocks 4 downstream)
@@ -259,8 +259,8 @@ _Figure 7. Bijou cell-rendered SVG mockup of Screen 5 (Doctor tab) using `badge`
  Frontier | Board | DAG | Doctor | Bundles
  Taskalisk — Doctor Diagnostics (1 error, 2 warnings, strict=off)
 +-------------------------------+----------------------------------------------+
-| [ERR] #210 Fork issue         | Finding: issue.untrusted                     |
-|   issue.untrusted             | Issue: flyingrobots/taskalisk#210            |
+| [ERR] #210 [excluded:             | Finding: issue.untrusted                     |
+|   issue.untrusted]              | Issue: flyingrobots/taskalisk#210            |
 | [WRN] #189 Phase resources    | Author: external-user (not in trust allow)   |
 |   frontmatter.size_missing    |----------------------------------------------|
 | [WRN] #42 Doctor checks       | Impact:                                      |
@@ -278,7 +278,7 @@ _Figure 7. Bijou cell-rendered SVG mockup of Screen 5 (Doctor tab) using `badge`
 
 _Listing 5. Mocked Doctor tab. Untrusted issues and validation errors are isolated here with clear impact and remediation guidance._
 
-Operators can toggle `--strict` (`s`), jump to the issue in the `DAG` tab (`enter`), or open the raw Parley finding record in the `o` inspector drawer.
+Operators can toggle `--strict` (`s`), jump to an admitted issue in the `DAG` tab (`enter`, disabled for excluded seeds with no admitted graph node), or open the raw Parley finding record in the `o` inspector drawer.
 
 ### Screen 6: Bundles tab
 
@@ -290,19 +290,19 @@ _Figure 8. Bijou cell-rendered SVG mockup of Screen 6 (Bundles tab) using `badge
 
 ```text
  Frontier | Board | DAG | Doctor | Bundles
- Taskalisk — Offline Bundles & Budget Plans (.parley/)
+ Taskalisk — Offline Bundles & Budget Plans (.parley/receipts/)
 +-----------------------------------+------------------------------------------+
-| > .../2026-12-03T1510/bundle.json | Bundle: .../2026-12-03T1510/bundle.json |
+| > .parley/receipts/01M8Z/bundle.j | Bundle: .parley/receipts/01M8Z/bundle.js |
 |     27 issues | observation bundle| Mode: offline replay (titles omitted)    |
-|   .../2026-12-03T1510/eval.json  |------------------------------------------|
-|     25 issues | evaluation record | Budget Plan (capacity=16h):              |
-|   .../receipt-191-edit.jsonl      |   1. #191 (4h) -> rem 12h                |
-|     edge_edit | 2026-12-03        |   2. #192 (6h) -> rem  6h                |
-|                                   |   3. #196 (3h) -> rem  3h                |
-|                                   |   [OVER] #193 (5h) -> +2h over           |
+|   .parley/receipts/01M8Z/eval.json|------------------------------------------|
+|     25 issues | evaluation record | Budget: ci-runtime-mb (cap=100 MB)       |
+|   .parley/receipts/01M8Z.jsonl    |   Baseline (2026-12-03): 95 MB (+5 MB)   |
+|     plan | 2026-12-03             |   1. #191 (Merge A): -20 MB -> 75 (+25)  |
+|                                   |   2. #197 (Merge B): +15 MB -> 90 (+10)  |
+|                                   |   If reversed: #197 first -> 110 [OVER]  |
 +-----------------------------------+------------------------------------------+
 \------------------------------------------------------------------------------/
- Status: Loaded bundle.json (offline)
+ Status: Loaded bundle.json (offline; titles and branches omitted)
  j/k select | enter load into tabs | c compare-plans | b budget-plan | q quit
 ```
 
@@ -320,20 +320,20 @@ _Figure 9. Bijou cell-rendered SVG mockup of Screen 7 (Confirm Edge Edit modal) 
 
 ```text
  Frontier | Board | DAG | Doctor | Bundles
- Taskalisk — flyingrobots/taskalisk (27 open, 4 frontier, batch=2)
+ Taskalisk — flyingrobots/taskalisk (13 members, 3 frontier, 2 in batch)
 +-------------------------+----------------------------------------------------+
 | > #191 Claim authority  | +------------------------------------------------+ |
-|     [B1] 4h  ready      | | Confirm Edge Edit (Propose, then apply)        | |
-|   #192 Reserve leases   | |------------------------------------------------| |
-|     [B1] 6h  ready      | | Proposal: edge_edit.v2 (backend-bound)         | |
-|   #196 Same-host claims | | Target:   flyingrobots/taskalisk#192           | |
-|     [B2] 3h  ready      | | Diff:     .blocked_by: [#191] -> [#191, #189]  | |
-|   #197 Explain holds    | | Binding:  sha256:9f4c...a12e (C9 body digest)  | |
-|     [B2] 2h  ready      | |                                                | |
+|     [Batch] 4h  ready   | | Confirm Edge Edit (Propose, then apply)        | |
+|   #197 Explain holds    | |------------------------------------------------| |
+|     [Batch] 2h  ready   | | Proposal: edge_edit proposal (A03)             | |
+|   #196 Same-host claim  | | Target:   flyingrobots/taskalisk#191           | |
+|     [Skipped] 3h ready  | | Diff:     .blocked_by: [] -> [#189]            | |
+|                         | | Proposal approval binding: prop_8f2a...        | |
+|                         | |   (expected body sha256:9f4c...a12e)           | |
 |                         | |   [n/esc] Cancel (default)   [y] Apply         | |
 +-------------------------+----------------------------------------------------+
 \------------------------------------------------------------------------------/
- Status: Awaiting confirmation for proposal on #192
+ Status: Awaiting confirmation for proposal on #191
  n/esc cancel (default) | y confirm
 ```
 
@@ -370,10 +370,10 @@ This workflow takes an operator from launch to selecting a collision-free dispat
 
 | Panel | Operator action | Screen state | CLI command invoked | Parley `_schema` messages consumed |
 | --- | --- | --- | --- | --- |
-| 1. Launch | Run `make tui` in `taskalisk-ui/` | Splash screen (Listing 1) shows centered `Taskalisk` and `Loading plan...` | `taskalisk plan --repo . --capture-bundle .parley/bundles/latest.json` | `taskalisk.plan` (header), streaming `taskalisk.node`, `taskalisk.edge` |
-| 2. Land on Frontier | Wait for stream end (`ok: true`) | `Frontier` tab (Listing 2) shows 4 ranked tasks and `[B1]`/`[B2]` badges | *(none — projection complete)* | `taskalisk.frontier_node` (`v1.1.0`), `taskalisk.batch` (`v1.1.0` with `lock_args`), `taskalisk.explanation` |
-| 3. Inspect score | Press `o` on `#191` | Right `inspectorDrawer` slides open showing critical-path score and `.meters` | *(none — reads cached `TaskaliskSnapshot`)* | Uses already-parsed `taskalisk.explanation` + `taskalisk.node` |
-| 4. Preview batch | Press `b` on `[B1]` | Modal displays combined `git locks with --sem cargo-build` for `#191` + `#192` | *(read-only preview; optional copy to clipboard or `git locks with` dry-run)* | `taskalisk.batch.v1.1.0` (`members[].lock_args`) |
+| 1. Launch | Run `make tui` in `taskalisk-ui/` | Splash screen (Listing 1) shows centered `Taskalisk` and `Loading live plan...` | `taskalisk plan --repo . --capture-bundle` | `taskalisk.plan` (header), streaming `taskalisk.node`, `taskalisk.edge` |
+| 2. Land on Frontier | Wait for stream end (`parley.end`) | `Frontier` tab (Listing 2) shows 3 ranked tasks and `[Batch]`/`[Skipped]` badges | *(none — projection complete)* | `taskalisk.frontier_node` (`v1.1.0`), `taskalisk.batch` (`v1.1.0` with per-member `lock_args`) |
+| 3. Inspect score | Press `o` on `#191` | Right `inspectorDrawer` slides open showing `score.terms` and `.meters` (or runs `plan --explain` live) | *(optional live)* `taskalisk plan --repo . --explain flyingrobots/taskalisk#191` | Uses `score.terms` from `frontier_node`, or `taskalisk.explanation` on live `--explain` |
+| 4. Preview batch | Press `b` on `[Batch]` | Modal displays per-member `lock_args` preview (`--sem cargo-build`); no resource is acquired | *(read-only preview; admission belongs to executor)* | `taskalisk.batch.v1.1.0` (`members[].lock_args`) |
 
 _Table 2. Panel-by-panel walkthrough of Workflow A (Morning triage and batch dispatch). Zero GitHub writes occur during triage._
 
@@ -410,8 +410,8 @@ _Figure 11. Propose-then-apply sequence for mutating operations. No write leaves
 | --- | --- | --- | --- | --- |
 | 1. Switch to Doctor | Press `]` three times to `Doctor` | `Doctor` tab (Listing 5) highlights `[ERR] #210 issue.untrusted` and `[WRN] #189` | `taskalisk doctor --repo .` (if not yet cached) | `taskalisk.doctor`, `taskalisk.doctor.issue` (`v1.3.0`), `taskalisk.finding` (`v1.2.0`) |
 | 2. Jump to DAG | Select `#192` and press `enter` | `DAG` tab (Listing 4) focuses `#192` and shows `#191` as its sole blocker | *(none — switches tab with `selectedIssueId`)* | Uses normalized `TaskaliskSnapshot.nodes` and `edges` |
-| 3. Propose edit | Select `#192`, press `e`, pick `#189` as blocker | Confirm modal (Listing 7) freezes `.blocked_by` diff and C9 body digest (Cancel default) | Backend proposal operation for `edge_edit` (`edit` extended with proposal/apply binding) | `taskalisk.edge_edit` (`v2.0.0` proposal) |
-| 4. Apply & reconcile | Press `y` in Confirm Modal | Modal closes; applied outcome is recorded even if a post-edit plan exits `2`; separate live `plan` reconciles state | Apply bound proposal, then separate live `taskalisk plan --repo .` | `taskalisk.edge_edit` (`v2.0.0` applied/unknown), then fresh `taskalisk.plan` stream |
+| 3. Propose edit | Select `#191`, press `e`, pick `#189` as blocker | Confirm modal (Listing 7) freezes `.blocked_by` diff and proposal approval binding (Cancel default) | New versioned backend edge-edit proposal contract (required before A03) | New proposal schema (no existing result schema ID/version assigned) |
+| 4. Apply & reconcile | Press `y` in Confirm Modal | Modal closes; valid `edge_edit.changed: true` remains applied even on exit `2` or `4`; separate live `plan` reconciles | Apply bound proposal, then separate live `taskalisk plan --repo .` | `taskalisk.edge_edit` (`v2.0.0` result), then fresh `taskalisk.plan` stream |
 
 _Table 3. Panel-by-panel walkthrough of Workflow B (Doctor triage to approved edge edit). The dry-run preview ensures the operator sees the exact digest before GitHub is touched._
 
@@ -423,10 +423,10 @@ When GitHub is unreachable or an operator wants to inspect a historical snapshot
 
 | Panel | Operator action | Screen state | CLI command invoked | Parley `_schema` messages consumed |
 | --- | --- | --- | --- | --- |
-| 1. Open Bundles | Press `l` on degraded Splash (or `]` to `Bundles`) | `Bundles` tab (Listing 6) lists `.parley/` `bundle.json`, `evaluation.json`, and `receipt-*.jsonl` files | *(local `fs.readdir` on `.parley/`)* | *(none — local file metadata)* |
-| 2. Load bundle | Press `enter` on `bundle.json` | Header displays `[OFFLINE]`; all 5 tabs populate while preserving omitted titles/branches | `taskalisk plan --offline --from-bundle .parley/bundles/.../bundle.json` | `taskalisk.plan`, `taskalisk.node`, `taskalisk.edge`, `taskalisk.frontier_node`, `taskalisk.batch` |
-| 3. Compare profiles | Press `c` | Detail pane shows added/removed frontier nodes between two planning profiles | `taskalisk compare-plans --from-bundle ... --before ... --after ...` | `taskalisk.plan_comparison` (`v1.2.0`), `taskalisk.frontier_change` |
-| 4. Check merge budget | Press `b` | Detail pane renders ordered merge sequence against 16h capacity | `taskalisk budget-plan --from-bundle ... --catalog ...` | `taskalisk.budget_plan` |
+| 1. Open Bundles | Press `l` on degraded Splash (or `]` to `Bundles`) | `Bundles` tab (Listing 6) lists `.parley/receipts/<run>/bundle.json`, `evaluation.json`, and `*.jsonl` | *(local `fs.readdir` + capture metadata in `.parley/receipts/`)* | *(none — local file metadata)* |
+| 2. Load bundle | Press `enter` on `bundle.json` | Header displays `[OFFLINE]`; plan tabs populate while preserving omitted titles/branches (`Doctor` stays separate) | `taskalisk plan --offline --from-bundle .parley/receipts/<run>/bundle.json` | `taskalisk.plan`, `taskalisk.node`, `taskalisk.edge`, `taskalisk.frontier_node`, `taskalisk.batch` |
+| 3. Compare profiles | Press `c` | Detail pane shows semantic changes between two planning profiles on the same bundle | `taskalisk compare-plans --from-bundle ... --before ... --after ...` | `taskalisk.plan_comparison` (`v1.2.0`) |
+| 4. Check merge budget | Press `b` | Detail pane renders `ci-runtime-mb` prefix usage, headroom, and `[OVER]` steps | `taskalisk budget-plan --from-bundle ... --catalog ...` | `taskalisk.budget_plan` |
 
 _Table 4. Panel-by-panel walkthrough of Workflow C (Offline bundle replay and budget planning). Zero network calls or `gh` tokens are required._
 
@@ -485,7 +485,7 @@ flowchart LR
 
     Bijou -->|"User action / refresh"| Runner
     Runner -->|"spawn + args"| Core
-    Core -->|"stdout NDJSON"| Parser
+    Core -->|"stdout + stderr NDJSON"| Parser
     Parser -->|"typed Model"| Bijou
     Core <-->|"read / approved write"| GH
     Core <-->|"capture / replay"| Bundles
@@ -571,35 +571,48 @@ export type DataSourceMode =
 export type LockArgsState =
   | { readonly kind: 'none' }
   | { readonly kind: 'unrepresentable' }
+  | { readonly kind: 'historical-unknown' }
   | { readonly kind: 'args'; readonly args: readonly string[] };
 
-export interface TaskaliskSnapshot {
+export interface ObservationProvenance {
   readonly generation: number;
-  readonly schemaVersion: string;
   readonly source: DataSourceMode;
-  readonly capturedAt: string | null;
+  readonly schemaVersion: string;
+  readonly observedAt: string | null;
+  readonly basisId: string | null;
+  readonly complete: boolean;
+}
+
+export interface PlanObservation {
+  readonly provenance: ObservationProvenance;
+  readonly ok: boolean;
   readonly nodesById: ReadonlyMap<string, TaskNode>;
   readonly edges: readonly DagEdge[];
   readonly frontierIds: readonly string[];
-  readonly batches: readonly BatchGroup[];
-  readonly findings: readonly DoctorFinding[];
-  readonly explanationsById: ReadonlyMap<string, FrontierExplanation>;
+  readonly batch: BatchSelection | null;
+}
+
+export interface DoctorObservation {
+  readonly provenance: ObservationProvenance;
+  readonly strict: boolean;
+  readonly issues: readonly DoctorIssueSummary[];
 }
 
 export interface UiModel {
   readonly generation: number;
-  readonly snapshot: TaskaliskSnapshot | null;
+  readonly plan: PlanObservation | null;
+  readonly doctor: DoctorObservation | null;
+  readonly explanationsById: ReadonlyMap<string, FrontierExplanation>;
   readonly selectedIssueId: string | null;
   readonly activeMilestoneId: string | null;
   readonly showTransitiveEdges: boolean;
-  readonly doctorStrict: boolean;
   readonly pendingModal: PendingWriteModal | null;
   readonly lastWriteOutcome: WriteEffectOutcome | null;
   readonly lastError: UiError | null;
 }
 ```
 
-_Listing 8. Core TypeScript state structures in ui/src/model.ts. Keeping `TaskaliskSnapshot` immutable and indexed by `nodesById` allows instant cross-tab navigation.
+_Listing 8. Core TypeScript state structures in ui/src/model.ts. Plan, Doctor, and Explanation observations carry separate provenance and completion state._
 
 ### Parley stream to UI projection
 
@@ -639,20 +652,18 @@ Because every screen reads exclusively from these normalized Parley records, liv
 
 ### Storage details and caches
 
-`taskalisk-ui` maintains **no separate database** of its own; Taskalisk's `.parley/` directory is the sole durable store on disk, paired with bounded in-memory caches in the UI process. Table 7 specifies every storage and cache layer.
+`taskalisk-ui` maintains **no separate database** of its own; Taskalisk's `.parley/` directory is the sole durable store on disk, paired with retained in-memory observations in the UI process. Premature general analysis caches and render-memo caches are omitted from the first implementation until measurements justify them with complete input-identity keys and bounded eviction. Table 7 specifies every storage and retention layer.
 
-| Layer | Location / lifetime | Contents | Eviction / invalidation |
+| Layer | Location / lifetime | Contents | Retention / publication rule |
 | --- | --- | --- | --- |
-| Observation bundles | `.parley/bundles/*/bundle.json` (disk, Taskalisk-owned) | Captured GitHub issues, PRs, edit history, and local branches (titles/URLs omitted) | Retained on disk until deleted; read-only in `Bundles` tab (64 MiB ceiling) |
-| Evaluation records | `.parley/evals/*/evaluation.json` (disk, Taskalisk-owned) | Recorded compiler evaluation outputs for `--from-record` replay | Retained on disk; distinct from observation bundles |
-| Parley receipts | `.parley/receipts/*.jsonl` (disk, Taskalisk-owned) | Exact NDJSON transcripts of `plan`, `doctor`, and `edit` runs | Append-only by `taskalisk` CLI; indexed by filename timestamp |
-| Active snapshot cache | `UiModel.snapshot` (in-memory) | Last valid `TaskaliskSnapshot` across all 5 tabs | Replaced atomically on `ok: true`; preserved on transient `gh` failure |
-| Sub-command result cache | `Map<string, unknown>` (in-memory, keyed by `(bundleDigest, command, args)`) | `doctor`, `budget-plan`, and `compare-plans` projections | Invalidated when `snapshot` changes or user presses `r` |
-| Rendered surface cache | Per-pane `(width, height, selectedIssueId, snapshotId)` memo | Memoized `Surface` trees for `DAG` and `Board` panes | Cleared on terminal `resize` or snapshot update |
+| Observation bundles | `.parley/receipts/<run>/bundle.json` (disk, Taskalisk-owned) | Captured GitHub issues, PRs, and edit history (titles, URLs, labels, and branches omitted) | Subject to producer receipt retention; 64 MiB input ceiling |
+| Evaluation records | `.parley/receipts/<run>/evaluation.json` (disk, Taskalisk-owned) | Recorded compiler evaluation outputs for `--from-record` replay | Subject to producer receipt retention; distinct from observation bundles |
+| Parley receipts | `.parley/receipts/<run>.jsonl` (disk, Taskalisk-owned) | Complete NDJSON transcripts of `plan`, `doctor`, and `edit` runs | Append-only by `taskalisk` CLI; rolling retention |
+| Active observations | `UiModel.plan`, `UiModel.doctor`, `UiModel.explanationsById` (in-memory) | Last completed observations per command | Only `plan.ok: true` becomes a usable planning basis; `doctor` publishes at exit `1`; historical state stays visibly historical |
 
-_Table 7. Storage and caching architecture for taskalisk-ui. Durable state stays in `.parley/`, while in-memory caches prevent redundant subprocess spawns during tab switching._
+_Table 7. Storage and observation retention for taskalisk-ui. Durable artifacts live under `.parley/receipts/` and follow producer retention._
 
-Keeping all durable artifacts inside `.parley/` ensures `taskalisk-ui` and the `taskalisk` CLI always agree on history and offline replay.
+Replay depends on validated artifact identity, compatible contracts, and complete retained evidence. Directory location alone is not a replay guarantee.
 
 ### Security boundaries and requirement traceability
 
@@ -719,7 +730,7 @@ Table 8 summarizes how each UI capability behaves when online with `gh` versus o
 | Transient network failure mid-session | Preserves last valid `TaskaliskSnapshot`; warning badge in footer | Operator switches to `Bundles` tab via `l` or `]` |
 | Edge edits & issue creation | Previewed via `--dry-run`, gated by Confirm Modal | Disabled with clear `[OFFLINE: writes unavailable]` badge in modal/footer |
 
-_Table 8. Online vs. offline-first capability matrix. All read and analysis views remain 100% functional offline._
+_Table 8. Online vs. offline-first capability matrix. Supported offline analyses use retained evidence; unrecorded fields and live-only capabilities remain explicitly unavailable._
 
 ### GitHub read-only vs. write interactions
 
@@ -730,7 +741,7 @@ _Table 8. Online vs. offline-first capability matrix. All read and analysis view
 | Load DAG, frontier, PRs, branches | Read-only | `taskalisk plan --repo .` | None (automatic on launch / `r`) |
 | Run diagnostics and trust checks | Read-only | `taskalisk doctor --repo .` | None (automatic on `Doctor` tab / `r`) |
 | Preview `.blocked_by` edge change | Read-only | Backend immutable proposal operation (`edge_edit` proposal) | None (opens Confirm Modal) |
-| Mutate `.blocked_by` on GitHub issue | **Write** | Apply bound `edge_edit` proposal (E8 optimistic write); exit `2` preserves `changed: true`, exit `4` leaves effect unknown | Explicit Confirm Modal (Cancel default) showing target, diff, and C9 digest |
+| Mutate `.blocked_by` on GitHub issue | **Write** | Apply bound `edge_edit` proposal (E8 optimistic write); valid `edge_edit.changed: true` remains applied even on exit `2` or `4`, while missing conclusive evidence leaves the effect unknown | Explicit Confirm Modal (Cancel default) showing target, diff, and proposal approval binding |
 | Create new task issue on GitHub | **Write** | `taskalisk create ... --approve DIGEST` | Explicit Confirm Modal (`y`) showing body + digest |
 | Merge PRs or force-push branches | **Forbidden** | *(not exposed in taskalisk-ui)* | Always requires human/CLI merge gate outside UI |
 
@@ -787,12 +798,13 @@ flowchart LR
 
 _Figure 18. Gate-based delivery sequence for taskalisk-ui. Each gate advances only after its observable acceptance witnesses pass._
 
-Verification criteria across all gates require:
+Verification criteria are scoped by the capability introduced at each gate:
 
-1. **Framing, completion, and numeric fidelity:** Arbitrary byte chunking, malformed UTF-8, bounded streams (64 MiB bundle ceiling), lossless integer decoding, exact `_schema.id` + version pinning, and atomic snapshot promotion (`ok: true`) with fenced request generations.
-2. **Command outcomes and offline boundary:** `doctor` exit `1` publishes findings; `edge_edit.changed: true` with exit `2` preserves the applied edit; offline mode records zero live `gh`/`git` observation attempts even when cached credentials exist.
-3. **Terminal safety and 80x24 support:** ANSI/OSC/DCS/bidi sanitization on all permitted external text, full keyboard navigation, Cancel-default modals, and clean terminal restoration.
-4. **Calibrated strict TypeScript checks:** `npm run typecheck` (`strict: true`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`), `npm run build`, and `npm test` pass cleanly in `ui/`.
+1. **A00 / A01 (Protocol, Frontier, Doctor, Replay):** Arbitrary byte chunking, malformed UTF-8, separate stream/line/bundle/stderr/retained-buffer limits, lossless integer decoding, exact `_schema.id` + version pinning, atomic `plan.ok: true` promotion, `doctor` exit `1` publication, fenced generations, ANSI/OSC/DCS/bidi sanitization, 80x24 keyboard navigation, and zero live `gh`/`git` observation attempts in offline mode even with cached credentials present.
+2. **A02 (Board, DAG, Comparison, Budgets):** Complete 8-column board evidence, honest DAG alias/declared-edge coverage, same-bundle `compare-plans`, and `budget-plan` prefix/omitted-estimate fidelity.
+3. **A03 (Approved mutations):** Backend proposal binding, Cancel-default confirmation, E8 optimistic-write truth, `edge_edit.changed: true` survival on exit `2`/`4`, unknown-effect reconciliation, and separate live `plan` reconciliation.
+4. **A04 / A05 (Claims & Optional WASM):** ADR 0015 claim/recovery barriers and OD-5 parity gates.
+5. **Calibrated TypeScript checks:** `npm run typecheck` (`strict: true`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`), `npm run build`, and `npm test` pass cleanly in `ui/`.
 
 ## Open decisions
 
@@ -806,7 +818,7 @@ Five original open decisions are resolved below; optional follow-on experiments 
 | `OD-4` | CI integration | `ui/**`-only vs full contract CI | Add CI from the first UI implementation PR covering UI, producer serializers, schemas, and shared fixtures |
 | `OD-5` | WASM and browser path | Automatic Phase 2 vs triggered prototype | Keep `TaskaliskPort` now; prototype offline pure-core WASM only on a measured bottleneck or accepted browser requirement |
 
-_Table 10. Open decisions requiring maintainer input before merging Phase 2+ work._
+_Table 10. Resolved original decisions. Optional follow-on experiments (explanation comparison, evidence lens, frontier history, plan branching, recovery dossier, resource pressure, merge-budget story, evidence capsule, and quiet supervision) remain outside the initial release gates._
 
 ## Appendices
 
