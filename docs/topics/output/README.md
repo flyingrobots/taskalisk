@@ -19,6 +19,7 @@ tests are indexed in the [test plan](test-plan.md).
 | `doctor --bundle FILE` | a saved observation bundle | nothing |
 | `doctor --repository-moves --repo OWNER/NAME` | GitHub repository identities, an optional graph capture, and an optional baseline | nothing |
 | `compare-plans --from-bundle FILE --before PROFILE --after PROFILE` | one saved observation bundle | nothing |
+| [`compare-repo-moves --baseline FILE --candidate FILE`](repository-move-comparison.md) | two retained alias captures or evaluation records and optional execution scope | nothing |
 | `budget-plan --from-bundle FILE --catalog FILE [--order ISSUE,ISSUE]` | one saved observation bundle and one budget catalog | nothing |
 
 Name the command before its flags. The legacy `--from-github`, `--add-edge`

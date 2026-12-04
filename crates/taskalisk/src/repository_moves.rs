@@ -263,8 +263,8 @@ fn projection(compared: &Compared) -> Result<(bool, Value), String> {
             graph,
             findings,
             unknown,
-            ..
-        } => (graph.as_ref(), findings, Some(unknown)),
+            discovered,
+        } => (graph.as_ref(), findings, Some((unknown, discovered))),
         _ => return Err("a capture has no complete evaluated graph".to_owned()),
     };
     // A partial digest describes available diagnostics. A repository outside
@@ -276,7 +276,8 @@ fn projection(compared: &Compared) -> Result<(bool, Value), String> {
         .filter(|finding| finding.code() == Rule::G4.code())
         .map(|finding| diagnostic_key(&finding.subject))
         .collect::<BTreeSet<_>>();
-    let diagnostics = unknown.map(|unknown| {
+    let diagnostics = unknown.map(|(unknown, discovered)| {
+        let issues = discovered.visit_order.iter().map(diagnostic_key).collect::<BTreeSet<_>>();
         let unknown = unknown.iter().map(|edge| (diagnostic_key(&edge.from), diagnostic_key(&edge.to)))
             .collect::<BTreeSet<_>>();
         let failures = findings.iter().filter(|finding| finding.severity() == Severity::Error)
@@ -292,7 +293,7 @@ fn projection(compared: &Compared) -> Result<(bool, Value), String> {
                 diagnostic_key(&reference.subject),
                 diagnostic_key(&reference.canonical),
             )).collect::<BTreeSet<_>>();
-        json!({"unknown_prerequisites":unknown, "findings":failures, "declared_relationships":declared})
+        json!({"discovered_issues":issues, "unknown_prerequisites":unknown, "findings":failures, "declared_relationships":declared})
     });
     let Some(graph) = graph else {
         return Ok((

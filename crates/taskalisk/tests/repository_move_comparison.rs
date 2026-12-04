@@ -202,4 +202,31 @@ fn partial_digests_distinguish_unresolved_prerequisites() {
         graph["candidate_diagnostics"]["unknown_prerequisites"][0],
         json!(["unverified:outside/work#8", "github:23#1"])
     );
+
+    let mut expanded = partial(7);
+    let mut independent = expanded["observations"]["issues"]["moved/zeta#1"].clone();
+    independent["value"]["address"] = json!("moved/zeta#3");
+    independent["value"]["body"]["value"]["text"] = json!(
+        "```yaml\n.dag: issue-dag/2\n.id: moved/zeta#3\n.kind: task\n.type: feature\n.blocked_by: []\n```\n"
+    );
+    expanded["observations"]["issues"]["moved/zeta#3"] = independent;
+    expanded["parameters"]["roots"]
+        .as_array_mut()
+        .expect("root list")
+        .push(json!("moved/zeta#3"));
+    let expanded = f.write("missing-plus-independent.json", &expanded);
+    let result = f.compare(&one, &expanded, None);
+    let graph = &result["graph"];
+    assert_eq!(graph["verdict"], "unverifiable");
+    assert_ne!(graph["baseline_sha256"], graph["candidate_sha256"]);
+    assert_eq!(
+        graph["baseline_diagnostics"]["unknown_prerequisites"],
+        graph["candidate_diagnostics"]["unknown_prerequisites"]
+    );
+    assert!(
+        graph["candidate_diagnostics"]["discovered_issues"]
+            .as_array()
+            .expect("discovered issues")
+            .contains(&json!("github:23#3"))
+    );
 }

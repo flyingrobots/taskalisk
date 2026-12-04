@@ -126,7 +126,83 @@
         "candidate_diagnostics": {
           "$ref": "#/$defs/diagnostics"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "baseline_projection": {
+                "const": "partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "const": "unverifiable"
+              },
+              "baseline_diagnostics": {
+                "type": "object"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "baseline_diagnostics": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "candidate_projection": {
+                "const": "partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "const": "unverifiable"
+              },
+              "candidate_diagnostics": {
+                "type": "object"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "candidate_diagnostics": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "baseline_projection": {
+                "const": "complete"
+              },
+              "candidate_projection": {
+                "const": "complete"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "enum": [
+                  "equivalent",
+                  "different"
+                ]
+              }
+            }
+          }
+        }
+      ]
     },
     "destination_preflight": {
       "type": "object",
@@ -160,7 +236,149 @@
             "$ref": "#/$defs/repository"
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "reason": {
+                "const": "execution_scope_invalid"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "const": "unverified"
+              }
+            },
+            "required": [
+              "scope_sha256"
+            ],
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "repositories"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "reason": {
+                "const": "execution_scope_unreadable"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "const": "unverified"
+              }
+            },
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "scope_sha256"
+                  ]
+                }
+              },
+              {
+                "not": {
+                  "required": [
+                    "repositories"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "reason": {
+                "const": "preflight_not_observed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "const": "unverified"
+              }
+            },
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "scope_sha256"
+                  ]
+                }
+              },
+              {
+                "not": {
+                  "required": [
+                    "repositories"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "reason": {
+                "const": "remaining_live_preflight_not_observed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "const": "unverified"
+              }
+            },
+            "required": [
+              "scope_sha256"
+            ],
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "repositories"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "reason": {
+                "const": "outside_execution_scope"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "const": "refused"
+              }
+            },
+            "required": [
+              "scope_sha256",
+              "repositories"
+            ]
+          }
+        }
+      ]
     }
   },
   "$defs": {
@@ -230,7 +448,8 @@
       "required": [
         "unknown_prerequisites",
         "findings",
-        "declared_relationships"
+        "declared_relationships",
+        "discovered_issues"
       ],
       "properties": {
         "unknown_prerequisites": {
@@ -288,6 +507,12 @@
               }
             ],
             "items": false
+          }
+        },
+        "discovered_issues": {
+          "type": "array",
+          "items": {
+            "type": "string"
           }
         }
       }
