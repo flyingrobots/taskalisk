@@ -102,7 +102,11 @@ The workbench uses Bijou's `createTuiAppSkeleton()` framed shell: a top tab bar 
 
 ### Screen 1: Splash and initial load
 
-When `make tui` launches, `taskalisk-ui` opens immediately with `"Taskalisk"` centered in the main pane while `TaskaliskPort` streams the initial `taskalisk plan --repo .` or `--offline --from-bundle` run in the background. Listing 1 shows the initial load screen.
+When `make tui` launches, `taskalisk-ui` opens immediately with `"Taskalisk"` centered in the main pane while `TaskaliskPort` streams the initial `taskalisk plan --repo .` or `--offline --from-bundle` run in the background. Figure 2 shows the Bijou-rendered SVG mockup, and Listing 1 provides its accessible text layout.
+
+![Taskalisk UI Screen 1: Splash and initial load rendered from Bijou Surface cells](mockups/01-splash.svg)
+
+_Figure 2. Bijou cell-rendered SVG mockup of Screen 1 (Splash and initial load), generated from `createTaskaliskApp` via `surfaceToSvg`._
 
 ```text
  Taskalisk | Board | DAG | Doctor | Bundles
@@ -127,7 +131,11 @@ If `taskalisk` fails (missing `gh` auth or offline network), the centered subtit
 
 ### Screen 2: Frontier tab
 
-Once `plan` completes, the `Frontier` tab opens as the default workspace in a 1/3 + 2/3 horizontal split. The left pane lists ranked dispatchable frontier tasks and proposed lock-aware batch badges; the right pane displays the selected issue's frontmatter metadata, `.holds`/`.meters`, emitted `git locks with` arguments, linked open pull requests, and recoverable local branches. Listing 2 shows the `Frontier` tab.
+Once `plan` completes, the `Frontier` tab opens as the default workspace in a 1/3 + 2/3 horizontal split. The left pane lists ranked dispatchable frontier tasks and proposed lock-aware batch badges; the right pane displays the selected issue's frontmatter metadata, `.holds`/`.meters`, emitted `git locks with` arguments, linked open pull requests, and recoverable local branches. Figure 3 shows the Bijou-rendered SVG mockup, and Listing 2 provides its accessible text layout.
+
+![Taskalisk UI Screen 2: Frontier tab rendered from Bijou Surface cells](mockups/02-frontier.svg)
+
+_Figure 3. Bijou cell-rendered SVG mockup of Screen 2 (Frontier tab) using `createTuiAppSkeleton`, `split`, `boxSurface`, `badge`, and `separatorSurface`._
 
 ```text
  Frontier | Board | DAG | Doctor | Bundles
@@ -155,7 +163,11 @@ On `Frontier`, operators can move selection (`j`/`k` or arrows), toggle the `o` 
 
 ### Screen 3: Board tab
 
-The `Board` tab projects the compiled graph and PR observations into five status columns matching Taskalisk's milestone view model (`docs/views.md`): `Blocked`, `Frontier`, `In Flight`, `Merge Gate`, and `Settled`. Listing 3 shows the `Board` tab.
+The `Board` tab projects the compiled graph and PR observations into five status columns matching Taskalisk's milestone view model (`docs/views.md`): `Blocked`, `Frontier`, `In Flight`, `Merge Gate`, and `Settled`. Figure 4 shows the Bijou-rendered SVG mockup, and Listing 3 provides its accessible text layout.
+
+![Taskalisk UI Screen 3: Board tab rendered from Bijou Surface cells](mockups/03-board.svg)
+
+_Figure 4. Bijou cell-rendered SVG mockup of Screen 3 (Board tab) using a 5-column `grid` of `boxSurface` and `badge` components._
 
 ```text
  Frontier | Board | DAG | Doctor | Bundles
@@ -177,7 +189,7 @@ The `Board` tab projects the compiled graph and PR observations into five status
 
 _Listing 3. Mocked Board tab (5-column Kanban). Column placement comes strictly from DAG readiness, linked PR draft/review state, and merge-gate predicates._
 
-Operators move across columns (`h`/`l`), select cards (`j`/`k`), filter by milestone container (`m`), or press `enter` to open the card in the `o` inspector drawer. Figure 2 shows the underlying state machine that determines each card's column.
+Operators move across columns (`h`/`l`), select cards (`j`/`k`), filter by milestone container (`m`), or press `enter` to open the card in the `o` inspector drawer. Figure 5 shows the underlying state machine that determines each card's column.
 
 ```mermaid
 stateDiagram-v2
@@ -195,13 +207,17 @@ stateDiagram-v2
     Parked --> Frontier: .status active
 ```
 
-_Figure 2. Task lifecycle state machine surfaced in taskalisk-ui. Untrusted and parked nodes remain visible in Doctor and Board views without entering dispatch batches._
+_Figure 5. Task lifecycle state machine surfaced in taskalisk-ui. Untrusted and parked nodes remain visible in Doctor and Board views without entering dispatch batches._
 
 Keeping `Untrusted`, `Parked`, and `Stalled` distinct prevents an operator from mistaking a stalled draft PR or parked task for an available frontier item.
 
 ### Screen 4: DAG tab
 
-The `DAG` tab presents a collapsible, transitively reduced dependency tree on the left (using Bijou's `treeView` / `hierarchyBlock` pattern) and an edge-neighborhood detail pane on the right showing direct blockers, downstream dependents, and cross-repository edges. Listing 4 shows the `DAG` tab.
+The `DAG` tab presents a collapsible, transitively reduced dependency tree on the left (using Bijou's `treeView` / `hierarchyBlock` pattern) and an edge-neighborhood detail pane on the right showing direct blockers, downstream dependents, and cross-repository edges. Figure 6 shows the Bijou-rendered SVG mockup, and Listing 4 provides its accessible text layout.
+
+![Taskalisk UI Screen 4: DAG tab rendered from Bijou Surface cells](mockups/04-dag.svg)
+
+_Figure 6. Bijou cell-rendered SVG mockup of Screen 4 (DAG tab) showing the transitive-reduced dependency tree and neighborhood detail._
 
 ```text
  Frontier | Board | DAG | Doctor | Bundles
@@ -229,7 +245,11 @@ Operators can fold/unfold subtrees (`space`), focus the view onto a single issue
 
 ### Screen 5: Doctor tab
 
-The `Doctor` tab groups `taskalisk doctor` findings by severity and issue (`issue.untrusted`, cycle errors, transferred issue references, missing `.size_hours`, or relationship drift). Listing 5 shows the `Doctor` tab.
+The `Doctor` tab groups `taskalisk doctor` findings by severity and issue (`issue.untrusted`, cycle errors, transferred issue references, missing `.size_hours`, or relationship drift). Figure 7 shows the Bijou-rendered SVG mockup, and Listing 5 provides its accessible text layout.
+
+![Taskalisk UI Screen 5: Doctor tab rendered from Bijou Surface cells](mockups/05-doctor.svg)
+
+_Figure 7. Bijou cell-rendered SVG mockup of Screen 5 (Doctor tab) using `badge`, `alertSurface`, and `separatorSurface`._
 
 ```text
  Frontier | Board | DAG | Doctor | Bundles
@@ -258,7 +278,11 @@ Operators can toggle `--strict` (`s`), jump to the issue in the `DAG` tab (`ente
 
 ### Screen 6: Bundles tab
 
-The `Bundles` tab provides first-class offline replay and merge-budget analysis over `.parley/` artifacts, running `taskalisk plan --offline --from-bundle`, `compare-plans`, and `budget-plan` without touching GitHub. Listing 6 shows the `Bundles` tab.
+The `Bundles` tab provides first-class offline replay and merge-budget analysis over `.parley/` artifacts, running `taskalisk plan --offline --from-bundle`, `compare-plans`, and `budget-plan` without touching GitHub. Figure 8 shows the Bijou-rendered SVG mockup, and Listing 6 provides its accessible text layout.
+
+![Taskalisk UI Screen 6: Bundles tab rendered from Bijou Surface cells](mockups/06-bundles.svg)
+
+_Figure 8. Bijou cell-rendered SVG mockup of Screen 6 (Bundles tab) using `badge` and `tableSurface` for `budget-plan` output._
 
 ```text
  Frontier | Board | DAG | Doctor | Bundles
@@ -284,7 +308,11 @@ Pressing `enter` activates the selected bundle across all tabs (updating the hea
 
 ### Screen 7: Inspector drawer and confirmation modals
 
-Pressing `o` on any tab slides open Bijou's `inspectorDrawer` on the right to show Parley receipts, score explanations (`taskalisk.explanation`), or raw JSON fields; pressing `e` or `q` opens a blocking confirmation modal (`binaryDecisionBlock` / `transientOverlayBlock`) that prevents accidental writes or exits. Listing 7 shows the `Propose, then apply` edge-edit modal over the `Frontier` tab.
+Pressing `o` on any tab slides open Bijou's `inspectorDrawer` on the right to show Parley receipts, score explanations (`taskalisk.explanation`), or raw JSON fields; pressing `e` or `q` opens a blocking confirmation modal (`binaryDecisionBlock` / `transientOverlayBlock`) that prevents accidental writes or exits. Figure 9 shows the Bijou-rendered SVG mockup of the `Propose, then apply` edge-edit modal, and Listing 7 provides its accessible text layout.
+
+![Taskalisk UI Screen 7: Propose-then-apply edge-edit modal rendered from Bijou Surface cells](mockups/07-edge-modal.svg)
+
+_Figure 9. Bijou cell-rendered SVG mockup of Screen 7 (Confirm Edge Edit modal) composited over the Frontier surface._
 
 ```text
  Frontier | Board | DAG | Doctor | Bundles
@@ -311,7 +339,7 @@ No mutating CLI command (`edit`, `create --approve`) can run without passing thr
 
 ## Comic-book workflow walkthroughs
 
-The three walkthroughs below trace common operator tasks panel by panel, pairing each mocked state transition with the exact keystroke, CLI invocation, and Parley `_schema` messages exchanged. Figure 3 gives the high-level operator journey across these flows.
+The three walkthroughs below trace common operator tasks panel by panel, pairing each mocked state transition with the exact keystroke, CLI invocation, and Parley `_schema` messages exchanged. Figure 10 gives the high-level operator journey across these flows.
 
 ```mermaid
 journey
@@ -330,7 +358,7 @@ journey
       Confirm and refresh plan: 5: Operator
 ```
 
-_Figure 3. End-to-end operator journey in taskalisk-ui. Discovery and inspection happen without side effects, while mutations pause at an explicit confirmation modal._
+_Figure 10. End-to-end operator journey in taskalisk-ui. Discovery and inspection happen without side effects, while mutations pause at an explicit confirmation modal._
 
 ### Workflow A: Morning triage and lock-aware batch dispatch
 
@@ -349,7 +377,7 @@ At the end of Workflow A, the operator has verified both DAG readiness and `git-
 
 ### Workflow B: Diagnosing a finding and proposing an edge edit
 
-This workflow shows how an operator investigates a `doctor` warning, inspects the dependency graph, and safely adds a missing `.blocked_by` edge. Figure 4 shows the sequence diagram for the write gate, and Table 3 gives the panel-by-panel walkthrough.
+This workflow shows how an operator investigates a `doctor` warning, inspects the dependency graph, and safely adds a missing `.blocked_by` edge. Figure 11 shows the sequence diagram for the write gate, and Table 3 gives the panel-by-panel walkthrough.
 
 ```mermaid
 sequenceDiagram
@@ -371,7 +399,7 @@ sequenceDiagram
     UI-->>Op: Update DAG and status footer
 ```
 
-_Figure 4. Propose-then-apply sequence for mutating operations. No write leaves the UI without an explicit operator confirmation against the exact previewed digest._
+_Figure 11. Propose-then-apply sequence for mutating operations. No write leaves the UI without an explicit operator confirmation against the exact previewed digest._
 
 | Panel | Operator action | Screen state | CLI command invoked | Parley `_schema` messages consumed |
 | --- | --- | --- | --- | --- |
@@ -424,7 +452,7 @@ Using Bijou's `Surface` and `LayoutNode` abstractions keeps every view testable 
 
 ### System architecture and hexagonal port
 
-The UI separates process management (the CLI adapter), Parley schema decoding, pure state projection, and Bijou rendering into distinct layers. Figure 5 shows the system components and external boundaries.
+The UI separates process management (the CLI adapter), Parley schema decoding, pure state projection, and Bijou rendering into distinct layers. Figure 12 shows the system components and external boundaries.
 
 ```mermaid
 flowchart LR
@@ -459,9 +487,9 @@ flowchart LR
     Core -.->|"emit lock_args"| Locks
 ```
 
-_Figure 5. System architecture of taskalisk-ui. All GitHub and bundle I/O flows through the Taskalisk binary's declared Parley output contract._
+_Figure 12. System architecture of taskalisk-ui. All GitHub and bundle I/O flows through the Taskalisk binary's declared Parley output contract._
 
-Because Taskalisk already isolates pure DAG compilation (`issue-dag-core`) and bundle replay (`issue-dag-bundle`) from `gh` and `git` I/O (`issue-dag-gh`, `issue-dag-git`), `taskalisk-ui` hides `Runner` + `Parser` behind a `TaskaliskPort` TypeScript interface. Figure 6 shows how `TaskaliskPort` supports the Phase 1 CLI subprocess adapter today and a future `wasm32` `issue-dag-core` + `GitBrowserAdapter` (`bijou-web`) path later.
+Because Taskalisk already isolates pure DAG compilation (`issue-dag-core`) and bundle replay (`issue-dag-bundle`) from `gh` and `git` I/O (`issue-dag-gh`, `issue-dag-git`), `taskalisk-ui` hides `Runner` + `Parser` behind a `TaskaliskPort` TypeScript interface. Figure 13 shows how `TaskaliskPort` supports the Phase 1 CLI subprocess adapter today and a future `wasm32` `issue-dag-core` + `GitBrowserAdapter` (`bijou-web`) path later.
 
 ```mermaid
 flowchart LR
@@ -472,11 +500,11 @@ flowchart LR
     Wasm -->|"Offline"| Bundle["BundleBytesAdapter (.parley bundle)"]
 ```
 
-_Figure 6. Hexagonal adapter seam for taskalisk-ui. Putting TaskaliskPort between Bijou views and the Rust engine lets the same UI run over the CLI today and over WASM plus a GitBrowserAdapter in the browser later._
+_Figure 13. Hexagonal adapter seam for taskalisk-ui. Putting TaskaliskPort between Bijou views and the Rust engine lets the same UI run over the CLI today and over WASM plus a GitBrowserAdapter in the browser later._
 
 ### Data structures and Parley schema mapping
 
-The Parley NDJSON stream emits typed records identified by `_schema`. The UI folds those records into a normalized, immutable `TaskaliskSnapshot` for fast cross-tab lookup. Figure 7 models the entities and relationships in `TaskaliskSnapshot`, and Listing 8 defines the core TypeScript state types.
+The Parley NDJSON stream emits typed records identified by `_schema`. The UI folds those records into a normalized, immutable `TaskaliskSnapshot` for fast cross-tab lookup. Figure 14 models the entities and relationships in `TaskaliskSnapshot`, and Listing 8 defines the core TypeScript state types.
 
 ```mermaid
 erDiagram
@@ -525,7 +553,7 @@ erDiagram
     }
 ```
 
-_Figure 7. Entity-relationship model of the UI's normalized Parley snapshot. Normalizing by node ID lets Frontier, Board, DAG, and Doctor tabs share selection state._
+_Figure 14. Entity-relationship model of the UI's normalized Parley snapshot. Normalizing by node ID lets Frontier, Board, DAG, and Doctor tabs share selection state._
 
 ```ts
 export type DataSourceMode =
@@ -575,7 +603,7 @@ Keeping all durable artifacts inside `.parley/` ensures `taskalisk-ui` and the `
 
 ### Security boundaries and requirement traceability
 
-Because Taskalisk operates on public repositories where anyone can open an issue or fork PR, `taskalisk-ui` must treat every issue title, body, and PR comment as untrusted data, never as terminal control sequences or executable instructions. Figure 8 maps the key UI requirements to their verification controls.
+Because Taskalisk operates on public repositories where anyone can open an issue or fork PR, `taskalisk-ui` must treat every issue title, body, and PR comment as untrusted data, never as terminal control sequences or executable instructions. Figure 15 maps the key UI requirements to their verification controls.
 
 ```mermaid
 requirementDiagram
@@ -621,7 +649,7 @@ requirementDiagram
     write_modal - satisfies -> confirm_writes
 ```
 
-_Figure 8. Security and safety requirements for taskalisk-ui mapped to UI components and verification methods._
+_Figure 15. Security and safety requirements for taskalisk-ui mapped to UI components and verification methods._
 
 ## Online, offline-first, and GitHub boundaries
 
@@ -657,7 +685,7 @@ _Table 8. GitHub read-only vs. write boundary in taskalisk-ui. Only `edit` and `
 
 ## Verification and rollout
 
-We will roll out `taskalisk-ui` in four phases, prioritized by operator value versus implementation effort (Figure 9) and sequenced on `feat/taskalisk-ui` (Figure 10) across the delivery timeline in Figure 11.
+We will roll out `taskalisk-ui` in four phases, prioritized by operator value versus implementation effort (Figure 16) and sequenced on `feat/taskalisk-ui` (Figure 17) across the delivery timeline in Figure 18.
 
 ```mermaid
 quadrantChart
@@ -678,7 +706,7 @@ quadrantChart
     Live watch polling: [0.60, 0.45]
 ```
 
-_Figure 9. Prioritization quadrant for taskalisk-ui features. Frontier, Doctor, and offline bundle replay deliver high value with low risk and form Phase 1._
+_Figure 16. Prioritization quadrant for taskalisk-ui features. Frontier, Doctor, and offline bundle replay deliver high value with low risk and form Phase 1._
 
 ```mermaid
 gitGraph
@@ -693,7 +721,7 @@ gitGraph
     commit id: "implement claim authority"
 ```
 
-_Figure 10. Branch isolation for taskalisk-ui. UI work evolves in the taskalisk-ui worktree without blocking concurrent Rust compiler tasks._
+_Figure 17. Branch isolation for taskalisk-ui. UI work evolves in the taskalisk-ui worktree without blocking concurrent Rust compiler tasks._
 
 ```mermaid
 gantt
@@ -714,7 +742,7 @@ gantt
         Watch mode and Baker Street status     :p4b, after p4a, 2d
 ```
 
-_Figure 11. Phased delivery schedule for taskalisk-ui. Each phase ends with a green Vitest suite and a runnable `make tui` checkpoint._
+_Figure 18. Phased delivery schedule for taskalisk-ui. Each phase ends with a green Vitest suite and a runnable `make tui` checkpoint._
 
 Verification criteria across all phases require:
 
