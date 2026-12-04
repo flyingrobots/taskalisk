@@ -515,11 +515,26 @@ fn recovery_observation_verifies_the_exact_tree_and_intent() {
     ]);
     let wrong_path_root = git(&["write-tree"]);
     git(&["update-ref", STATE, &wrong_path_root, &empty_root]);
+    let marker = scratch_intent(&directory);
+    let saved_marker = std::fs::read(&marker).expect("original intent");
+    let invocations = std::fs::read(directory.join("starts")).expect("one wrapper invocation");
+    let assert_read_only = |expected_root: &str| {
+        assert_eq!(git(&["rev-parse", STATE]), expected_root);
+        assert_eq!(
+            std::fs::read(&marker).expect("unchanged marker"),
+            saved_marker
+        );
+        assert_eq!(
+            std::fs::read(directory.join("starts")).expect("unchanged invocations"),
+            invocations
+        );
+    };
     assert_eq!(
         backend.observe_pending_task_lease(&task),
         Err(ReservationError::Unconfirmed),
         "a path index pointing at another record cannot verify this job"
     );
+    assert_read_only(&wrong_path_root);
 
     git(&[
         "update-index",
@@ -528,24 +543,13 @@ fn recovery_observation_verifies_the_exact_tree_and_intent() {
     ]);
     let valid_root = git(&["write-tree"]);
     git(&["update-ref", STATE, &valid_root, &wrong_path_root]);
-    let marker = scratch_intent(&directory);
-    let saved_marker = std::fs::read(&marker).expect("original intent");
-    let invocations = std::fs::read(directory.join("starts")).expect("one wrapper invocation");
     let acquisition = AcquisitionId::from_backend_handle(b"fixture").expect("fixture handle");
     assert_eq!(
         backend.observe_pending_task_lease(&task),
         Ok(Some((attempt, Lease::new(acquisition, 60_000)))),
         "expired data identifies the exact lease and retains its original deadline"
     );
-    assert_eq!(git(&["rev-parse", STATE]), valid_root);
-    assert_eq!(
-        std::fs::read(&marker).expect("unchanged marker"),
-        saved_marker
-    );
-    assert_eq!(
-        std::fs::read(directory.join("starts")).expect("unchanged invocations"),
-        invocations
-    );
+    assert_read_only(&valid_root);
 
     git(&["update-index", "--force-remove", &format!("jobs/{job}")]);
     let missing_job_root = git(&["write-tree"]);
@@ -558,11 +562,7 @@ fn recovery_observation_verifies_the_exact_tree_and_intent() {
         backend.observe_pending_task_lease(&task),
         Err(ReservationError::Unconfirmed)
     );
-    assert_eq!(git(&["rev-parse", STATE]), missing_job_root);
-    assert_eq!(
-        std::fs::read(&marker).expect("unchanged marker"),
-        saved_marker
-    );
+    assert_read_only(&missing_job_root);
     git(&["update-ref", STATE, &valid_root, &missing_job_root]);
 
     verify_intervening_changes(
