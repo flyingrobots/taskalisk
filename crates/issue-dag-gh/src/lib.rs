@@ -406,6 +406,9 @@ impl Forge for GhForge {
     }
 
     fn repository_open_pull_requests(&self, repo: &Repo) -> Lookup<Vec<PullRequest>> {
+        if let Some(failure) = self.alias_read_failure() {
+            return Ok(Observed::Unavailable(failure.to_string()));
+        }
         let cached = self
             .read
             .borrow()
@@ -448,7 +451,10 @@ impl Forge for GhForge {
                 .cloned()
                 .collect()
         };
-        for chunk in pending.chunks(read::DISCOVERY_BATCH_SIZE) {
+        for chunk in pending
+            .chunks(read::DISCOVERY_BATCH_SIZE)
+            .take_while(|_| self.alias_read_failure().is_none())
+        {
             match read::issue_metadata(&self.runner, chunk) {
                 Ok(rows) => {
                     for (reference, row) in chunk.iter().zip(rows) {
@@ -489,7 +495,10 @@ impl Forge for GhForge {
                 .cloned()
                 .collect()
         };
-        for chunk in pending.chunks(read::DISCOVERY_BATCH_SIZE) {
+        for chunk in pending
+            .chunks(read::DISCOVERY_BATCH_SIZE)
+            .take_while(|_| self.alias_read_failure().is_none())
+        {
             let results = read::edit_histories(&self.runner, chunk, self.limits);
             let mut reported = Vec::new();
             for (reference, result) in chunk.iter().zip(results) {
@@ -513,6 +522,9 @@ impl Forge for GhForge {
 
     /// The REST issue alone; its body is [`Forge::body`]'s read.
     fn issue(&self, reference: &IssueRef) -> Lookup<Issue> {
+        if let Some(failure) = self.alias_read_failure() {
+            return Ok(Observed::Unavailable(failure.to_string()));
+        }
         let cached = self.read.borrow().issues.get(reference).cloned();
         let slot = cached.unwrap_or_else(|| {
             let slot = match read::issue(&self.runner, reference) {
@@ -575,6 +587,9 @@ impl Forge for GhForge {
     }
 
     fn permission(&self, repo: &Repo, login: &str) -> Lookup<Option<String>> {
+        if let Some(failure) = self.alias_read_failure() {
+            return Ok(Observed::Unavailable(failure.to_string()));
+        }
         let cached = self
             .read
             .borrow()
@@ -594,6 +609,9 @@ impl Forge for GhForge {
     }
 
     fn codeowners(&self, repo: &Repo) -> Lookup<Option<CodeownersFile>> {
+        if let Some(failure) = self.alias_read_failure() {
+            return Ok(Observed::Unavailable(failure.to_string()));
+        }
         let cached = self
             .read
             .borrow()

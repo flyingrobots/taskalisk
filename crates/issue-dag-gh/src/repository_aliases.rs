@@ -108,6 +108,11 @@ impl GhForge {
         Ok(inputs)
     }
 
+    pub(crate) fn alias_read_failure(&self) -> Option<GhError> {
+        self.required_home_id?;
+        self.failures.borrow().first().cloned()
+    }
+
     pub(crate) fn bound_home_read<T>(
         &self,
         read: impl FnOnce() -> Result<T, GhError>,
@@ -115,6 +120,9 @@ impl GhForge {
         let Some(id) = self.required_home_id else {
             return read();
         };
+        if let Some(failure) = self.alias_read_failure() {
+            return Err(failure);
+        }
         self.recheck_home(id)?;
         let value = read()?;
         self.recheck_home(id)?;
