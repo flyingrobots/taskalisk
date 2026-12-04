@@ -101,6 +101,9 @@ impl Plan {
     pub fn acquire(self, authority: &mut impl ReservationAuthority) -> Admission {
         let mut held = Vec::new();
         for submission in self.submissions() {
+            if held.iter().any(|grant| !authority.current(grant)) {
+                return unwind(authority, held, Refusal::OwnershipChanged);
+            }
             match authority.reserve(&submission) {
                 Disposition::Acquired(grant) if grant.submission == submission => {
                     held.push(grant);

@@ -15,7 +15,7 @@ struct Fixture {
     commit_then_lose_ack: bool,
     lookup_available: bool,
     release_available: bool,
-    task_remains_current: bool,
+    stale_stage: Option<Stage>,
 }
 
 impl Fixture {
@@ -33,7 +33,7 @@ impl Fixture {
             commit_then_lose_ack: false,
             lookup_available: false,
             release_available: true,
-            task_remains_current: true,
+            stale_stage: None,
         }
     }
 }
@@ -67,8 +67,7 @@ impl ReservationAuthority for Fixture {
     }
 
     fn current(&mut self, grant: &Grant) -> bool {
-        (grant.submission.stage != Stage::Task || self.task_remains_current)
-            && self.active.contains(grant)
+        (Some(grant.submission.stage) != self.stale_stage) && self.active.contains(grant)
     }
 
     fn release(&mut self, grant: &Grant) -> bool {
@@ -195,7 +194,7 @@ fn cleanup_failure_retains_the_exact_task_guard_for_reconciliation() {
 #[test]
 fn a_stale_task_lease_prevents_the_resource_submission() {
     let mut authority = Fixture::new();
-    authority.task_remains_current = false;
+    authority.stale_stage = Some(Stage::Task);
     let plan = Plan::new(submission(), &[store(2)]).expect("one resource authority");
 
     assert!(matches!(
