@@ -255,7 +255,11 @@ fn captured_inventory(
     let (subjects, complete) = match outcome {
         Ok(Outcome::Planned { graph, .. }) => (graph.visit_order, true),
         Ok(Outcome::Invalid { discovered, .. }) => (discovered.visit_order, true),
-        _ => (
+        Ok(Outcome::Rejected(rejection)) => {
+            crate::cli::reject(run, &rejection);
+            return None;
+        }
+        Ok(Outcome::Incomplete { .. }) | Err(_) => (
             bundle
                 .observations
                 .issues

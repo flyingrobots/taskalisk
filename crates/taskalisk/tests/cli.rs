@@ -3023,3 +3023,37 @@ fn doctor_repository_moves_keeps_trusted_locations_when_capture_is_partial() {
         })));
     }
 }
+
+#[test]
+fn doctor_repository_moves_refuses_a_rejected_capture_before_metadata_reads() {
+    let state = repository_move_state();
+    let capture = Fixture::new(&state);
+    let original = fs::read_to_string(repository_move_bundle(&capture)).expect("captured bundle");
+    let unsupported = changed_state(&original, |bundle| {
+        bundle["parameters"]["trust"]["policy"] = json!("unknown-policy");
+    });
+    let fixture = Fixture::new(&state);
+    let path = fixture.dir.join("bundle.json");
+    fs::write(&path, unsupported).expect("bundle");
+    let run = fixture.run_in(
+        "moves",
+        &[
+            "doctor",
+            "--repo",
+            HOME,
+            "--repository-moves",
+            "--bundle",
+            path.to_str().expect("path"),
+        ],
+    );
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    assert_eq!(
+        of(&run.stdout(), "taskalisk.doctor.repositories"),
+        [] as [&Value; 0]
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
+        ""
+    );
+    assert_valid(&run.stderr());
+}
