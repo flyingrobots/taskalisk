@@ -969,7 +969,7 @@ fn replay_discovery_names_each_supported_plan_schema_version() {
         .filter(|line| schema(line) == "parley.schema" && line["id"] == "taskalisk.plan")
         .map(|line| line["version"].as_str().expect("schema version"))
         .collect();
-    assert_eq!(versions, ["1.0.0", "1.1.0", "1.2.0", "1.3.0"]);
+    assert_eq!(versions, ["1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"]);
     assert_eq!(fixture.reads(), "");
     validate(&lines);
 }
@@ -2131,32 +2131,52 @@ fn compare_plans_reports_both_preview_deltas_in_a_single_result() {
 }
 
 #[test]
-fn repository_alias_bundle_replay_keeps_the_enrolled_batch_and_never_reads_live() {
+fn repository_alias_bundle_and_record_keep_the_enrolled_batch_and_never_read_live() {
     let fixture = Fixture::new(PLAN_STATE);
-    let path = fixture.dir.join("aliases.json");
-    fs::write(
-        &path,
-        include_str!("../../../tests/fixtures/live/alias-replay.json"),
-    )
-    .expect("alias bundle");
-    let run = fixture.replay(
-        "alias-planning",
-        &["--from-bundle", path.to_str().expect("path")],
-    );
-    assert_eq!(
-        run.status(),
-        0,
-        "first replay error: {:?}",
-        run.errors().first()
-    );
-    let lines = run.stdout();
-    let plan = lines
-        .iter()
-        .find(|line| schema(line) == "taskalisk.plan")
-        .expect("alias plan line");
-    assert_eq!(plan["frontier"], json!(["moved/zeta#1", "middle/work#1"]));
-    assert_eq!(plan["batch"], json!(["moved/zeta#1"]));
-    assert_eq!(fixture.reads(), "");
+    let capture = include_str!("../../../tests/fixtures/live/alias-replay.json");
+    let evaluator = Evaluator {
+        name: "taskalisk".to_owned(),
+        version: "fixture".to_owned(),
+    };
+    let record = evaluate(capture, &evaluator)
+        .expect("alias evaluation record")
+        .to_json();
+    for (flag, content) in [("--from-bundle", capture), ("--from-record", &record)] {
+        let path = fixture.dir.join(format!("{flag}.json"));
+        fs::write(&path, content).expect("replay input");
+        let run = fixture.replay(
+            "alias-planning",
+            &[flag, path.to_str().expect("path"), "--emit-roadmap"],
+        );
+        assert_eq!(
+            run.status(),
+            0,
+            "first replay error: {:?}",
+            run.errors().first()
+        );
+        let lines = run.stdout();
+        let plan = lines
+            .iter()
+            .find(|line| schema(line) == "taskalisk.plan")
+            .expect("alias plan line");
+        assert_eq!(plan["_schema"]["version"], "1.4.0");
+        assert_eq!(
+            plan["planning_profile"],
+            "taskalisk/verified-repository-aliases-preview/1"
+        );
+        assert_eq!(plan["frontier"], json!(["moved/zeta#1", "middle/work#1"]));
+        assert_eq!(plan["batch"], json!(["moved/zeta#1"]));
+        let roadmap = lines
+            .iter()
+            .find(|line| line["format"] == "roadmap")
+            .expect("roadmap");
+        let text = roadmap["text"].as_str().expect("roadmap text");
+        assert!(text.contains("taskalisk/verified-repository-aliases-preview/1"));
+        assert!(text.contains("taskalisk plan --from-bundle FILE --emit-roadmap"));
+        assert_eq!(fixture.reads(), "");
+        validate(&lines);
+        validate(&run.receipt());
+    }
 }
 
 #[test]
@@ -2169,19 +2189,65 @@ fn repository_alias_refusal_from_a_bundle_has_no_plan_and_never_reads_live() {
     input["alias_evidence"]["bindings"]["legacy/alpha"] =
         json!({"bound":{"canonical":"legacy/alpha","id":24}});
     input["observations"] = json!({});
-    let path = fixture.dir.join("aliases-refused.json");
-    fs::write(&path, input.to_string()).expect("refused alias bundle");
+    let capture = input.to_string();
+    let evaluator = Evaluator {
+        name: "taskalisk".to_owned(),
+        version: "fixture".to_owned(),
+    };
+    let record = evaluate(&capture, &evaluator)
+        .expect("refusal record")
+        .to_json();
+    for (flag, content) in [
+        ("--from-bundle", capture.as_str()),
+        ("--from-record", record.as_str()),
+    ] {
+        let path = fixture.dir.join(format!("refused-{flag}.json"));
+        fs::write(&path, content).expect("refused alias input");
+        let run = fixture.replay("alias-refusal", &[flag, path.to_str().expect("path")]);
+        assert_eq!(run.status(), 2);
+        assert_eq!(run.errors()[0]["code"], "repository_alias.refused");
+        assert_eq!(run.errors()[0]["detail"]["code"], "historical_name_reused");
+        assert!(
+            run.stdout()
+                .iter()
+                .all(|line| schema(line) != "taskalisk.plan")
+        );
+        assert_eq!(fixture.reads(), "");
+        validate(&run.stderr());
+    }
+}
+
+#[test]
+fn an_invalid_aliased_graph_reports_the_violation_without_a_dispatch_batch() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let mut input: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/live/alias-replay.json"
+    ))
+    .expect("fixture JSON");
+    let body =
+        &mut input["observations"]["issues"]["moved/zeta#1"]["value"]["body"]["value"]["text"];
+    *body = json!(
+        body.as_str()
+            .expect("task body")
+            .replace(".dag: issue-dag/2", ".dag: issue-dag/4")
+            .replace(".holds: [shared]", ".holds: [inventory/`readers]")
+    );
+    let path = fixture.dir.join("invalid-alias-graph.json");
+    fs::write(&path, input.to_string()).expect("invalid alias graph observations");
     let run = fixture.replay(
-        "alias-refusal",
+        "invalid-alias-graph",
         &["--from-bundle", path.to_str().expect("path")],
     );
     assert_eq!(run.status(), 2);
-    assert_eq!(run.errors()[0]["code"], "repository_alias.refused");
-    assert_eq!(run.errors()[0]["detail"]["code"], "historical_name_reused");
-    assert!(
-        run.stdout()
-            .iter()
-            .all(|line| schema(line) != "taskalisk.plan")
-    );
+    let lines = run.stdout();
+    let plan = lines
+        .iter()
+        .find(|line| schema(line) == "taskalisk.plan")
+        .expect("invalid plan line");
+    assert_eq!(plan["outcome"], "invalid");
+    assert_eq!(plan["error_codes"], json!(["frontmatter.invalid"]));
+    assert!(plan.get("batch").is_none());
     assert_eq!(fixture.reads(), "");
+    validate(&lines);
+    validate(&run.stderr());
 }

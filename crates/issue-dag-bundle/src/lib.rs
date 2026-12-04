@@ -8,6 +8,7 @@
 
 mod dump;
 mod evaluation;
+mod repository_aliases;
 mod result;
 mod strict;
 
@@ -16,6 +17,9 @@ pub use dump::{dump, dump_for_ranking, envelope_for_profile};
 pub use evaluation::{
     EvaluationError, EvaluationRecord, Evaluator, Evaluators, RECORD_VERSION, Replay, evaluate,
     replay, unretained, unretained_for_profile, unretained_for_ranking,
+};
+pub use repository_aliases::{
+    ALIAS_BUNDLE_VERSION, ALIAS_RECORD_VERSION, AliasCapture, HomeInventory, alias_refusal,
 };
 pub use result::{in_result_order, outcome_json};
 pub use strict::parse as parse_strict_json;

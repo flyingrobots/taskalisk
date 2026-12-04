@@ -1,4 +1,4 @@
-use issue_dag_bundle::{EvaluationError, Evaluator, Replay, evaluate, replay};
+use issue_dag_bundle::{AliasCapture, EvaluationError, Evaluator, Replay, evaluate, replay};
 use serde_json::{Value, json};
 
 const CAPTURE: &str = include_str!("../../../tests/fixtures/live/alias-replay.json");
@@ -97,5 +97,37 @@ fn alias_records_distinguish_evidence_drift_from_unsupported_profiles() {
     assert!(matches!(
         replay(&changed.to_string(), &evaluator()),
         Ok(Replay::Unavailable(_))
+    ));
+}
+
+#[test]
+fn the_capture_writer_round_trips_typed_evidence() {
+    let captured = AliasCapture::read(CAPTURE).expect("typed capture");
+    let encoded = captured.envelope().expect("normalized envelope");
+    assert_eq!(
+        AliasCapture::read(&encoded.to_string()).expect("reloaded capture"),
+        captured
+    );
+    assert_eq!(
+        evaluate(&encoded.to_string(), &evaluator())
+            .expect("written capture evaluates")
+            .result(),
+        evaluate(CAPTURE, &evaluator())
+            .expect("read capture evaluates")
+            .result(),
+    );
+}
+
+#[test]
+fn invalid_evidence_shapes_cannot_fall_back_to_the_legacy_planner() {
+    let mut capture = fixture();
+    capture["alias_evidence"]["ordering"] = json!({"023":"legacy/alpha"});
+    let error = AliasCapture::read(&capture.to_string()).expect_err("noncanonical key");
+    assert!(error.at.starts_with("alias_evidence.ordering"));
+    let mut capture = fixture();
+    capture["alias_evidence"]["home_inventory"] = json!({"repository":"moved/zeta"});
+    assert!(matches!(
+        evaluate(&capture.to_string(), &evaluator()),
+        Err(EvaluationError::Bundle(_))
     ));
 }

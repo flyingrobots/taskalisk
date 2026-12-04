@@ -145,6 +145,7 @@ pub fn view(
         View::Roadmap => roadmap_block(
             &document,
             display.map_or(PlanningProfile::V2, |display| display.profile),
+            display.is_some_and(|display| display.alias_preview.is_some()),
         ),
         View::Mermaid => flowchart(&document),
         View::StatusMermaid => status_flowchart(&document),
@@ -656,9 +657,9 @@ fn issue_link(node: &Value) -> String {
 }
 
 /// The Python's `--emit-roadmap` block.
-fn roadmap_block(document: &Value, profile: PlanningProfile) -> String {
+fn roadmap_block(document: &Value, profile: PlanningProfile, alias_preview: bool) -> String {
     let mut out: Vec<String> = vec![ROADMAP_BEGIN.to_owned(), String::new()];
-    out.extend(health(document, profile));
+    out.extend(health(document, profile, alias_preview));
     out.extend(frontier_table(document));
     out.extend(checklists(document));
     out.extend(dag_and_edges(document));
@@ -667,8 +668,26 @@ fn roadmap_block(document: &Value, profile: PlanningProfile) -> String {
     out.join("\n")
 }
 
+fn roadmap_regeneration(profile: PlanningProfile, alias_preview: bool) -> String {
+    if alias_preview {
+        return format!(
+            "Planning profile `{}`. Regenerate with `taskalisk plan --from-bundle FILE --emit-roadmap`.",
+            issue_dag_core::VERIFIED_REPOSITORY_ALIASES_PROFILE,
+        );
+    }
+    match profile {
+        PlanningProfile::V3 | PlanningProfile::V4 | PlanningProfile::WeightedCriticalPath => {
+            let profile = profile.id();
+            format!(
+                "Planning profile `{profile}`. Regenerate with `taskalisk plan [--root <ref>] --profile {profile} --emit-roadmap`."
+            )
+        }
+        _ => "Regenerate with `taskalisk plan [--root <ref>] --emit-roadmap`.".to_owned(),
+    }
+}
+
 /// The block's provenance line and its structural health table.
-fn health(document: &Value, profile: PlanningProfile) -> Vec<String> {
+fn health(document: &Value, profile: PlanningProfile, alias_preview: bool) -> Vec<String> {
     let m = &document["metrics"];
     let src = &document["source"];
     let hash: String = str_of(&document["meta"]["artifact_hash"])
@@ -691,25 +710,9 @@ fn health(document: &Value, profile: PlanningProfile) -> Vec<String> {
         "outside"
     };
     let mut out: Vec<String> = Vec::new();
-    let profile = match profile {
-        PlanningProfile::V3 | PlanningProfile::V4 | PlanningProfile::WeightedCriticalPath => {
-            profile.id()
-        }
-        _ => "",
-    };
-    let profile_summary = if profile.is_empty() {
-        String::new()
-    } else {
-        format!("Planning profile `{profile}`. ")
-    };
-    let profile_flag = if profile.is_empty() {
-        String::new()
-    } else {
-        format!(" --profile {profile}")
-    };
+    let regeneration = roadmap_regeneration(profile, alias_preview);
     out.push(format!(
-        "Compiled from issue frontmatter (`{}`), home `{}`, roots `{roots}`. Artifact hash `{hash}`. \
-         {profile_summary}Regenerate with `taskalisk plan [--root <ref>]{profile_flag} --emit-roadmap`.",
+        "Compiled from issue frontmatter (`{}`), home `{}`, roots `{roots}`. Artifact hash `{hash}`. {regeneration}",
         str_of(&src["schema"]),
         str_of(&src["repository"]),
     ));

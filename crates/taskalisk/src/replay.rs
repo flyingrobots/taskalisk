@@ -29,18 +29,19 @@ use std::io::Read as _;
 use std::path::Path;
 
 use issue_dag_bundle::{
-    Evaluator, Evaluators, Replay, envelope_for_profile, evaluate, load_for_ranking,
-    replay as replay_record,
+    ALIAS_BUNDLE_VERSION, AliasCapture, BundleError, Evaluator, Evaluators, Replay, alias_refusal,
+    envelope_for_profile, evaluate, load_for_ranking, replay as replay_record,
 };
 use issue_dag_core::{
-    Bundle, Missing, Observations, Observed, Outcome, Parameters, PlanningProfile, RecordedForge,
-    plan_with_profile,
+    AliasRefusal, Bundle, Missing, Observations, Observed, Outcome, Parameters, PlanningProfile,
+    RecordedForge, plan_with_profile,
 };
 use issue_dag_gh::Shown;
 use serde_json::{Value, json};
 
 use crate::cli::{self, TOOL, VERSION};
 use crate::parley::Run;
+use crate::render::AliasPreview;
 use crate::sha256;
 use crate::views::View;
 
@@ -183,6 +184,12 @@ pub fn replay(run: &mut Run<'_>, source: Source, path: &Path, emit: Option<View>
             None => return,
         },
     };
+    if serde_json::from_str::<Value>(&bundle_text)
+        .is_ok_and(|value| value["bundle"] == ALIAS_BUNDLE_VERSION)
+    {
+        replay_aliases(run, source, &bundle_text, emit);
+        return;
+    }
     let Some((bundle, profile)) = load_profiled_bundle(run, &bundle_text) else {
         return;
     };
@@ -196,6 +203,48 @@ pub fn replay(run: &mut Run<'_>, source: Source, path: &Path, emit: Option<View>
         &outcome,
         emit,
         profile,
+        None,
+    );
+}
+
+fn replay_aliases(run: &mut Run<'_>, source: Source, text: &str, emit: Option<View>) {
+    let capture = match AliasCapture::read(text) {
+        Ok(capture) => capture,
+        Err(error) => return invalid_bundle(run, &error),
+    };
+    let plan = match capture.plan() {
+        Ok(plan) => plan,
+        Err(AliasRefusal::Missing(missing)) => return missing_observation(run, &missing),
+        Err(refusal) => {
+            run.error(
+                "repository_alias.refused",
+                "the retained evidence did not verify the recorded repository interpretation",
+                Some("capture fresh scoped repository identity observations and review the alias approvals"),
+                Some(false),
+                Some(alias_refusal(&refusal)),
+            );
+            return;
+        }
+    };
+    let mut parameters = capture.bundle.parameters;
+    parameters.home = plan.canonical_home;
+    let ranking = match (plan.ranking, plan.batch) {
+        (Some(ranking), Some(batch)) => AliasPreview::Ranked(Box::new((ranking, batch))),
+        _ => AliasPreview::Unranked,
+    };
+    run.step(
+        "planned from the retained repository alias observations",
+        "the plan uses the recorded identity and ordering evidence with live reads disabled",
+        Some(json!({"source": source.flag(), "profile": plan.profile, "home": parameters.home.to_string()})),
+    );
+    conclude(
+        run,
+        &parameters,
+        &capture.bundle.observations,
+        &plan.outcome,
+        emit,
+        PlanningProfile::V4,
+        Some(ranking),
     );
 }
 
@@ -301,16 +350,20 @@ fn load_profiled_bundle(run: &mut Run<'_>, text: &str) -> Option<(Bundle, Planni
     match load_for_ranking(text) {
         Ok(bundle) => Some(bundle),
         Err(e) => {
-            run.error(
-                "bundle.invalid",
-                &cli::one_sentence(&format!("not a supported observation bundle: {e}")),
-                Some("give a valid observation bundle for a supported planning profile"),
-                Some(false),
-                Some(json!({"at": e.at, "problem": e.problem, "phase": "replay"})),
-            );
+            invalid_bundle(run, &e);
             None
         }
     }
+}
+
+fn invalid_bundle(run: &mut Run<'_>, error: &BundleError) {
+    run.error(
+        "bundle.invalid",
+        &cli::one_sentence(&format!("not a supported observation bundle: {error}")),
+        Some("give a valid observation bundle for a supported planning profile"),
+        Some(false),
+        Some(json!({"at": error.at, "problem": error.problem, "phase": "replay"})),
+    );
 }
 
 /// The error of an incomplete run whose bundle records no cause (OB4).
@@ -336,7 +389,7 @@ fn retained(run: &mut Run<'_>, text: &str) -> Option<String> {
         Err(e) => {
             run.error(
                 "evaluation.invalid",
-                &cli::one_sentence(&format!("not a taskalisk-evaluation/1 record: {e}")),
+                &cli::one_sentence(&format!("not a supported Taskalisk evaluation record: {e}")),
                 Some("give the evaluation.json that plan --capture-bundle wrote"),
                 Some(false),
                 Some(json!({"at": e.at, "problem": e.problem, "phase": "replay"})),
@@ -404,6 +457,7 @@ fn conclude(
     outcome: &Outcome,
     emit: Option<View>,
     profile: PlanningProfile,
+    alias_preview: Option<AliasPreview>,
 ) {
     match outcome {
         Outcome::Rejected(rejection) => cli::reject(run, rejection),
@@ -428,6 +482,7 @@ fn conclude(
             };
             let mut display = cli::display(shown, observations, parameters, &[]);
             display.profile = profile;
+            display.alias_preview = alias_preview;
             display.body_findings =
                 crate::task_body::for_plan(observations, outcome, None, profile.latest_format());
             cli::results(run, parameters, outcome, &display, emit);
