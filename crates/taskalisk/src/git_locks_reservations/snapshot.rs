@@ -48,6 +48,9 @@ impl<'a> Snapshot<'a> {
         let job = Record::parse(&job_body)?;
         if job.field("schema") != Some("git-locks/1")
             || !job.matches(&expected.job, handle, expires_at)
+            || job
+                .field("family")
+                .is_some_and(|value| decimal(value).is_none())
             || !job
                 .paths
                 .iter()
@@ -68,9 +71,10 @@ impl<'a> Snapshot<'a> {
             let meta = Record::parse(&meta_body)?;
             if meta.field("schema") != Some("git-locks-sem/1")
                 || meta.field("semaphore") != Some(meter)
+                || !meta.paths.is_empty()
+                || meta.number("created").is_none()
                 || meta
-                    .field("capacity")
-                    .and_then(|value| value.parse::<u64>().ok())
+                    .number("capacity")
                     .is_none_or(|capacity| capacity < u64::from(count))
             {
                 return Err(ReservationError::Unconfirmed);
@@ -82,12 +86,13 @@ impl<'a> Snapshot<'a> {
             let slot = Record::parse(&slot_body)?;
             let slot_count = match (slot.field("schema"), slot.field("count")) {
                 (Some("git-locks-slot/1"), None) => Some(1),
-                (Some("git-locks-slot/2"), Some(count)) => {
-                    count.parse::<u32>().ok().filter(|n| *n > 1)
-                }
+                (Some("git-locks-slot/2"), Some(count)) => decimal(count)
+                    .and_then(|n| u32::try_from(n).ok())
+                    .filter(|n| *n > 1),
                 _ => None,
             };
             if slot.field("semaphore") != Some(meter)
+                || !slot.paths.is_empty()
                 || slot_count != Some(count)
                 || !slot.matches(&expected.job, handle, expires_at)
             {
@@ -211,6 +216,18 @@ fn valid_oid(oid: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
+fn decimal(value: &str) -> Option<u64> {
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let digits = value.trim_start_matches('0');
+    if digits.is_empty() {
+        Some(0)
+    } else {
+        u64::try_from(digits.parse::<i64>().ok()?).ok()
+    }
+}
+
 struct Record<'a> {
     fields: BTreeMap<&'a str, &'a str>,
     paths: BTreeSet<&'a str>,
@@ -218,6 +235,9 @@ struct Record<'a> {
 
 impl<'a> Record<'a> {
     fn parse(record: &'a str) -> Result<Self, ReservationError> {
+        if record.contains(['\r', '\0']) {
+            return Err(ReservationError::Unconfirmed);
+        }
         let mut fields = BTreeMap::new();
         let mut paths = BTreeSet::new();
         let mut lines = record.lines();
@@ -242,12 +262,19 @@ impl<'a> Record<'a> {
         self.fields.get(name).copied()
     }
 
+    fn number(&self, key: &str) -> Option<u64> {
+        self.field(key).and_then(decimal)
+    }
+
     fn matches(&self, job: &str, handle: &str, expires_at: u64) -> bool {
         self.field("job") == Some(job)
             && self.field("acquisition") == Some(handle)
             && self
-                .field("expires")
-                .and_then(|seconds| seconds.parse::<u64>().ok())
+                .field("holder")
+                .is_some_and(|holder| !holder.is_empty())
+            && self.number("claimed").is_some()
+            && self
+                .number("expires")
                 .and_then(|seconds| seconds.checked_mul(1000))
                 == Some(expires_at)
     }
