@@ -828,6 +828,13 @@ fn help(run: &mut Run<'_>, command: &str) {
         );
     }
     if command == "plan" {
+        described.insert(
+            5,
+            (
+                "taskalisk.plan",
+                include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.4.0.schema.json"),
+            ),
+        );
         described.extend([
             (
                 "taskalisk.frontier_node",

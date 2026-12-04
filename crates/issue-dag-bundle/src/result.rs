@@ -10,7 +10,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use issue_dag_core::{
-    Edge, Graph, IssueRef, Outcome, PlanningProfile, Skip, rank_with_profile, select,
+    Batch, Edge, Graph, IssueRef, Outcome, PlanningProfile, Ranking, Skip, rank_with_profile,
+    select,
 };
 use serde_json::{Map, Value, json};
 
@@ -117,7 +118,6 @@ fn ranking_json(
     profile: PlanningProfile,
     out: &mut Map<String, Value>,
 ) {
-    let ids = |list: &[IssueRef]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
     let Some(ranking) = rank_with_profile(graph, profile) else {
         return;
     };
@@ -132,6 +132,11 @@ fn ranking_json(
         dispatch_ranking.as_ref().unwrap_or(&ranking),
         capacities,
     );
+    ranking_fields(&ranking, &batch, out);
+}
+
+pub fn ranking_fields(ranking: &Ranking, batch: &Batch, out: &mut Map<String, Value>) {
+    let ids = |list: &[IssueRef]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
     let scores: Map<String, Value> = ranking
         .scores
         .iter()
@@ -182,6 +187,17 @@ pub fn outcome_for_ranking(
     capacities: &BTreeMap<String, u64>,
     profile: PlanningProfile,
 ) -> Map<String, Value> {
+    let (mut out, graph) = outcome_graph_json(outcome, profile);
+    if let Some(graph) = graph {
+        ranking_json(graph, capacities, profile, &mut out);
+    }
+    out
+}
+
+pub fn outcome_graph_json(
+    outcome: &Outcome,
+    profile: PlanningProfile,
+) -> (Map<String, Value>, Option<&Graph>) {
     let mut out = Map::new();
     let (name, findings, graph) = match outcome {
         Outcome::Rejected(_) => ("rejected", None, None),
@@ -207,9 +223,8 @@ pub fn outcome_for_ranking(
     }
     if let Some(graph) = graph {
         graph_json(graph, &mut out, profile);
-        ranking_json(graph, capacities, profile, &mut out);
     }
-    out
+    (out, graph)
 }
 
 /// A list of `findings`, or of any CC6 member that is a set, in the order

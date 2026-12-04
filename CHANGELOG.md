@@ -12,6 +12,8 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **Offline replay of verified repository aliases** (flyingrobots/taskalisk#210). Alias captures retain identity, inventory binding, ordering, and provenance. Replay reproduces plans and refusals without network reads. Alias plan summaries use schema 1.4.0.
+
 - **Verified repository aliases preview** (flyingrobots/taskalisk#209). The internal planner accepts explicit GitHub identity evidence and resolves historical references while keeping baseline ordering for rank and batch ties.
 
 - **Repository move diagnostics** (flyingrobots/taskalisk#208). Run `taskalisk doctor --repository-moves --repo OWNER/NAME` to capture GitHub repository IDs and compare them after a move. Supply `--bundle` to locate references from a captured graph. The report can identify continuity without changing the planner or issue bodies.

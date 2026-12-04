@@ -135,7 +135,7 @@ The table gives each one's version. A version is a draft until a release names i
 
 | `_schema.id` | Version | `event` | One line per |
 | --- | --- | --- | --- |
-| `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted), 1.2.0 (`issue-dag-planning/3`), 1.3.0 (`issue-dag-planning/4`) | `plan` | plan (always first among a plan's results) |
+| `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted), 1.2.0 (`issue-dag-planning/3`), 1.3.0 (`issue-dag-planning/4`), 1.4.0 (verified repository alias replay) | `plan` | plan (always first among a plan's results) |
 | `taskalisk.frontier_node` | 1.0.0, 1.1.0 with qualified PR identities | `frontier_node` | Wave 0 node, rank 1 first |
 | `taskalisk.batch` | 1.0.0, 1.1.0 with lock arguments | `batch` | plan that compiled |
 | `taskalisk.node` | 1.0.0, 1.1.0 with qualified PR identities | `node` | node in Wave 1 or later |
@@ -325,7 +325,8 @@ cannot be combined with offline replay or either view flag.
 | `bundle.unreadable`, `bundle.invalid` | the `--from-bundle` file cannot be read or is over 64 MiB, or is not a supported observation bundle (`detail.at`, `detail.problem`) | false |
 | `bundle.incomplete` | the bundle lacks a slot the run reads (bundle rule OB5); `detail.missing` is its path | false |
 | `observation.unavailable` | a replayed bundle records a slot the run needs as unavailable (OB4); `detail.unavailable` is the recorded reason | false |
-| `evaluation.unreadable`, `evaluation.invalid`, `evaluation.unavailable`, `evaluation.differs` | the `--from-record` file cannot be read, is not a `taskalisk-evaluation/1` record, does not retain a bundle this binary can plan, or plans to another result than it records | false |
+| `evaluation.unreadable`, `evaluation.invalid`, `evaluation.unavailable`, `evaluation.differs` | the `--from-record` file cannot be read, is not a supported Taskalisk evaluation record, does not retain a bundle this binary can plan, or plans to another result than it records | false |
+| `repository_alias.refused` | Retained alias evidence could not verify repository interpretation. The detail names the refusal and the relevant repository or identity. | false |
 | `plan.reads_disabled` | `--offline` with no `--from-bundle` or `--from-record` | false |
 | `graph.cycle`, `graph.unresolved_prerequisites` | the graph could not be ranked | false |
 
@@ -699,4 +700,12 @@ The internal core API `plan_with_repository_aliases` evaluates the `taskalisk/ve
 2. Configure both home inventories of the supplied `RepositoryAliasForge` for the verified canonical home. Expose the forge’s configured home through `home_binding`, including its direct observed repository ID when the home is enrolled. Before reading either inventory, the planner checks the resolved home’s scope and compares its name and enrolled ID against that binding.
 3. Handle `AliasRefusal` before examining `AliasedPlan.outcome`. An outer `Ok` can still contain a rejected, incomplete, or invalid outcome. Use `AliasedPlan.ranking` and `AliasedPlan.batch` as the preview outputs when available.
 
-The planner resolves the home, roots, and frontmatter references to canonical addresses, collapses mixed spellings, and retains authored field values and source line spans. Reused names, changed destinations, ambiguous evidence, conflicting declarations, and unverified ordering enrollment stop evaluation. Existing profiles retain their evaluation rules. Replay and live execution admission have separate acceptance gates. [Replay issue #210](https://github.com/flyingrobots/taskalisk/issues/210) · [Execution admission issue #211](https://github.com/flyingrobots/taskalisk/issues/211)
+The planner resolves the home, roots, and frontmatter references to canonical addresses, collapses mixed spellings, and retains authored field values and source line spans. Reused names, changed destinations, ambiguous evidence, conflicting declarations, and unverified ordering enrollment stop evaluation. Existing profiles retain their evaluation rules. Live execution admission is tracked separately. [Execution admission issue #211](https://github.com/flyingrobots/taskalisk/issues/211)
+
+### Replay verified repository aliases
+
+Use `taskalisk plan --from-bundle FILE` for a `taskalisk-repository-alias-observations/1` capture, or `taskalisk plan --from-record FILE` for the corresponding `taskalisk-repository-alias-evaluation/1` record. Both commands use the shared alias planner with the retained forge and make no GitHub or Git reads. A successful replay emits `taskalisk.plan` 1.4.0 with planning profile `taskalisk/verified-repository-aliases-preview/1` and its enrolled rank and batch. Existing bundle and record versions continue to use their recorded profiles.
+
+The bundle retains the original parameters and canonical issue observations alongside `alias_evidence`. That object records the configured home inventory name and ID, explicit approvals, historical IDs, fresh bindings, destination approvals, current ordering enrollment, and baseline ordering names. A binding can be bound, definitively absent, or unavailable. An omitted binding is missing evidence. To write the artifacts in Rust, serialize the value returned by `AliasCapture::envelope` as the observation bundle. Pass that JSON and the producing `Evaluator` to `issue_dag_bundle::evaluate`, then save the resulting record with `EvaluationRecord::to_json`. The [alias replay fixture](../../../tests/fixtures/live/alias-replay.json) can be replayed directly with `taskalisk plan --from-bundle tests/fixtures/live/alias-replay.json`. The [capture round-trip test](../../../crates/issue-dag-bundle/tests/repository_alias_replay.rs) exercises that same fixture through the Rust writer and evaluator. The default live `plan --capture-bundle` retains the profile it actually ran.
+
+The evaluation record retains the bundle, the exact result including each task’s retained resource claims, and authored reference provenance with byte ranges in the original issue bodies. `--from-record` compares the recomputed result before emitting any plan. Captured refusals replay as refusals, required missing forge observations stop the run, and unsupported profile identities produce an explicit error. Replay compares evidence and decisions offline. Current destination authority is established separately at execution.
