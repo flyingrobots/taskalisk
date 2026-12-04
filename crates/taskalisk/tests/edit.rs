@@ -1169,6 +1169,24 @@ fn alias_cli_refuses_late_scope_revocation_and_reports_confirmed_edit_even_if_re
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert_eq!(errors[0]["code"], "repository_alias.refresh_failed");
     assert_eq!(errors[0]["retryable"], false);
+    let stdout = edited.stdout();
+    let path = stdout[0]["paths"]["receipt"]
+        .as_str()
+        .expect("edit receipt");
+    let rows = lines(&fs::read(path).expect("read edit receipt"));
+    assert!(
+        rows.iter()
+            .any(|row| row["decision"] == "retained the pre-write issue observations")
+    );
+    let inputs = rows
+        .iter()
+        .find(|row| row["event"] == "receipt.inputs")
+        .expect("receipt inputs");
+    assert_eq!(inputs["inv"].as_str().expect("invocation digest").len(), 64);
+    for input in inputs["inputs"].as_array().expect("input list") {
+        assert_eq!(input["sha256"].as_str().expect("input digest").len(), 64);
+    }
+
     assert_eq!(
         fake.body("new/r#2"),
         child.replace(".blocked_by: []", ".blocked_by: [new/r#1]")

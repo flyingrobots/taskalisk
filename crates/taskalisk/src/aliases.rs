@@ -43,6 +43,15 @@ pub fn execute(
         };
         if changed {
             let Some(updated) = live_plan(run, &forge, &settings, true) else {
+                let mut parameters = settings.parameters.clone();
+                parameters.home = plan.plan().canonical_home.clone();
+                let display = cli::display(plan.shown.clone(), plan.observed(), &parameters, &[]);
+                run.step(
+                    "retained the pre-write issue observations",
+                    "the write was confirmed and the GitHub refresh failed",
+                    None,
+                );
+                cli::observed(run, plan.observed(), &display);
                 return;
             };
             plan = updated;

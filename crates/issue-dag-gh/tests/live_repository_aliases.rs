@@ -844,7 +844,7 @@ fn refuse_late_issue_changes(
     ] {
         let mut changed = initial.clone();
         changed["edit_on_get"] = json!({
-            "issue": "moved/zeta#1", "read": 2, "set": late_change,
+            "issue": "moved/zeta#1", "read": 4, "set": late_change,
         });
         let fake = Fake::new(&changed);
         assert!(matches!(
@@ -854,6 +854,7 @@ fn refuse_late_issue_changes(
                 AliasEffectError::AuthorityChanged
             ))
         ));
+        assert_eq!(fake.state()["issue_gets"]["moved/zeta#1"], 4);
         assert_eq!(mutation_count(&fake), 0);
     }
 }
