@@ -4,6 +4,7 @@ use std::process::Command;
 use std::collections::BTreeSet;
 
 use issue_dag_core::{IssueRef, MeterClaim};
+use taskalisk::claim_authority::AttemptId;
 use taskalisk::git_locks_reservations::{
     GitLocksStore, ReservationError, ReserveFailure, wrapper_args,
 };
@@ -76,34 +77,9 @@ fn released_git_locks_holds_the_whole_reservation_for_the_caller() {
     let bin =
         PathBuf::from(std::env::var_os("TASKALISK_TEST_GIT_LOCKS").expect("trusted test binary"));
     let path = std::env::var_os("PATH").expect("trusted utilities");
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("working clock")
-        .as_nanos();
-    let temp = std::env::temp_dir().join(format!("taskalisk-locks-{}-{nonce}", std::process::id()));
-    let authority = temp.join("authority");
-    assert!(
-        Command::new("git")
-            .args(["init", "--bare", "-q"])
-            .arg(&authority)
-            .status()
-            .expect("init scratch store")
-            .success()
-    );
-    for (meter, slots) in [("cpu", "2"), ("io", "1"), ("net", "1")] {
-        assert!(
-            Command::new(&bin)
-                .args(["sem", "create", meter, "--capacity", slots])
-                .env("GIT_LOCKS_STORE", &authority)
-                .current_dir(&authority)
-                .output()
-                .expect("configure test store")
-                .status
-                .success()
-        );
-    }
+    let authority = native_store(&bin);
     let backend = GitLocksStore::open(&bin, &authority, &path).expect("open exact isolated store");
-    let absent = temp.join("missing");
+    let absent = authority.with_file_name("missing");
     assert!(matches!(
         GitLocksStore::open(&bin, Path::new(&absent), &path),
         Err(ReservationError::Unavailable)
@@ -130,7 +106,14 @@ fn released_git_locks_holds_the_whole_reservation_for_the_caller() {
     let no_holds = BTreeSet::new();
     let holds = BTreeSet::from(["exports".to_owned()]);
     let mut claim = backend
-        .reserve(&task, "first", 45, &holds, &[cpu(2), io])
+        .reserve(
+            &task,
+            AttemptId::from_bytes([1; 16]),
+            "first",
+            45,
+            &holds,
+            &[cpu(2), io],
+        )
         .expect("whole task and meter grant");
     backend
         .verify_current(&mut claim)
@@ -138,22 +121,44 @@ fn released_git_locks_holds_the_whole_reservation_for_the_caller() {
     assert!(matches!(
         backend.reserve(
             &task,
+            AttemptId::from_bytes([2; 16]),
             "duplicate",
             45,
             &no_holds,
             std::slice::from_ref(&net)
         ),
-        Err(ReserveFailure::Rejected(ReservationError::Contended))
+        Err(ReserveFailure::Rejected(ReservationError::RecoveryRequired))
     ));
     let mut sibling_claim = backend
-        .reserve(&sibling, "sibling", 45, &no_holds, &[net])
+        .reserve(
+            &sibling,
+            AttemptId::from_bytes([3; 16]),
+            "sibling",
+            45,
+            &no_holds,
+            &[net],
+        )
         .expect("independent sibling");
     assert!(matches!(
-        backend.reserve(&contender, "loser", 45, &no_holds, &[cpu(1)]),
+        backend.reserve(
+            &contender,
+            AttemptId::from_bytes([4; 16]),
+            "loser",
+            45,
+            &no_holds,
+            &[cpu(1)]
+        ),
         Err(ReserveFailure::Rejected(ReservationError::Contended))
     ));
     backend
-        .reserve(&contender, "loser", 45, &no_holds, &[])
+        .reserve(
+            &contender,
+            AttemptId::from_bytes([4; 16]),
+            "loser",
+            45,
+            &no_holds,
+            &[],
+        )
         .expect("loser left no task lease")
         .release()
         .expect("release temporary task lease");
@@ -162,6 +167,36 @@ fn released_git_locks_holds_the_whole_reservation_for_the_caller() {
         .release()
         .expect("independent sibling cleanup");
     verify_meter_loss(&backend, &bin, &authority, &task, cpu(2));
+}
+
+fn native_store(bin: &Path) -> PathBuf {
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("working clock")
+        .as_nanos();
+    let temp = std::env::temp_dir().join(format!("taskalisk-locks-{}-{nonce}", std::process::id()));
+    let authority = temp.join("authority");
+    assert!(
+        Command::new("git")
+            .args(["init", "--bare", "-q"])
+            .arg(&authority)
+            .status()
+            .expect("init scratch store")
+            .success()
+    );
+    for (meter, slots) in [("cpu", "2"), ("io", "1"), ("net", "1")] {
+        assert!(
+            Command::new(bin)
+                .args(["sem", "create", meter, "--capacity", slots])
+                .env("GIT_LOCKS_STORE", &authority)
+                .current_dir(&authority)
+                .output()
+                .expect("configure test store")
+                .status
+                .success()
+        );
+    }
+    authority
 }
 
 fn verify_meter_loss(
@@ -174,7 +209,14 @@ fn verify_meter_loss(
     let no_holds = BTreeSet::new();
     let meters = [meter];
     let mut successor = backend
-        .reserve(task, "next", 45, &no_holds, &meters)
+        .reserve(
+            task,
+            AttemptId::from_bytes([5; 16]),
+            "next",
+            45,
+            &no_holds,
+            &meters,
+        )
         .expect("task and meters are free after scope exit");
     verify_snapshot_damage(backend, &mut successor, authority);
     let command = |args: &[&str]| {
@@ -289,10 +331,9 @@ fn verify_snapshot_damage(
 }
 
 #[cfg(unix)]
-#[test]
-fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
+fn uncertain_store() -> (PathBuf, PathBuf) {
     use std::os::unix::fs::PermissionsExt;
-    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -323,15 +364,33 @@ fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
     .expect("write isolated reservation client");
     std::fs::set_permissions(&client, std::fs::Permissions::from_mode(0o700))
         .expect("make fixture executable");
+    (directory, client)
+}
+
+#[cfg(unix)]
+#[test]
+fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
+    use std::time::{Duration, Instant};
+
+    let (directory, client) = uncertain_store();
     let backend = GitLocksStore::open(&client, &directory, std::ffi::OsStr::new("/usr/bin:/bin"))
         .expect("open fixture client");
     let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
-    let Err(ReserveFailure::Pending(mut pending)) =
-        backend.reserve(&task, "executor", 45, &BTreeSet::new(), &[])
-    else {
+    let Err(ReserveFailure::Pending(mut pending)) = backend.reserve(
+        &task,
+        AttemptId::from_bytes([6; 16]),
+        "executor",
+        45,
+        &BTreeSet::new(),
+        &[],
+    ) else {
         panic!("unexpected lifecycle evidence must preserve the exact submission");
     };
     assert!(pending.acquisition().is_none());
+    assert_eq!(
+        backend.pending_attempt(&task),
+        Ok(Some(AttemptId::from_bytes([6; 16])))
+    );
     assert_eq!(pending.poll_cleanup(), Err(ReservationError::Unconfirmed));
     std::fs::write(directory.join("settled"), b"cleanup completed")
         .expect("allow original fixture process to exit");
@@ -341,4 +400,71 @@ fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(pending.poll_cleanup(), Ok(()));
+    assert_eq!(backend.pending_attempt(&task), Ok(None));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_abandoned_submission_blocks_a_new_process() {
+    let (directory, client) = uncertain_store();
+    let backend = GitLocksStore::open(&client, &directory, std::ffi::OsStr::new("/usr/bin:/bin"))
+        .expect("open fixture client");
+    let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
+    let attempt = AttemptId::from_bytes([11; 16]);
+    let Err(ReserveFailure::Pending(pending)) =
+        backend.reserve(&task, attempt, "executor", 45, &BTreeSet::new(), &[])
+    else {
+        panic!("expected unresolved submission");
+    };
+    drop(pending);
+    drop(backend);
+    std::fs::write(
+        directory.join("settled"),
+        b"allow original executable to stop",
+    )
+    .expect("settle the fixture subprocess without writing a Taskalisk cleanup decision");
+
+    let child = Command::new(std::env::current_exe().expect("current test binary"))
+        .args(["--exact", "reopened_worker_checks_persisted_admission"])
+        .env("TASKALISK_TEST_ADMISSION_STORE", &directory)
+        .output()
+        .expect("run successor in a fresh process");
+    assert!(
+        child.status.success(),
+        "successor assertion failed: {} {}",
+        String::from_utf8_lossy(&child.stdout),
+        String::from_utf8_lossy(&child.stderr),
+    );
+    assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
+}
+
+#[cfg(unix)]
+#[test]
+fn reopened_worker_checks_persisted_admission() {
+    let Some(path) = std::env::var_os("TASKALISK_TEST_ADMISSION_STORE") else {
+        return;
+    };
+    let directory = PathBuf::from(path);
+    let backend = GitLocksStore::open(
+        &directory.join("client"),
+        &directory,
+        std::ffi::OsStr::new("/usr/bin:/bin"),
+    )
+    .expect("reopen same store as a successor worker");
+    let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
+    assert_eq!(
+        backend.pending_attempt(&task),
+        Ok(Some(AttemptId::from_bytes([11; 16])))
+    );
+    assert!(matches!(
+        backend.reserve(
+            &task,
+            AttemptId::from_bytes([12; 16]),
+            "successor",
+            45,
+            &BTreeSet::new(),
+            &[]
+        ),
+        Err(ReserveFailure::Rejected(ReservationError::RecoveryRequired))
+    ));
 }
