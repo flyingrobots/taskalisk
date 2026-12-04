@@ -21,7 +21,7 @@ fn repo(value: &str) -> Repo {
     Repo::parse(value).expect("repository")
 }
 
-fn id(number: u64) -> NonZeroU64 {
+const fn id(number: u64) -> NonZeroU64 {
     NonZeroU64::new(number).expect("repository ID")
 }
 
@@ -188,18 +188,42 @@ fn an_unapproved_metadata_address_stops_the_entire_plan_before_a_request() {
 }
 
 #[test]
-fn unresolved_pr_head_cannot_change_task_status_in_an_alias_plan() {
+fn partial_pr_inventory_cannot_contribute_to_a_live_alias_plan() {
+    for (field, observation) in [
+        ("headRepository", Value::Null),
+        ("url", json!("https://github.com/legacy/alpha/pull/21")),
+    ] {
+        let mut state = state();
+        state["prs_by_repo"][CURRENT][0][field] = observation;
+        let fake = Fake::new(&state);
+        assert!(
+            matches!(
+                fake.forge(OLD).plan_verified_aliases(
+                    &parameters(),
+                    &metadata_scope(),
+                    &approvals()
+                ),
+                Err(LiveAliasError::Adapter(_))
+            ),
+            "the result must refuse when the PR {field} does not verify"
+        );
+    }
+}
+
+#[test]
+fn a_move_during_pr_listing_discards_the_observation_and_publishes_no_plan() {
     let mut state = state();
-    state["prs_by_repo"][CURRENT][0]["headRepository"] = Value::Null;
+    state["repository_identity_after_pr_list"][CURRENT] = json!({"full_name":"moved/zeta","id":18});
     let fake = Fake::new(&state);
-    let live = fake
-        .forge(OLD)
-        .plan_verified_aliases(&parameters(), &metadata_scope(), &approvals())
-        .expect("plan still reports an untrusted PR");
-    let Outcome::Planned { graph, .. } = &live.plan.outcome else {
-        panic!("expected a compiled alias graph");
-    };
-    let root = IssueRef::parse("moved/zeta#1").expect("issue");
-    assert_eq!(graph.nodes[&root].pull_requests.as_slice(), []);
-    assert_eq!(graph.untrusted_pull_requests, BTreeSet::from([21]));
+    assert!(matches!(
+        fake.forge(OLD)
+            .plan_verified_aliases(&parameters(), &metadata_scope(), &approvals()),
+        Err(LiveAliasError::Adapter(_))
+    ));
+    let calls = fake.calls();
+    let listing = calls
+        .iter()
+        .position(|call| call.starts_with(&["pr".into(), "list".into()]))
+        .expect("GitHub returned a PR inventory before the binding changed");
+    assert_eq!(&calls[listing + 1..], &[vec!["api", "repos/moved/zeta"]]);
 }

@@ -45,6 +45,7 @@ State shape:
    "accounts": [str, ...],                            # logins users/<login> finds, beside every owner the state names
    "repositories": ["owner/repo", ...],               # repositories repos/<owner>/<repo> finds, beside every one the state names
    "repository_identities": {"owner/repo": {"full_name": str, "id": int}},
+   "repository_identity_after_pr_list": {"owner/repo": {"full_name": str, "id": int}},
    "private_repositories": ["owner/repo", ...],       # exist, but the token cannot see them: every lookup in them answers 404
    "fail_paths": {"users/owner": str, ...},           # these API paths fail with this text
    "record_env": [str, ...]}                          # appends these variables' values, JSON, to $FAKE_GH_LOG.env
@@ -294,6 +295,10 @@ def main(argv):
         if "--json" in argv and isinstance(prs, list):
             fields = argv[argv.index("--json") + 1].split(",")
             prs = [{k: v for k, v in pr.items() if k in fields} for pr in prs]
+        moved = state.get("repository_identity_after_pr_list", {}).get(repo)
+        if moved is not None:
+            state.setdefault("repository_identities", {})[repo] = moved
+            save(state)
         print(json.dumps(prs)); return
     if argv[0] != "api":
         fail(f"fake gh: unsupported command {argv}")

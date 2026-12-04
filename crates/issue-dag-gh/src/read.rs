@@ -284,6 +284,15 @@ fn pull_inventory(
                     .get("headRepository")
                     .and_then(|head| head["nameWithOwner"].as_str())
                     .and_then(Repo::parse);
+                if pull.cross_repository == Some(false)
+                    && pull.head_repository.is_none()
+                    && !pull.closes.is_empty()
+                {
+                    return Err(GhError::invalid(
+                        source,
+                        "linked pull request has no verified head repository",
+                    ));
+                }
             }
             Ok((pull, url))
         })
