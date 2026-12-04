@@ -118,6 +118,7 @@ fn released_git_locks_holds_the_whole_reservation_for_the_caller() {
     backend
         .verify_current(&mut claim)
         .expect("current private handle");
+    verify_pending_observation(&bin, &authority, &path, &task, claim.lease());
     assert!(matches!(
         backend.reserve(
             &task,
@@ -167,6 +168,45 @@ fn released_git_locks_holds_the_whole_reservation_for_the_caller() {
         .release()
         .expect("independent sibling cleanup");
     verify_meter_loss(&backend, &bin, &authority, &task, cpu(2));
+}
+
+fn verify_pending_observation(
+    bin: &Path,
+    authority: &Path,
+    path: &std::ffi::OsStr,
+    task: &IssueRef,
+    lease: &taskalisk::claim_authority::Lease,
+) {
+    let observer =
+        GitLocksStore::open(bin, authority, path).expect("open a fresh read-only observer");
+    let (attempt, observed_lease) = observer
+        .observe_pending_task_lease(task)
+        .expect("inspect correlated task lease")
+        .expect("persisted attempt");
+    assert_eq!(attempt, AttemptId::from_bytes([1; 16]));
+    assert_eq!(&observed_lease, lease);
+    let marker = std::fs::read_dir(authority.join("taskalisk-admission"))
+        .expect("scratch record directory")
+        .map(|entry| entry.expect("scratch entry").path())
+        .find(|path| path.extension().is_none())
+        .expect("first task's intent");
+    let original = std::fs::read(&marker).expect("read intact fixture intent");
+    let mut other_attempt: serde_json::Value =
+        serde_json::from_slice(&original).expect("decode scratch intent");
+    other_attempt["attempt"] =
+        serde_json::to_value(AttemptId::from_bytes([99; 16])).expect("encode unrelated attempt");
+    let mut changed = serde_json::to_vec(&other_attempt).expect("encode scratch intent");
+    changed.push(b'\n');
+    std::fs::write(&marker, changed).expect("inject unrelated attempt in the scratch store");
+    assert!(matches!(
+        observer.observe_pending_task_lease(task),
+        Err(ReservationError::Unconfirmed)
+    ));
+    std::fs::write(&marker, original).expect("restore exact scratch intent");
+    assert_eq!(
+        observer.pending_attempt(task),
+        Ok(Some(AttemptId::from_bytes([1; 16])))
+    );
 }
 
 fn native_store(bin: &Path) -> PathBuf {
@@ -355,7 +395,10 @@ fn uncertain_store() -> (PathBuf, PathBuf) {
         concat!(
             "#!/bin/sh\ncase \"$1\" in\n",
             "version) printf '%s\\n' '{\"name\":\"git-locks\",\"version\":\"0.9.0\"}' ;;\n",
-            "with) printf 'invocation\\n' >> starts; printf 'unexpected output\\n';\n",
+            "with) printf 'invocation\\n' >> starts;\n",
+            "  if [ -f report-active ]; then\n",
+            "    printf '{\"event\":\"refused\",\"reason\":\"active\",\"job\":\"%s\"}\\n' \"$3\" >&2; exit 1; fi\n",
+            "  printf 'unexpected output\\n';\n",
             "  n=0; while [ ! -f settled ] && [ \"$n\" -lt 250 ]; do\n",
             "    /bin/sleep 0.01; n=$((n + 1)); done;\n",
             "  test -f settled ;;\nesac\n",
@@ -392,6 +435,10 @@ fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
         Ok(Some(AttemptId::from_bytes([6; 16])))
     );
     assert_eq!(pending.poll_cleanup(), Err(ReservationError::Unconfirmed));
+    assert_eq!(
+        backend.observe_pending_task_lease(&task),
+        Err(ReservationError::Unconfirmed)
+    );
     std::fs::write(directory.join("settled"), b"cleanup completed")
         .expect("allow original fixture process to exit");
     let deadline = Instant::now() + Duration::from_secs(2);
@@ -401,6 +448,25 @@ fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
     }
     assert_eq!(pending.poll_cleanup(), Ok(()));
     assert_eq!(backend.pending_attempt(&task), Ok(None));
+    assert_eq!(backend.observe_pending_task_lease(&task), Ok(None));
+}
+
+#[cfg(unix)]
+#[test]
+fn an_active_job_response_cannot_disprove_an_unacknowledged_grant() {
+    let (directory, client) = uncertain_store();
+    std::fs::write(directory.join("report-active"), b"1").expect("select uncertain response");
+    let backend = GitLocksStore::open(&client, &directory, std::ffi::OsStr::new("/usr/bin:/bin"))
+        .expect("open fixture client");
+    let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
+    let attempt = AttemptId::from_bytes([6; 16]);
+    let Err(ReserveFailure::Pending(mut pending)) =
+        backend.reserve(&task, attempt, "executor", 45, &BTreeSet::new(), &[])
+    else {
+        panic!("an active response cannot prove this attempt was excluded");
+    };
+    assert_eq!(pending.poll_cleanup(), Err(ReservationError::Unconfirmed));
+    assert_eq!(backend.pending_attempt(&task), Ok(Some(attempt)));
 }
 
 #[cfg(unix)]
