@@ -454,10 +454,24 @@ fn a_late_reconciled_grant_describes_the_original_transition() {
 #[test]
 fn an_acquire_without_a_lease_cannot_be_confirmed_as_superseded_or_expired() {
     let current = request(Operation::Acquire);
-    for outcome in [Mutation::Superseded, Mutation::Expired] {
-        let mut authority = fake(subject(1, 1), None, outcome);
+    for outcome in [
+        Mutation::Superseded,
+        Mutation::Expired,
+        Mutation::Released(acquisition(4)),
+    ] {
+        let mut authority = fake(subject(1, 1), None, outcome.clone());
         let pending = attempt(&mut authority, &current, Eligibility::Eligible);
         assert_eq!(pending.receipt().outcome(), Outcome::Unconfirmed);
+        let mut authority = fake(subject(1, 1), None, Mutation::Unconfirmed);
+        authority.lose_reply = true;
+        let pending = attempt(&mut authority, &current, Eligibility::Eligible);
+        authority.lookup = Some(MutationReply {
+            transition: Transition {
+                request: current.clone(),
+                predecessor: Some(StoreRevision::from_bytes([9; 32])),
+            },
+            outcome,
+        });
         assert_eq!(reconcile(&mut authority, &pending), pending);
         assert_eq!(authority.queried.len(), 1);
     }

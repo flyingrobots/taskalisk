@@ -154,15 +154,20 @@ impl Evidence {
         let Some(reply) = authority.reconcile(&submitted) else {
             return self.clone();
         };
-        if reply.transition != submitted || reply.outcome == Mutation::Unconfirmed {
+        if reply.transition != submitted {
             return self.clone();
         }
-        Self::new(
+        let reconciled = Self::new(
             self.0.request.clone(),
             self.0.eligibility,
             self.0.observation.clone(),
             Some(Submission { reply: Some(reply) }),
-        )
+        );
+        if reconciled.receipt().outcome() == Outcome::Unconfirmed {
+            self.clone()
+        } else {
+            reconciled
+        }
     }
 
     /// Loads and checks a retained claim record for replay or reconciliation.
