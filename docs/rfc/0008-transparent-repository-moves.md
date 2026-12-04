@@ -6,12 +6,14 @@ audience: Taskalisk maintainers and operators
 visibility: public
 status: draft
 created: 2026-12-03T16:26:19-08:00
-related: [flyingrobots/taskalisk#204, ../decisions/0001-rust-issue-dag-contract.md, 0003-issue-sources.md]
+related: [flyingrobots/taskalisk#204, ../decisions/0001-rust-issue-dag-contract.md, 0003-issue-sources.md, ../adr/0016-transparent-repository-moves.md]
 ---
 
 # RFC 0008. Transparent repository moves
 
 Taskalisk should compile the same work graph after a verified GitHub repository rename or transfer, even when issue bodies still use the old name. The proposal adds a read-only diagnostic, an operator-approved alias and a replayable planning profile. It describes a rollout for [Transparent Repository Moves](https://github.com/flyingrobots/taskalisk/milestone/1).
+
+The accepted decision and rollout gates are in [ADR 0016](../adr/0016-transparent-repository-moves.md). This RFC preserves the proposal and the alternatives considered.
 
 ## Contents
 
@@ -128,7 +130,7 @@ The first live cutover is complete when Taskalisk compiles and replays the same 
 
 ## Open decisions
 
-Three choices remain for the decision record. They affect how operators share alias approvals and how clients consume canonical output.
+The proposal raised three questions about how operators share alias approvals and how clients consume canonical output. ADR 0016 records the accepted rollout policy.
 
 | Question | Proposed default |
 | --- | --- |
