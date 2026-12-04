@@ -49,10 +49,112 @@
       }
     },
     "baseline": {
-      "$ref": "#/$defs/capture"
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capture_sha256",
+        "input_sha256",
+        "canonical_home",
+        "profile",
+        "alias_approvals"
+      ],
+      "properties": {
+        "capture_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "input_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "canonical_home": {
+          "type": "string",
+          "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+        },
+        "profile": {
+          "const": "taskalisk/verified-repository-aliases-preview/1"
+        },
+        "alias_approvals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "historical",
+              "canonical",
+              "id"
+            ],
+            "properties": {
+              "historical": {
+                "type": "string",
+                "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+              },
+              "canonical": {
+                "type": "string",
+                "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+              },
+              "id": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
     },
     "candidate": {
-      "$ref": "#/$defs/capture"
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capture_sha256",
+        "input_sha256",
+        "canonical_home",
+        "profile",
+        "alias_approvals"
+      ],
+      "properties": {
+        "capture_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "input_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "canonical_home": {
+          "type": "string",
+          "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+        },
+        "profile": {
+          "const": "taskalisk/verified-repository-aliases-preview/1"
+        },
+        "alias_approvals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "historical",
+              "canonical",
+              "id"
+            ],
+            "properties": {
+              "historical": {
+                "type": "string",
+                "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+              },
+              "canonical": {
+                "type": "string",
+                "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+              },
+              "id": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
     },
     "graph": {
       "type": "object",
@@ -91,10 +193,12 @@
           }
         },
         "baseline_sha256": {
-          "$ref": "#/$defs/digest"
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         },
         "candidate_sha256": {
-          "$ref": "#/$defs/digest"
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         },
         "baseline_cycle_findings": {
           "type": "array",
@@ -115,7 +219,93 @@
           ]
         },
         "baseline_diagnostics": {
-          "$ref": "#/$defs/diagnostics"
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "unknown_prerequisites",
+            "findings",
+            "declared_relationships",
+            "discovered_issues"
+          ],
+          "properties": {
+            "unknown_prerequisites": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "findings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "subject",
+                  "concerns"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "concerns": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "declared_relationships": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "subject",
+                  "reference"
+                ],
+                "properties": {
+                  "field": {
+                    "type": "string"
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "reference": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "discovered_issues": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
         },
         "candidate_projection": {
           "enum": [
@@ -124,7 +314,93 @@
           ]
         },
         "candidate_diagnostics": {
-          "$ref": "#/$defs/diagnostics"
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "unknown_prerequisites",
+            "findings",
+            "declared_relationships",
+            "discovered_issues"
+          ],
+          "properties": {
+            "unknown_prerequisites": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "findings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "subject",
+                  "concerns"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "concerns": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "declared_relationships": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "subject",
+                  "reference"
+                ],
+                "properties": {
+                  "field": {
+                    "type": "string"
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "reference": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "discovered_issues": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
         }
       },
       "allOf": [
@@ -262,12 +538,14 @@
           ]
         },
         "scope_sha256": {
-          "$ref": "#/$defs/digest"
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         },
         "repositories": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/repository"
+            "type": "string",
+            "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
           }
         }
       },
@@ -417,143 +695,6 @@
           }
         }
       ]
-    }
-  },
-  "$defs": {
-    "digest": {
-      "type": "string",
-      "pattern": "^[0-9a-f]{64}$"
-    },
-    "repository": {
-      "type": "string",
-      "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
-    },
-    "capture": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "capture_sha256",
-        "input_sha256",
-        "canonical_home",
-        "profile",
-        "alias_approvals"
-      ],
-      "properties": {
-        "capture_sha256": {
-          "$ref": "#/$defs/digest"
-        },
-        "input_sha256": {
-          "$ref": "#/$defs/digest"
-        },
-        "canonical_home": {
-          "$ref": "#/$defs/repository"
-        },
-        "profile": {
-          "const": "taskalisk/verified-repository-aliases-preview/1"
-        },
-        "alias_approvals": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "historical",
-              "canonical",
-              "id"
-            ],
-            "properties": {
-              "historical": {
-                "$ref": "#/$defs/repository"
-              },
-              "canonical": {
-                "$ref": "#/$defs/repository"
-              },
-              "id": {
-                "type": "integer",
-                "minimum": 1
-              }
-            }
-          }
-        }
-      }
-    },
-    "diagnostics": {
-      "type": [
-        "object",
-        "null"
-      ],
-      "additionalProperties": false,
-      "required": [
-        "unknown_prerequisites",
-        "findings",
-        "declared_relationships",
-        "discovered_issues"
-      ],
-      "properties": {
-        "unknown_prerequisites": {
-          "type": "array",
-          "items": {
-            "type": "array",
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "items": false
-          }
-        },
-        "findings": {
-          "type": "array",
-          "items": {
-            "type": "array",
-            "minItems": 3,
-            "prefixItems": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            ],
-            "items": false
-          }
-        },
-        "declared_relationships": {
-          "type": "array",
-          "items": {
-            "type": "array",
-            "minItems": 3,
-            "prefixItems": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "items": false
-          }
-        },
-        "discovered_issues": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        }
-      }
     }
   }
 }

@@ -1,8 +1,9 @@
 #![cfg(unix)]
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
@@ -64,12 +65,37 @@ impl Fixture {
         let output = command.output().expect("Taskalisk runs");
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8_lossy(&output.stdout);
-        stdout
+        let report = stdout
             .lines()
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
             .find(|row| row["event"] == "repository_move_comparison")
-            .unwrap_or_else(|| panic!("missing comparison receipt: {stderr}"))
+            .unwrap_or_else(|| panic!("missing comparison receipt: {stderr}"));
+        validate_output(&output.stdout);
+        report
     }
+}
+
+fn validate_output(bytes: &[u8]) {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+    let mut checker = Command::new("python3")
+        .current_dir(tests)
+        .arg("validate_lines.py")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("vendored Parley validator");
+    checker
+        .stdin
+        .as_mut()
+        .expect("stdin")
+        .write_all(bytes)
+        .expect("receipt lines");
+    let result = checker.wait_with_output().expect("validator completes");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stdout)
+    );
 }
 
 impl Drop for Fixture {
@@ -200,11 +226,11 @@ fn partial_digests_distinguish_unresolved_prerequisites() {
     assert_ne!(graph["baseline_sha256"], graph["candidate_sha256"]);
     assert_eq!(
         graph["baseline_diagnostics"]["unknown_prerequisites"][0],
-        json!(["unverified:outside/work#7", "github:23#1"])
+        json!({"from":"unverified:outside/work#7","to":"github:23#1"})
     );
     assert_eq!(
         graph["candidate_diagnostics"]["unknown_prerequisites"][0],
-        json!(["unverified:outside/work#8", "github:23#1"])
+        json!({"from":"unverified:outside/work#8","to":"github:23#1"})
     );
 
     let mut expanded = partial(7);
@@ -258,7 +284,7 @@ fn partial_digests_distinguish_unresolved_prerequisites() {
         diagnostics["findings"]
             .as_array()
             .expect("findings")
-            .contains(&json!(["profile.D4", "github:23#9", null]))
+            .contains(&json!({"code":"profile.D4","subject":"github:23#9","concerns":null}))
     );
 }
 

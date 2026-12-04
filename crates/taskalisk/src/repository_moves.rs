@@ -299,7 +299,12 @@ fn projection(compared: &Compared) -> Result<(bool, Value), String> {
                 diagnostic_key(&reference.subject),
                 diagnostic_key(&reference.canonical),
             )).collect::<BTreeSet<_>>();
-        json!({"discovered_issues":issues, "unknown_prerequisites":unknown, "findings":failures, "declared_relationships":declared})
+        json!({
+            "discovered_issues":issues,
+            "unknown_prerequisites":unknown.into_iter().map(|(from,to)| json!({"from":from,"to":to})).collect::<Vec<_>>(),
+            "findings":failures.into_iter().map(|(code,subject,concerns)| json!({"code":code,"subject":subject,"concerns":concerns})).collect::<Vec<_>>(),
+            "declared_relationships":declared.into_iter().map(|(field,subject,reference)| json!({"field":field,"subject":subject,"reference":reference})).collect::<Vec<_>>(),
+        })
     });
     let Some(graph) = graph else {
         return Ok((
