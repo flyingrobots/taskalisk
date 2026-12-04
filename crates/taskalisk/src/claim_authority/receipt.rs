@@ -1,0 +1,309 @@
+//! Claim result classification and source-free replay.
+
+use serde::{Deserialize, Serialize};
+
+use super::{AcquisitionId, Eligibility, Lease, Mutation, Observation, Operation, Request};
+
+const FORMAT: &str = "taskalisk.claim-evidence/1";
+
+/// A claim outcome. Only a live authority can change ownership.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// No claim was observed.
+    Free,
+    /// A live claim was observed without acquiring it.
+    Held,
+    /// The requested operation was outside the current scope or policy.
+    Ineligible,
+    /// Another transition took precedence.
+    Contended,
+    /// A required read failed or the backend confirmed that no write could occur.
+    Unavailable,
+    /// A sent transition may still take effect.
+    Unconfirmed,
+    /// The named acquisition is no longer current.
+    Superseded,
+    /// The observed lease has passed its authority deadline.
+    Expired,
+    /// The authority confirmed an acquisition.
+    Acquired,
+    /// The authority confirmed renewal of the same acquisition.
+    Renewed,
+    /// The authority confirmed release of the requested acquisition.
+    Released,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Reason {
+    ObservedFree,
+    ObservedHeld,
+    ScopeOrTaskChanged,
+    EligibilityRefused,
+    EligibilityUnavailable,
+    StoreUnavailable,
+    CurrentAcquisition,
+    CompetingTransition,
+    MutationUnavailable,
+    MutationUnconfirmed,
+    AcquisitionChanged,
+    DeadlinePassed,
+    AuthorityConfirmed,
+    InconsistentReply,
+}
+
+/// The versioned decision derived from a retained claim attempt.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Receipt {
+    request: Request,
+    observed_at: Option<u64>,
+    acquisition: Option<AcquisitionId>,
+    expires_at: Option<u64>,
+    outcome: Outcome,
+    reason: Reason,
+}
+
+impl Receipt {
+    /// The claim outcome supported by the recorded inputs.
+    #[must_use]
+    pub const fn outcome(&self) -> Outcome {
+        self.outcome
+    }
+
+    /// Returns the operation whose decision is recorded here.
+    #[must_use]
+    pub const fn request(&self) -> &Request {
+        &self.request
+    }
+
+    /// Returns the observed authority time when a snapshot was available.
+    #[must_use]
+    pub const fn observed_at(&self) -> Option<u64> {
+        self.observed_at
+    }
+
+    /// Returns the reported acquisition and its authority deadline, if known.
+    #[must_use]
+    pub fn lease(&self) -> Option<(&AcquisitionId, u64)> {
+        self.acquisition.as_ref().zip(self.expires_at)
+    }
+}
+
+/// Retained inputs and the explanation produced from them.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Evidence {
+    format: String,
+    request: Request,
+    eligibility: Eligibility,
+    observation: Observation,
+    mutation: Option<Mutation>,
+    receipt: Receipt,
+}
+
+impl Evidence {
+    pub(super) fn new(
+        request: Request,
+        eligibility: Eligibility,
+        observation: Observation,
+        mutation: Option<Mutation>,
+    ) -> Self {
+        let receipt = decide(&request, eligibility, &observation, mutation.as_ref());
+        Self {
+            format: FORMAT.to_owned(),
+            request,
+            eligibility,
+            observation,
+            mutation,
+            receipt,
+        }
+    }
+
+    /// Returns the decision stored alongside its evidence.
+    #[must_use]
+    pub const fn receipt(&self) -> &Receipt {
+        &self.receipt
+    }
+
+    /// Serializes replay evidence without credentials or host paths.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if serialization fails.
+    pub fn to_json(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string(self)
+    }
+}
+
+/// Why retained evidence did not establish a reproducible decision.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReplayError {
+    /// The input is malformed or uses another evidence format.
+    InvalidEvidence,
+    /// The inputs or recorded result contradict the decision.
+    ResultMismatch,
+}
+
+/// Recomputes a decision from a retained file without a route to live authority.
+///
+/// # Errors
+///
+/// Refuses malformed, unsupported, or inconsistent evidence.
+pub fn replay(text: &str) -> Result<Receipt, ReplayError> {
+    let value = issue_dag_bundle::parse_strict_json(text, "claim evidence")
+        .map_err(|_| ReplayError::InvalidEvidence)?;
+    let evidence: Evidence =
+        serde_json::from_value(value).map_err(|_| ReplayError::InvalidEvidence)?;
+    if evidence.format != FORMAT {
+        return Err(ReplayError::InvalidEvidence);
+    }
+    let allowed = permission(
+        &evidence.request,
+        evidence.eligibility,
+        &evidence.observation,
+    )
+    .is_ok();
+    if allowed != evidence.mutation.is_some() {
+        return Err(ReplayError::ResultMismatch);
+    }
+    let replayed = decide(
+        &evidence.request,
+        evidence.eligibility,
+        &evidence.observation,
+        evidence.mutation.as_ref(),
+    );
+    if replayed == evidence.receipt {
+        Ok(replayed)
+    } else {
+        Err(ReplayError::ResultMismatch)
+    }
+}
+
+pub(super) struct Decision {
+    outcome: Outcome,
+    reason: Reason,
+}
+
+impl Decision {
+    const fn new(outcome: Outcome, reason: Reason) -> Self {
+        Self { outcome, reason }
+    }
+}
+
+pub(super) fn permission(
+    request: &Request,
+    eligibility: Eligibility,
+    observation: &Observation,
+) -> Result<(), Decision> {
+    use Outcome as O;
+    use Reason as R;
+
+    let (subject, observed_at, lease) = match observation {
+        Observation::Available {
+            subject,
+            observed_at,
+            lease,
+            ..
+        } => (subject, observed_at, lease),
+        Observation::Unavailable => return Err(Decision::new(O::Unavailable, R::StoreUnavailable)),
+        Observation::Foreign => return Err(Decision::new(O::Ineligible, R::ScopeOrTaskChanged)),
+    };
+    if subject != &request.subject {
+        return Err(Decision::new(O::Ineligible, R::ScopeOrTaskChanged));
+    }
+    if matches!(request.operation, Operation::Acquire | Operation::Renew(_)) {
+        match eligibility {
+            Eligibility::Eligible => (),
+            Eligibility::Ineligible => {
+                return Err(Decision::new(O::Ineligible, R::EligibilityRefused));
+            }
+            Eligibility::Unavailable => {
+                return Err(Decision::new(O::Unavailable, R::EligibilityUnavailable));
+            }
+        }
+    }
+    match (&request.operation, lease) {
+        (Operation::Observe, None) => Err(Decision::new(O::Free, R::ObservedFree)),
+        (Operation::Renew(_) | Operation::Release(_), None) => {
+            Err(Decision::new(O::Superseded, R::AcquisitionChanged))
+        }
+        (Operation::Renew(expected) | Operation::Release(expected), Some(current))
+            if expected != &current.acquisition =>
+        {
+            Err(Decision::new(O::Superseded, R::AcquisitionChanged))
+        }
+        (_, Some(current)) if current.expires_at <= *observed_at => {
+            Err(Decision::new(O::Expired, R::DeadlinePassed))
+        }
+        (Operation::Observe, Some(_)) => Err(Decision::new(O::Held, R::ObservedHeld)),
+        (Operation::Acquire, Some(_)) => Err(Decision::new(O::Contended, R::CurrentAcquisition)),
+        _ => Ok(()),
+    }
+}
+
+fn decide(
+    request: &Request,
+    eligibility: Eligibility,
+    observation: &Observation,
+    reply: Option<&Mutation>,
+) -> Receipt {
+    let (observed_at, observed_lease) = match observation {
+        Observation::Available {
+            subject,
+            observed_at,
+            lease,
+            ..
+        } if subject == &request.subject => (Some(*observed_at), lease.as_ref()),
+        _ => (None, None),
+    };
+    let (decision, lease) = match permission(request, eligibility, observation) {
+        Err(decision) => (decision, observed_lease),
+        Ok(()) => match_reply(&request.operation, observed_at, observed_lease, reply),
+    };
+    Receipt {
+        request: request.clone(),
+        observed_at,
+        acquisition: lease.map(|lease| lease.acquisition.clone()),
+        expires_at: lease.map(|lease| lease.expires_at),
+        outcome: decision.outcome,
+        reason: decision.reason,
+    }
+}
+
+fn match_reply<'a>(
+    operation: &Operation,
+    observed_at: Option<u64>,
+    observed: Option<&'a Lease>,
+    reply: Option<&'a Mutation>,
+) -> (Decision, Option<&'a Lease>) {
+    use Outcome as O;
+    use Reason as R;
+
+    let (outcome, reason, lease) = match (operation, reply) {
+        (Operation::Acquire, Some(Mutation::Granted(granted)))
+            if observed_at.is_some_and(|at| at < granted.expires_at) =>
+        {
+            (O::Acquired, R::AuthorityConfirmed, Some(granted))
+        }
+        (Operation::Renew(expected), Some(Mutation::Granted(granted)))
+            if expected == &granted.acquisition
+                && observed.is_some_and(|lease| lease.expires_at < granted.expires_at) =>
+        {
+            (O::Renewed, R::AuthorityConfirmed, Some(granted))
+        }
+        (Operation::Release(expected), Some(Mutation::Released(released)))
+            if expected == released =>
+        {
+            (O::Released, R::AuthorityConfirmed, observed)
+        }
+        (_, Some(Mutation::Contended)) => (O::Contended, R::CompetingTransition, observed),
+        (_, Some(Mutation::Unavailable)) => (O::Unavailable, R::MutationUnavailable, observed),
+        (_, Some(Mutation::Unconfirmed)) => (O::Unconfirmed, R::MutationUnconfirmed, observed),
+        (_, Some(Mutation::Superseded)) => (O::Superseded, R::AcquisitionChanged, observed),
+        (_, Some(Mutation::Expired)) => (O::Expired, R::DeadlinePassed, observed),
+        _ => (O::Unconfirmed, R::InconsistentReply, observed),
+    };
+    (Decision::new(outcome, reason), lease)
+}

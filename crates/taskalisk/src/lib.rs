@@ -12,6 +12,7 @@
 //! (flyingrobots/taskalisk#1).
 
 mod budget_plan;
+pub mod claim_authority;
 pub mod cli;
 mod compare;
 mod create;

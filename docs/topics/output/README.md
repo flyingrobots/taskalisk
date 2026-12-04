@@ -9,6 +9,8 @@ tests are indexed in the [test plan](test-plan.md).
 
 For the operator procedure and a worked name-reuse example, see [Validate retirement of a repository alias](retiring-repository-aliases.md).
 
+[Task claim evidence](task-claim-evidence.md) describes the Rust authority boundary and retained receipts.
+
 ## Commands
 
 | Command | Reads | Writes beyond its receipt |
