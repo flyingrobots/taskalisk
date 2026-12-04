@@ -191,6 +191,10 @@ fn partial_digests_distinguish_unresolved_prerequisites() {
     let result = f.compare(&one, &two, None);
     let graph = &result["graph"];
     assert_eq!(graph["verdict"], "unverifiable");
+    assert_eq!(
+        graph["baseline_diagnostics"]["discovered_issues"],
+        json!(["github:123#1", "github:23#1"])
+    );
     assert_eq!(graph["baseline_projection"], "partial");
     assert_eq!(graph["candidate_projection"], "partial");
     assert_ne!(graph["baseline_sha256"], graph["candidate_sha256"]);

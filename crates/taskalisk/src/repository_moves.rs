@@ -7,7 +7,7 @@ use std::path::Path;
 use issue_dag_bundle::{
     AliasCapture, Evaluator, Replay, parse_strict_json, replay as replay_record,
 };
-use issue_dag_core::{AliasedPlan, Graph, IssueRef, Outcome, Repo, Rule, Severity, Skip};
+use issue_dag_core::{AliasedPlan, Graph, IssueRef, Observed, Outcome, Repo, Rule, Severity, Skip};
 use serde_json::{Value, json};
 
 use crate::cli::{self, TOOL, VERSION};
@@ -277,7 +277,12 @@ fn projection(compared: &Compared) -> Result<(bool, Value), String> {
         .map(|finding| diagnostic_key(&finding.subject))
         .collect::<BTreeSet<_>>();
     let diagnostics = unknown.map(|(unknown, discovered)| {
-        let issues = discovered.visit_order.iter().map(diagnostic_key).collect::<BTreeSet<_>>();
+        let issues = discovered.visit_order.iter()
+            .filter(|issue| matches!(
+                compared.capture.bundle.observations.issues.get(*issue),
+                Some(Observed::Value(value)) if &value.address == *issue
+            ))
+            .map(diagnostic_key).collect::<BTreeSet<_>>();
         let unknown = unknown.iter().map(|edge| (diagnostic_key(&edge.from), diagnostic_key(&edge.to)))
             .collect::<BTreeSet<_>>();
         let failures = findings.iter().filter(|finding| finding.severity() == Severity::Error)
