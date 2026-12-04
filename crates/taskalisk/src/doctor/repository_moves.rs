@@ -5,7 +5,7 @@ use std::num::NonZeroU64;
 use std::path::Path;
 
 use issue_dag_core::{
-    Admission, Bundle, Discovered, IssueRef, Observed, Outcome, Parse, RecordedForge, Repo, Slot,
+    Admission, Bundle, IssueRef, Observed, Outcome, Parse, RecordedForge, Repo, Slot,
     Value as Field, plan_with_profile,
 };
 use issue_dag_gh::GhForge;
@@ -134,14 +134,16 @@ fn parse_baseline(text: &str, home: &Repo) -> Option<Baseline> {
     let mut seen = BTreeSet::new();
     for row in report["repositories"].as_array()? {
         let (name, identity) = baseline_row(row)?;
-        if !seen.insert(name.clone()) {
+        if !seen.insert(name.clone())
+            || (report["discovery"] == "no_capture" && !row["locations"].as_array()?.is_empty())
+        {
             return None;
         }
         if let Some(identity) = identity {
             baseline.insert(name, identity);
         }
     }
-    Some(baseline)
+    seen.contains(home).then_some(baseline)
 }
 
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -178,10 +180,10 @@ fn note_fields(locations: &mut Locations, issue: &IssueRef, body: &str) {
     }
 }
 
-fn inventory(locations: &mut Locations, bundle: &Bundle, discovered: &Discovered) {
+fn inventory(locations: &mut Locations, bundle: &Bundle, subjects: &[IssueRef]) {
     let parameters = &bundle.parameters;
     let observations = &bundle.observations;
-    for issue in &discovered.visit_order {
+    for issue in subjects {
         locations.entry(Repo::of(issue)).or_default();
     }
 
@@ -194,7 +196,7 @@ fn inventory(locations: &mut Locations, bundle: &Bundle, discovered: &Discovered
         &parameters.trust.logins,
         parameters.trust.codeowners,
     );
-    for reference in &discovered.visit_order {
+    for reference in subjects {
         let (Some(Observed::Value(body)), Some(Observed::Value(issue))) = (
             observations.bodies.get(reference),
             observations.issues.get(reference),
@@ -228,7 +230,7 @@ fn captured_inventory(
     let bundle = issue_dag_bundle::load_for_ranking(&text)
         .ok()
         .filter(|(bundle, _)| bundle.parameters.home == *home);
-    let Some((bundle, profile)) = bundle else {
+    let Some((mut bundle, profile)) = bundle else {
         run.error(
             "doctor.repository_bundle_invalid",
             "expected a supported observation bundle for the explicitly selected repository",
@@ -238,15 +240,34 @@ fn captured_inventory(
         );
         return None;
     };
-    let recorded = RecordedForge::new(&bundle.observations);
+    // Discovery of issue references is independent of PR readiness. Project
+    // the compatibility planner's required PR slots to empty observations.
+    // The resulting plan is used only to get its issue discovery.
+    let observations = &mut bundle.observations;
+    observations.home_open_pull_requests = Some(Observed::Value(Vec::new()));
+    observations.repository_open_pull_requests = observations
+        .issues
+        .keys()
+        .map(|issue| (Repo::of(issue), Observed::Value(Vec::new())))
+        .collect();
+    let recorded = RecordedForge::new(observations);
     let outcome = plan_with_profile(&bundle.parameters, &recorded, profile);
-    let discovered = match outcome {
-        Ok(Outcome::Planned { graph, .. }) => graph.discovered(),
-        Ok(Outcome::Invalid { discovered, .. }) => discovered,
-        _ => return Some(false),
+    let (subjects, complete) = match outcome {
+        Ok(Outcome::Planned { graph, .. }) => (graph.visit_order, true),
+        Ok(Outcome::Invalid { discovered, .. }) => (discovered.visit_order, true),
+        _ => (
+            bundle
+                .observations
+                .issues
+                .keys()
+                .filter(|issue| bundle.parameters.read_scope.contains(&Repo::of(issue)))
+                .cloned()
+                .collect(),
+            false,
+        ),
     };
-    inventory(locations, &bundle, &discovered);
-    Some(true)
+    inventory(locations, &bundle, &subjects);
+    Some(complete)
 }
 
 pub(super) fn diagnose(

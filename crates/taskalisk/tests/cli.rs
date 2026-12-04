@@ -2752,15 +2752,19 @@ fn repository_move_state() -> String {
     .to_string()
 }
 
+fn repository_move_bundle(capture: &Fixture) -> PathBuf {
+    let plan = capture.plan(&["--capture-bundle"]);
+    let receipt = plan.stdout();
+    Path::new(receipt[0]["paths"]["receipt"].as_str().expect("receipt"))
+        .with_extension("")
+        .join("bundle.json")
+}
+
 #[test]
 fn doctor_repository_moves_preserves_identity_and_read_scope() {
     let before = repository_move_state();
     let capture = Fixture::new(&before);
-    let plan = capture.plan(&["--capture-bundle"]);
-    let receipt = plan.stdout();
-    let bundle = Path::new(receipt[0]["paths"]["receipt"].as_str().expect("receipt"))
-        .with_extension("")
-        .join("bundle.json");
+    let bundle = repository_move_bundle(&capture);
     let bundle = bundle.to_str().expect("bundle path");
     let args = [
         "doctor",
@@ -2933,7 +2937,21 @@ fn doctor_repository_moves_refuses_an_invalid_baseline_without_github_reads() {
         "\"expected_id\":100",
         "\"expected_id\":99,\"expected_id\":100",
     );
-    for invalid in [inconsistent, unknown, duplicate] {
+    let mut no_home: Value = serde_json::from_str(&valid).expect("valid fixture");
+    no_home["repositories"] = json!([]);
+    let mut no_capture: Value = serde_json::from_str(&valid).expect("valid fixture");
+    no_capture["discovery"] = json!("no_capture");
+    no_capture["discovery_complete"] = json!(false);
+    no_capture["repositories"][0]["locations"] = json!([
+        {"issue":"flyingrobots/geordi#1","field":".id","reference":"flyingrobots/geordi#1"}
+    ]);
+    for invalid in [
+        inconsistent,
+        unknown,
+        duplicate,
+        no_home.to_string(),
+        no_capture.to_string(),
+    ] {
         fs::write(&baseline, invalid).expect("invalid baseline");
         let run = fixture.run_in(
             "invalid-baseline",
@@ -2957,4 +2975,51 @@ fn doctor_repository_moves_refuses_an_invalid_baseline_without_github_reads() {
         fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
         ""
     );
+}
+
+#[test]
+fn doctor_repository_moves_keeps_trusted_locations_when_capture_is_partial() {
+    let state = repository_move_state();
+    let capture = Fixture::new(&state);
+    let original = fs::read_to_string(repository_move_bundle(&capture)).expect("captured bundle");
+    let without_pulls = changed_state(&original, |bundle| {
+        bundle["observations"]["home_open_pull_requests"] =
+            json!({"unavailable":"fixture PR outage"});
+    });
+    let without_issue = changed_state(&without_pulls, |bundle| {
+        bundle["observations"]["issues"]["flyingrobots/archive#3"] =
+            json!({"unavailable":"fixture issue outage"});
+    });
+    for (bundle, coverage) in [
+        (without_pulls, "captured"),
+        (without_issue, "capture_incomplete"),
+    ] {
+        let fixture = Fixture::new(&state);
+        let path = fixture.dir.join("bundle.json");
+        fs::write(&path, bundle).expect("bundle");
+        let run = fixture.run_in(
+            "moves",
+            &[
+                "doctor",
+                "--repo",
+                HOME,
+                "--repository-moves",
+                "--bundle",
+                path.to_str().expect("path"),
+            ],
+        );
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let stdout = run.stdout();
+        let report = of(&stdout, "taskalisk.doctor.repositories")[0];
+        assert_eq!(report["discovery"], coverage, "{}", run.explain());
+        let archive = report["repositories"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|row| row["requested"] == "flyingrobots/archive")
+            .expect("archive row");
+        assert!(archive["locations"].as_array().expect("locations").contains(&json!({
+            "issue":"flyingrobots/closed#2", "field":".blocked_by", "reference":"flyingrobots/archive#3"
+        })));
+    }
 }
