@@ -82,6 +82,7 @@ fn state() -> Value {
         },
         "prs_by_repo": {
             CURRENT: [{
+                "id": "PR_verified21",
                 "number": 21,
                 "isDraft": true,
                 "isCrossRepository": false,
@@ -91,6 +92,11 @@ fn state() -> Value {
                 "closingIssuesReferences": [{"number": 1, "repository": {"name": "alpha", "owner": {"login": "legacy"}}}]
             }]
         },
+        "pull_details": {"moved/zeta#21": {
+            "node_id": "PR_verified21",
+            "base": {"repo": {"id": 17, "full_name": CURRENT}},
+            "head": {"repo": {"id": 17, "full_name": CURRENT}}
+        }},
         "collaborators": {CURRENT: {"maintainer": "write"}}
     })
 }
@@ -293,4 +299,58 @@ fn live_recheck_does_not_read_after_approval_or_scope_is_revoked() {
         Err(LiveAliasError::SettingsChanged)
     ));
     assert_eq!(revoked.calls(), Vec::<Vec<String>>::new());
+}
+
+#[test]
+fn an_unenrolled_home_cannot_pass_recheck_after_a_same_name_identity_change() {
+    let mut current = parameters();
+    current.home = repo(CURRENT);
+    let scope = metadata_scope();
+    let settings = RepositoryAliasInputs::default();
+    let initial = state();
+    let fake = Fake::new(&initial);
+    let mut plan = fake
+        .forge(CURRENT)
+        .plan_verified_aliases(&current, &scope, &settings)
+        .expect("direct home plan");
+    plan.inputs.bindings.clear();
+    let mut changed = initial;
+    changed["repository_identities"][CURRENT]["id"] = json!(18);
+    let fake = Fake::new(&changed);
+    assert!(matches!(
+        fake.forge(CURRENT).recheck_live_aliases(&plan, &current, &scope, &settings),
+        Err(LiveAliasError::BindingChanged(name)) if name == repo(CURRENT)
+    ));
+}
+
+#[test]
+fn a_pull_request_display_url_cannot_prove_its_base_repository() {
+    let mut input = state();
+    input["pull_details"]["moved/zeta#21"]["base"]["repo"]["id"] = json!(99);
+    let fake = Fake::new(&input);
+    assert!(matches!(
+        fake.forge(OLD)
+            .plan_verified_aliases(&parameters(), &metadata_scope(), &approvals()),
+        Err(LiveAliasError::Adapter(_))
+    ));
+}
+
+#[test]
+fn a_bound_home_rejects_mixed_repository_issue_pages() {
+    let mut input = state();
+    input["issues"]["legacy/alpha#2"] = json!({
+        "id": 103, "title": "Foreign seed", "state": "open", "body": ""
+    });
+    input["issues_list_pages"] = json!([["moved/zeta#1", "legacy/alpha#2"]]);
+    let fake = Fake::new(&input);
+    assert!(matches!(
+        fake.forge(OLD)
+            .plan_verified_aliases(&parameters(), &metadata_scope(), &approvals()),
+        Err(LiveAliasError::Adapter(_))
+    ));
+    assert!(fake.calls().iter().all(|call| {
+        !call
+            .iter()
+            .any(|arg| arg.contains("TaskaliskEditHistories"))
+    }));
 }

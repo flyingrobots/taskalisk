@@ -339,6 +339,14 @@ def main(argv):
         if name is None or is_private(state, name):
             fail("gh: Not Found (HTTP 404)")
         print(name if "--jq" in args else json.dumps({"full_name": name})); return
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/pulls/(\d+)", path)
+    if m:
+        key = f"{m.group(1).lower()}#{m.group(2)}"
+        detail = state.get("pull_details", {}).get(key)
+        if detail is None:
+            fail("gh: Not Found (HTTP 404)")
+        print(json.dumps(detail))
+        return
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/issues/\d+.*", path)
     if m and is_private(state, m.group(1)):
         fail("gh: Not Found (HTTP 404)")
