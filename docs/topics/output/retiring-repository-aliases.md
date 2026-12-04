@@ -23,8 +23,9 @@ The [baseline](../../../tests/fixtures/live/alias-retirement/alias-intact.json),
 comparison_checkout=$(mktemp -d)
 git fetch origin 35f62d8467150058770919dae1335d28e2a33f52
 git worktree add --detach "$comparison_checkout" 35f62d8467150058770919dae1335d28e2a33f52
-cargo build --locked --manifest-path "$comparison_checkout/Cargo.toml" -p taskalisk
-comparison="$comparison_checkout/target/debug/taskalisk"
+comparison_target="$comparison_checkout/out"
+cargo build --locked --manifest-path "$comparison_checkout/Cargo.toml" --target-dir "$comparison_target" -p taskalisk
+comparison="$comparison_target/debug/taskalisk"
 fixtures=tests/fixtures/live/alias-retirement
 "$comparison" plan --offline --from-bundle "$fixtures/alias-refuses-reuse.json"
 "$comparison" compare-repo-moves --baseline "$fixtures/alias-intact.json" --candidate "$fixtures/retired-too-soon.json"
@@ -35,7 +36,27 @@ fixtures=tests/fixtures/live/alias-retirement
 
 Both comparison commands exit 0 because they produced receipts. Require a supported receipt with `baseline_projection` and `candidate_projection` both set to `complete` and `graph.verdict` set to `equivalent`.
 
-For the live candidate, run `taskalisk plan --alias-settings FILE --check-alias-destination 'OWNER/REPO#N' --capture-bundle` while dispatch is paused. Use the staged alias-free settings and a canonical issue in the proposed batch. Require a fresh `repository_alias_destination.verdict` of `verified` for the expected issue and repository ID. Then compare the retained baseline against `.parley/receipts/<run>/bundle.json` from **that same run**. Require complete projections and an equivalent graph.
+For the live candidate, use a separate [policy-capable revision](https://github.com/flyingrobots/taskalisk/commit/bd8b2a66fe496986497f6e300b87e21948ece4f8). Supply the staged alias-free settings and a canonical issue in the proposed batch.
+
+```sh
+policy_checkout=$(mktemp -d)
+git fetch origin bd8b2a66fe496986497f6e300b87e21948ece4f8
+git worktree add --detach "$policy_checkout" bd8b2a66fe496986497f6e300b87e21948ece4f8
+policy_target="$policy_checkout/out"
+cargo build --locked --manifest-path "$policy_checkout/Cargo.toml" --target-dir "$policy_target" -p taskalisk
+policy="$policy_target/debug/taskalisk"
+"$policy" plan --alias-settings "$candidate_settings" --check-alias-destination "$canonical_issue" --capture-bundle
+```
+
+*Listing 2. Run fresh destination policy checks and retain the candidate capture.*
+
+Require a fresh `repository_alias_destination.verdict` of `verified` for the expected issue and repository ID, with dispatch still paused. Set `policy_capture` to `.parley/receipts/<run>/bundle.json` from **that same run**. Use the `comparison` executable built in Listing 1 and require complete projections and an equivalent graph.
+
+```sh
+"$comparison" compare-repo-moves --baseline "$retained_baseline" --candidate "$policy_capture"
+```
+
+*Listing 3. Compare the policy run’s graph with the retained baseline.*
 
 Keep dispatch paused if settings or relevant observations change after the checks. Repeat the destination check and compare its new capture before adoption. The destination result records policy evidence with `launch_authorized: false`. The executor must separately confirm the current claim. Keep dispatch paused when any graph, policy or claim evidence is missing, stale, refused or unsupported. [Live destination check](https://github.com/flyingrobots/taskalisk/pull/219)
 
