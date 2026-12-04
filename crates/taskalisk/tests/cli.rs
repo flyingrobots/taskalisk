@@ -1313,6 +1313,8 @@ fn doctor_declares_its_live_github_read_effects() {
             "github:issue owner and repository lookups (when a reference cannot be found)",
             "github:blocked-by relationships and sub-issues (with --relationships)",
             "<bundle> (with --bundle)",
+            "github:repository identities (with --repository-moves)",
+            "<file> (with --repository-baseline)",
         ])
     );
 }
@@ -2715,4 +2717,343 @@ fn create_receipts_do_not_retain_draft_text_echoed_by_a_failed_request() {
                 .any(|line| line.to_string().contains(MARKER))
         );
     }
+}
+
+fn repository_move_state() -> String {
+    let issue = |id: u32, repo: &str, state: &str, kind: &str, fields: &str| {
+        json!({
+            "id": id, "title": "Fixture", "state": state, "author": "flyingrobots",
+            "state_reason": (state == "closed").then_some("completed"),
+            "body": format!("```yaml\n.dag: issue-dag/2\n.id: {repo}#{id}\n.kind: {kind}\n{fields}\n```\n"),
+        })
+    };
+    json!({
+        "home": HOME,
+        "issues": {
+            "flyingrobots/geordi#1": issue(1, HOME, "open", "task", ".type: feature\n.blocked_by: [flyingrobots/closed#2, foreign/unread#9]"),
+            "flyingrobots/closed#2": issue(2, "flyingrobots/closed", "closed", "task", ".type: feature\n.blocked_by: [flyingrobots/archive#3]"),
+            "flyingrobots/archive#3": issue(3, "flyingrobots/archive", "closed", "task", ".type: feature\n.blocked_by: []"),
+            "flyingrobots/geordi#4": issue(4, HOME, "open", "container", ".children: [flyingrobots/reused#5, flyingrobots/hidden#6, flyingrobots/down#7, flyingrobots/novel#8]"),
+            "flyingrobots/reused#5": issue(5, "flyingrobots/reused", "open", "task", ".type: feature\n.blocked_by: []"),
+            "flyingrobots/hidden#6": issue(6, "flyingrobots/hidden", "open", "task", ".type: feature\n.blocked_by: []"),
+            "flyingrobots/down#7": issue(7, "flyingrobots/down", "open", "task", ".type: feature\n.blocked_by: []"),
+            "flyingrobots/novel#8": issue(8, "flyingrobots/novel", "open", "task", ".type: feature\n.blocked_by: []"),
+        },
+        "repository_identities": {
+            "flyingrobots/geordi": {"full_name": HOME, "id": 100},
+            "flyingrobots/closed": {"full_name": "flyingrobots/closed", "id": 200},
+            "flyingrobots/archive": {"full_name": "flyingrobots/archive", "id": 300},
+            "flyingrobots/reused": {"full_name": "flyingrobots/reused", "id": 500},
+            "flyingrobots/hidden": {"full_name": "flyingrobots/hidden", "id": 600},
+            "flyingrobots/down": {"full_name": "flyingrobots/down", "id": 700},
+        },
+        "fail_paths": {"repos/flyingrobots/novel": "gh: Service unavailable (HTTP 503)"}
+    })
+    .to_string()
+}
+
+fn repository_move_bundle(capture: &Fixture) -> PathBuf {
+    let plan = capture.plan(&["--capture-bundle"]);
+    let receipt = plan.stdout();
+    Path::new(receipt[0]["paths"]["receipt"].as_str().expect("receipt"))
+        .with_extension("")
+        .join("bundle.json")
+}
+
+#[test]
+fn doctor_repository_moves_preserves_identity_and_read_scope() {
+    let before = repository_move_state();
+    let capture = Fixture::new(&before);
+    let bundle = repository_move_bundle(&capture);
+    let bundle = bundle.to_str().expect("bundle path");
+    let args = [
+        "doctor",
+        "--repo",
+        HOME,
+        "--repository-moves",
+        "--bundle",
+        bundle,
+    ];
+    let baseline = capture.run_in("baseline", &args);
+    assert_eq!(baseline.status(), 0, "{}", baseline.explain());
+    assert_valid(&baseline.stdout());
+
+    let after = changed_state(&before, |state| {
+        state["repository_identities"]["flyingrobots/archive"]["full_name"] =
+            json!("new-owner/archive");
+        state["repository_identities"]["flyingrobots/reused"]["id"] = json!(501);
+        state["repository_identities"]["flyingrobots/novel"] =
+            json!({"full_name":"flyingrobots/novel","id":800});
+        state["fail_paths"] = json!({
+            "repos/flyingrobots/hidden": "gh: Not Found (HTTP 404)",
+            "repos/flyingrobots/down": "gh: Service unavailable (HTTP 503)"
+        });
+    });
+    let fixture = Fixture::new(&after);
+    let baseline_file = fixture.dir.join("baseline.jsonl");
+    fs::write(&baseline_file, baseline.text()).expect("baseline output");
+    let compare = [
+        "doctor",
+        "--repo",
+        HOME,
+        "--repository-moves",
+        "--bundle",
+        bundle,
+        "--repository-baseline",
+        baseline_file.to_str().expect("baseline path"),
+    ];
+    let run = fixture.run_in("compare", &compare);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let output = run.stdout();
+    assert_valid(&output);
+    let reports = of(&output, "taskalisk.doctor.repositories");
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0]["discovery"], "captured");
+    assert_eq!(reports[0]["discovery_complete"], true);
+    let rows = reports[0]["repositories"]
+        .as_array()
+        .expect("repository rows");
+    let row = |name: &str| {
+        rows.iter()
+            .find(|row| row["requested"] == name)
+            .unwrap_or_else(|| panic!("missing {name}: {rows:?}"))
+    };
+    for (name, status) in [
+        (HOME, "unchanged"),
+        ("flyingrobots/archive", "verified_move"),
+        ("flyingrobots/reused", "old_name_reused"),
+        ("flyingrobots/hidden", "ambiguous_absence"),
+        ("flyingrobots/down", "unavailable"),
+        ("flyingrobots/novel", "missing_baseline"),
+        ("foreign/unread", "out_of_scope"),
+    ] {
+        assert_eq!(row(name)["status"], status, "{name}: {}", row(name));
+    }
+    let moved = row("flyingrobots/archive");
+    assert_eq!(moved["expected_id"], 300);
+    assert_eq!(moved["observed_id"], 300);
+    assert_eq!(moved["canonical"], "new-owner/archive");
+    assert!(moved["locations"].as_array().expect("locations").contains(
+        &json!({"issue":"flyingrobots/closed#2","field":".blocked_by","reference":"flyingrobots/archive#3"})
+    ));
+    assert!(row("flyingrobots/reused")["locations"].as_array().expect("locations").contains(
+        &json!({"issue":"flyingrobots/geordi#4","field":".children","reference":"flyingrobots/reused#5"})
+    ));
+    assert_move_diagnostic_reads_only_scoped_metadata(&fixture);
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("state.json")).expect("state"),
+        after
+    );
+    let human = fixture.run_in("human", &[compare.as_slice(), &["--human"]].concat());
+    assert_eq!(human.status(), 0, "{}", human.explain());
+    assert!(
+        human
+            .text()
+            .contains("flyingrobots/closed#2 .blocked_by contains flyingrobots/archive#3")
+    );
+}
+
+fn assert_move_diagnostic_reads_only_scoped_metadata(fixture: &Fixture) {
+    let requests = fs::read_to_string(fixture.dir.join("log")).expect("GitHub log");
+    for forbidden in [
+        "foreign/unread",
+        "new-owner/archive",
+        "new-owner/novel",
+        "mutation",
+        "PATCH",
+        "DELETE",
+        "POST",
+    ] {
+        assert!(!requests.contains(forbidden), "{forbidden}: {requests}");
+    }
+    for line in requests.lines() {
+        let request: Vec<String> = serde_json::from_str(line).expect("GitHub invocation");
+        assert_eq!(
+            request.len(),
+            2,
+            "the diagnostic reads only metadata: {line}"
+        );
+        assert_eq!(request[0], "api");
+        assert!(
+            request[1].starts_with("repos/") && !request[1].contains("/issues"),
+            "{line}"
+        );
+    }
+    assert_eq!(
+        requests.matches("repos/flyingrobots/archive\"").count(),
+        1,
+        "{requests}"
+    );
+}
+
+#[test]
+fn doctor_repository_moves_does_not_follow_a_moved_home_into_issue_reads() {
+    let state = changed_state(&repository_move_state(), |state| {
+        state["repository_identities"][HOME]["full_name"] = json!("another-owner/moved");
+    });
+    let fixture = Fixture::new(&state);
+    let run = fixture.run_in(
+        "moved-home",
+        &["doctor", "--repo", HOME, "--repository-moves"],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let output = run.stdout();
+    assert_valid(&output);
+    let report = of(&output, "taskalisk.doctor.repositories")[0];
+    assert_eq!(report["discovery_complete"], false);
+    assert_eq!(report["discovery"], "no_capture");
+    assert_eq!(report["repositories"][0]["status"], "missing_baseline");
+    assert_eq!(
+        report["repositories"][0]["canonical"],
+        "another-owner/moved"
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
+        "[\"api\", \"repos/flyingrobots/geordi\"]\n"
+    );
+}
+
+#[test]
+fn doctor_repository_moves_refuses_an_invalid_baseline_without_github_reads() {
+    let fixture = Fixture::new(&repository_move_state());
+    let baseline = fixture.dir.join("baseline.jsonl");
+    let inconsistent = json!({
+        "event": "doctor.repositories",
+        "_schema": {"id":"taskalisk.doctor.repositories","version":"1.0.0"},
+        "provider": "github",
+        "t": 1,
+        "seq": 1,
+        "run": "fixture",
+        "home": HOME,
+        "discovery_complete": true,
+        "discovery": "captured",
+        "repositories": [
+            {"requested":HOME,"canonical":HOME,"status":"unchanged","expected_id":99,"observed_id":100,"locations":[]}
+        ],
+    }).to_string();
+    let valid = inconsistent.replace("\"expected_id\":99", "\"expected_id\":100");
+    let unknown = valid.replace("\"status\":\"unchanged\"", "\"status\":\"unknown\"");
+    let duplicate = valid.replace(
+        "\"expected_id\":100",
+        "\"expected_id\":99,\"expected_id\":100",
+    );
+    let mut no_home: Value = serde_json::from_str(&valid).expect("valid fixture");
+    no_home["repositories"] = json!([]);
+    let mut no_capture: Value = serde_json::from_str(&valid).expect("valid fixture");
+    no_capture["discovery"] = json!("no_capture");
+    no_capture["discovery_complete"] = json!(false);
+    no_capture["repositories"][0]["locations"] = json!([
+        {"issue":"flyingrobots/geordi#1","field":".id","reference":"flyingrobots/geordi#1"}
+    ]);
+    for invalid in [
+        inconsistent,
+        unknown,
+        duplicate,
+        no_home.to_string(),
+        no_capture.to_string(),
+    ] {
+        fs::write(&baseline, invalid).expect("invalid baseline");
+        let run = fixture.run_in(
+            "invalid-baseline",
+            &[
+                "doctor",
+                "--repo",
+                HOME,
+                "--repository-moves",
+                "--repository-baseline",
+                baseline.to_str().expect("baseline path"),
+            ],
+        );
+        assert_eq!(run.status(), 2, "{}", run.explain());
+        assert_eq!(
+            of(&run.stderr(), "parley.error")[0]["code"],
+            "doctor.repository_baseline_invalid"
+        );
+        assert_valid(&run.stderr());
+    }
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
+        ""
+    );
+}
+
+#[test]
+fn doctor_repository_moves_keeps_trusted_locations_when_capture_is_partial() {
+    let state = repository_move_state();
+    let capture = Fixture::new(&state);
+    let original = fs::read_to_string(repository_move_bundle(&capture)).expect("captured bundle");
+    let without_pulls = changed_state(&original, |bundle| {
+        bundle["observations"]["home_open_pull_requests"] =
+            json!({"unavailable":"fixture PR outage"});
+    });
+    let without_issue = changed_state(&without_pulls, |bundle| {
+        bundle["observations"]["issues"]["flyingrobots/archive#3"] =
+            json!({"unavailable":"fixture issue outage"});
+    });
+    for (bundle, coverage) in [
+        (without_pulls, "captured"),
+        (without_issue, "capture_incomplete"),
+    ] {
+        let fixture = Fixture::new(&state);
+        let path = fixture.dir.join("bundle.json");
+        fs::write(&path, bundle).expect("bundle");
+        let run = fixture.run_in(
+            "moves",
+            &[
+                "doctor",
+                "--repo",
+                HOME,
+                "--repository-moves",
+                "--bundle",
+                path.to_str().expect("path"),
+            ],
+        );
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let stdout = run.stdout();
+        let report = of(&stdout, "taskalisk.doctor.repositories")[0];
+        assert_eq!(report["discovery"], coverage, "{}", run.explain());
+        let archive = report["repositories"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .find(|row| row["requested"] == "flyingrobots/archive")
+            .expect("archive row");
+        assert!(archive["locations"].as_array().expect("locations").contains(&json!({
+            "issue":"flyingrobots/closed#2", "field":".blocked_by", "reference":"flyingrobots/archive#3"
+        })));
+    }
+}
+
+#[test]
+fn doctor_repository_moves_refuses_a_rejected_capture_before_metadata_reads() {
+    let state = repository_move_state();
+    let capture = Fixture::new(&state);
+    let original = fs::read_to_string(repository_move_bundle(&capture)).expect("captured bundle");
+    let unsupported = changed_state(&original, |bundle| {
+        bundle["parameters"]["trust"]["policy"] = json!("unknown-policy");
+    });
+    let fixture = Fixture::new(&state);
+    let path = fixture.dir.join("bundle.json");
+    fs::write(&path, unsupported).expect("bundle");
+    let run = fixture.run_in(
+        "moves",
+        &[
+            "doctor",
+            "--repo",
+            HOME,
+            "--repository-moves",
+            "--bundle",
+            path.to_str().expect("path"),
+        ],
+    );
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    assert_eq!(
+        of(&run.stdout(), "taskalisk.doctor.repositories"),
+        [] as [&Value; 0]
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
+        ""
+    );
+    assert_valid(&run.stderr());
 }

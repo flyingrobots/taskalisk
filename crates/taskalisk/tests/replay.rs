@@ -969,7 +969,7 @@ fn replay_discovery_names_each_supported_plan_schema_version() {
         .filter(|line| schema(line) == "parley.schema" && line["id"] == "taskalisk.plan")
         .map(|line| line["version"].as_str().expect("schema version"))
         .collect();
-    assert_eq!(versions, ["1.0.0", "1.1.0", "1.2.0", "1.3.0"]);
+    assert_eq!(versions, ["1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"]);
     assert_eq!(fixture.reads(), "");
     validate(&lines);
 }
@@ -2128,4 +2128,233 @@ fn compare_plans_reports_both_preview_deltas_in_a_single_result() {
     let stdout = String::from_utf8_lossy(&prose.output.stdout);
     assert!(stdout.contains("Closed prerequisite changes:"), "{stdout}");
     assert!(stdout.contains("Hold conflict changes:"), "{stdout}");
+}
+
+#[test]
+fn repository_alias_bundle_and_record_keep_the_enrolled_batch_and_never_read_live() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let capture = include_str!("../../../tests/fixtures/live/alias-replay.json");
+    let evaluator = Evaluator {
+        name: "taskalisk".to_owned(),
+        version: "fixture".to_owned(),
+    };
+    let record = evaluate(capture, &evaluator)
+        .expect("alias evaluation record")
+        .to_json();
+    for (flag, content) in [("--from-bundle", capture), ("--from-record", &record)] {
+        let path = fixture.dir.join(format!("{flag}.json"));
+        fs::write(&path, content).expect("replay input");
+        let run = fixture.replay(
+            "alias-planning",
+            &[flag, path.to_str().expect("path"), "--emit-roadmap"],
+        );
+        assert_eq!(
+            run.status(),
+            0,
+            "first replay error: {:?}",
+            run.errors().first()
+        );
+        let lines = run.stdout();
+        let plan = lines
+            .iter()
+            .find(|line| schema(line) == "taskalisk.plan")
+            .expect("alias plan line");
+        assert_eq!(plan["_schema"]["version"], "1.4.0");
+        assert_eq!(
+            plan["planning_profile"],
+            "taskalisk/verified-repository-aliases-preview/1"
+        );
+        assert_eq!(plan["frontier"], json!(["moved/zeta#1", "middle/work#1"]));
+        assert_eq!(plan["batch"], json!(["moved/zeta#1"]));
+        let roadmap = lines
+            .iter()
+            .find(|line| line["format"] == "roadmap")
+            .expect("roadmap");
+        let text = roadmap["text"].as_str().expect("roadmap text");
+        assert!(text.contains("taskalisk/verified-repository-aliases-preview/1"));
+        assert!(text.contains(&format!("taskalisk plan {flag} FILE --emit-roadmap")));
+        assert_eq!(fixture.reads(), "");
+        validate(&lines);
+        validate(&run.receipt());
+    }
+}
+
+#[test]
+fn repository_alias_refusal_from_a_bundle_has_no_plan_and_never_reads_live() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let mut input: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/live/alias-replay.json"
+    ))
+    .expect("fixture JSON");
+    input["alias_evidence"]["bindings"]["legacy/alpha"] =
+        json!({"bound":{"canonical":"legacy/alpha","id":24}});
+    input["observations"] = json!({});
+    let capture = input.to_string();
+    let evaluator = Evaluator {
+        name: "taskalisk".to_owned(),
+        version: "fixture".to_owned(),
+    };
+    let record = evaluate(&capture, &evaluator)
+        .expect("refusal record")
+        .to_json();
+    for (flag, content) in [
+        ("--from-bundle", capture.as_str()),
+        ("--from-record", record.as_str()),
+    ] {
+        let path = fixture.dir.join(format!("refused-{flag}.json"));
+        fs::write(&path, content).expect("refused alias input");
+        let run = fixture.replay("alias-refusal", &[flag, path.to_str().expect("path")]);
+        assert_eq!(run.status(), 2);
+        assert_eq!(run.errors()[0]["code"], "repository_alias.refused");
+        assert_eq!(run.errors()[0]["detail"]["code"], "historical_name_reused");
+        assert!(
+            run.stdout()
+                .iter()
+                .all(|line| schema(line) != "taskalisk.plan")
+        );
+        assert_eq!(fixture.reads(), "");
+        validate(&run.stderr());
+    }
+}
+
+#[test]
+fn an_invalid_aliased_graph_reports_the_violation_without_a_dispatch_batch() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let mut input: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/live/alias-replay.json"
+    ))
+    .expect("fixture JSON");
+    let body =
+        &mut input["observations"]["issues"]["moved/zeta#1"]["value"]["body"]["value"]["text"];
+    *body = json!(
+        body.as_str()
+            .expect("task body")
+            .replace(".dag: issue-dag/2", ".dag: issue-dag/4")
+            .replace(".holds: [shared]", ".holds: [inventory/`readers]")
+    );
+    let path = fixture.dir.join("invalid-alias-graph.json");
+    fs::write(&path, input.to_string()).expect("invalid alias graph observations");
+    let run = fixture.replay(
+        "invalid-alias-graph",
+        &["--from-bundle", path.to_str().expect("path")],
+    );
+    assert_eq!(run.status(), 2);
+    let lines = run.stdout();
+    let plan = lines
+        .iter()
+        .find(|line| schema(line) == "taskalisk.plan")
+        .expect("invalid plan line");
+    assert_eq!(plan["outcome"], "invalid");
+    assert_eq!(plan["error_codes"], json!(["frontmatter.invalid"]));
+    assert!(plan.get("batch").is_none());
+    assert_eq!(fixture.reads(), "");
+    validate(&lines);
+    validate(&run.stderr());
+}
+
+#[test]
+fn a_changed_alias_batch_lock_claim_refuses_record_replay_even_with_the_same_winner() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let capture = include_str!("../../../tests/fixtures/live/alias-replay.json");
+    let record = evaluate(capture, &evaluator()).expect("alias evaluation record");
+    let mut edited: Value = serde_json::from_str(&record.to_json()).expect("record JSON");
+    for id in ["middle/work#1", "moved/zeta#1"] {
+        let text = &mut edited["observations"]["value"]["observations"]["issues"][id]["value"]["body"]
+            ["value"]["text"];
+        *text = json!(
+            text.as_str()
+                .expect("task body")
+                .replace("[shared]", "[renamed]")
+        );
+    }
+    let path = fixture.dir.join("drifted-lock-record.json");
+    fs::write(&path, edited.to_string()).expect("drifted alias record");
+
+    let run = fixture.replay(
+        "changed-alias-lock",
+        &["--from-record", path.to_str().expect("path")],
+    );
+    assert_eq!(run.status(), 2, "first error: {:?}", run.errors().first());
+    assert_eq!(run.errors()[0]["code"], "evaluation.differs");
+    assert!(
+        run.stdout()
+            .iter()
+            .all(|line| schema(line) != "taskalisk.batch")
+    );
+    assert_eq!(fixture.reads(), "");
+    validate(&run.stderr());
+}
+
+#[test]
+fn an_unsupported_alias_record_names_a_compatible_evaluator_as_the_remedy() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let capture = include_str!("../../../tests/fixtures/live/alias-replay.json");
+    let record = evaluate(capture, &evaluator()).expect("an alias evaluation record");
+    let mut record: Value = serde_json::from_str(&record.to_json()).expect("record JSON");
+    let profile = json!("taskalisk/verified-repository-aliases-preview/99");
+    record["profile"] = profile.clone();
+    record["observations"]["value"]["profile"] = profile;
+    let path = fixture.dir.join("unsupported-alias-record.json");
+    fs::write(&path, record.to_string()).expect("unsupported alias record");
+    let run = fixture.replay(
+        "unsupported-alias-record",
+        &["--from-record", path.to_str().expect("path")],
+    );
+    let errors = run.errors();
+    assert_eq!(errors[0]["code"], "evaluation.unavailable");
+    assert!(
+        errors[0]["remedy"]
+            .as_str()
+            .expect("remedy")
+            .contains("recorded alias format")
+    );
+    assert_eq!(fixture.reads(), "");
+}
+
+#[test]
+fn a_future_alias_record_still_has_alias_specific_guidance_without_a_known_bundle() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let capture = include_str!("../../../tests/fixtures/live/alias-replay.json");
+    let record = evaluate(capture, &evaluator()).expect("an alias evaluation record");
+    let original: Value = serde_json::from_str(&record.to_json()).expect("record JSON");
+    // Each case identifies the alias family in exactly one field.
+    for (record_tag, profile_tag, observations) in [
+        (
+            "taskalisk-repository-alias-evaluation/99",
+            "issue-dag-planning/4",
+            json!({"unavailable": "not retained"}),
+        ),
+        (
+            "taskalisk-evaluation/99",
+            "taskalisk/verified-repository-aliases-preview/99",
+            json!({"unavailable": "not retained"}),
+        ),
+        (
+            "taskalisk-evaluation/99",
+            "issue-dag-planning/4",
+            json!({"value": {"bundle": "taskalisk-repository-alias-observations/99"}}),
+        ),
+    ] {
+        let mut input = original.clone();
+        input["record"] = json!(record_tag);
+        input["profile"] = json!(profile_tag);
+        input["observations"] = observations;
+        let path = fixture.dir.join("future-alias-record.json");
+        fs::write(&path, input.to_string()).expect("future alias record");
+        let run = fixture.replay(
+            "future-alias-record",
+            &["--from-record", path.to_str().expect("path")],
+        );
+        let errors = run.errors();
+        assert_eq!(errors[0]["code"], "evaluation.invalid");
+        assert!(
+            errors[0]["remedy"]
+                .as_str()
+                .expect("remedy")
+                .contains("recorded alias format"),
+            "wrong remedy for {record_tag} with {profile_tag}: {:?}",
+            errors[0]["remedy"],
+        );
+        assert_eq!(fixture.reads(), "");
+    }
 }

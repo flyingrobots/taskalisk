@@ -44,6 +44,7 @@ State shape:
    "graphql_page_info": {...},                        # replaces the edit history's pageInfo as given
    "accounts": [str, ...],                            # logins users/<login> finds, beside every owner the state names
    "repositories": ["owner/repo", ...],               # repositories repos/<owner>/<repo> finds, beside every one the state names
+   "repository_identities": {"owner/repo": {"full_name": str, "id": int}},
    "private_repositories": ["owner/repo", ...],       # exist, but the token cannot see them: every lookup in them answers 404
    "fail_paths": {"users/owner": str, ...},           # these API paths fail with this text
    "record_env": [str, ...]}                          # appends these variables' values, JSON, to $FAKE_GH_LOG.env
@@ -326,6 +327,9 @@ def main(argv):
     m = re.fullmatch(r"repos/([^/]+/[^/]+)", path)
     if m:
         # A repository: any the state names, unless the token cannot see it.
+        identity = state.get("repository_identities", {}).get(m.group(1).lower())
+        if identity is not None:
+            print(identity["full_name"] if "--jq" in args else json.dumps(identity)); return
         name = next((r for r in repositories(state) if r.lower() == m.group(1).lower()), None)
         if name is None or is_private(state, name):
             fail("gh: Not Found (HTTP 404)")

@@ -555,6 +555,17 @@ fn capacities(items: &[String]) -> Option<BTreeMap<String, u64>> {
     Some(out)
 }
 
+type ComparisonCommand =
+    fn(&[String], &Path, &[String], Vec<String>, &mut dyn Write, &mut dyn Write) -> u8;
+
+fn comparison_command(name: Option<&str>) -> Option<ComparisonCommand> {
+    match name {
+        Some("compare-plans") => Some(crate::compare::main),
+        Some(crate::repository_moves::COMMAND) => Some(crate::repository_moves::main),
+        _ => None,
+    }
+}
+
 /// Runs the command line and returns the exit status.
 pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut dyn Write) -> u8 {
     let raw: Vec<String> = args
@@ -583,8 +594,8 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
     if raw.first().is_some_and(|c| c == "doctor") {
         return crate::doctor::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
     }
-    if raw.first().is_some_and(|c| c == "compare-plans") {
-        return crate::compare::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
+    if let Some(compare) = comparison_command(raw.first().map(String::as_str)) {
+        return compare(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
     }
     if raw.first().is_some_and(|c| c == "budget-plan") {
         return crate::budget_plan::main(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
@@ -662,6 +673,7 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
 fn list_subcommands(run: &mut Run<'_>) {
     crate::doctor::list(run);
     crate::compare::describe(run, false);
+    crate::repository_moves::describe(run, false);
     crate::budget_plan::describe(run, false);
     crate::create::describe(run, false);
 }
@@ -828,6 +840,13 @@ fn help(run: &mut Run<'_>, command: &str) {
         );
     }
     if command == "plan" {
+        described.insert(
+            5,
+            (
+                "taskalisk.plan",
+                include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.4.0.schema.json"),
+            ),
+        );
         described.extend([
             (
                 "taskalisk.frontier_node",

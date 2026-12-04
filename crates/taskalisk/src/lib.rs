@@ -12,6 +12,7 @@
 //! (flyingrobots/taskalisk#1).
 
 mod budget_plan;
+pub mod claim_authority;
 pub mod cli;
 mod compare;
 mod create;
@@ -23,6 +24,7 @@ mod not_found;
 pub mod parley;
 pub mod render;
 mod replay;
+mod repository_moves;
 mod sha256;
 mod task_body;
 pub mod views;
