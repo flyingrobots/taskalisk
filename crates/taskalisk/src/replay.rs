@@ -153,7 +153,7 @@ pub const READ_LIMIT: u64 = 64 * 1024 * 1024;
 /// The text of `path`, refused when it holds more than [`READ_LIMIT`]
 /// bytes: by its size first, so a large file is not read, and by the bytes
 /// read, so one that grows, or a pipe, is not read past the limit.
-fn read_limited(path: &Path) -> std::io::Result<String> {
+pub fn read_limited(path: &Path) -> std::io::Result<String> {
     let too_large = || {
         std::io::Error::new(
             std::io::ErrorKind::FileTooLarge,

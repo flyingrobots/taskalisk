@@ -6,6 +6,8 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
+static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 const CAPTURE: &str = include_str!("../../../tests/fixtures/live/alias-replay.json");
 
 fn before_rename(mut capture: Value) -> Value {
@@ -32,8 +34,11 @@ struct Fixture(PathBuf);
 
 impl Fixture {
     fn new() -> Self {
-        let path =
-            std::env::temp_dir().join(format!("taskalisk-move-comparison-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "taskalisk-move-comparison-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
         fs::create_dir_all(&path).expect("fixture directory");
         Self(path)
     }
@@ -111,6 +116,19 @@ fn compares_a_rename_a_dependency_change_and_revoked_execution_scope() {
         "outside_execution_scope"
     );
 
+    let malformed = f.write(
+        "malformed-scope.json",
+        &json!({"owners": false, "repositories": []}),
+    );
+    for (file, reason) in [
+        (malformed, "execution_scope_invalid"),
+        (f.0.join("missing.json"), "execution_scope_unreadable"),
+    ] {
+        let result_with_scope = f.compare(&old, &renamed, Some(&file));
+        assert_eq!(result_with_scope["graph"], result["graph"]);
+        assert_eq!(result_with_scope["destination_preflight"]["reason"], reason);
+    }
+
     let body =
         &mut moved["observations"]["issues"]["moved/zeta#1"]["value"]["body"]["value"]["text"];
     *body = json!(
@@ -147,5 +165,41 @@ fn compares_a_rename_a_dependency_change_and_revoked_execution_scope() {
     assert_eq!(
         result["graph"]["candidate_cycle_findings"],
         json!(["github:123#1", "github:23#1"])
+    );
+}
+
+#[test]
+fn partial_digests_distinguish_unresolved_prerequisites() {
+    let f = Fixture::new();
+    let partial = |issue| {
+        let mut capture: Value = serde_json::from_str(CAPTURE).expect("capture");
+        let evidence = &mut capture["alias_evidence"];
+        evidence["enrolled_repositories"]["middle/work"] = json!(123);
+        evidence["historical_ids"]["middle/work"] = json!(123);
+        evidence["ordering"]["123"] = json!("middle/work");
+        evidence["bindings"]["middle/work"] = json!({"bound":{"canonical":"middle/work","id":123}});
+        let target = &mut capture["observations"]["issues"]["moved/zeta#1"]["value"]["body"]["value"]
+            ["text"];
+        *target = json!(target.as_str().expect("body").replace(
+            ".blocked_by: []",
+            &format!(".blocked_by: [outside/work#{issue}]")
+        ));
+        capture
+    };
+    let one = f.write("missing-one.json", &partial(7));
+    let two = f.write("missing-two.json", &partial(8));
+    let result = f.compare(&one, &two, None);
+    let graph = &result["graph"];
+    assert_eq!(graph["verdict"], "unverifiable");
+    assert_eq!(graph["baseline_projection"], "partial");
+    assert_eq!(graph["candidate_projection"], "partial");
+    assert_ne!(graph["baseline_sha256"], graph["candidate_sha256"]);
+    assert_eq!(
+        graph["baseline_diagnostics"]["unknown_prerequisites"][0],
+        json!(["unverified:outside/work#7", "github:23#1"])
+    );
+    assert_eq!(
+        graph["candidate_diagnostics"]["unknown_prerequisites"][0],
+        json!(["unverified:outside/work#8", "github:23#1"])
     );
 }

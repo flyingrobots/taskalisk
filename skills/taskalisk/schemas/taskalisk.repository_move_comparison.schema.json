@@ -64,7 +64,11 @@
         "baseline_sha256",
         "candidate_sha256",
         "baseline_cycle_findings",
-        "candidate_cycle_findings"
+        "candidate_cycle_findings",
+        "baseline_projection",
+        "baseline_diagnostics",
+        "candidate_projection",
+        "candidate_diagnostics"
       ],
       "properties": {
         "verdict": {
@@ -103,6 +107,24 @@
           "items": {
             "type": "string"
           }
+        },
+        "baseline_projection": {
+          "enum": [
+            "complete",
+            "partial"
+          ]
+        },
+        "baseline_diagnostics": {
+          "$ref": "#/$defs/diagnostics"
+        },
+        "candidate_projection": {
+          "enum": [
+            "complete",
+            "partial"
+          ]
+        },
+        "candidate_diagnostics": {
+          "$ref": "#/$defs/diagnostics"
         }
       }
     },
@@ -124,7 +146,9 @@
           "enum": [
             "preflight_not_observed",
             "remaining_live_preflight_not_observed",
-            "outside_execution_scope"
+            "outside_execution_scope",
+            "execution_scope_unreadable",
+            "execution_scope_invalid"
           ]
         },
         "scope_sha256": {
@@ -193,6 +217,77 @@
                 "minimum": 1
               }
             }
+          }
+        }
+      }
+    },
+    "diagnostics": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "unknown_prerequisites",
+        "findings",
+        "declared_relationships"
+      ],
+      "properties": {
+        "unknown_prerequisites": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "items": false
+          }
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ],
+            "items": false
+          }
+        },
+        "declared_relationships": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "items": false
           }
         }
       }

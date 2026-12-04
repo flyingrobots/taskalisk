@@ -7,7 +7,7 @@ use std::path::Path;
 use issue_dag_bundle::{
     AliasCapture, Evaluator, Replay, parse_strict_json, replay as replay_record,
 };
-use issue_dag_core::{AliasedPlan, Graph, IssueRef, Outcome, Repo, Rule, Skip};
+use issue_dag_core::{AliasedPlan, Graph, IssueRef, Outcome, Repo, Rule, Severity, Skip};
 use serde_json::{Value, json};
 
 use crate::cli::{self, TOOL, VERSION};
@@ -176,21 +176,13 @@ fn compare(run: &mut Run<'_>, cwd: &Path, request: &Request<'_>) {
     ) else {
         return;
     };
-    let scope = if let Some(path) = request.scope {
-        let Some(scope) = replay::read_input(
-            run,
-            "--execution-scope",
-            "repository_move",
-            &cwd.join(path),
-            Some(2),
-        ) else {
-            return;
-        };
-        Some(scope)
-    } else {
-        None
-    };
-    match receipt(&baseline, &candidate, scope.as_deref()) {
+    let scope = request
+        .scope
+        .map(|path| replay::read_limited(&cwd.join(path)));
+    if let Some(Ok(text)) = &scope {
+        run.input_at(2, text);
+    }
+    match receipt(&baseline, &candidate, scope.as_ref().map(Result::as_deref)) {
         Ok(result) => run.result(result),
         Err(error) => run.error("repository_move.comparison_refused",
             &cli::one_sentence(&error),
@@ -265,24 +257,55 @@ fn projection(compared: &Compared) -> Result<(bool, Value), String> {
         "the canonical home was not enrolled with a verified repository ID".to_owned()
     })?;
     let key = |reference: &IssueRef| key(&ids, reference);
-    let (graph, findings) = match &compared.plan.outcome {
-        Outcome::Planned { graph, findings } => (Some(graph), findings),
+    let (graph, findings, unknown) = match &compared.plan.outcome {
+        Outcome::Planned { graph, findings } => (Some(graph), findings, None),
         Outcome::Invalid {
-            graph, findings, ..
-        } => (graph.as_ref(), findings),
+            graph,
+            findings,
+            unknown,
+            ..
+        } => (graph.as_ref(), findings, Some(unknown)),
         _ => return Err("a capture has no complete evaluated graph".to_owned()),
     };
+    // A partial digest describes available diagnostics. A repository outside
+    // the observed scope may have no verified identity to use in a diagnostic.
+    let diagnostic_key =
+        |issue: &IssueRef| key(issue).unwrap_or_else(|_| format!("unverified:{issue}"));
     let cycles = findings
         .iter()
         .filter(|finding| finding.code() == Rule::G4.code())
-        .map(|finding| key(&finding.subject))
-        .collect::<Result<BTreeSet<_>, _>>()?;
+        .map(|finding| diagnostic_key(&finding.subject))
+        .collect::<BTreeSet<_>>();
+    let diagnostics = unknown.map(|unknown| {
+        let unknown = unknown.iter().map(|edge| (diagnostic_key(&edge.from), diagnostic_key(&edge.to)))
+            .collect::<BTreeSet<_>>();
+        let failures = findings.iter().filter(|finding| finding.severity() == Severity::Error)
+            .map(|finding| (
+                finding.code().as_str(),
+                diagnostic_key(&finding.subject),
+                finding.concerns.as_ref().map(diagnostic_key),
+            )).collect::<BTreeSet<_>>();
+        let declared = compared.plan.references.iter()
+            .filter(|reference| reference.field != ".id")
+            .map(|reference| (
+                reference.field,
+                diagnostic_key(&reference.subject),
+                diagnostic_key(&reference.canonical),
+            )).collect::<BTreeSet<_>>();
+        json!({"unknown_prerequisites":unknown, "findings":failures, "declared_relationships":declared})
+    });
     let Some(graph) = graph else {
-        return Ok((false, json!({"home":home,"cycles":cycles})));
+        return Ok((
+            false,
+            json!({"home":home,"cycles":cycles,"diagnostics":diagnostics}),
+        ));
     };
     let mut value = graph_fields(graph, &ids)?;
     value["home"] = json!(home);
     value["cycles"] = json!(cycles);
+    if let Some(diagnostics) = diagnostics {
+        value["diagnostics"] = diagnostics;
+    }
     let (Some(rank), Some(batch)) = (&compared.plan.ranking, &compared.plan.batch) else {
         return Ok((false, value));
     };
@@ -356,52 +379,56 @@ fn graph_fields(graph: &Graph, ids: &BTreeMap<Repo, u64>) -> Result<Value, Strin
     )
 }
 
-fn scope_verdict(candidate: &Compared, scope: Option<&str>) -> Result<Value, String> {
-    let Some(scope) = scope else {
-        return Ok(json!({"verdict":"unverified","reason":"preflight_not_observed"}));
-    };
-    let value = parse_strict_json(scope, "execution_scope").map_err(|error| error.to_string())?;
-    let parse = |key: &str| {
-        value[key]
-            .as_array()
-            .ok_or_else(|| format!("execution scope requires {key}"))
-            .and_then(|values| {
-                values
-                    .iter()
-                    .map(|value| value.as_str().ok_or_else(|| format!("invalid {key} entry")))
-                    .collect::<Result<Vec<_>, _>>()
-            })
-    };
-    let owners = parse("owners")?;
-    let repositories = parse("repositories")?;
-    if value.as_object().is_none_or(|object| object.len() != 2)
-        || owners.iter().any(|name| !issue_dag_core::is_name(name))
-        || repositories.iter().any(|name| Repo::parse(name).is_none())
-    {
-        return Err("invalid execution scope".to_owned());
+fn execution_scope(text: &str) -> Option<(BTreeSet<String>, BTreeSet<Repo>)> {
+    let value = parse_strict_json(text, "execution_scope").ok()?;
+    if value.as_object()?.len() != 2 {
+        return None;
     }
+    let owners = value["owners"]
+        .as_array()?
+        .iter()
+        .map(|owner| {
+            owner
+                .as_str()
+                .filter(|name| issue_dag_core::is_name(name))
+                .map(str::to_ascii_lowercase)
+        })
+        .collect::<Option<BTreeSet<_>>>()?;
+    let repositories = value["repositories"]
+        .as_array()?
+        .iter()
+        .map(|repository| repository.as_str().and_then(Repo::parse))
+        .collect::<Option<BTreeSet<_>>>()?;
+    Some((owners, repositories))
+}
+
+type ScopeInput<'a> = Option<Result<&'a str, &'a std::io::Error>>;
+
+fn scope_verdict(candidate: &Compared, scope: ScopeInput<'_>) -> Value {
+    let scope = match scope {
+        Some(Ok(scope)) => scope,
+        Some(Err(_)) => {
+            return json!({"verdict":"unverified","reason":"execution_scope_unreadable"});
+        }
+        None => return json!({"verdict":"unverified","reason":"preflight_not_observed"}),
+    };
+    let scope_sha256 = sha256::hex(scope.as_bytes());
+    let Some((owners, repositories)) = execution_scope(scope) else {
+        return json!({"verdict":"unverified","reason":"execution_scope_invalid","scope_sha256":scope_sha256});
+    };
     let outside: Vec<_> = identity_map(candidate)
         .keys()
-        .filter(|repo| {
-            !owners
-                .iter()
-                .any(|name| repo.owner().eq_ignore_ascii_case(name))
-                && !repositories
-                    .iter()
-                    .any(|name| Repo::parse(name).as_ref() == Some(*repo))
-        })
+        .filter(|repo| !owners.contains(repo.owner()) && !repositories.contains(*repo))
         .map(ToString::to_string)
         .collect();
-    let scope_sha256 = sha256::hex(scope.as_bytes());
-    let result = if outside.is_empty() {
+    if outside.is_empty() {
         json!({"verdict":"unverified", "reason":"remaining_live_preflight_not_observed", "scope_sha256":scope_sha256})
     } else {
         json!({"verdict":"refused", "reason":"outside_execution_scope", "repositories":outside, "scope_sha256":scope_sha256})
-    };
-    Ok(result)
+    }
 }
 
-fn receipt(baseline: &str, candidate: &str, scope: Option<&str>) -> Result<Value, String> {
+fn receipt(baseline: &str, candidate: &str, scope: ScopeInput<'_>) -> Result<Value, String> {
     let baseline = captured(baseline)?;
     let candidate = captured(candidate)?;
     let (baseline_valid, old) = projection(&baseline)?;
@@ -429,7 +456,10 @@ fn receipt(baseline: &str, candidate: &str, scope: Option<&str>) -> Result<Value
         "graph":{"verdict":verdict, "compared_fields":checked, "changed_fields":changes,
             "baseline_sha256":sha256::hex(parley::canonical(&old).as_bytes()),
             "candidate_sha256":sha256::hex(parley::canonical(&new).as_bytes()),
-            "baseline_cycle_findings":old["cycles"], "candidate_cycle_findings":new["cycles"]},
-        "destination_preflight":scope_verdict(&candidate, scope)?,
+            "baseline_cycle_findings":old["cycles"], "candidate_cycle_findings":new["cycles"],
+            "baseline_projection":if baseline_valid { "complete" } else { "partial" },
+            "candidate_projection":if candidate_valid { "complete" } else { "partial" },
+            "baseline_diagnostics":old["diagnostics"], "candidate_diagnostics":new["diagnostics"]},
+        "destination_preflight":scope_verdict(&candidate, scope),
     }))
 }
