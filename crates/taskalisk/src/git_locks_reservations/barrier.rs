@@ -119,6 +119,13 @@ impl Barrier {
     }
 
     pub(super) fn clear(&mut self) -> Result<(), ReservationError> {
+        self.clear_with_sync(File::sync_all)
+    }
+
+    fn clear_with_sync(
+        &mut self,
+        sync: impl FnOnce(&File) -> std::io::Result<()>,
+    ) -> Result<(), ReservationError> {
         if !self.removed {
             if !same_file(&self.file, &self.path)? {
                 return Err(ReservationError::Unconfirmed);
@@ -126,9 +133,7 @@ impl Barrier {
             fs::remove_file(&self.path).map_err(|_| ReservationError::Unconfirmed)?;
             self.removed = true;
         }
-        self.directory
-            .sync_all()
-            .map_err(|_| ReservationError::Unconfirmed)?;
+        sync(&self.directory).map_err(|_| ReservationError::Unconfirmed)?;
         self.guard.take();
         Ok(())
     }
@@ -244,6 +249,32 @@ mod tests {
             .clear()
             .expect("repeat original cleanup without deleting successor");
         assert_eq!(pending_attempt(&store, &task), Ok(Some(next_attempt)));
+    }
+
+    #[test]
+    fn the_guard_remains_owned_until_the_deleted_intent_is_synced() {
+        let store = scratch_store();
+        let identity = store_identity(&store).expect("scratch directory identity");
+        let task = IssueRef::parse("example/taskalisk#15").expect("canonical task");
+        let mut first = Barrier::acquire(&store, identity, &task, AttemptId::from_bytes([1; 16]))
+            .expect("first intent");
+        let next_attempt = AttemptId::from_bytes([2; 16]);
+        let cleanup = first.clear_with_sync(|_| {
+            assert_eq!(pending_attempt(&store, &task), Ok(None));
+            assert!(matches!(
+                Barrier::acquire(&store, identity, &task, next_attempt),
+                Err(ReservationError::RecoveryRequired)
+            ));
+            Err(std::io::Error::other("fixture directory sync failure"))
+        });
+        assert_eq!(cleanup, Err(ReservationError::Unconfirmed));
+        assert!(matches!(
+            Barrier::acquire(&store, identity, &task, next_attempt),
+            Err(ReservationError::RecoveryRequired)
+        ));
+        first.clear().expect("successfully sync the removed intent");
+        let _successor = Barrier::acquire(&store, identity, &task, next_attempt)
+            .expect("successor admitted after sync");
     }
 
     #[test]

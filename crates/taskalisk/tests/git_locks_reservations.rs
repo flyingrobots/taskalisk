@@ -406,6 +406,7 @@ fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
 #[cfg(unix)]
 #[test]
 fn an_abandoned_submission_blocks_a_new_process() {
+    use std::os::unix::process::ExitStatusExt;
     use std::time::{Duration, Instant};
 
     let (directory, _) = uncertain_store();
@@ -416,8 +417,9 @@ fn an_abandoned_submission_blocks_a_new_process() {
         .expect("start the submitting process");
     let deadline = Instant::now() + Duration::from_secs(2);
     let started = directory.join("starts");
-    let wrapper_started = loop {
-        if std::fs::read_to_string(&started).is_ok_and(|text| text == "invocation\n") {
+    let ready = directory.join("worker-pending");
+    let worker_pending = loop {
+        if ready.is_file() {
             break true;
         }
         if Instant::now() >= deadline
@@ -437,8 +439,8 @@ fn an_abandoned_submission_blocks_a_new_process() {
     }
     let status = submitter.wait().expect("reap original test worker");
     assert!(
-        wrapper_started && !status.success(),
-        "fixture never reached submission"
+        worker_pending && status.signal() == Some(9),
+        "fixture did not hold a pending attempt when stopped with SIGKILL: {status}"
     );
     std::fs::write(
         directory.join("settled"),
@@ -488,6 +490,8 @@ fn submitting_worker_is_terminated_without_drop() {
     ) else {
         panic!("expected an unresolved submission");
     };
+    std::fs::write(directory.join("worker-pending"), b"held")
+        .expect("signal ownership of the pending handle");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while std::time::Instant::now() < deadline {
         std::thread::park_timeout(std::time::Duration::from_millis(100));
