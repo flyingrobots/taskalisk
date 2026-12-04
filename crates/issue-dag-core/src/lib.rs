@@ -75,7 +75,7 @@ pub use reference::{IssueRef, MAX_NUMBER, is_name};
 pub use repository_aliases::{
     AliasRefusal, AliasedPlan, ReferenceResolution, RepositoryAlias, RepositoryAliasForge,
     RepositoryAliasInputs, RepositoryBinding, VERIFIED_REPOSITORY_ALIASES_PROFILE,
-    plan_with_repository_aliases,
+    plan_with_repository_aliases, verified_alias_home,
 };
 pub use rewrite::{EdgeEdit, Refusal, Rewrite, rewrite_blocked_by};
 pub use shape::{Detail, SHAPE_WARNINGS, ShapeFinding, ShapeWarning, shape_warnings};

@@ -211,6 +211,25 @@ pub fn open_pull_requests(
     home: &Repo,
     limits: Limits,
 ) -> Result<Vec<(PullRequest, Option<String>)>, GhError> {
+    pull_inventory(runner, home, limits, PULL_REQUEST_FIELDS, false)
+}
+
+pub fn bound_open_pull_requests(
+    runner: &Runner,
+    home: &Repo,
+    limits: Limits,
+) -> Result<Vec<(PullRequest, Option<String>)>, GhError> {
+    let fields = format!("{PULL_REQUEST_FIELDS},headRepository");
+    pull_inventory(runner, home, limits, &fields, true)
+}
+
+fn pull_inventory(
+    runner: &Runner,
+    home: &Repo,
+    limits: Limits,
+    fields: &str,
+    require_base: bool,
+) -> Result<Vec<(PullRequest, Option<String>)>, GhError> {
     let source = &format!("gh pr list --repo {home}");
     let limit = limits.pull_requests.to_string();
     let out = runner.run_strict(
@@ -225,7 +244,7 @@ pub fn open_pull_requests(
             "--limit",
             &limit,
             "--json",
-            PULL_REQUEST_FIELDS,
+            fields,
         ]),
     )?;
     let list = json(source, &out)?;
@@ -243,7 +262,7 @@ pub fn open_pull_requests(
         .iter()
         .map(|item| {
             let item = object(source, item, "a pull request")?;
-            let pull = pull_request(source, home, item)?;
+            let mut pull = pull_request(source, home, item)?;
             if !seen.insert(pull.number) {
                 return Err(GhError::invalid(
                     source,
@@ -251,9 +270,32 @@ pub fn open_pull_requests(
                 ));
             }
             let url = item.get("url").and_then(Value::as_str).map(str::to_owned);
+            if require_base {
+                let base = url
+                    .as_deref()
+                    .and_then(|url| pull_url_repository(url, pull.number));
+                if base.as_ref() != Some(home) {
+                    return Err(GhError::invalid(
+                        source,
+                        "pull request is not in the verified home",
+                    ));
+                }
+                pull.head_repository = item
+                    .get("headRepository")
+                    .and_then(|head| head["nameWithOwner"].as_str())
+                    .and_then(Repo::parse);
+            }
             Ok((pull, url))
         })
         .collect()
+}
+
+fn pull_url_repository(url: &str, number: u64) -> Option<Repo> {
+    let (_, path) = url.strip_prefix("https://")?.split_once('/')?;
+    let (repository, suffix) = path.rsplit_once("/pull/")?;
+    (suffix == number.to_string())
+        .then(|| Repo::parse(repository))
+        .flatten()
 }
 
 fn pull_request(

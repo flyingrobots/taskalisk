@@ -77,8 +77,8 @@ fn state() -> Value {
             CURRENT: {"full_name": CURRENT, "id": 17},
         },
         "issues": {
-            "legacy/alpha#1": {"id": 101, "state": "open", "author": "legacy", "association": "OWNER", "body": "decoy"},
-            "moved/zeta#1": {"id": 102, "state": "open", "author": "moved", "association": "OWNER", "body": body},
+            "legacy/alpha#1": {"id": 101, "title": "Decoy", "state": "open", "author": "legacy", "association": "OWNER", "body": "decoy"},
+            "moved/zeta#1": {"id": 102, "title": "Moved issue", "state": "open", "author": "moved", "association": "OWNER", "body": body},
         },
         "prs_by_repo": {
             CURRENT: [{
@@ -87,8 +87,7 @@ fn state() -> Value {
                 "isCrossRepository": false,
                 "url": "https://github.com/moved/zeta/pull/21",
                 "author": {"login": "maintainer", "is_bot": false},
-                "headRepository": {"name": "zeta", "owner": {"login": "moved"}},
-                "headRepositoryOwner": {"login": "moved"},
+                "headRepository": {"name": "zeta", "nameWithOwner": "moved/zeta"},
                 "closingIssuesReferences": [{"number": 1, "repository": {"name": "alpha", "owner": {"login": "legacy"}}}]
             }]
         },
@@ -186,4 +185,21 @@ fn an_unapproved_metadata_address_stops_the_entire_plan_before_a_request() {
         Err(LiveAliasError::MetadataOutsideScope(repository)) if repository == repo(OLD)
     ));
     assert_eq!(fake.calls(), Vec::<Vec<String>>::new());
+}
+
+#[test]
+fn unresolved_pr_head_cannot_change_task_status_in_an_alias_plan() {
+    let mut state = state();
+    state["prs_by_repo"][CURRENT][0]["headRepository"] = Value::Null;
+    let fake = Fake::new(&state);
+    let live = fake
+        .forge(OLD)
+        .plan_verified_aliases(&parameters(), &metadata_scope(), &approvals())
+        .expect("plan still reports an untrusted PR");
+    let Outcome::Planned { graph, .. } = &live.plan.outcome else {
+        panic!("expected a compiled alias graph");
+    };
+    let root = IssueRef::parse("moved/zeta#1").expect("issue");
+    assert_eq!(graph.nodes[&root].pull_requests.as_slice(), []);
+    assert_eq!(graph.untrusted_pull_requests, BTreeSet::from([21]));
 }

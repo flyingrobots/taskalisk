@@ -140,6 +140,7 @@ impl Default for Limits {
 #[derive(Debug)]
 pub struct GhForge {
     home: Repo,
+    required_home_id: Option<NonZeroU64>,
     runner: Runner,
     limits: Limits,
     read: RefCell<Observations>,
@@ -204,6 +205,7 @@ impl GhForge {
     pub fn new(home: Repo) -> Self {
         Self {
             home,
+            required_home_id: None,
             runner: Runner {
                 program: OsString::from("gh"),
                 env: Vec::new(),
@@ -350,23 +352,25 @@ impl Forge for GhForge {
         if let Some(slot) = cached {
             return Ok(slot);
         }
-        let listed = read::home_open_issues(&self.runner, &self.home, self.limits).map(|listed| {
-            // Each listed issue is read: its own lookup makes no query.
-            let mut read = self.read.borrow_mut();
-            let mut shown = self.shown.borrow_mut();
-            listed
-                .into_iter()
-                .map(|(reference, issue, label)| {
-                    if let std::collections::btree_map::Entry::Vacant(slot) =
-                        read.issues.entry(reference.clone())
-                    {
-                        slot.insert(Observed::Value(issue));
-                        shown.keep(&reference, label);
-                    }
-                    reference
-                })
-                .collect()
-        });
+        let listed = self
+            .bound_home_read(|| read::home_open_issues(&self.runner, &self.home, self.limits))
+            .map(|listed| {
+                // Each listed issue is read: its own lookup makes no query.
+                let mut read = self.read.borrow_mut();
+                let mut shown = self.shown.borrow_mut();
+                listed
+                    .into_iter()
+                    .map(|(reference, issue, label)| {
+                        if let std::collections::btree_map::Entry::Vacant(slot) =
+                            read.issues.entry(reference.clone())
+                        {
+                            slot.insert(Observed::Value(issue));
+                            shown.keep(&reference, label);
+                        }
+                        reference
+                    })
+                    .collect()
+            });
         let slot = self.settle(listed);
         self.read.borrow_mut().home_open_issues = Some(slot.clone());
         Ok(slot)
@@ -375,8 +379,15 @@ impl Forge for GhForge {
     fn home_open_pull_requests(&self) -> Lookup<Vec<PullRequest>> {
         let cached = self.read.borrow().home_open_pull_requests.clone();
         let slot = cached.unwrap_or_else(|| {
-            let read =
-                read::open_pull_requests(&self.runner, &self.home, self.limits).map(|pulls| {
+            let read = self
+                .bound_home_read(|| {
+                    if self.required_home_id.is_some() {
+                        read::bound_open_pull_requests(&self.runner, &self.home, self.limits)
+                    } else {
+                        read::open_pull_requests(&self.runner, &self.home, self.limits)
+                    }
+                })
+                .map(|pulls| {
                     let mut shown = self.shown.borrow_mut();
                     pulls
                         .into_iter()
