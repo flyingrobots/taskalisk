@@ -337,21 +337,22 @@ fn verify_pull_repositories(
             "the pull request or its base identity changed",
         ));
     }
-    if let Some((head, id)) = verified_pr_repository(&detail["head"]["repo"]) {
-        let cross = &head != home || id != home_id;
-        if pull.cross_repository != Some(cross) {
-            return Err(GhError::invalid(
-                source,
-                "the pull request head contradicts the inventory",
-            ));
-        }
-        pull.head_repository = Some(head);
-    } else if pull.cross_repository == Some(false) {
-        return Err(GhError::invalid(
+    let (head, id) = verified_pr_repository(&detail["head"]["repo"]).ok_or_else(|| {
+        GhError::invalid(
             source,
             "linked pull request has no verified head repository",
+        )
+    })?;
+    let cross = &head != home || id != home_id;
+    if pull.cross_repository.is_some_and(|listed| listed != cross) {
+        return Err(GhError::invalid(
+            source,
+            "the pull request head contradicts the inventory",
         ));
     }
+    // Keep an unknown inventory flag unknown. Admission treats that PR as
+    // untrusted even when its current head identity was observed.
+    pull.head_repository = Some(head);
     Ok(())
 }
 
