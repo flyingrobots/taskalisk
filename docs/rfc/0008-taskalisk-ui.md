@@ -587,6 +587,25 @@ flowchart LR
 
 _Figure 13. Hexagonal adapter seam for taskalisk-ui. Putting TaskaliskPort between Bijou views and the Rust engine lets the same UI run over the CLI today and over WASM plus a GitBrowserAdapter in the browser later._
 
+### Ports, adapters, and pure domain hexagon
+
+`taskalisk-ui` enforces a strict hexagonal boundary: the **inside of the hexagon** is a 100% pure TypeScript domain model (`UiModel`, `PlanObservation`, `DoctorObservation`, `ExplanationObservation`, pure `update` transitions, pure board/DAG projections, and pure view composition) with zero I/O (`fs`, `child_process`, `process.env`, clocks, or TTY) and zero wire types (`_schema`, raw NDJSON lines, `Uint8Array`, or exit codes). All I/O, Parley NDJSON decoding, schema validation, lossless numeric checks, and ANSI/control-character sanitization happen **at the ports and adapters boundary**, so only validated, sanitized pure domain objects cross into the hexagon.
+
+Every dependency follows SOLID principles with explicit constructor or parameter dependency injection (no global singletons or service locators). Implementation proceeds **Red -> Green first**: each gate begins by writing a calibrated failing test against the port or domain boundary using deterministic in-memory test fakes, observing the expected RED failure, and then writing the minimal domain or adapter code to reach GREEN. Table 13 lists every port, its production adapter, and its test fake.
+
+| Port interface | Responsibility | Production adapter | Test fake (Red -> Green) |
+| --- | --- | --- | --- |
+| `TaskaliskPort` | Run `plan`, `doctor`, and live `explain`; decode Parley NDJSON at boundary into pure domain observations | `CliTaskaliskAdapter` (later optional `WasmTaskaliskAdapter` under `OD-5`) | `FakeTaskaliskPort` (canned/scripted observations, exit `1`/`2`/`3`/`4`, late-generation races, abort handling) |
+| `ProcessRunnerPort` | Spawn `taskalisk` with structured arg array, capture stdout/stderr byte streams, handle `AbortSignal` -> `SIGTERM` | `NodeProcessRunnerAdapter` (`node:child_process.spawn`, no shell) | `FakeProcessRunner` (arbitrary byte chunking, split UTF-8, `seq` gaps, stderr `parley.startup.failed`, exit codes) |
+| `ArtifactStorePort` | Discover `.parley/receipts/<run>/bundle.json`, `evaluation.json`, and `*.jsonl` metadata within 64 MiB bounds | `FsArtifactStoreAdapter` (`node:fs/promises`) | `InMemoryArtifactStore` (virtual `.parley/receipts/` tree for `Bundles` tab and offline startup tests) |
+| `WriteProposalPort` | Request immutable backend proposal and apply bound proposal (gated on A03 contract) | `CliWriteProposalAdapter` | `FakeWriteProposalPort` (simulates stale proposal binding, E8 conflict, exit `2`, and lost-output exit `4`) |
+| `ClockPort` | Provide current epoch timestamp for `observedAt` and staleness age | `SystemClockAdapter` (`Date.now`) | `FixedClock` (deterministic timestamps for freshness and provenance tests) |
+| Bijou Host (`BijouContext`) | Terminal I/O, layout sizing, theme tokens, and `Surface` rendering | `initDefaultContext()` + `run()` (`@flyingrobots/bijou-node`) | `createTestContext()` (`@flyingrobots/bijou/adapters/test`) |
+
+_Table 13. Complete port, production-adapter, and test-fake inventory for taskalisk-ui. All Parley codecs and terminal-escape sanitization live in adapters so only pure domain objects enter the hexagon._
+
+Keeping all codecs, process execution, and filesystem access behind these narrow ports lets the entire UI state machine, Parley parser, and Bijou surface rendering be developed and verified Red -> Green offline with zero live GitHub or filesystem side effects.
+
 ### Data structures and Parley schema mapping
 
 The Parley NDJSON stream emits typed records identified by `_schema`. The UI folds those records into independent, immutable observations (`PlanObservation`, `DoctorObservation`, and `ExplanationObservation`) rather than merging them into a single shared snapshot. Figure 14 models the entities and relationships in those observations, and Listing 8 defines the complete TypeScript types and `TaskaliskPort` contract.
@@ -798,7 +817,7 @@ The following excerpts illustrate separate `plan`, `doctor`, and `budget-plan` i
 
 _Listing 9. Separate non-executable reading excerpts for `plan`, `doctor`, and `budget-plan`. Each run maintains its own monotonic `seq` counter and numeric `parley.end.status`._
 
-Table 13 summarizes the authoritative command-to-screen contract; per-component field bindings live in Tables 2–8 so the wire specification has a single source of truth.
+Table 14 summarizes the authoritative command-to-screen contract; per-component field bindings live in Tables 2–8 so the wire specification has a single source of truth.
 
 | Command | Authoritative `_schema` family | Target UI observations & screens |
 | --- | --- | --- |
@@ -809,13 +828,13 @@ Table 13 summarizes the authoritative command-to-screen contract; per-component 
 | `taskalisk create` / `edit` + A03 proposal | Backend proposal contract (A03), `taskalisk.create` (`approval`), `taskalisk.edge_edit` (`2.0.0`), `parley.error` | Write modal (Table 8); UI derives `applied`/`no-op`/`unknown` from `changed` + `parley.error` + exit status |
 | Future A02 Board / A04 Claims | A02 view capability; `taskalisk.claim-evidence/1` (external PR 222, not yet in this checkout) | `Board` (Table 4) and future execution/claim badges |
 
-_Table 13. Authoritative command-to-observation map. Screen component tables (Tables 2–8) reference these exact command families without duplicating conflicting schemas._
+_Table 14. Authoritative command-to-observation map. Screen component tables (Tables 2–8) reference these exact command families without duplicating conflicting schemas._
 
 Note that `taskalisk.explanation` carries `status`, `on_frontier`, `in_batch`, `blocker_edges`, `frontier_blockers`, `hold_conflicts`, `semaphore_conflicts`, and `dispatch_hold` for one issue (`score` lives on `taskalisk.frontier_node`), `taskalisk.plan_comparison` (`1.2.0`) carries profile diffs (`newly_ready`, `newly_blocked`, `rank_changes`, `resource_conflict_changes`, `finding_consequence_changes`, `closed_prerequisite_changes`, `hold_conflict_changes`), `taskalisk.create` (`1.0.0`) carries `approval` for `--approve DIGEST`, `taskalisk.edge_edit` (`2.0.0`) carries `type` (`add_blocked_by` or `remove_blocked_by`), `parent`, `child`, `changed`, and `recorded_in`, and `parley.error` carries structured error/effect diagnostics. Because every screen reads exclusively from these normalized Parley observations, live runs and offline bundle replays share the exact same projection code.
 
 ### Storage details and caches
 
-`taskalisk-ui` maintains **no separate database** of its own; Taskalisk's `.parley/` directory is the sole durable store on disk, paired with retained in-memory observations in the UI process. Premature general analysis caches and render-memo caches are omitted from the first implementation until measurements justify them with complete input-identity keys and bounded eviction. Table 14 specifies every storage and retention layer.
+`taskalisk-ui` maintains **no separate database** of its own; Taskalisk's `.parley/` directory is the sole durable store on disk, paired with retained in-memory observations in the UI process. Premature general analysis caches and render-memo caches are omitted from the first implementation until measurements justify them with complete input-identity keys and bounded eviction. Table 15 specifies every storage and retention layer.
 
 | Layer | Location / lifetime | Contents | Retention / publication rule |
 | --- | --- | --- | --- |
@@ -824,7 +843,7 @@ Note that `taskalisk.explanation` carries `status`, `on_frontier`, `in_batch`, `
 | Parley receipts | `.parley/receipts/<run>.jsonl` (disk, Taskalisk-owned) | Complete NDJSON transcripts of `plan`, `doctor`, and `edit` runs | Append-only by `taskalisk` CLI; rolling retention |
 | Active observations | `UiModel.plan`, `UiModel.doctor`, `UiModel.explanationsById` (in-memory) | Last completed observations per command | Only `plan.ok: true` becomes a usable planning basis; `doctor` publishes at exit `1`; historical state stays visibly historical |
 
-_Table 14. Storage and observation retention for taskalisk-ui. Durable artifacts live under `.parley/receipts/` and follow producer retention._
+_Table 15. Storage and observation retention for taskalisk-ui. Durable artifacts live under `.parley/receipts/` and follow producer retention._
 
 Replay depends on validated artifact identity, compatible contracts, and complete retained evidence. Directory location alone is not a replay guarantee.
 
@@ -886,7 +905,7 @@ Keeping these boundaries in dedicated TypeScript modules allows offline Vitest t
 
 ### Online vs. offline-first behavior
 
-Table 15 summarizes how each UI capability behaves when online with `gh` versus offline with a `.parley/receipts/<run>/` artifact.
+Table 16 summarizes how each UI capability behaves when online with `gh` versus offline with a `.parley/receipts/<run>/` artifact.
 
 | Capability | Online (`gh` authenticated) | Offline / degraded (`--from-bundle` or `gh` unavailable) |
 | --- | --- | --- |
@@ -896,13 +915,13 @@ Table 15 summarizes how each UI capability behaves when online with `gh` versus 
 | Transient network failure mid-session | Preserves earlier observations as historical/stale and reports the failure | Operator may explicitly select a retained bundle or evaluation record (advances generation, cancels pending proposals; Doctor requires `doctor --bundle FILE`) |
 | Edge edits & issue creation | Previewed via backend proposal contract (A03) or `taskalisk create` (`--title`, `--body-file`), gated by Confirm Modal | Disabled with clear `[OFFLINE: writes unavailable]` badge in modal/footer |
 
-_Table 15. Online vs. offline-first capability matrix. Supported offline analyses use retained evidence; unrecorded fields and live-only capabilities remain explicitly unavailable._
+_Table 16. Online vs. offline-first capability matrix. Supported offline analyses use retained evidence; unrecorded fields and live-only capabilities remain explicitly unavailable._
 
 Offline mode thus guarantees zero unintended GitHub or remote-git calls while surfacing unrecorded fields honestly.
 
 ### GitHub read-only vs. write interactions
 
-`taskalisk-ui` never calls `gh` or the GitHub REST/GraphQL API directly in Phase 1; every GitHub interaction is mediated by `taskalisk` and classified strictly as read-only or explicitly gated write. Table 16 lists every interaction.
+`taskalisk-ui` never calls `gh` or the GitHub REST/GraphQL API directly in Phase 1; every GitHub interaction is mediated by `taskalisk` and classified strictly as read-only or explicitly gated write. Table 17 lists every interaction.
 
 | Operation | Access mode | Underlying `taskalisk` / `gh` action | Gate required |
 | --- | --- | --- | --- |
@@ -913,7 +932,7 @@ Offline mode thus guarantees zero unintended GitHub or remote-git calls while su
 | Create new task issue on GitHub | **Write** | `taskalisk create ... --approve DIGEST` | Explicit Confirm Modal (`y`) showing body + digest |
 | Merge PRs or force-push branches | **Forbidden** | *(not exposed in taskalisk-ui)* | Always requires human/CLI merge gate outside UI |
 
-_Table 16. GitHub read-only vs. write boundary in taskalisk-ui. Only `edit` and `create --approve` can write to GitHub, and both require explicit modal confirmation._
+_Table 17. GitHub read-only vs. write boundary in taskalisk-ui. Only `edit` and `create --approve` can write to GitHub, and both require explicit modal confirmation._
 
 Any write operation outside those two explicitly gated flows remains prohibited in the UI.
 
@@ -990,7 +1009,7 @@ Five original open decisions are resolved below, establishing the `taskalisk-ui`
 | `OD-4` | CI integration | `ui/**`-only vs full contract CI | Add CI from the first UI implementation PR covering UI, producer serializers, schemas, and shared fixtures |
 | `OD-5` | WASM and browser path | Automatic Phase 2 vs triggered prototype | Keep `TaskaliskPort` now; prototype offline pure-core WASM only on a measured bottleneck or accepted browser requirement |
 
-_Table 17. Resolved original decisions. Optional follow-on experiments (explanation comparison, evidence lens, frontier history, plan branching, recovery dossier, resource pressure, merge-budget story, evidence capsule, and quiet supervision) remain outside the initial release gates._
+_Table 18. Resolved original decisions. Optional follow-on experiments (explanation comparison, evidence lens, frontier history, plan branching, recovery dossier, resource pressure, merge-budget story, evidence capsule, and quiet supervision) remain outside the initial release gates._
 
 These resolved decisions govern A00–A05 implementation unless superseded by a future ADR.
 
@@ -1009,7 +1028,7 @@ Terms below match `GLOSSARY.md` and `docs/frontmatter-model.md`.
 | **Bundle** | A captured observation archive (`plan --capture-bundle`) used for deterministic offline replay via `--offline --from-bundle`. |
 | **Lock args** | `git locks with` arguments emitted on batch members (`members[].lock_args`) to prevent resource contention. |
 
-_Table 18. Glossary of Taskalisk and UI terms._
+_Table 19. Glossary of Taskalisk and UI terms._
 
 Additional domain terms for milestones and completion evidence are defined in `GLOSSARY.md`.
 
