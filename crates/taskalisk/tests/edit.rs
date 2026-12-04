@@ -1302,38 +1302,95 @@ fn refuses_destination(run: &Run, reason: &str) {
     assert_eq!(errors[0]["detail"]["reason"], reason);
 }
 
+fn is_rest_read(args: &[&str]) -> bool {
+    let endpoint =
+        |value: &str| value == "user" || value.starts_with("repos/") || value.starts_with("users/");
+    match args {
+        [path]
+        | ["--paginate", path]
+        | ["--paginate", "--slurp", path]
+        | [path, "--jq", _]
+        | [path, "-H", "Accept: application/vnd.github.raw+json"] => endpoint(path),
+        _ => false,
+    }
+}
+
 fn assert_github_reads_only(fixture: &Fixture) {
     for call in fixture.calls() {
         let args: Vec<&str> = call.iter().map(String::as_str).collect();
         match args.as_slice() {
             ["api", "graphql", options @ ..] => {
-                assert!(options.iter().any(|arg| {
-                    arg.strip_prefix("query=").is_some_and(|query| {
-                        ["query ", "query(", "{"]
-                            .iter()
-                            .any(|start| query.trim_start().starts_with(start))
-                    })
-                }));
-                assert!(options.iter().all(|arg| !arg.starts_with("--input")));
+                let (fields, remainder) = options.as_chunks::<2>();
+                assert_eq!(
+                    remainder.len(),
+                    0,
+                    "unexpected GraphQL argument: {remainder:?}"
+                );
+                let mut queries = 0;
+                for pair in fields {
+                    assert!(matches!(pair[0], "-f" | "-F"));
+                    if let Some(query) = pair[1].strip_prefix("query=") {
+                        queries += 1;
+                        assert!(
+                            ["query ", "query(", "{"]
+                                .iter()
+                                .any(|start| query.trim_start().starts_with(start))
+                        );
+                    }
+                }
+                assert_eq!(queries, 1);
             }
-            ["api", options @ ..] => {
-                assert!(options.iter().all(|arg| {
-                    ![
-                        "-X",
-                        "--method",
-                        "-f",
-                        "--raw-field",
-                        "-F",
-                        "--field",
-                        "--input",
-                    ]
-                    .iter()
-                    .any(|flag| arg == flag || arg.starts_with(&format!("{flag}=")))
-                }));
-            }
+            ["api", options @ ..] => assert!(
+                is_rest_read(options),
+                "REST request was not a permitted read: {options:?}"
+            ),
             ["pr", "list", ..] => {}
             other => panic!("unexpected command: {other:?}"),
         }
+    }
+}
+
+fn validate_destination_row(result: &Value, schema: &Value) {
+    assert_eq!(schema["version"], result["_schema"]["version"]);
+    let specification = &schema["schema"];
+    let required = specification["required"]
+        .as_array()
+        .expect("required properties");
+    assert_eq!(result.as_object().expect("result").len(), required.len());
+    for property in required {
+        assert!(result.get(property.as_str().expect("property")).is_some());
+    }
+    assert_eq!(
+        result["_schema"],
+        json!({"id":schema["id"], "version":schema["version"]})
+    );
+    assert!(result["t"].as_u64().is_some());
+    assert!(result["seq"].as_u64().is_some_and(|seq| seq > 0));
+    assert!(result["run"].as_str().is_some_and(|run| !run.is_empty()));
+    assert!(
+        result["target"]
+            .as_str()
+            .and_then(issue_dag_core::IssueRef::parse)
+            .is_some()
+    );
+    let repo_id = result["repository_id"].as_u64().is_some_and(|id| id > 0);
+    assert_eq!(
+        result["launch_authorized"],
+        specification["properties"]["launch_authorized"]["const"]
+    );
+    let reason = &result["reason"];
+    assert!(
+        specification["properties"]["reason"]["enum"]
+            .as_array()
+            .expect("reason enum")
+            .contains(reason)
+    );
+    match result["verdict"].as_str() {
+        Some("verified") => assert!(repo_id && reason.is_null()),
+        Some("refused") => {
+            assert!((repo_id || result["repository_id"].is_null()) && reason.is_string());
+        }
+        _ => panic!("unsupported destination verdict: {result:?}"),
     }
 }
 
@@ -1371,19 +1428,21 @@ fn live_alias_destination_check_is_read_only_and_refuses_ineligible_targets() {
         .into_iter()
         .find(|row| row["event"] == "schema" && row["id"] == result["_schema"]["id"])
         .expect("documented result schema");
-    assert_eq!(schema["version"], result["_schema"]["version"]);
-    for property in schema["schema"]["required"]
-        .as_array()
-        .expect("required properties")
-    {
-        assert!(result.get(property.as_str().expect("property")).is_some());
-    }
+    validate_destination_row(&result, &schema);
+    assert!(!is_rest_read(&["repos/new/r", "-XPOST"]));
+    assert!(!is_rest_read(&["repos/new/r", "-Fbody=changed"]));
 
-    refuses_destination(&check(&fixture, "new/r#1"), "ineligible_target");
-    refuses_destination(&check(&fixture, "old/r#2"), "outside_effect_scope");
+    let off_batch = check(&fixture, "new/r#1");
+    refuses_destination(&off_batch, "ineligible_target");
+    validate_destination_row(&destination_result(&off_batch), &schema);
+    let historical = check(&fixture, "old/r#2");
+    refuses_destination(&historical, "outside_effect_scope");
+    validate_destination_row(&destination_result(&historical), &schema);
     state["advance_rules_after_read"]["new/r"] = json!([]);
     let weakened = Fixture::new(&state);
-    refuses_destination(&check(&weakened, "new/r#2"), "branch_policy_insufficient");
+    let refusal = check(&weakened, "new/r#2");
+    refuses_destination(&refusal, "branch_policy_insufficient");
+    validate_destination_row(&destination_result(&refusal), &schema);
     assert_eq!(
         weakened
             .calls()
@@ -1403,7 +1462,9 @@ fn live_alias_destination_check_is_read_only_and_refuses_ineligible_targets() {
         "issue":"new/r#2", "read":1, "revoke_alias_effect_scope": path_arg,
     });
     let revoked = Fixture::new(&state);
-    refuses_destination(&check(&revoked, "new/r#2"), "operator_settings_changed");
+    let refusal = check(&revoked, "new/r#2");
+    refuses_destination(&refusal, "operator_settings_changed");
+    validate_destination_row(&destination_result(&refusal), &schema);
     for fixture in [&fixture, &weakened, &revoked] {
         assert_github_reads_only(fixture);
     }
