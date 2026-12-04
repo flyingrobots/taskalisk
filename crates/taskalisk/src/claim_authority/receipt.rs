@@ -2,7 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{AcquisitionId, Eligibility, Lease, Mutation, Observation, Operation, Request};
+use super::{
+    AcquisitionId, Authority, Eligibility, Lease, Mutation, MutationReply, Observation, Operation,
+    Request, transition,
+};
 
 const FORMAT: &str = "taskalisk.claim-evidence/1";
 
@@ -40,6 +43,7 @@ enum Reason {
     ObservedFree,
     ObservedHeld,
     ScopeOrTaskChanged,
+    CanonicalAddressChanged,
     EligibilityRefused,
     EligibilityUnavailable,
     StoreUnavailable,
@@ -100,8 +104,14 @@ pub struct Evidence {
     request: Request,
     eligibility: Eligibility,
     observation: Observation,
-    mutation: Option<Mutation>,
+    mutation: Option<Submission>,
     receipt: Receipt,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Submission {
+    pub(super) reply: Option<MutationReply>,
 }
 
 impl Evidence {
@@ -109,8 +119,14 @@ impl Evidence {
         request: Request,
         eligibility: Eligibility,
         observation: Observation,
-        mutation: Option<Mutation>,
+        mutation: Option<Submission>,
     ) -> Self {
+        let submitted = transition(&request, &observation);
+        let mutation = mutation.map(|mutation| Submission {
+            reply: mutation
+                .reply
+                .filter(|reply| Some(&reply.transition) == submitted.as_ref()),
+        });
         let receipt = decide(&request, eligibility, &observation, mutation.as_ref());
         Self {
             format: FORMAT.to_owned(),
@@ -120,6 +136,36 @@ impl Evidence {
             mutation,
             receipt,
         }
+    }
+
+    pub(super) fn reconcile(&self, authority: &mut impl Authority) -> Self {
+        if self.receipt.outcome != Outcome::Unconfirmed || validate(self).is_err() {
+            return self.clone();
+        }
+        let Some(submitted) = transition(&self.request, &self.observation) else {
+            return self.clone();
+        };
+        let Some(reply) = authority.reconcile(&submitted) else {
+            return self.clone();
+        };
+        if reply.transition != submitted {
+            return self.clone();
+        }
+        Self::new(
+            self.request.clone(),
+            self.eligibility,
+            self.observation.clone(),
+            Some(Submission { reply: Some(reply) }),
+        )
+    }
+
+    /// Loads and checks a retained claim record for replay or reconciliation.
+    ///
+    /// # Errors
+    ///
+    /// Refuses unsupported formats and evidence inconsistent with the receipt.
+    pub fn from_json(text: &str) -> Result<Self, ReplayError> {
+        read(text)
     }
 
     /// Returns the decision stored alongside its evidence.
@@ -153,10 +199,19 @@ pub enum ReplayError {
 ///
 /// Refuses malformed, unsupported, or inconsistent evidence.
 pub fn replay(text: &str) -> Result<Receipt, ReplayError> {
+    Ok(read(text)?.receipt)
+}
+
+fn read(text: &str) -> Result<Evidence, ReplayError> {
     let value = issue_dag_bundle::parse_strict_json(text, "claim evidence")
         .map_err(|_| ReplayError::InvalidEvidence)?;
     let evidence: Evidence =
         serde_json::from_value(value).map_err(|_| ReplayError::InvalidEvidence)?;
+    validate(&evidence)?;
+    Ok(evidence)
+}
+
+fn validate(evidence: &Evidence) -> Result<(), ReplayError> {
     if evidence.format != FORMAT {
         return Err(ReplayError::InvalidEvidence);
     }
@@ -166,7 +221,14 @@ pub fn replay(text: &str) -> Result<Receipt, ReplayError> {
         &evidence.observation,
     )
     .is_ok();
-    if allowed != evidence.mutation.is_some() {
+    let submitted = transition(&evidence.request, &evidence.observation);
+    if allowed != evidence.mutation.is_some()
+        || evidence
+            .mutation
+            .as_ref()
+            .and_then(|mutation| mutation.reply.as_ref())
+            .is_some_and(|reply| Some(&reply.transition) != submitted.as_ref())
+    {
         return Err(ReplayError::ResultMismatch);
     }
     let replayed = decide(
@@ -176,7 +238,7 @@ pub fn replay(text: &str) -> Result<Receipt, ReplayError> {
         evidence.mutation.as_ref(),
     );
     if replayed == evidence.receipt {
-        Ok(replayed)
+        Ok(())
     } else {
         Err(ReplayError::ResultMismatch)
     }
@@ -210,9 +272,15 @@ pub(super) fn permission(
         } => (subject, revision, observed_at, lease),
         Observation::Unavailable => return Err(Decision::new(O::Unavailable, R::StoreUnavailable)),
         Observation::Foreign => return Err(Decision::new(O::Ineligible, R::ScopeOrTaskChanged)),
+        Observation::AddressChanged => {
+            return Err(Decision::new(O::Ineligible, R::CanonicalAddressChanged));
+        }
     };
-    if subject != &request.subject {
+    if !subject.same_authority_task(&request.subject) {
         return Err(Decision::new(O::Ineligible, R::ScopeOrTaskChanged));
+    }
+    if subject.issue() != request.subject.issue() {
+        return Err(Decision::new(O::Ineligible, R::CanonicalAddressChanged));
     }
     if revision.is_none() && lease.is_some() {
         return Err(Decision::new(O::Unavailable, R::InconsistentObservation));
@@ -251,7 +319,7 @@ fn decide(
     request: &Request,
     eligibility: Eligibility,
     observation: &Observation,
-    reply: Option<&Mutation>,
+    mutation: Option<&Submission>,
 ) -> Receipt {
     let (observed_at, observed_lease) = match observation {
         Observation::Available {
@@ -264,7 +332,14 @@ fn decide(
     };
     let (decision, lease) = match permission(request, eligibility, observation) {
         Err(decision) => (decision, observed_lease),
-        Ok(()) => match_reply(&request.operation, observed_at, observed_lease, reply),
+        Ok(()) => match_reply(
+            &request.operation,
+            observed_at,
+            observed_lease,
+            mutation
+                .and_then(|mutation| mutation.reply.as_ref())
+                .map(|reply| &reply.outcome),
+        ),
     };
     Receipt {
         request: request.clone(),

@@ -11,12 +11,17 @@ use serde::{Deserialize, Serialize};
 pub use identity::{
     AcquisitionId, AttemptId, OperationId, ScopeId, StoreId, StoreRevision, Subject,
 };
-use receipt::permission;
 pub use receipt::{Evidence, Outcome, Receipt, ReplayError, replay};
+use receipt::{Submission, permission};
 
 /// The protected transition requested from a claim authority.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(tag = "kind", content = "acquisition", rename_all = "snake_case")]
+#[serde(
+    tag = "kind",
+    content = "acquisition",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 pub enum Operation {
     /// Read only.
     Observe,
@@ -106,6 +111,8 @@ pub enum Observation {
     Unavailable,
     /// The response came from another scope, store or task.
     Foreign,
+    /// The coordinated identity survived but its canonical address changed.
+    AddressChanged,
 }
 
 impl Observation {
@@ -129,7 +136,12 @@ impl Observation {
 
 /// A backend's response to an admitted mutation.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+#[serde(
+    tag = "kind",
+    content = "value",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
 pub enum Mutation {
     /// The backend confirmed the named acquisition.
     Granted(Lease),
@@ -147,16 +159,54 @@ pub enum Mutation {
     Expired,
 }
 
+/// One submission bound to the request and its original store predecessor.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Transition {
+    /// The original request, including its scope, operation, and attempt.
+    pub request: Request,
+    /// The original write guard. None records authoritative absence.
+    pub predecessor: Option<StoreRevision>,
+}
+
+/// The authority's independently correlated reply to a submission.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct MutationReply {
+    /// The transition that the authority's evidence actually describes.
+    pub transition: Transition,
+    /// The observed disposition of that transition.
+    pub outcome: Mutation,
+}
+
 /// The live observation and guarded mutation boundary.
 ///
-/// An adapter must enforce the predecessor, scope and identity within the
-/// authority. A transport error after a possible write is unconfirmed.
+/// Store admission must atomically enforce the predecessor and bind each
+/// attempt identity to one exact transition, including across restarts.
+/// An adapter must obtain that binding from authority evidence rather than
+/// copying request fields onto a reply with an unknown origin.
 pub trait Authority {
     /// Observes the current lease and authority time without mutating the store.
     fn observe(&mut self, subject: &Subject) -> Observation;
 
-    /// Submits one attempt against the exact state observed by the authority.
-    fn mutate(&mut self, request: &Request, before: &Observation) -> Mutation;
+    /// Submits the bound transition. A reused attempt may only refer to its
+    /// original transition. A lost or uncorrelated reply remains unconfirmed.
+    fn mutate(&mut self, transition: &Transition) -> Option<MutationReply>;
+
+    /// Looks up the exact transition without writing. Return None when its
+    /// disposition remains unknown, including when lookup finds no attempt.
+    /// A definite exclusion requires evidence that this write cannot land.
+    fn reconcile(&mut self, transition: &Transition) -> Option<MutationReply>;
+}
+
+fn transition(request: &Request, observation: &Observation) -> Option<Transition> {
+    let Observation::Available { revision, .. } = observation else {
+        return None;
+    };
+    Some(Transition {
+        request: request.clone(),
+        predecessor: *revision,
+    })
 }
 
 /// Reports one live operation and captures the inputs required to replay its result.
@@ -166,14 +216,31 @@ pub fn attempt(
     eligibility: Eligibility,
 ) -> Evidence {
     let observation = match authority.observe(&request.subject) {
-        Observation::Available { ref subject, .. } if subject != &request.subject => {
+        Observation::Available { ref subject, .. }
+            if !subject.same_authority_task(&request.subject) =>
+        {
             Observation::Foreign
+        }
+        Observation::Available { ref subject, .. }
+            if subject.issue() != request.subject.issue() =>
+        {
+            Observation::AddressChanged
         }
         observation => observation,
     };
-    let admission = permission(request, eligibility, &observation);
-    let mutation = admission
-        .is_ok()
-        .then(|| authority.mutate(request, &observation));
+    let submitted = permission(request, eligibility, &observation)
+        .ok()
+        .and_then(|()| transition(request, &observation));
+    let mutation = submitted.as_ref().map(|submitted| Submission {
+        reply: authority.mutate(submitted),
+    });
     Evidence::new(request.clone(), eligibility, observation, mutation)
+}
+
+/// Reconciles a previously submitted transition without a new submission.
+///
+/// Returns the original evidence when there is no pending write or no
+/// correlated disposition. Retain both receipts when the disposition changes.
+pub fn reconcile(authority: &mut impl Authority, evidence: &Evidence) -> Evidence {
+    evidence.reconcile(authority)
 }

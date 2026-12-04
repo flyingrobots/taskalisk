@@ -1,7 +1,8 @@
 use issue_dag_core::IssueRef;
 use taskalisk::claim_authority::{
-    AcquisitionId, AttemptId, Authority, Eligibility, Lease, Mutation, Observation, Operation,
-    OperationId, Outcome, Request, ScopeId, StoreId, StoreRevision, Subject, attempt, replay,
+    AcquisitionId, AttemptId, Authority, Eligibility, Evidence, Lease, Mutation, MutationReply,
+    Observation, Operation, OperationId, Outcome, Request, ScopeId, StoreId, StoreRevision,
+    Subject, Transition, attempt, reconcile, replay,
 };
 
 const INSTANT: u64 = 1_000;
@@ -11,6 +12,9 @@ struct Fake {
     observation: Observation,
     mutation: Mutation,
     calls: Vec<Request>,
+    binding_override: Option<Transition>,
+    lookup: Option<MutationReply>,
+    queried: Vec<Transition>,
 }
 
 impl Authority for Fake {
@@ -18,9 +22,20 @@ impl Authority for Fake {
         self.observation.clone()
     }
 
-    fn mutate(&mut self, request: &Request, _: &Observation) -> Mutation {
-        self.calls.push(request.clone());
-        self.mutation.clone()
+    fn mutate(&mut self, transition: &Transition) -> Option<MutationReply> {
+        self.calls.push(transition.request.clone());
+        Some(MutationReply {
+            transition: self
+                .binding_override
+                .clone()
+                .unwrap_or_else(|| transition.clone()),
+            outcome: self.mutation.clone(),
+        })
+    }
+
+    fn reconcile(&mut self, transition: &Transition) -> Option<MutationReply> {
+        self.queried.push(transition.clone());
+        self.lookup.clone()
     }
 }
 
@@ -42,7 +57,8 @@ fn request(operation: Operation) -> Request {
 }
 
 fn acquisition(x: u8) -> AcquisitionId {
-    AcquisitionId::parse(&format!("1000000-10125-{x:010}")).expect("Git Locks acquisition ID")
+    AcquisitionId::from_backend_handle(format!("1000000-10125-{x:010}").as_bytes())
+        .expect("Git Locks acquisition ID")
 }
 
 const fn fake(observed: Subject, lease: Option<Lease>, mutation: Mutation) -> Fake {
@@ -55,6 +71,9 @@ const fn fake(observed: Subject, lease: Option<Lease>, mutation: Mutation) -> Fa
         ),
         mutation,
         calls: Vec::new(),
+        binding_override: None,
+        lookup: None,
+        queried: Vec::new(),
     }
 }
 
@@ -171,4 +190,163 @@ fn a_live_lease_requires_a_known_predecessor_before_mutation() {
     let live = attempt(&mut authority, &request, Eligibility::Eligible);
     assert_eq!(live.receipt().outcome(), Outcome::Unavailable);
     assert_eq!(authority.calls, Vec::<Request>::new());
+}
+
+#[test]
+fn an_uncorrelated_grant_leaves_acquisition_unconfirmed() {
+    let current = request(Operation::Acquire);
+    let mut authority = fake(
+        subject(1, 1),
+        None,
+        Mutation::Granted(Lease::new(acquisition(3), EXPIRY)),
+    );
+    authority.binding_override = Some(Transition {
+        request: current.clone(),
+        predecessor: Some(StoreRevision::from_bytes([8; 32])),
+    });
+    let live = attempt(&mut authority, &current, Eligibility::Eligible);
+    assert_eq!(live.receipt().outcome(), Outcome::Unconfirmed);
+    assert_eq!(live.receipt().lease(), None);
+    assert_eq!(
+        replay(&live.to_json().expect("JSON")).expect("replay"),
+        *live.receipt()
+    );
+}
+
+#[test]
+fn reconciliation_queries_only_the_exact_original_transition() {
+    let current = request(Operation::Acquire);
+    let mut authority = fake(subject(1, 1), None, Mutation::Unconfirmed);
+    let pending = attempt(&mut authority, &current, Eligibility::Eligible);
+    let pending = Evidence::from_json(&pending.to_json().expect("persisted inputs"))
+        .expect("load pending transition");
+    authority.observation = Observation::available(
+        subject(1, 1),
+        INSTANT + 1,
+        Some(StoreRevision::from_bytes([7; 32])),
+        None,
+    );
+    assert_eq!(reconcile(&mut authority, &pending), pending);
+    let original = Transition {
+        request: current.clone(),
+        predecessor: Some(StoreRevision::from_bytes([9; 32])),
+    };
+    assert_eq!(authority.queried, vec![original.clone()]);
+    authority.lookup = Some(MutationReply {
+        transition: original.clone(),
+        outcome: Mutation::Contended,
+    });
+    let resolved = reconcile(&mut authority, &pending);
+    assert_eq!(resolved.receipt().outcome(), Outcome::Contended);
+    assert_eq!(authority.calls, vec![current]);
+    assert_eq!(authority.queried, vec![original.clone(), original]);
+    assert_eq!(
+        replay(&resolved.to_json().expect("JSON")).expect("replay"),
+        *resolved.receipt()
+    );
+}
+
+#[test]
+fn claim_evidence_retains_only_the_public_acquisition_fingerprint() {
+    let current = request(Operation::Acquire);
+    let handle = b"private-authority-token-or-/private/store/acquisition";
+    let granted = AcquisitionId::from_backend_handle(handle).expect("nonempty");
+    let mut authority = fake(
+        subject(1, 1),
+        None,
+        Mutation::Granted(Lease::new(granted.clone(), EXPIRY)),
+    );
+    let live = attempt(&mut authority, &current, Eligibility::Eligible);
+    let retained = live.to_json().expect("JSON");
+    assert!(!retained.contains("private-authority-token"));
+    assert!(!retained.contains("/private/store"));
+    assert_eq!(live.receipt().lease(), Some((&granted, EXPIRY)));
+    assert_eq!(replay(&retained).expect("replay"), *live.receipt());
+}
+
+#[test]
+fn canonical_address_drift_and_different_coordinated_identity_are_distinct_refusals() {
+    let coordinated = |id, address| {
+        Subject::github_com(
+            ScopeId::from_bytes([1; 16]),
+            StoreId::from_bytes([1; 16]),
+            std::num::NonZeroU64::new(id).expect("ID"),
+            IssueRef::parse(address).expect("address"),
+        )
+    };
+    let mut current = request(Operation::Acquire);
+    current.subject = coordinated(42, "example/taskalisk#12");
+    for (observed, reason) in [
+        (
+            coordinated(42, "example/moved#12"),
+            "canonical_address_changed",
+        ),
+        (
+            coordinated(43, "example/taskalisk#12"),
+            "scope_or_task_changed",
+        ),
+    ] {
+        let mut authority = fake(observed, None, Mutation::Unconfirmed);
+        let live = attempt(&mut authority, &current, Eligibility::Eligible);
+        let json: serde_json::Value =
+            serde_json::from_str(&live.to_json().expect("JSON")).expect("object");
+        assert_eq!(live.receipt().outcome(), Outcome::Ineligible);
+        assert_eq!(json["receipt"]["reason"], reason);
+        assert_eq!(authority.calls, Vec::<Request>::new());
+    }
+}
+
+#[test]
+fn produced_records_match_the_published_evidence_schema() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let current = request(Operation::Acquire);
+    let mut authority = fake(subject(1, 1), None, Mutation::Unconfirmed);
+    let pending = attempt(&mut authority, &current, Eligibility::Eligible);
+    let mut second = current.clone();
+    second.attempt = AttemptId::from_bytes([3; 16]);
+    authority.mutation = Mutation::Granted(Lease::new(acquisition(5), EXPIRY));
+    let acquired = attempt(&mut authority, &second, Eligibility::Eligible);
+    let records = [
+        pending,
+        acquired,
+        attempt(&mut authority, &current, Eligibility::Ineligible),
+    ];
+    let mut validator = Command::new("python3")
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+        .arg("-c")
+        .arg(
+            r"
+import json, pathlib, sys
+sys.path.insert(0, 'tests/vendor/parley')
+from parley_emit import check_record
+schema = json.loads(pathlib.Path('docs/topics/output/task-claim-evidence.schema.json').read_text())
+defs = schema.pop('$defs')
+def expand(node):
+    if isinstance(node, list):
+        return [expand(item) for item in node]
+    if isinstance(node, dict):
+        if '$ref' in node:
+            return expand(defs[node['$ref'].removeprefix('#/$defs/')])
+        return {key: expand(value) for key, value in node.items()}
+    return node
+expanded = expand(schema)
+for record in sys.stdin:
+    value = json.loads(record)
+    checked = check_record(value, expanded)
+    assert checked.ok, checked
+    value['receipt']['reason'] = 'invalid-reason'
+    assert not check_record(value, expanded).ok
+",
+        )
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("vendored schema validator");
+    let mut stdin = validator.stdin.take().expect("validator stdin");
+    for record in &records {
+        writeln!(stdin, "{}", record.to_json().expect("record")).expect("write record");
+    }
+    drop(stdin);
+    assert!(validator.wait().expect("schema validator exit").success());
 }

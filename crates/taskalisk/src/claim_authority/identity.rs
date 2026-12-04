@@ -47,41 +47,26 @@ impl StoreRevision {
     }
 }
 
-/// A backend-issued acquisition ID, distinct from a record revision or secret.
+/// A public fingerprint of a private backend acquisition handle.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct AcquisitionId(String);
+#[serde(transparent)]
+pub struct AcquisitionId([u8; 32]);
 
 impl AcquisitionId {
-    /// Accepts a bounded opaque identifier, including Git Locks acquisition IDs.
+    /// Derives a stable public identity without retaining the backend handle.
+    /// The adapter keeps that handle private and compares the full fingerprint
+    /// with the digest of the current acquisition inside its write guard.
     #[must_use]
-    pub fn parse(value: &str) -> Option<Self> {
-        (!value.is_empty()
-            && value.len() <= 128
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')))
-        .then(|| Self(value.to_owned()))
-    }
+    pub fn from_backend_handle(handle: &[u8]) -> Option<Self> {
+        use sha2::{Digest, Sha256};
 
-    /// Returns the original case-sensitive identifier for exact backend checks.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl TryFrom<String> for AcquisitionId {
-    type Error = &'static str;
-
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        Self::parse(&value).ok_or("invalid acquisition identity")
-    }
-}
-
-impl From<AcquisitionId> for String {
-    fn from(value: AcquisitionId) -> Self {
-        value.0
+        if handle.is_empty() {
+            return None;
+        }
+        let mut digest = Sha256::new();
+        digest.update(b"taskalisk-claim-acquisition/1\0");
+        digest.update(handle);
+        Some(Self(digest.finalize().into()))
     }
 }
 
@@ -152,6 +137,24 @@ impl Subject {
         match &self.task {
             TaskIdentity::Local { issue } | TaskIdentity::GithubCom { issue, .. } => issue,
         }
+    }
+
+    /// Verifies the authority scope, store, and task key.
+    /// A coordinated display-address change needs a separate admission check.
+    #[must_use]
+    pub fn same_authority_task(&self, other: &Self) -> bool {
+        self.scope == other.scope
+            && self.store == other.store
+            && match (&self.task, &other.task) {
+                (TaskIdentity::Local { issue: left }, TaskIdentity::Local { issue: right }) => {
+                    left == right
+                }
+                (
+                    TaskIdentity::GithubCom { id: left, .. },
+                    TaskIdentity::GithubCom { id: right, .. },
+                ) => left == right,
+                _ => false,
+            }
     }
 
     /// Returns the canonical authority key, independent of the store's path.

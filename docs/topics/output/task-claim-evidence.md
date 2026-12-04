@@ -8,10 +8,10 @@ Each request names its task, deployment scope, and store. The same-host key uses
 
 The authority observes a claim at its own clock time and supplies a digest of the predecessor when one exists. The store adapter must enforce that predecessor at the mutation, including authoritative absence when no predecessor exists. Acquire and renew require current task eligibility. Release requires the exact unexpired acquisition. An expired lease needs recovery under the rollout policy before a successor may proceed.
 
-A mismatched task, store, scope, or acquisition refuses the attempt before mutation. Claim admission remains tied to the observed task and the selected authority.
+A mismatched task, store, scope, or acquisition refuses the attempt before mutation. For a coordinated task, the stable issue key identifies the task and a changed canonical address independently refuses admission. Reconcile repository moves and aliases before resubmitting work.
 
 ## Receipts and offline replay
 
-The receipt distinguishes observation, contention, confirmed actions, ineligibility, an unavailable authority, expired or superseded acquisitions, and an unconfirmed mutation. A lost reply stays unconfirmed until the exact attempt is reconciled. A refused foreign observation records the mismatch without copying the foreign lease.
+The receipt distinguishes observation, contention, confirmed actions, ineligibility, an unavailable authority, expired or superseded acquisitions, and an unconfirmed mutation. A lost or uncorrelated reply stays unconfirmed. The authority binds each attempt to its original transition, including its predecessor. Reconciliation queries that binding without writing. An absent lookup leaves the attempt pending until the authority can establish the outcome or establish that the write cannot land. A refused foreign observation records the mismatch without copying the foreign lease.
 
-The Rust `replay` function recomputes and checks the receipt using the retained record alone. The record uses public identifiers, enumerated reasons and authority timestamps. The authority adapter supplies those identifiers separately from credentials and storage paths.
+The Rust `replay` function recomputes and checks the receipt using the retained record alone. The record uses public identifiers, enumerated reasons and authority timestamps. Acquisition IDs are fingerprints derived from private backend handles. The authority adapter keeps those handles separate from receipts. Consumers can validate the record structure against the schema and use replay to check the decision. [Claim evidence schema](task-claim-evidence.schema.json)
