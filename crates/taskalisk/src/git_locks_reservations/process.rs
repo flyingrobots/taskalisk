@@ -451,7 +451,7 @@ impl StoreIdentity {
 }
 
 #[cfg(unix)]
-fn store_identity(path: &Path) -> Result<StoreIdentity, ReservationError> {
+pub(super) fn store_identity(path: &Path) -> Result<StoreIdentity, ReservationError> {
     use std::os::unix::fs::MetadataExt;
 
     let metadata = fs::metadata(path).map_err(|_| ReservationError::Unavailable)?;
@@ -465,7 +465,7 @@ fn store_identity(path: &Path) -> Result<StoreIdentity, ReservationError> {
 }
 
 #[cfg(not(unix))]
-fn store_identity(_path: &Path) -> Result<StoreIdentity, ReservationError> {
+pub(super) fn store_identity(_path: &Path) -> Result<StoreIdentity, ReservationError> {
     Err(ReservationError::Unavailable)
 }
 

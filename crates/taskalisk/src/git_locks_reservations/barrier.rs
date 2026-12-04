@@ -1,8 +1,8 @@
 //! Same-host admission intent retained until the original wrapper is settled.
 //!
 //! The lock store's taskalisk-admission directory has one file per canonical
-//! task, named by the SHA-256 of its task key. Exclusive creation serializes
-//! same-task submissions. A v1 file is a UTF-8 JSON object with format, task
+//! task, named by the SHA-256 of its task key. A permanent per-task guard
+//! file serializes same-task submissions and must also guard recovery. A v1 file is a UTF-8 JSON object with format, task
 //! address and the 16 public attempt bytes, terminated by a newline.
 //!
 //! A wrapper can start only after the file and directory are synced. A crash
@@ -42,6 +42,7 @@ pub(super) struct Barrier {
     file: File,
     path: PathBuf,
     directory: File,
+    guard: Option<File>,
     removed: bool,
 }
 
@@ -60,6 +61,26 @@ impl Barrier {
             .and_then(|store| store.sync_all())
             .map_err(|_| ReservationError::Unavailable)?;
         let path = marker_path(store, task);
+        let guard_path = path.with_extension("guard");
+        let guard = match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&guard_path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => OpenOptions::new()
+                .write(true)
+                .open(&guard_path)
+                .map_err(|_| ReservationError::Unavailable)?,
+            Err(_) => return Err(ReservationError::Unavailable),
+        };
+        if !same_file(&guard, &guard_path)? {
+            return Err(ReservationError::Unavailable);
+        }
+        guard.try_lock().map_err(|error| match error {
+            fs::TryLockError::WouldBlock => ReservationError::RecoveryRequired,
+            fs::TryLockError::Error(_) => ReservationError::Unavailable,
+        })?;
         let encoded = serde_json::to_vec(&Intent {
             format: FORMAT.to_owned(),
             task: task.to_string(),
@@ -92,6 +113,7 @@ impl Barrier {
             file,
             path,
             directory,
+            guard: Some(guard),
             removed: false,
         })
     }
@@ -106,7 +128,9 @@ impl Barrier {
         }
         self.directory
             .sync_all()
-            .map_err(|_| ReservationError::Unconfirmed)
+            .map_err(|_| ReservationError::Unconfirmed)?;
+        self.guard.take();
+        Ok(())
     }
 }
 
@@ -129,6 +153,12 @@ pub(super) fn pending_attempt(
         return Err(ReservationError::RecoveryRequired);
     }
     let text = std::str::from_utf8(&record).map_err(|_| ReservationError::RecoveryRequired)?;
+    let text = text
+        .strip_suffix('\n')
+        .ok_or(ReservationError::RecoveryRequired)?;
+    if text.contains('\n') {
+        return Err(ReservationError::RecoveryRequired);
+    }
     let parsed = issue_dag_bundle::parse_strict_json(text, "local reservation intent")
         .map_err(|_| ReservationError::RecoveryRequired)?;
     let intent: Intent =
@@ -179,4 +209,62 @@ fn same_file(file: &File, path: &Path) -> Result<bool, ReservationError> {
 #[cfg(not(unix))]
 fn same_file(_file: &File, _path: &Path) -> Result<bool, ReservationError> {
     Err(ReservationError::Unavailable)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::super::process::store_identity;
+    use super::*;
+
+    fn scratch_store() -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("working clock")
+            .as_nanos();
+        let path =
+            std::env::temp_dir().join(format!("taskalisk-barrier-{}-{nonce}", std::process::id()));
+        fs::create_dir(&path).expect("create scratch store");
+        path
+    }
+
+    #[test]
+    fn stale_cleanup_cannot_remove_the_successor_intent() {
+        let store = scratch_store();
+        let identity = store_identity(&store).expect("scratch directory identity");
+        let task = IssueRef::parse("example/taskalisk#15").expect("canonical task");
+        let mut first = Barrier::acquire(&store, identity, &task, AttemptId::from_bytes([1; 16]))
+            .expect("first intent");
+        first.clear().expect("positive original cleanup");
+        let next_attempt = AttemptId::from_bytes([2; 16]);
+        let _successor = Barrier::acquire(&store, identity, &task, next_attempt)
+            .expect("independent successor intent");
+        first
+            .clear()
+            .expect("repeat original cleanup without deleting successor");
+        assert_eq!(pending_attempt(&store, &task), Ok(Some(next_attempt)));
+    }
+
+    #[test]
+    fn complete_json_without_the_terminator_cannot_prove_an_intent() {
+        let store = scratch_store();
+        let identity = store_identity(&store).expect("scratch directory identity");
+        let task = IssueRef::parse("example/taskalisk#15").expect("canonical task");
+        let attempt = AttemptId::from_bytes([3; 16]);
+        let abandoned = Barrier::acquire(&store, identity, &task, attempt).expect("first intent");
+        drop(abandoned);
+        let path = marker_path(&store, &task);
+        let record = fs::read(&path).expect("read the exact intent");
+        fs::write(&path, record.strip_suffix(b"\n").expect("v1 terminator"))
+            .expect("simulate partial record");
+        assert_eq!(
+            pending_attempt(&store, &task),
+            Err(ReservationError::RecoveryRequired)
+        );
+        assert!(matches!(
+            Barrier::acquire(&store, identity, &task, AttemptId::from_bytes([4; 16])),
+            Err(ReservationError::RecoveryRequired)
+        ));
+    }
 }

@@ -355,7 +355,7 @@ fn uncertain_store() -> (PathBuf, PathBuf) {
         concat!(
             "#!/bin/sh\ncase \"$1\" in\n",
             "version) printf '%s\\n' '{\"name\":\"git-locks\",\"version\":\"0.9.0\"}' ;;\n",
-            "with) printf 'unexpected output\\n';\n",
+            "with) printf 'invocation\\n' >> starts; printf 'unexpected output\\n';\n",
             "  n=0; while [ ! -f settled ] && [ \"$n\" -lt 250 ]; do\n",
             "    /bin/sleep 0.01; n=$((n + 1)); done;\n",
             "  test -f settled ;;\nesac\n",
@@ -406,18 +406,40 @@ fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
 #[cfg(unix)]
 #[test]
 fn an_abandoned_submission_blocks_a_new_process() {
-    let (directory, client) = uncertain_store();
-    let backend = GitLocksStore::open(&client, &directory, std::ffi::OsStr::new("/usr/bin:/bin"))
-        .expect("open fixture client");
-    let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
-    let attempt = AttemptId::from_bytes([11; 16]);
-    let Err(ReserveFailure::Pending(pending)) =
-        backend.reserve(&task, attempt, "executor", 45, &BTreeSet::new(), &[])
-    else {
-        panic!("expected unresolved submission");
+    use std::time::{Duration, Instant};
+
+    let (directory, _) = uncertain_store();
+    let mut submitter = Command::new(std::env::current_exe().expect("current test binary"))
+        .args(["--exact", "submitting_worker_is_terminated_without_drop"])
+        .env("TASKALISK_TEST_ADMISSION_STORE", &directory)
+        .spawn()
+        .expect("start the submitting process");
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let started = directory.join("starts");
+    let wrapper_started = loop {
+        if std::fs::read_to_string(&started).is_ok_and(|text| text == "invocation\n") {
+            break true;
+        }
+        if Instant::now() >= deadline
+            || submitter
+                .try_wait()
+                .expect("poll submitting worker")
+                .is_some()
+        {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
     };
-    drop(pending);
-    drop(backend);
+    if submitter.try_wait().expect("poll for cleanup").is_none() {
+        submitter
+            .kill()
+            .expect("stop the original test worker without running Drop");
+    }
+    let status = submitter.wait().expect("reap original test worker");
+    assert!(
+        wrapper_started && !status.success(),
+        "fixture never reached submission"
+    );
     std::fs::write(
         directory.join("settled"),
         b"allow original executable to stop",
@@ -436,6 +458,41 @@ fn an_abandoned_submission_blocks_a_new_process() {
         String::from_utf8_lossy(&child.stderr),
     );
     assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
+    assert_eq!(
+        std::fs::read_to_string(&started).expect("wrapper invocation log"),
+        "invocation\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn submitting_worker_is_terminated_without_drop() {
+    let Some(directory) = std::env::var_os("TASKALISK_TEST_ADMISSION_STORE").map(PathBuf::from)
+    else {
+        return;
+    };
+    let backend = GitLocksStore::open(
+        &directory.join("client"),
+        &directory,
+        std::ffi::OsStr::new("/usr/bin:/bin"),
+    )
+    .expect("open fixture client");
+    let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
+    let Err(ReserveFailure::Pending(_pending)) = backend.reserve(
+        &task,
+        AttemptId::from_bytes([11; 16]),
+        "executor",
+        45,
+        &BTreeSet::new(),
+        &[],
+    ) else {
+        panic!("expected an unresolved submission");
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::time::Instant::now() < deadline {
+        std::thread::park_timeout(std::time::Duration::from_millis(100));
+    }
+    panic!("parent did not terminate the submitting process");
 }
 
 #[cfg(unix)]
