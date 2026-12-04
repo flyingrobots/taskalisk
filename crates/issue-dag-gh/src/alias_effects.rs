@@ -103,7 +103,7 @@ struct EffectAuthority {
     actor_id: NonZeroU64,
     permission: String,
     prerequisites: Body,
-    branch_policy: Option<BranchPolicy>,
+    branch_policy: BranchPolicy,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -117,9 +117,10 @@ struct BranchPolicy {
 impl GhForge {
     /// Observes initial authority at the canonical effect destination.
     ///
-    /// Dispatch checks include the active rules for the destination's main
-    /// branch. The executor still has to verify the scoped credential and
-    /// the actual claim at launch. This method does not grant a claim.
+    /// All checks include the active rules for the destination's main
+    /// branch. Dispatch also requires the executor's branch protections.
+    /// The executor still has to verify the scoped credential and actual
+    /// claim at launch. This method does not grant a claim.
     ///
     /// # Errors
     /// Refuses ineligible, out-of-scope or unverifiable authority.
@@ -350,10 +351,7 @@ impl GhForge {
             Ok(true) => {}
             _ => return Err(fresh.authority_failure()),
         }
-        let branch_policy = match kind {
-            AliasEffectKind::IssueEdit => None,
-            AliasEffectKind::Dispatch => Some(main_branch_policy(&fresh.runner, &repository, *id)?),
-        };
+        let branch_policy = main_branch_policy(&fresh.runner, &repository, *id, kind)?;
         let issue_node_id = current_issue_identity(&fresh.runner, target, body)
             .map_err(AliasEffectError::Observation)?;
         let (issue, reread_body) =
@@ -517,6 +515,7 @@ fn main_branch_policy(
     runner: &Runner,
     repository: &Repo,
     id: NonZeroU64,
+    kind: AliasEffectKind,
 ) -> Result<BranchPolicy, AliasEffectError> {
     let source = "GitHub active main branch rules";
     let path = format!("repos/{repository}");
@@ -596,7 +595,7 @@ fn main_branch_policy(
             && enforced(rule)
             && (codeowners.is_none() || rule["parameters"]["require_code_owner_review"] == true)
     });
-    if !signed_commits || !pull_request_rule {
+    if kind == AliasEffectKind::Dispatch && (!signed_commits || !pull_request_rule) {
         return Err(AliasEffectError::BranchPolicyInsufficient);
     }
     if main_revision(runner, repository)? != revision {
@@ -639,12 +638,7 @@ fn ruleset_bypasses(
     let source = "GitHub active branch ruleset authority";
     let ids = rules
         .iter()
-        .filter(|rule| {
-            matches!(
-                rule["type"].as_str(),
-                Some("pull_request" | "required_signatures")
-            )
-        })
+        .filter(|rule| is_dispatch_protection(rule))
         .map(|rule| {
             rule["ruleset_id"]
                 .as_u64()
@@ -665,6 +659,21 @@ fn ruleset_bypasses(
                     "active ruleset identity or enforcement changed",
                 ));
             }
+            let current_rules = result["rules"]
+                .as_array()
+                .ok_or_else(|| GhError::invalid(source, "ruleset details omit its rules"))?;
+            for rule in rules.iter().filter(|rule| {
+                is_dispatch_protection(rule) && rule["ruleset_id"].as_u64() == Some(id.get())
+            }) {
+                if !current_rules.iter().any(|current| {
+                    current["type"] == rule["type"] && current["parameters"] == rule["parameters"]
+                }) {
+                    return Err(GhError::invalid(
+                        source,
+                        "active branch rules disagree with their ruleset details",
+                    ));
+                }
+            }
             let mut actors = result["bypass_actors"].as_array().cloned().ok_or_else(|| {
                 GhError::invalid(source, "GitHub did not disclose ruleset bypass authority")
             })?;
@@ -681,6 +690,13 @@ fn ruleset_bypasses(
             Ok((id, actors))
         })
         .collect()
+}
+
+fn is_dispatch_protection(rule: &Value) -> bool {
+    matches!(
+        rule["type"].as_str(),
+        Some("pull_request" | "required_signatures")
+    )
 }
 
 fn json_read(runner: &Runner, source: &str, args: &[&str]) -> Result<Value, GhError> {

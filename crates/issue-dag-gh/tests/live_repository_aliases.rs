@@ -434,8 +434,13 @@ fn effect_state() -> Value {
         {"type":"pull_request", "ruleset_id":8, "parameters":{"require_code_owner_review":true}},
     ]);
     input["ruleset_details"][CURRENT] = json!({
-        "8": {"id":8, "target":"branch", "enforcement":"active", "bypass_actors":[]},
-        "9": {"id":9, "target":"branch", "enforcement":"active", "bypass_actors":[]}
+        "8": {"id":8, "target":"branch", "enforcement":"active", "bypass_actors":[],"rules":[
+            {"type":"required_signatures"},
+            {"type":"pull_request","parameters":{"require_code_owner_review":true}}
+        ]},
+        "9": {"id":9, "target":"branch", "enforcement":"active", "bypass_actors":[],"rules":[
+            {"type":"required_signatures"}
+        ]}
     });
     input["main_revision"][CURRENT] = json!(MAIN_OLD);
     input["contents_main"][CURRENT] = json!([{"name":"README.md", "type":"file"}]);
@@ -568,6 +573,28 @@ fn dispatch_refuses_changed_or_incomplete_active_main_rules() {
     forge
         .recheck_alias_effect(&plan, &settings, &check)
         .expect("unchanged active rules");
+
+    for detail_rules in [
+        json!([{"type":"pull_request","parameters":{"require_code_owner_review":true}}]),
+        json!([
+            {"type":"required_signatures"},
+            {"type":"pull_request","parameters":{"require_code_owner_review":false}}
+        ]),
+    ] {
+        let mut contradictory = initial.clone();
+        contradictory["ruleset_details"][CURRENT]["8"]["rules"] = detail_rules;
+        let fake = Fake::new(&contradictory);
+        let changed = fake.forge(OLD);
+        assert!(matches!(
+            changed.check_alias_effect(&plan, &settings, &target, AliasEffectKind::Dispatch),
+            Err(AliasEffectError::Observation(_))
+        ));
+        assert!(matches!(
+            changed.recheck_alias_effect(&plan, &settings, &check),
+            Err(AliasEffectError::Observation(_))
+        ));
+        assert_eq!(mutation_count(&fake), 0);
+    }
 
     let mut closed = initial.clone();
     closed["issues"]["moved/zeta#1"]["state"] = json!("closed");
@@ -790,6 +817,9 @@ fn alias_edge_write_preserves_authored_identity_and_uses_one_bound_mutation() {
         ))
     ));
     assert_eq!(mutation_count(&changed), 0);
+
+    refuse_changed_or_unavailable_issue_edit_rules(&initial, &settings, &plan, &prepare);
+
     let mut cycle = initial.clone();
     cycle["edit_on_get"] = json!({
         "issue": "moved/zeta#1", "read": 1,
@@ -837,6 +867,44 @@ fn alias_edge_write_preserves_authored_identity_and_uses_one_bound_mutation() {
         .prepare_alias_edit(&updated, &settings, &child, &remove)
         .expect("prepared removal");
     assert_eq!(prepared.checked().rewrite.body, original);
+}
+
+fn refuse_changed_or_unavailable_issue_edit_rules(
+    initial: &Value,
+    settings: &AliasEffectSettings<'_>,
+    plan: &LiveAliasPlan,
+    prepare: &impl Fn() -> PreparedAliasEdit,
+) {
+    let mut changed_rules = initial.clone();
+    changed_rules["branch_rules"][CURRENT]
+        .as_array_mut()
+        .expect("destination rules")
+        .push(json!({"type": "deletion", "ruleset_id": 8}));
+    let changed = Fake::new(&changed_rules);
+    assert!(matches!(
+        changed
+            .forge(OLD)
+            .apply_alias_edit(plan, settings, prepare(), || true),
+        Err(LiveAliasEditError::Authority(
+            AliasEffectError::AuthorityChanged
+        ))
+    ));
+    assert_eq!(mutation_count(&changed), 0);
+
+    let mut unavailable_rules = initial.clone();
+    unavailable_rules["fail_paths"] = json!({
+        format!("repos/{CURRENT}/rules/branches/main"): "gh: Forbidden (HTTP 403)",
+    });
+    let unavailable = Fake::new(&unavailable_rules);
+    assert!(matches!(
+        unavailable
+            .forge(OLD)
+            .apply_alias_edit(plan, settings, prepare(), || true),
+        Err(LiveAliasEditError::Authority(
+            AliasEffectError::Observation(_)
+        ))
+    ));
+    assert_eq!(mutation_count(&unavailable), 0);
 }
 
 fn refuse_late_issue_changes(

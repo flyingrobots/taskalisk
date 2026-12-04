@@ -1025,8 +1025,11 @@ fn alias_cli_state(parent: &str, target: &Value) -> Value {
         "collaborators": {"new/r": {"owner":"write"}},
         "repository_identities": {
             "old/r":{"full_name":"new/r","id":17},
-            "new/r":{"full_name":"new/r","id":17},
+            "new/r":{"full_name":"new/r","id":17,"default_branch":"main"},
         },
+        "main_revision": {"new/r":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+        "contents_main": {"new/r":[{"name":"README.md","type":"file"}]},
+        "branch_rules": {"new/r":[]},
         "issues": {
             "new/r#1": issue(101, parent),
             "new/r#2": target
@@ -1272,15 +1275,17 @@ fn alias_destination_state() -> Value {
     let mut target = issue(102, &task("old/r#2", &[]));
     target["node_id"] = json!("I_bound_child");
     let mut state = alias_cli_state(&task("old/r#1", &["old/r#2"]), &target);
-    state["repository_identities"]["new/r"]["default_branch"] = json!("main");
-    state["main_revision"]["new/r"] = json!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
-    state["contents_main"]["new/r"] = json!([{"name": "README.md", "type": "file"}]);
     state["branch_rules"]["new/r"] = json!([
         {"type":"required_signatures", "ruleset_id":8},
         {"type":"pull_request", "ruleset_id":8, "parameters":{"require_code_owner_review":true}},
     ]);
-    state["ruleset_details"]["new/r"]["8"] =
-        json!({"id":8, "target":"branch", "enforcement":"active", "bypass_actors":[]});
+    state["ruleset_details"]["new/r"]["8"] = json!({
+        "id":8, "target":"branch", "enforcement":"active", "bypass_actors":[],
+        "rules":[
+            {"type":"required_signatures"},
+            {"type":"pull_request","parameters":{"require_code_owner_review":true}}
+        ]
+    });
     state
 }
 
