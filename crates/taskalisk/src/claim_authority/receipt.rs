@@ -43,6 +43,7 @@ enum Reason {
     EligibilityRefused,
     EligibilityUnavailable,
     StoreUnavailable,
+    InconsistentObservation,
     CurrentAcquisition,
     CompetingTransition,
     MutationUnavailable,
@@ -200,18 +201,21 @@ pub(super) fn permission(
     use Outcome as O;
     use Reason as R;
 
-    let (subject, observed_at, lease) = match observation {
+    let (subject, revision, observed_at, lease) = match observation {
         Observation::Available {
             subject,
+            revision,
             observed_at,
             lease,
-            ..
-        } => (subject, observed_at, lease),
+        } => (subject, revision, observed_at, lease),
         Observation::Unavailable => return Err(Decision::new(O::Unavailable, R::StoreUnavailable)),
         Observation::Foreign => return Err(Decision::new(O::Ineligible, R::ScopeOrTaskChanged)),
     };
     if subject != &request.subject {
         return Err(Decision::new(O::Ineligible, R::ScopeOrTaskChanged));
+    }
+    if revision.is_none() && lease.is_some() {
+        return Err(Decision::new(O::Unavailable, R::InconsistentObservation));
     }
     if matches!(request.operation, Operation::Acquire | Operation::Renew(_)) {
         match eligibility {
