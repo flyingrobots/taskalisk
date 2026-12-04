@@ -45,6 +45,7 @@ mod write;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
 use issue_dag_core::{
@@ -158,7 +159,27 @@ pub struct IssueRelationships {
     pub sub_issues: std::collections::BTreeSet<IssueRef>,
 }
 
+/// GitHub's identity for a repository at the time of a metadata read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepositoryIdentity {
+    /// The address returned by GitHub, which can differ after a transfer.
+    pub canonical: Repo,
+    /// GitHub's numeric repository identity.
+    pub id: NonZeroU64,
+}
+
 impl GhForge {
+    /// Look up repository metadata at an already authorized address.
+    ///
+    /// A response hidden by GitHub as HTTP 404 is `None`. Callers cannot
+    /// infer whether the address is free or merely inaccessible.
+    ///
+    /// # Errors
+    /// Returns the adapter error for a malformed or unavailable observation.
+    pub fn repository_identity(&self, repo: &Repo) -> Result<Option<RepositoryIdentity>, GhError> {
+        read::repository_identity(&self.runner, repo)
+    }
+
     /// Reads both native relationship lists without changing either side.
     ///
     /// # Errors

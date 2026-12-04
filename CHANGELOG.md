@@ -12,6 +12,14 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **Replayable claim authority evidence** (flyingrobots/taskalisk#191). The Rust contract records exact scope, store, task and attempt identities, distinguishes unconfirmed mutations, and replays the decision offline.
+
+- **Offline replay of verified repository aliases** (flyingrobots/taskalisk#210). Alias captures retain identity, inventory binding, ordering, and provenance. Replay reproduces plans and refusals without network reads. Alias plan summaries use schema 1.4.0.
+
+- **Verified repository aliases preview** (flyingrobots/taskalisk#209). The internal planner accepts explicit GitHub identity evidence and resolves historical references while keeping baseline ordering for rank and batch ties.
+
+- **Repository move diagnostics** (flyingrobots/taskalisk#208). Run `taskalisk doctor --repository-moves --repo OWNER/NAME` to capture GitHub repository IDs and compare them after a move. Supply `--bundle` to locate references from a captured graph. The report can identify continuity without changing the planner or issue bodies.
+
 - **Batch lock arguments** (flyingrobots/taskalisk#6). Batch schema 1.1.0 adds `members[].lock_args` for Git Locks 0.9.0 atomic admission of resource-bearing tasks. A null projection asks the caller to resolve an unrepresentable claim before admission.
 
 - **Version-four resource keys** (flyingrobots/taskalisk#151). `issue-dag-planning/4` admits all three published document formats. A version-four `.holds` key with a backtick fails `format.L5` and prevents roadmap rendering. The plan and doctor use versioned output schemas for the new format and finding.

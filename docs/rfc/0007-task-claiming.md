@@ -101,7 +101,7 @@ A fence is an enforcement point that rejects effects from a stale acquisition. T
 
 ## Technical design
 
-Expose the claim store to the executor as an interface for observing, acquiring, renewing and releasing task leases. Every operation uses a canonical task key and an explicit store identity. Acquire carries a unique attempt ID so a lost response can be reconciled. Renew and release require the acquisition identity. Record the operation, task, authority, acquisition, observation time, expiry, outcome, and the evidence needed to explain the decision. Keep tokens and private paths out of receipts. Plan and replay may report captured observations. Only a live admission operation can grant ownership.
+Expose the claim store to the executor as an interface for observing, acquiring, renewing and releasing task leases. Every operation uses a canonical task key and an explicit store identity. Acquire carries a unique attempt ID so a lost response can be reconciled. Renew and release require the acquisition identity. Record the operation, task, authority, acquisition, observation time, expiry, outcome, and the evidence needed to explain the decision. Keep tokens and private paths out of receipts. Plan and replay may report captured observations. Only a live admission operation can grant ownership. [Claim authority and retained evidence](../topics/output/task-claim-evidence.md)
 
 ### Identity, freshness and failures
 

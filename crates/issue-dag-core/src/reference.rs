@@ -45,6 +45,14 @@ impl IssueRef {
         &self.repo
     }
 
+    pub(crate) fn in_repository(&self, repository: &crate::Repo) -> Self {
+        Self {
+            owner: repository.owner().to_owned(),
+            repo: repository.name().to_owned(),
+            number: self.number,
+        }
+    }
+
     /// The issue number, from 1 to [`MAX_NUMBER`].
     #[must_use]
     pub const fn number(&self) -> u32 {

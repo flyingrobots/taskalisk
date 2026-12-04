@@ -108,6 +108,14 @@ pub fn rank(graph: &Graph) -> Option<Ranking> {
 /// A cyclic graph has no ranking.
 #[must_use]
 pub fn rank_with_profile(graph: &Graph, profile: PlanningProfile) -> Option<Ranking> {
+    rank_with_ordering(graph, profile, ToString::to_string)
+}
+
+pub fn rank_with_ordering(
+    graph: &Graph,
+    profile: PlanningProfile,
+    ordering_key: impl Fn(&IssueRef) -> String,
+) -> Option<Ranking> {
     let indexed = Indexed::of(graph);
     let (topological, cyclic) = indexed.kahn();
     if !cyclic.is_empty() {
@@ -126,7 +134,7 @@ pub fn rank_with_profile(graph: &Graph, profile: PlanningProfile) -> Option<Rank
     });
     // K6 compares identifiers as text: the canonical form, by code point,
     // which is the byte order of its UTF-8.
-    let text: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    let text: Vec<String> = ids.iter().map(ordering_key).collect();
     let position: BTreeMap<&IssueRef, usize> =
         ids.iter().enumerate().map(|(i, id)| (id, i)).collect();
     // The reduced graph (G5). It has the reachability of the graph, so K1,

@@ -8,6 +8,7 @@
 
 mod dump;
 mod evaluation;
+mod repository_aliases;
 mod result;
 mod strict;
 
@@ -16,6 +17,9 @@ pub use dump::{dump, dump_for_ranking, envelope_for_profile};
 pub use evaluation::{
     EvaluationError, EvaluationRecord, Evaluator, Evaluators, RECORD_VERSION, Replay, evaluate,
     replay, unretained, unretained_for_profile, unretained_for_ranking,
+};
+pub use repository_aliases::{
+    ALIAS_BUNDLE_VERSION, ALIAS_RECORD_VERSION, AliasCapture, HomeInventory, alias_refusal,
 };
 pub use result::{in_result_order, outcome_json};
 pub use strict::parse as parse_strict_json;
@@ -115,7 +119,7 @@ fn load_envelope(text: &str, allow_taskalisk: bool) -> Read<(Bundle, PlanningPro
     };
     expect_text(&top["format"], "format", profile.latest_format().as_str())?;
     expect_text(&top["profile"], "profile", profile.id())?;
-    let parameters = parameters(&top["parameters"])?;
+    let parameters = parameters(&top["parameters"], true)?;
     let observations = observations(&top["observations"], &parameters, profile)?;
     Ok((
         Bundle {
@@ -206,7 +210,7 @@ fn references(value: &Value, at: &str) -> Read<Vec<IssueRef>> {
         .collect()
 }
 
-fn parameters(value: &Value) -> Read<Parameters> {
+fn parameters(value: &Value, require_home_scope: bool) -> Read<Parameters> {
     let at = "parameters";
     let p = exact(
         value,
@@ -242,10 +246,10 @@ fn parameters(value: &Value) -> Read<Parameters> {
         owners,
         repositories,
     };
-    if !read_scope.contains(&home) {
+
+    if require_home_scope && !read_scope.contains(&home) {
         return fail(scope_at, "does not include the home repository");
     }
-
     let trust_at = "parameters.trust";
     let t = exact(
         &p["trust"],

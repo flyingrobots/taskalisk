@@ -81,6 +81,10 @@ impl Block {
         &self.entries
     }
 
+    pub(crate) fn entries_mut(&mut self) -> &mut [Entry] {
+        &mut self.entries
+    }
+
     /// The carrier violations (C6, C7, C8) of the block's lines.
     #[must_use]
     pub const fn violations(&self) -> &BTreeSet<Label> {
