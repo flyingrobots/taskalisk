@@ -26,7 +26,7 @@ mod repository_moves;
 /// How many receipts of this tool to keep, as `plan` keeps them.
 const RETENTION: usize = 50;
 
-const INTENT: &str = "Report findings grouped by issue from live GitHub or a recorded observation bundle (read-only). Use --profile for a published live planning profile or --relationships for live native-link drift. Use --repository-moves with --repo to capture or compare repository identities.";
+const INTENT: &str = "Report findings grouped by issue from live GitHub or a recorded observation bundle (read-only). Use --profile for a published live planning profile or --relationships for live native-link drift. Use --repository-moves with --repo to capture or compare repository identities and an optional --bundle for issue locations.";
 const GITHUB_INPUT: &str = "github:issues";
 const RELATIONSHIPS_INPUT: &str = "github:relationships";
 
@@ -215,6 +215,7 @@ fn validate_options(parsed: &Arguments, json: bool) -> Result<(), StartupFailure
         ));
     }
     if parsed.bundle.is_some()
+        && parsed.mode != DiagnosticMode::RepositoryMoves
         && (parsed.repo.is_some()
             || !parsed.roots.is_empty()
             || parsed.mode == DiagnosticMode::Relationships)
@@ -224,9 +225,13 @@ fn validate_options(parsed: &Arguments, json: bool) -> Result<(), StartupFailure
         ));
     }
     if parsed.mode == DiagnosticMode::RepositoryMoves {
-        if parsed.bundle.is_some() || parsed.repo.is_none() || parsed.strict {
+        if (!parsed.help && parsed.repo.is_none())
+            || parsed.strict
+            || !parsed.roots.is_empty()
+            || parsed.profile.is_some()
+        {
             return Err(usage(
-                "--repository-moves requires --repo OWNER/NAME and uses live observations without --bundle or --strict",
+                "--repository-moves requires --repo OWNER/NAME. It reads issue locations from an optional --bundle and cannot use --root, --profile or --strict",
             ));
         }
     } else if parsed.repository_baseline.is_some() || !parsed.trusted_repositories.is_empty() {
@@ -282,7 +287,8 @@ pub fn main(
         start,
         stdout,
         stderr,
-        file.as_deref().filter(|_| !arguments.help),
+        file.as_deref()
+            .filter(|_| !arguments.help && arguments.mode != DiagnosticMode::RepositoryMoves),
     ) {
         Ok(run) => run,
         Err(failure) => {
@@ -293,9 +299,23 @@ pub fn main(
         help(&mut run);
         return run.end();
     }
-    let status = match file {
-        Some(file) => diagnose(&mut run, &file, arguments.strict),
-        None => diagnose_live(&mut run, cwd, &arguments),
+    let status = match (arguments.mode, arguments.repo.as_ref(), file.as_deref()) {
+        (DiagnosticMode::RepositoryMoves, Some(home), bundle) => {
+            let baseline = arguments
+                .repository_baseline
+                .as_ref()
+                .map(|path| cwd.join(path));
+            repository_moves::diagnose(
+                &mut run,
+                home,
+                &arguments.trusted_repositories,
+                cwd,
+                bundle,
+                baseline.as_deref(),
+            )
+        }
+        (_, _, Some(file)) => diagnose(&mut run, file, arguments.strict),
+        (_, _, None) => diagnose_live(&mut run, cwd, &arguments),
     };
     run.end_with(status)
 }
@@ -305,6 +325,9 @@ fn command_inputs(
     cwd: &Path,
     shown: Option<&str>,
 ) -> (Value, Vec<Value>, Value) {
+    if arguments.mode == DiagnosticMode::RepositoryMoves && !arguments.help {
+        return repository_move_inputs(arguments, cwd, shown);
+    }
     let (mut resolved, mut inputs) = match (shown, arguments.help) {
         (Some(shown), false) => (
             json!({
@@ -331,39 +354,53 @@ fn command_inputs(
         resolved["options"]["relationships"] = json!(true);
         inputs.push(json!({"path": RELATIONSHIPS_INPUT, "role": "observations"}));
     }
-    let baseline = arguments
-        .repository_baseline
-        .as_ref()
-        .map(|path| cli::relative(&cwd.join(path), cwd));
-    let mut additional_reads = Vec::new();
-    if arguments.mode == DiagnosticMode::RepositoryMoves && !arguments.help {
-        resolved["options"]["repository_moves"] = json!(true);
-        resolved["options"]["trusted_repositories"] = json!(
-            arguments
-                .trusted_repositories
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-        );
-        inputs.push(json!({"path": repository_moves::INPUT, "role": "observations"}));
-        additional_reads.push(repository_moves::INPUT);
-        if let Some(baseline) = &baseline {
-            resolved["options"]["repository_baseline"] = json!(baseline);
-            inputs.push(json!({"path": baseline, "role": "repository identity baseline"}));
-            additional_reads.push(baseline);
-        }
-    }
     let effects = effects(
         shown,
         !arguments.help && shown.is_none(),
         arguments.repo.is_none(),
         arguments.mode == DiagnosticMode::Relationships && !arguments.help,
-        &additional_reads,
+        &[],
     );
     if let Some(profile) = arguments.profile.filter(|_| !arguments.help) {
         resolved["options"]["planning_profile"] = json!(profile.id());
     }
     (resolved, inputs, effects)
+}
+
+fn repository_move_inputs(
+    arguments: &Arguments,
+    cwd: &Path,
+    bundle: Option<&str>,
+) -> (Value, Vec<Value>, Value) {
+    let baseline = arguments
+        .repository_baseline
+        .as_ref()
+        .map(|path| cli::relative(&cwd.join(path), cwd));
+    let mut inputs = vec![json!({"path": repository_moves::INPUT, "role": "observations"})];
+    let mut reads = vec![repository_moves::INPUT];
+    for (path, role) in [
+        (bundle, "captured issue observations"),
+        (baseline.as_deref(), "repository identity baseline"),
+    ] {
+        if let Some(path) = path {
+            inputs.push(json!({"path": path, "role": role}));
+            reads.push(path);
+        }
+    }
+    let resolved = json!({"command": "doctor", "question": {
+        "source": repository_moves::INPUT,
+        "repository": arguments.repo.as_ref().map(ToString::to_string),
+        "bundle": bundle,
+    }, "options": {
+        "repository_moves": true,
+        "trusted_repositories": arguments.trusted_repositories.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        "repository_baseline": baseline,
+    }});
+    (
+        resolved,
+        inputs,
+        json!({"reads": reads, "writes": [], "network": true, "idempotent": true}),
+    )
 }
 
 /// Doctor reports observations and writes only its local receipt.
@@ -474,9 +511,6 @@ fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
     parameters.roots.clone_from(&arguments.roots);
     let forge = GhForge::new(home).current_dir(cwd);
     let profile = arguments.profile.unwrap_or_default();
-    if arguments.mode == DiagnosticMode::RepositoryMoves {
-        return diagnose_repository_moves(run, &forge, &mut parameters, profile, cwd, arguments);
-    }
     let outcome = plan_with_profile(&parameters, &forge, profile);
     let failures = forge.failures();
     if !failures.is_empty() {
@@ -561,25 +595,6 @@ fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
         arguments.strict,
         audit,
     )
-}
-
-fn diagnose_repository_moves(
-    run: &mut Run<'_>,
-    forge: &GhForge,
-    parameters: &mut issue_dag_core::Parameters,
-    profile: PlanningProfile,
-    cwd: &Path,
-    arguments: &Arguments,
-) -> u8 {
-    parameters
-        .read_scope
-        .repositories
-        .clone_from(&arguments.trusted_repositories);
-    let baseline_path = arguments
-        .repository_baseline
-        .as_ref()
-        .map(|path| cwd.join(path));
-    repository_moves::diagnose(run, forge, parameters, profile, baseline_path.as_deref())
 }
 
 fn record_observation_digest(run: &mut Run<'_>, bundle: &Bundle, profile: PlanningProfile) -> bool {

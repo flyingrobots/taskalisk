@@ -2756,7 +2756,20 @@ fn repository_move_state() -> String {
 fn doctor_repository_moves_preserves_identity_and_read_scope() {
     let before = repository_move_state();
     let capture = Fixture::new(&before);
-    let args = ["doctor", "--repo", HOME, "--repository-moves"];
+    let plan = capture.plan(&["--capture-bundle"]);
+    let receipt = plan.stdout();
+    let bundle = Path::new(receipt[0]["paths"]["receipt"].as_str().expect("receipt"))
+        .with_extension("")
+        .join("bundle.json");
+    let bundle = bundle.to_str().expect("bundle path");
+    let args = [
+        "doctor",
+        "--repo",
+        HOME,
+        "--repository-moves",
+        "--bundle",
+        bundle,
+    ];
     let baseline = capture.run_in("baseline", &args);
     assert_eq!(baseline.status(), 0, "{}", baseline.explain());
     assert_valid(&baseline.stdout());
@@ -2766,7 +2779,7 @@ fn doctor_repository_moves_preserves_identity_and_read_scope() {
             json!("new-owner/archive");
         state["repository_identities"]["flyingrobots/reused"]["id"] = json!(501);
         state["repository_identities"]["flyingrobots/novel"] =
-            json!({"full_name":"new-owner/novel","id":800});
+            json!({"full_name":"flyingrobots/novel","id":800});
         state["fail_paths"] = json!({
             "repos/flyingrobots/hidden": "gh: Not Found (HTTP 404)",
             "repos/flyingrobots/down": "gh: Service unavailable (HTTP 503)"
@@ -2775,22 +2788,24 @@ fn doctor_repository_moves_preserves_identity_and_read_scope() {
     let fixture = Fixture::new(&after);
     let baseline_file = fixture.dir.join("baseline.jsonl");
     fs::write(&baseline_file, baseline.text()).expect("baseline output");
-    let run = fixture.run_in(
-        "compare",
-        &[
-            "doctor",
-            "--repo",
-            HOME,
-            "--repository-moves",
-            "--repository-baseline",
-            baseline_file.to_str().expect("baseline path"),
-        ],
-    );
+    let compare = [
+        "doctor",
+        "--repo",
+        HOME,
+        "--repository-moves",
+        "--bundle",
+        bundle,
+        "--repository-baseline",
+        baseline_file.to_str().expect("baseline path"),
+    ];
+    let run = fixture.run_in("compare", &compare);
     assert_eq!(run.status(), 0, "{}", run.explain());
     let output = run.stdout();
     assert_valid(&output);
     let reports = of(&output, "taskalisk.doctor.repositories");
     assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0]["discovery"], "captured");
+    assert_eq!(reports[0]["discovery_complete"], true);
     let rows = reports[0]["repositories"]
         .as_array()
         .expect("repository rows");
@@ -2820,6 +2835,21 @@ fn doctor_repository_moves_preserves_identity_and_read_scope() {
     assert!(row("flyingrobots/reused")["locations"].as_array().expect("locations").contains(
         &json!({"issue":"flyingrobots/geordi#4","field":".children","reference":"flyingrobots/reused#5"})
     ));
+    assert_move_diagnostic_reads_only_scoped_metadata(&fixture);
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("state.json")).expect("state"),
+        after
+    );
+    let human = fixture.run_in("human", &[compare.as_slice(), &["--human"]].concat());
+    assert_eq!(human.status(), 0, "{}", human.explain());
+    assert!(
+        human
+            .text()
+            .contains("flyingrobots/closed#2 .blocked_by contains flyingrobots/archive#3")
+    );
+}
+
+fn assert_move_diagnostic_reads_only_scoped_metadata(fixture: &Fixture) {
     let requests = fs::read_to_string(fixture.dir.join("log")).expect("GitHub log");
     for forbidden in [
         "foreign/unread",
@@ -2833,24 +2863,22 @@ fn doctor_repository_moves_preserves_identity_and_read_scope() {
         assert!(!requests.contains(forbidden), "{forbidden}: {requests}");
     }
     for line in requests.lines() {
+        let request: Vec<String> = serde_json::from_str(line).expect("GitHub invocation");
+        assert_eq!(
+            request.len(),
+            2,
+            "the diagnostic reads only metadata: {line}"
+        );
+        assert_eq!(request[0], "api");
         assert!(
-            !["archive", "reused", "hidden", "down", "novel"]
-                .iter()
-                .any(|repo| {
-                    line.contains(&format!("/{repo}/issues/"))
-                        || line.contains(&format!("={repo}\""))
-                }),
-            "a moved, reused or unverified name reached an issue request: {line}"
+            request[1].starts_with("repos/") && !request[1].contains("/issues"),
+            "{line}"
         );
     }
     assert_eq!(
         requests.matches("repos/flyingrobots/archive\"").count(),
         1,
         "{requests}"
-    );
-    assert_eq!(
-        fs::read_to_string(fixture.dir.join("state.json")).expect("state"),
-        after
     );
 }
 
@@ -2869,6 +2897,7 @@ fn doctor_repository_moves_does_not_follow_a_moved_home_into_issue_reads() {
     assert_valid(&output);
     let report = of(&output, "taskalisk.doctor.repositories")[0];
     assert_eq!(report["discovery_complete"], false);
+    assert_eq!(report["discovery"], "no_capture");
     assert_eq!(report["repositories"][0]["status"], "missing_baseline");
     assert_eq!(
         report["repositories"][0]["canonical"],
@@ -2884,26 +2913,48 @@ fn doctor_repository_moves_does_not_follow_a_moved_home_into_issue_reads() {
 fn doctor_repository_moves_refuses_an_invalid_baseline_without_github_reads() {
     let fixture = Fixture::new(&repository_move_state());
     let baseline = fixture.dir.join("baseline.jsonl");
-    fs::write(&baseline, "{\"event\":\"doctor.repositories\"}\n").expect("invalid baseline");
-    let run = fixture.run_in(
-        "invalid-baseline",
-        &[
-            "doctor",
-            "--repo",
-            HOME,
-            "--repository-moves",
-            "--repository-baseline",
-            baseline.to_str().expect("baseline path"),
+    let inconsistent = json!({
+        "event": "doctor.repositories",
+        "_schema": {"id":"taskalisk.doctor.repositories","version":"1.0.0"},
+        "provider": "github",
+        "t": 1,
+        "seq": 1,
+        "run": "fixture",
+        "home": HOME,
+        "discovery_complete": true,
+        "discovery": "captured",
+        "repositories": [
+            {"requested":HOME,"canonical":HOME,"status":"unchanged","expected_id":99,"observed_id":100,"locations":[]}
         ],
+    }).to_string();
+    let valid = inconsistent.replace("\"expected_id\":99", "\"expected_id\":100");
+    let unknown = valid.replace("\"status\":\"unchanged\"", "\"status\":\"unknown\"");
+    let duplicate = valid.replace(
+        "\"expected_id\":100",
+        "\"expected_id\":99,\"expected_id\":100",
     );
-    assert_eq!(run.status(), 2, "{}", run.explain());
-    assert_eq!(
-        of(&run.stderr(), "parley.error")[0]["code"],
-        "doctor.repository_baseline_invalid"
-    );
+    for invalid in [inconsistent, unknown, duplicate] {
+        fs::write(&baseline, invalid).expect("invalid baseline");
+        let run = fixture.run_in(
+            "invalid-baseline",
+            &[
+                "doctor",
+                "--repo",
+                HOME,
+                "--repository-moves",
+                "--repository-baseline",
+                baseline.to_str().expect("baseline path"),
+            ],
+        );
+        assert_eq!(run.status(), 2, "{}", run.explain());
+        assert_eq!(
+            of(&run.stderr(), "parley.error")[0]["code"],
+            "doctor.repository_baseline_invalid"
+        );
+        assert_valid(&run.stderr());
+    }
     assert_eq!(
         fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
         ""
     );
-    assert_valid(&run.stderr());
 }

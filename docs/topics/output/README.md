@@ -17,7 +17,7 @@ tests are indexed in the [test plan](test-plan.md).
 | `create ... --approve DIGEST` | the same draft and the GitHub writer's access | a new issue and its self ID |
 | `doctor` | GitHub observations for the home repository or `--repo OWNER/NAME` | nothing |
 | `doctor --bundle FILE` | a saved observation bundle | nothing |
-| `doctor --repository-moves --repo OWNER/NAME` | GitHub repository identities, scoped issue discovery, and an optional baseline | nothing |
+| `doctor --repository-moves --repo OWNER/NAME` | GitHub repository identities, an optional graph capture, and an optional baseline | nothing |
 | `compare-plans --from-bundle FILE --before PROFILE --after PROFILE` | one saved observation bundle | nothing |
 | `budget-plan --from-bundle FILE --catalog FILE [--order ISSUE,ISSUE]` | one saved observation bundle and one budget catalog | nothing |
 
@@ -676,17 +676,17 @@ tests check emitted lines with the independent Parley validator in
 
 ### Repository move diagnostics
 
-Use `doctor --repository-moves` to capture GitHub repository IDs before a rename or transfer and compare the same names afterward. The result records identity continuity and affected issue fields for operator review.
+Use `doctor --repository-moves` to record GitHub repository IDs before a rename or transfer and compare the same names afterward. Provide a trusted `plan --capture-bundle` observation bundle to locate affected issue fields.
 
 ```sh
-taskalisk doctor --repo flyingrobots/taskalisk --repository-moves > repository-baseline.jsonl
-taskalisk doctor --repo flyingrobots/taskalisk --repository-moves --repository-baseline repository-baseline.jsonl
+taskalisk doctor --repo flyingrobots/taskalisk --repository-moves --bundle bundle.json > repository-baseline.jsonl
+taskalisk doctor --repo flyingrobots/taskalisk --repository-moves --bundle bundle.json --repository-baseline repository-baseline.jsonl
 ```
 
-_Listing. Capture and compare repository identities. Keep the pre-move JSON Lines file as the baseline._
+_Listing. Capture and compare repository identities. Use the bundle from a plan run before the move and keep the original baseline._
 
-Supply the historical home repository explicitly during comparison. The home owner defines the initial read scope. Repeat `--trust-repo OWNER/NAME` to extend discovery to individual repositories. An out-of-scope reference is reported without reading that repository. Reached trusted closed prerequisites and container members contribute their authored reference locations.
+Supply the historical home repository explicitly during comparison. The home owner defines the initial metadata read scope. Repeat `--trust-repo OWNER/NAME` to check specific repositories, including repositories outside the home owner. The diagnostic reads only live repository metadata. It gets issue locations from the captured graph, including reached and trusted closed prerequisites and container members. The captured graph carries no authority to broaden the live metadata scope.
 
-The `taskalisk.doctor.repositories` result reports `unchanged`, `verified_move`, `missing_baseline`, `old_name_reused`, `ambiguous_absence`, `unavailable`, or `out_of_scope` for each name. `verified_move` means the new observed address has the numeric ID recorded at the historical name. GitHub can use the same HTTP 404 response for missing and inaccessible repositories, so a 404 remains ambiguous. An unchanged identity is the only result that can be reused as baseline evidence or used to request issue data during this diagnostic.
+The `taskalisk.doctor.repositories` result reports `unchanged`, `verified_move`, `missing_baseline`, `old_name_reused`, `ambiguous_absence`, `unavailable`, or `out_of_scope` for each name. `verified_move` means the new observed address has the numeric ID recorded at the historical name. A comparison with no baseline ID for a name reports `missing_baseline` even if the live address still matches. GitHub can use the same HTTP 404 response for missing and inaccessible repositories, so a 404 remains ambiguous.
 
-A successful report exits 0 even when individual identities are unresolved. Check `discovery_complete` before relying on the completeness of the location inventory. A bad baseline exits 2. This report changes no issue bodies, planning identities, or execution authority.
+A successful report exits 0 even when individual identities are unresolved. `discovery_complete` means the recorded plan reached its roots and references within the capture’s read scope. It excludes locations beyond that scope. The `discovery` field distinguishes an evaluated capture from a missing capture or one that cannot establish coverage, including unavailable planning inputs such as linked PR observations. A malformed baseline or bundle exits 2 before making GitHub requests. Save a trusted pre-move JSON Lines baseline. The `--human` view displays affected fields for reading. The report changes no issue bodies, planning identities, or execution authority.

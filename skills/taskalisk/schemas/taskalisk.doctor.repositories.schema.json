@@ -13,6 +13,7 @@
     "provider",
     "home",
     "discovery_complete",
+    "discovery",
     "repositories"
   ],
   "properties": {
@@ -59,6 +60,9 @@
     },
     "discovery_complete": {
       "type": "boolean"
+    },
+    "discovery": {
+      "enum": ["captured", "capture_incomplete", "no_capture"]
     },
     "repositories": {
       "type": "array",
