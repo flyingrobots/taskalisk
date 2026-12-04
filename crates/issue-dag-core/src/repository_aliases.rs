@@ -217,7 +217,7 @@ pub struct AliasEvaluation {
 }
 
 impl AliasEvaluation {
-    fn verify(
+    pub fn verify(
         inputs: &RepositoryAliasInputs,
         read_scope: &ReadScope,
     ) -> Result<Self, AliasRefusal> {

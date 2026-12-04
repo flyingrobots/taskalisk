@@ -8,14 +8,18 @@ use std::num::NonZeroU64;
 
 use fake::Fake;
 use issue_dag_core::{
-    AliasRefusal, IssueRef, Outcome, Parameters, ReadScope, Repo, RepositoryAlias,
+    AliasRefusal, EdgeEdit, IssueRef, Outcome, Parameters, ReadScope, Repo, RepositoryAlias,
     RepositoryAliasInputs, RepositoryBinding, TRUST_POLICY, TrustParameters,
 };
-use issue_dag_gh::{AliasEffectError, AliasEffectKind, AliasEffectSettings, LiveAliasError};
+use issue_dag_gh::{
+    AliasEffectError, AliasEffectKind, AliasEffectSettings, LiveAliasEditError, LiveAliasError,
+};
 use serde_json::{Value, json};
 
 const OLD: &str = "legacy/alpha";
 const CURRENT: &str = "moved/zeta";
+const MAIN_OLD: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const MAIN_NEW: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 fn repo(value: &str) -> Repo {
     Repo::parse(value).expect("repository")
@@ -432,6 +436,7 @@ fn effect_state() -> Value {
         "8": {"id":8, "target":"branch", "enforcement":"active", "bypass_actors":[]},
         "9": {"id":9, "target":"branch", "enforcement":"active", "bypass_actors":[]}
     });
+    input["main_revision"][CURRENT] = json!(MAIN_OLD);
     input["contents_main"][CURRENT] = json!([{"name":"README.md", "type":"file"}]);
     input["issues"]["moved/zeta#1"]["node_id"] = json!("I_ready_1");
     input
@@ -597,19 +602,6 @@ fn dispatch_refuses_changed_or_incomplete_active_main_rules() {
         Err(AliasEffectError::BranchPolicyInsufficient)
     ));
 
-    let mut hidden_contents = initial.clone();
-    hidden_contents["branch_rules"][CURRENT][1]["parameters"]["require_code_owner_review"] =
-        json!(false);
-    hidden_contents["fail_paths"] = json!({
-        format!("repos/{CURRENT}/contents?ref=main"): "gh: Not Found (HTTP 404)",
-    });
-    let fake = Fake::new(&hidden_contents);
-    assert!(matches!(
-        fake.forge(OLD)
-            .check_alias_effect(&plan, &settings, &target, AliasEffectKind::Dispatch),
-        Err(AliasEffectError::Observation(_))
-    ));
-
     let mut redacted = initial.clone();
     redacted["ruleset_details"][CURRENT]["8"]
         .as_object_mut()
@@ -629,4 +621,203 @@ fn dispatch_refuses_changed_or_incomplete_active_main_rules() {
             .recheck_alias_effect(&plan, &settings, &check),
         Err(AliasEffectError::BranchPolicyInsufficient)
     ));
+}
+
+#[test]
+fn dispatch_recheck_rejects_a_replacement_plan_with_the_same_settings() {
+    let initial = effect_state();
+    let fake = Fake::new(&initial);
+    let parameters = parameters();
+    let scope = metadata_scope();
+    let approvals = approvals();
+    let settings = AliasEffectSettings {
+        parameters: &parameters,
+        metadata_scope: &scope,
+        aliases: &approvals,
+        effect_scope: &parameters.read_scope,
+    };
+    let target = IssueRef::parse("moved/zeta#1").expect("target");
+    let forge = fake.forge(OLD);
+    let plan = forge
+        .plan_verified_aliases(&parameters, &scope, &approvals)
+        .expect("plan");
+    let check = forge
+        .check_alias_effect(&plan, &settings, &target, AliasEffectKind::Dispatch)
+        .expect("the destination meets C14");
+    let mut batch_changed = initial.clone();
+    batch_changed["issues"]["moved/zeta#2"] = json!({
+        "id": 103, "title": "Another ready task", "state":"open",
+        "author":"moved", "association":"OWNER",
+        "body": initial["issues"]["moved/zeta#1"]["body"].as_str().expect("fixture")
+            .replace("legacy/alpha#1", "legacy/alpha#2"),
+    });
+    let fake = Fake::new(&batch_changed);
+    let forge = fake.forge(OLD);
+    let replacement = forge
+        .plan_verified_aliases(&parameters, &scope, &approvals)
+        .expect("new plan");
+    let replacement_batch = &replacement
+        .plan()
+        .batch
+        .as_ref()
+        .expect("new batch")
+        .selected;
+    assert!(replacement_batch.contains(&target));
+    assert_ne!(
+        *replacement_batch,
+        plan.plan().batch.as_ref().expect("old batch").selected
+    );
+    assert!(matches!(
+        forge.recheck_alias_effect(&replacement, &settings, &check),
+        Err(AliasEffectError::Aliases(LiveAliasError::SettingsChanged))
+    ));
+}
+
+#[test]
+fn dispatch_requires_contents_access_at_one_main_revision() {
+    let initial = effect_state();
+    let fake = Fake::new(&initial);
+    let parameters = parameters();
+    let scope = metadata_scope();
+    let approvals = approvals();
+    let settings = AliasEffectSettings {
+        parameters: &parameters,
+        metadata_scope: &scope,
+        aliases: &approvals,
+        effect_scope: &parameters.read_scope,
+    };
+    let target = IssueRef::parse("moved/zeta#1").expect("target");
+    let forge = fake.forge(OLD);
+    let plan = forge
+        .plan_verified_aliases(&parameters, &scope, &approvals)
+        .expect("plan");
+    let mut hidden_contents = initial.clone();
+    hidden_contents["branch_rules"][CURRENT][1]["parameters"]["require_code_owner_review"] =
+        json!(false);
+    hidden_contents["fail_paths"] = json!({
+        format!("repos/{CURRENT}/contents?ref={MAIN_OLD}"): "gh: Not Found (HTTP 404)",
+    });
+    let fake = Fake::new(&hidden_contents);
+    assert!(matches!(
+        fake.forge(OLD)
+            .check_alias_effect(&plan, &settings, &target, AliasEffectKind::Dispatch),
+        Err(AliasEffectError::Observation(_))
+    ));
+
+    let mut advanced_main = initial;
+    advanced_main["advance_main_on_codeowners_read"][CURRENT] = json!(MAIN_NEW);
+    let fake = Fake::new(&advanced_main);
+    assert!(matches!(
+        fake.forge(OLD)
+            .check_alias_effect(&plan, &settings, &target, AliasEffectKind::Dispatch),
+        Err(AliasEffectError::AuthorityChanged)
+    ));
+    assert!(
+        fake.calls()
+            .iter()
+            .flatten()
+            .any(|arg| arg.ends_with(&format!("contents?ref={MAIN_OLD}")))
+    );
+}
+
+#[test]
+fn alias_edge_write_preserves_authored_identity_and_uses_one_bound_mutation() {
+    let mut initial = effect_state();
+    let original = initial["issues"]["moved/zeta#1"]["body"]
+        .as_str()
+        .expect("original body")
+        .to_owned();
+    let parent_body = original.replace("legacy/alpha#1", "legacy/alpha#2");
+    initial["issues"]["moved/zeta#2"] = json!({
+        "id": 103, "node_id": "I_parent_2", "state":"open", "title":"Parent",
+        "author":"moved", "association":"OWNER", "body":parent_body,
+    });
+    let parameters = parameters();
+    let scope = metadata_scope();
+    let approvals = approvals();
+    let settings = AliasEffectSettings {
+        parameters: &parameters,
+        metadata_scope: &scope,
+        aliases: &approvals,
+        effect_scope: &parameters.read_scope,
+    };
+    let fake = Fake::new(&initial);
+    let forge = fake.forge(OLD);
+    let plan = forge
+        .plan_verified_aliases(&parameters, &scope, &approvals)
+        .expect("plan");
+    let child = IssueRef::parse("legacy/alpha#1").expect("child");
+    let parent = IssueRef::parse("legacy/alpha#2").expect("parent");
+    let edit = EdgeEdit::Add(parent.clone());
+    let prepared = forge
+        .prepare_alias_edit(&plan, &settings, &child, &edit)
+        .expect("prepared edit");
+    assert_eq!(prepared.checked().child.to_string(), "moved/zeta#1");
+    assert_eq!(
+        prepared.checked().rewrite.body,
+        original.replace(".blocked_by: []", ".blocked_by: [moved/zeta#2]")
+    );
+
+    let mut reassigned = initial.clone();
+    reassigned["issues"]["moved/zeta#1"]["node_id"] = json!("I_substitute_1");
+    let changed = Fake::new(&reassigned);
+    assert!(matches!(
+        changed
+            .forge(OLD)
+            .apply_alias_edit(&plan, &settings, &prepared),
+        Err(LiveAliasEditError::Authority(
+            AliasEffectError::AuthorityChanged
+        ))
+    ));
+    assert_eq!(mutation_count(&changed), 0);
+    let mut cycle = initial.clone();
+    cycle["issues"]["moved/zeta#2"]["body"] =
+        json!(parent_body.replace(".blocked_by: []", ".blocked_by: [legacy/alpha#1]"));
+    let changed = Fake::new(&cycle);
+    assert!(matches!(
+        changed
+            .forge(OLD)
+            .apply_alias_edit(&plan, &settings, &prepared),
+        Err(LiveAliasEditError::Graph(_))
+    ));
+    assert_eq!(mutation_count(&changed), 0);
+
+    let mut lost = initial.clone();
+    lost["patch_lost"] = json!(true);
+    let changed = Fake::new(&lost);
+    assert!(matches!(
+        changed
+            .forge(OLD)
+            .apply_alias_edit(&plan, &settings, &prepared),
+        Err(LiveAliasEditError::Mutation(_))
+    ));
+    assert_eq!(mutation_count(&changed), 1);
+
+    forge
+        .apply_alias_edit(&plan, &settings, &prepared)
+        .expect("bound edit");
+    assert_eq!(mutation_count(&fake), 1);
+    assert!(fake.calls().iter().flatten().all(|arg| arg != "PATCH"));
+    let resulting = fake.state();
+    assert_eq!(
+        resulting["issues"]["moved/zeta#1"]["body"],
+        prepared.checked().rewrite.body
+    );
+    assert_eq!(resulting["issues"]["legacy/alpha#1"]["body"], "decoy");
+
+    let updated = forge
+        .plan_verified_aliases(&parameters, &scope, &approvals)
+        .expect("updated plan");
+    let remove = EdgeEdit::Remove(parent);
+    let prepared = forge
+        .prepare_alias_edit(&updated, &settings, &child, &remove)
+        .expect("prepared removal");
+    assert_eq!(prepared.checked().rewrite.body, original);
+}
+
+fn mutation_count(fake: &Fake) -> usize {
+    fake.calls()
+        .iter()
+        .filter(|call| call.iter().any(|arg| arg == "--input"))
+        .count()
 }

@@ -109,6 +109,31 @@ def graphql(state, args):
     """The edit-history query: body and paginated body editors."""
     if state.get("fail_graphql"):
         fail("gh: GraphQL unavailable (fake)")
+    if args == ["--method", "POST", "--input", "-"]:
+        mutation = json.load(sys.stdin)
+        if not mutation["query"].startswith("mutation TaskaliskAliasEdit("):
+            fail("fake gh: unexpected GraphQL operation on stdin")
+        data = mutation["variables"]
+        issue_key, issue = next(
+            ((key, issue) for key, issue in state["issues"].items()
+             if issue.get("node_id") == data["id"]),
+            ("", {}),
+        )
+        if not issue_key:
+            fail("gh: no GraphQL issue with the requested node ID")
+        repository, number = issue_key.split("#")
+        repository_id = state["repository_identities"][repository]["id"]
+        issue["body"] = data["body"]
+        save(state)
+        if state.get("patch_lost"):
+            fail("gh: response lost after updateIssue")
+        print(json.dumps({"data": {"updateIssue": {"issue": {
+            "id": data["id"],
+            "number": int(number),
+            "body": data["body"],
+            "repository": {"nameWithOwner": repository, "fullDatabaseId": str(repository_id)},
+        }}}}))
+        return
     variables = {}
     i = 0
     while i < len(args):
@@ -424,14 +449,24 @@ def main(argv):
         if state.get("collaborators_forbidden"):
             fail("gh: Must have push access to view repository collaborators (HTTP 403)")
         fail("gh: Not Found (HTTP 404)")
-    m = re.fullmatch(r"repos/([^/]+/[^/]+)/contents\?ref=main", path)
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/git/ref/heads/main", path)
+    if m:
+        sha = state.get("main_revision", {}).get(m.group(1).lower())
+        if sha is None:
+            fail("gh: Not Found (HTTP 404)")
+        print(json.dumps({"ref": "refs/heads/main", "object": {"type": "commit", "sha": sha}})); return
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/contents\?ref=[0-9a-f]{40}", path)
     if m:
         entries = state.get("contents_main", {}).get(m.group(1).lower())
         if entries is None:
             fail("gh: Not Found (HTTP 404)")
         print(json.dumps(entries)); return
-    m = re.fullmatch(r"repos/([^/]+/[^/]+)/contents/([^?]+)(?:\?ref=main)?", path)
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/contents/([^?]+)(?:\?ref=[0-9a-f]{40})?", path)
     if m:
+        advance = state.get("advance_main_on_codeowners_read", {}).pop(m.group(1).lower(), None)
+        if advance is not None and "?ref=" in path:
+            state["main_revision"][m.group(1).lower()] = advance
+            save(state)
         if state.get("contents_fail"):
             fail("gh: Internal Server Error (HTTP 500)")
         text = next((v for k, v in state.get("codeowners", {}).items() if k.lower() == m.group(1).lower()), {}).get(m.group(2))

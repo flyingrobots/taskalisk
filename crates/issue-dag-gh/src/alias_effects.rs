@@ -2,17 +2,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
+use std::sync::Arc;
 
 use issue_dag_core::{
-    Actor, Body, CodeownersFile, Forge, IssueRef, IssueState, Observed, Outcome, Parameters,
-    ReadScope, Repo, RepositoryAliasInputs, RepositoryBinding, writer_admitted_in,
+    Actor, AliasEditRefusal, Body, Checked, CodeownersFile, EdgeEdit, Forge, IssueRef, IssueState,
+    Observed, Outcome, Parameters, ReadScope, Repo, RepositoryAliasInputs, RepositoryBinding,
+    check_alias_edit, writer_admitted_in,
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::{
-    GhError, GhForge, LiveAliasError, LiveAliasPlan, read, repository_aliases::AliasPlanBasis,
-    run::Runner,
-};
+use crate::{GhError, GhForge, LiveAliasError, LiveAliasPlan, WriteFailure, read, run::Runner};
 
 /// The current operator settings for an effect.
 pub struct AliasEffectSettings<'a> {
@@ -61,9 +60,37 @@ pub enum AliasEffectError {
 pub struct AliasEffectCheck {
     target: IssueRef,
     kind: AliasEffectKind,
-    basis: AliasPlanBasis,
+    plan_identity: Arc<()>,
     effect_scope: ReadScope,
     authority: EffectAuthority,
+}
+
+/// The sealed result of checking an issue edge edit under the alias profile.
+#[derive(Debug)]
+pub struct PreparedAliasEdit {
+    child: IssueRef,
+    edit: EdgeEdit,
+    checked: Checked,
+    authority: Option<AliasEffectCheck>,
+}
+
+impl PreparedAliasEdit {
+    /// The checked canonical child, original body, and proposed rewrite.
+    #[must_use]
+    pub const fn checked(&self) -> &Checked {
+        &self.checked
+    }
+}
+
+/// An alias edge edit refused before a write or an uncertain mutation result.
+#[derive(Debug)]
+pub enum LiveAliasEditError {
+    /// Fresh destination observations could not establish authority.
+    Authority(AliasEffectError),
+    /// The existing or proposed graph does not support the edit.
+    Graph(AliasEditRefusal),
+    /// The attempt was sent, but its result could not be verified.
+    Mutation(WriteFailure),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -103,7 +130,7 @@ impl GhForge {
         Ok(AliasEffectCheck {
             target: target.clone(),
             kind,
-            basis: plan.effect_basis(),
+            plan_identity: Arc::clone(plan.effect_identity()),
             effect_scope: settings.effect_scope.clone(),
             authority: self.observe_alias_effect(plan, settings, target, kind)?,
         })
@@ -122,7 +149,7 @@ impl GhForge {
         if settings.effect_scope != &check.effect_scope {
             return Err(AliasEffectError::EffectScopeChanged);
         }
-        if plan.effect_basis() != check.basis {
+        if !Arc::ptr_eq(plan.effect_identity(), &check.plan_identity) {
             return Err(AliasEffectError::Aliases(LiveAliasError::SettingsChanged));
         }
         let now = self.observe_alias_effect(plan, settings, &check.target, check.kind)?;
@@ -130,6 +157,90 @@ impl GhForge {
             return Err(AliasEffectError::AuthorityChanged);
         }
         Ok(())
+    }
+
+    /// Prepares a single issue edge edit against the verified destination graph.
+    ///
+    /// # Errors
+    /// Refuses changes to identity or planning settings, an invalid candidate
+    /// graph, or missing write authority for an edit that changes the body.
+    pub fn prepare_alias_edit(
+        &self,
+        plan: &LiveAliasPlan,
+        settings: &AliasEffectSettings<'_>,
+        child: &IssueRef,
+        edit: &EdgeEdit,
+    ) -> Result<PreparedAliasEdit, LiveAliasEditError> {
+        let checked = self.alias_edit_candidate(plan, settings, child, edit)?;
+        let authority = checked
+            .rewrite
+            .changed
+            .then(|| {
+                self.check_alias_effect(plan, settings, &checked.child, AliasEffectKind::IssueEdit)
+                    .map_err(LiveAliasEditError::Authority)
+            })
+            .transpose()?;
+        Ok(PreparedAliasEdit {
+            child: child.clone(),
+            edit: edit.clone(),
+            checked,
+            authority,
+        })
+    }
+
+    /// Revalidates and applies the single prepared edit by immutable issue ID.
+    ///
+    /// The mutation is optimistic, as GitHub provides no compare-and-set
+    /// for issue bodies. A lost or mismatched response is never retried.
+    ///
+    /// # Errors
+    /// Refuses a changed candidate or changed authority before writing.
+    /// Returns an uncertain mutation result if the response cannot be verified.
+    pub fn apply_alias_edit(
+        &self,
+        plan: &LiveAliasPlan,
+        settings: &AliasEffectSettings<'_>,
+        prepared: &PreparedAliasEdit,
+    ) -> Result<(), LiveAliasEditError> {
+        let Some(authority) = &prepared.authority else {
+            return Ok(());
+        };
+        let current = self.alias_edit_candidate(plan, settings, &prepared.child, &prepared.edit)?;
+        if current != prepared.checked {
+            return Err(LiveAliasEditError::Authority(
+                AliasEffectError::AuthorityChanged,
+            ));
+        }
+        self.recheck_alias_effect(plan, settings, authority)
+            .map_err(LiveAliasEditError::Authority)?;
+        apply_issue_edit(&self.alias_runner(), authority, &current.rewrite.body)
+            .map_err(LiveAliasEditError::Mutation)
+    }
+
+    fn alias_edit_candidate(
+        &self,
+        plan: &LiveAliasPlan,
+        settings: &AliasEffectSettings<'_>,
+        child: &IssueRef,
+        edit: &EdgeEdit,
+    ) -> Result<Checked, LiveAliasEditError> {
+        let source = |cause| LiveAliasEditError::Authority(AliasEffectError::Aliases(cause));
+        self.recheck_live_aliases(
+            plan,
+            settings.parameters,
+            settings.metadata_scope,
+            settings.aliases,
+        )
+        .map_err(source)?;
+        let mut fresh = Self::new(plan.plan().canonical_home.clone());
+        fresh.runner = self.alias_runner();
+        fresh.limits = self.limits;
+        fresh.required_home_id = Some(plan.home_id());
+        let checked = check_alias_edit(settings.parameters, &fresh, plan.inputs(), child, edit);
+        if let Some(error) = fresh.failures().into_iter().next() {
+            return Err(source(LiveAliasError::Adapter(error)));
+        }
+        checked.map_err(LiveAliasEditError::Graph)
     }
 
     fn observe_alias_effect(
@@ -219,6 +330,48 @@ impl GhForge {
             AliasEffectError::Observation,
         )
     }
+}
+
+fn apply_issue_edit(
+    runner: &Runner,
+    check: &AliasEffectCheck,
+    body: &str,
+) -> Result<(), WriteFailure> {
+    let source = "GitHub updateIssue with the verified issue ID";
+    let query = "mutation TaskaliskAliasEdit($id: ID!, $body: String!) {
+        updateIssue(input: {id: $id, body: $body}) {
+            issue { id number body repository { nameWithOwner fullDatabaseId } }
+        }
+    }";
+    let input = json!({
+        "query": query,
+        "variables": {"id": check.authority.issue_node_id, "body": body}
+    });
+    let args = ["api", "graphql", "--method", "POST", "--input", "-"].map(str::to_owned);
+    let output = crate::write::response(
+        runner.run_with(source, &args, Some(input.to_string().as_bytes())),
+        source,
+    )?;
+    let invalid = || WriteFailure {
+        source: source.to_owned(),
+        detail: "GitHub did not confirm the expected issue, repository and body".to_owned(),
+    };
+    let result: Value = serde_json::from_slice(&output).map_err(|_| invalid())?;
+    let issue = &result["data"]["updateIssue"]["issue"];
+    let repository = &issue["repository"];
+    let id = &repository["fullDatabaseId"];
+    let id = id.as_u64().or_else(|| id.as_str()?.parse().ok());
+    if result.get("errors").is_some()
+        || issue["id"] != check.authority.issue_node_id
+        || issue["number"].as_u64() != Some(u64::from(check.target.number()))
+        || issue["body"] != body
+        || repository["nameWithOwner"].as_str().and_then(Repo::parse)
+            != Some(Repo::of(&check.target))
+        || id != Some(check.authority.repository_id.get())
+    {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 fn eligible<'a>(
@@ -350,10 +503,12 @@ fn main_branch_policy(
         }
         rules.extend(items.iter().cloned());
     }
-    let codeowners = read::codeowners_on(runner, repository, "?ref=main")
+    let revision = main_revision(runner, repository)?;
+    let codeowners_ref = format!("?ref={revision}");
+    let codeowners = read::codeowners_on(runner, repository, &codeowners_ref)
         .map_err(AliasEffectError::Observation)?;
     if codeowners.is_none() {
-        let path = format!("repos/{repository}/contents?ref=main");
+        let path = format!("repos/{repository}/contents{codeowners_ref}");
         let contents =
             json_read(runner, source, &["api", &path]).map_err(AliasEffectError::Observation)?;
         if !contents.is_array() {
@@ -385,12 +540,35 @@ fn main_branch_policy(
     if !signed_commits || !pull_request_rule {
         return Err(AliasEffectError::BranchPolicyInsufficient);
     }
+    if main_revision(runner, repository)? != revision {
+        return Err(AliasEffectError::AuthorityChanged);
+    }
     rules.sort_by_cached_key(Value::to_string);
     Ok(BranchPolicy {
         rules,
         bypasses,
         codeowners,
     })
+}
+
+fn main_revision(runner: &Runner, repository: &Repo) -> Result<String, AliasEffectError> {
+    let source = "GitHub main branch commit";
+    let path = format!("repos/{repository}/git/ref/heads/main");
+    let response =
+        json_read(runner, source, &["api", &path]).map_err(AliasEffectError::Observation)?;
+    let object = &response["object"];
+    if response["ref"] == "refs/heads/main"
+        && object["type"] == "commit"
+        && let Some(sha) = object["sha"]
+            .as_str()
+            .filter(|sha| sha.len() == 40 && sha.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    {
+        return Ok(sha.to_ascii_lowercase());
+    }
+    Err(AliasEffectError::Observation(GhError::invalid(
+        source,
+        "missing main branch commit identity",
+    )))
 }
 
 fn ruleset_bypasses(

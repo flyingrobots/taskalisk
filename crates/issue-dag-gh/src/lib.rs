@@ -55,7 +55,10 @@ use issue_dag_core::{
     PullRequest, Repo,
 };
 
-pub use alias_effects::{AliasEffectCheck, AliasEffectError, AliasEffectKind, AliasEffectSettings};
+pub use alias_effects::{
+    AliasEffectCheck, AliasEffectError, AliasEffectKind, AliasEffectSettings, LiveAliasEditError,
+    PreparedAliasEdit,
+};
 pub use error::GhError;
 use read::Label;
 pub use read::{CODEOWNERS_PATHS, EDIT_HISTORY_QUERY};

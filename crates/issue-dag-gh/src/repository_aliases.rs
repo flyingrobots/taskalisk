@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
+use std::sync::Arc;
 
 use issue_dag_core::{
     AliasRefusal, AliasedPlan, Observations, Parameters, ReadScope, Repo, RepositoryAliasForge,
@@ -38,24 +39,12 @@ pub struct LiveAliasPlan {
     pub shown: Shown,
     parameters: Parameters,
     metadata_scope: ReadScope,
-}
-
-#[derive(Debug, PartialEq, Eq)]
-pub struct AliasPlanBasis {
-    home_id: NonZeroU64,
-    parameters: Parameters,
-    metadata_scope: ReadScope,
-    inputs: RepositoryAliasInputs,
+    effect_identity: Arc<()>,
 }
 
 impl LiveAliasPlan {
-    pub(crate) fn effect_basis(&self) -> AliasPlanBasis {
-        AliasPlanBasis {
-            home_id: self.home_id,
-            parameters: self.parameters.clone(),
-            metadata_scope: self.metadata_scope.clone(),
-            inputs: self.inputs.clone(),
-        }
+    pub(crate) const fn effect_identity(&self) -> &Arc<()> {
+        &self.effect_identity
     }
 
     /// The resulting canonical graph and alias provenance.
@@ -123,6 +112,7 @@ impl GhForge {
             shown: fresh.shown(),
             parameters: parameters.clone(),
             metadata_scope: metadata_scope.clone(),
+            effect_identity: Arc::new(()),
         })
     }
 

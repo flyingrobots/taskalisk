@@ -24,7 +24,13 @@ use crate::observation::{
 use crate::plan::{Outcome, PlanningProfile, Rejection, plan_with_profile};
 use crate::record::Kind;
 use crate::reference::IssueRef;
-use crate::rewrite::{EdgeEdit, Refusal, Rewrite, rewrite_blocked_by_through};
+use crate::repository_aliases::{
+    AliasEvaluation, AliasRefusal, RepositoryAliasForge, RepositoryAliasInputs,
+    plan_with_repository_aliases,
+};
+use crate::rewrite::{
+    EdgeEdit, Refusal, Rewrite, rewrite_blocked_by_through, rewrite_resolved_blocked_by,
+};
 
 mod incomplete_baseline;
 #[cfg(test)]
@@ -173,6 +179,12 @@ impl<'a, F: Forge + ?Sized> Proposed<'a, F> {
     /// Every body answered so far, by reference.
     fn served(&self) -> BTreeMap<IssueRef, Body> {
         self.served.borrow().clone()
+    }
+}
+
+impl<F: RepositoryAliasForge + ?Sized> RepositoryAliasForge for Proposed<'_, F> {
+    fn home_binding(&self) -> (&Repo, Option<std::num::NonZeroU64>) {
+        self.inner.home_binding()
     }
 }
 
@@ -340,6 +352,88 @@ pub fn check_edit_with_profile<F: Forge + ?Sized>(
     }
     validate(parameters, forge, &checked, edit, profile)?;
     Ok(checked)
+}
+
+/// An edge edit refused under the repository-alias planning profile.
+#[derive(Debug)]
+pub enum AliasEditRefusal {
+    /// The repository bindings or required alias observations could not be verified.
+    Aliases(AliasRefusal),
+    /// The child, prerequisite scope, or edit did not pass admission.
+    Edit(EditRefusal),
+    /// The graph before or after the edit does not support alias writes.
+    Graph,
+}
+
+/// Checks a candidate edge edit using verified repository identity.
+///
+/// The preview supports an open child in a valid complete graph. Both graphs
+/// use one forge and the same verified bindings. Only the child's prerequisite
+/// line is rewritten. A removed prerequisite matches either spelling.
+///
+/// # Errors
+/// Refuses an unverified reference, an inadmissible edit or an invalid graph.
+pub fn check_alias_edit<F: RepositoryAliasForge + ?Sized>(
+    parameters: &Parameters,
+    forge: &F,
+    aliases: &RepositoryAliasInputs,
+    child: &IssueRef,
+    edit: &EdgeEdit,
+) -> Result<Checked, AliasEditRefusal> {
+    let aliases_evaluation = AliasEvaluation::verify(aliases, &parameters.read_scope)
+        .map_err(AliasEditRefusal::Aliases)?;
+    let canonical = |reference: &IssueRef| aliases_evaluation.canonical_issue(reference);
+    let child = canonical(child);
+    let edit = match edit {
+        EdgeEdit::Add(parent) => EdgeEdit::Add(canonical(parent)),
+        EdgeEdit::Remove(parent) => EdgeEdit::Remove(canonical(parent)),
+    };
+    if !parameters.read_scope.contains(&Repo::of(&child)) {
+        return Err(AliasEditRefusal::Edit(EditRefusal::OutOfScope(child)));
+    }
+    if let EdgeEdit::Add(parent) = &edit
+        && !parameters.read_scope.contains(&Repo::of(parent))
+    {
+        return Err(AliasEditRefusal::Edit(EditRefusal::OutOfScope(
+            parent.clone(),
+        )));
+    }
+    let seeded = seeded(parameters, &child);
+    let baseline = Proposed::new(forge, &child, None).seeding();
+    let before = plan_with_repository_aliases(&seeded, &baseline, aliases)
+        .map_err(AliasEditRefusal::Aliases)?;
+    if !matches!(before.outcome, Outcome::Planned { graph, .. }
+        if graph.nodes.get(&child).is_some_and(|node| !node.complete && !node.opaque && !node.untrusted))
+    {
+        return Err(AliasEditRefusal::Graph);
+    }
+    let (_, body) = admitted_child(parameters, forge, &child).map_err(AliasEditRefusal::Edit)?;
+    let body = body.map_err(AliasEditRefusal::Edit)?;
+    let rewrite = rewrite_resolved_blocked_by(
+        &body.text,
+        &child,
+        &edit,
+        PlanningProfile::V4.latest_format(),
+        None,
+        canonical,
+    )
+    .map_err(|refusal| AliasEditRefusal::Edit(EditRefusal::Document(refusal)))?;
+    if rewrite.changed {
+        let proposal = Proposed::new(forge, &child, Some(rewrite.body.clone())).seeding();
+        let after = plan_with_repository_aliases(&seeded, &proposal, aliases)
+            .map_err(AliasEditRefusal::Aliases)?;
+        if !matches!(after.outcome, Outcome::Planned { ref graph, .. }
+            if graph.nodes.get(&child).is_some_and(|node| !node.complete && !node.opaque && !node.untrusted))
+            || findings(&after.outcome).any(|finding| finding.severity() == Severity::Error)
+        {
+            return Err(AliasEditRefusal::Graph);
+        }
+    }
+    Ok(Checked {
+        child,
+        body,
+        rewrite,
+    })
 }
 
 /// E6 and E6a: the plan with the edit against the plan without it.
