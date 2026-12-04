@@ -183,8 +183,14 @@ pub struct MutationReply {
 ///
 /// Store admission must atomically enforce the predecessor and bind each
 /// attempt identity to one exact transition, including across restarts.
-/// An adapter must obtain that binding from authority evidence rather than
-/// copying request fields onto a reply with an unknown origin.
+/// For renewal or release it must also verify the named acquisition and its
+/// exclusive deadline against fresh authority time at the write admission
+/// point, even when the predecessor has not changed. An expired lease enters
+/// recovery. Report a definite expiry refusal only when the transition is
+/// established as unapplied and unable to land.
+///
+/// An adapter must obtain the transition binding from authority evidence
+/// rather than copying request fields onto a reply with an unknown origin.
 pub trait Authority {
     /// Observes the current lease and authority time without mutating the store.
     fn observe(&mut self, subject: &Subject) -> Observation;
