@@ -1258,3 +1258,71 @@ fn assert_live_alias_capture(fixture: &Fixture, path_arg: &str) -> Value {
     assert_ne!(inputs["inputs"][0]["sha256"], inputs["inputs"][1]["sha256"]);
     inputs
 }
+
+#[test]
+fn live_alias_destination_check_is_read_only_and_refuses_ineligible_targets() {
+    let mut target = issue(102, &task("old/r#2", &[]));
+    target["node_id"] = json!("I_bound_child");
+    let mut state = alias_cli_state(&task("old/r#1", &[]), &target);
+    state["repository_identities"]["new/r"]["default_branch"] = json!("main");
+    state["main_revision"]["new/r"] = json!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    state["contents_main"]["new/r"] = json!([{"name": "README.md", "type": "file"}]);
+    state["branch_rules"]["new/r"] = json!([
+        {"type":"required_signatures", "ruleset_id":8},
+        {"type":"pull_request", "ruleset_id":8, "parameters":{"require_code_owner_review":true}},
+    ]);
+    state["ruleset_details"]["new/r"]["8"] =
+        json!({"id":8, "target":"branch", "enforcement":"active", "bypass_actors":[]});
+    let fixture = Fixture::new(&state);
+    let path = fixture.dir.join("operator.json");
+    let path_arg = path.to_str().expect("settings path");
+    let mut settings = alias_cli_settings();
+    settings["effect_scope"]["repositories"] = json!(["new/r"]);
+    fs::write(&path, settings.to_string()).expect("operator settings");
+    let check = |fixture: &Fixture, issue| Run {
+        output: fixture
+            .command_for(
+                "plan",
+                &[
+                    "--alias-settings",
+                    path_arg,
+                    "--check-alias-destination",
+                    issue,
+                ],
+            )
+            .output()
+            .expect("read-only destination check"),
+    };
+    let find = |run: &Run| {
+        run.stdout()
+            .into_iter()
+            .find(|line| line["event"] == "repository_alias_destination")
+            .unwrap_or_else(|| panic!("missing destination check result: {:?}", run.errors()))
+    };
+    let allowed = check(&fixture, "new/r#2");
+    assert_eq!(allowed.status(), 0, "{:?}", allowed.errors());
+    let result = find(&allowed);
+    assert_eq!(result["verdict"], "verified");
+    assert_eq!(result["launch_authorized"], false);
+    assert_eq!(result["target"], "new/r#2");
+
+    let historical = check(&fixture, "old/r#2");
+    assert_eq!(historical.status(), 2);
+    assert_eq!(find(&historical)["reason"], "outside_effect_scope");
+
+    state["ruleset_details"]["new/r"]["8"]["bypass_actors"] =
+        json!([{"actor_type":"RepositoryRole","actor_id":5,"bypass_mode":"always"}]);
+    let weakened = Fixture::new(&state);
+    let refused = check(&weakened, "new/r#2");
+    assert_eq!(refused.status(), 2);
+    assert_eq!(find(&refused)["reason"], "branch_policy_insufficient");
+    for fixture in [&fixture, &weakened] {
+        assert!(
+            fixture
+                .calls()
+                .iter()
+                .flatten()
+                .all(|arg| arg != "--input" && arg != "PATCH")
+        );
+    }
+}

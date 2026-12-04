@@ -66,7 +66,7 @@ pub(crate) const SECRETS: [&str; 4] = [
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
 ];
-const INTENT: &str = "Compile issue-dag frontmatter into a reduced DAG, rank the open frontier and propose a conflict-free batch (read-only). Select --profile issue-dag-planning/4 to admit versions two through four, or use --explain OWNER/REPO#N to explain one issue. Use --alias-settings FILE for an operator-approved live repository move plan.";
+const INTENT: &str = "Compile issue-dag frontmatter into a reduced DAG, rank the open frontier and propose a conflict-free batch (read-only). Select --profile issue-dag-planning/4 to admit versions two through four, or use --explain OWNER/REPO#N to explain one issue. Use --alias-settings FILE for an operator-approved live repository move plan and --check-alias-destination ISSUE to check destination policy.";
 pub(crate) const GITHUB_FINDING_READS: [&str; 3] = [
     "github:issues and their body edit history",
     "github:pull-requests",
@@ -218,6 +218,7 @@ pub(crate) struct Arguments {
     /// `--from-bundle` or `--from-record`, and its file.
     replay: Option<(Source, String)>,
     alias_settings: Option<String>,
+    alias_destination: Option<IssueRef>,
     pub(crate) profile: PlanningProfile,
     explain: Option<IssueRef>,
     /// `--emit-roadmap` or `--emit-mermaid`: the view written after the
@@ -341,7 +342,10 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
             return Err(unsupported(flag));
         }
         if !parsed.given.insert(flag.to_owned())
-            && matches!(flag, "--profile" | "--explain" | "--alias-settings")
+            && matches!(
+                flag,
+                "--profile" | "--explain" | "--alias-settings" | "--check-alias-destination"
+            )
         {
             return Err(usage(format!("give {flag} once")));
         }
@@ -350,7 +354,7 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
         }
         if !VALUE_FLAGS.contains(&flag)
             && !OWN_VALUE_FLAGS.contains(&flag)
-            && flag != "--alias-settings"
+            && !matches!(flag, "--alias-settings" | "--check-alias-destination")
         {
             return Err(usage(if flag.starts_with('-') {
                 format!("unrecognized argument {flag}; every flag is spelled in full")
@@ -427,6 +431,11 @@ fn value_flag(
         "--trust-owner" => parsed.trust_owners.push(value),
         "--add-edge" | "--remove-edge" => edges.push((flag == "--add-edge", value)),
         "--alias-settings" => parsed.alias_settings = Some(value),
+        "--check-alias-destination" => {
+            parsed.alias_destination = Some(IssueRef::parse(&value).ok_or_else(|| {
+                usage("--check-alias-destination expects a qualified OWNER/REPO#N reference")
+            })?);
+        }
         "--from-bundle" => parsed.replay = Some((Source::Bundle, value)),
         "--from-record" => parsed.replay = Some((Source::Record, value)),
         _ => parsed.trust_repos.push(value),
@@ -480,6 +489,13 @@ fn edge_arguments(parsed: &mut Arguments, edges: &[(bool, String)]) -> Result<()
 /// parameters a recorded bundle already holds (flyingrobots/taskalisk#59).
 /// An edit reads GitHub live, so it takes none of them.
 fn contradictions(parsed: &Arguments, rest: &[String]) -> Result<(), StartupFailure> {
+    if parsed.alias_destination.is_some()
+        && (parsed.command != "plan" || parsed.alias_settings.is_none())
+    {
+        return Err(usage(
+            "--check-alias-destination requires plan --alias-settings FILE",
+        ));
+    }
     if parsed.alias_settings.is_some()
         && let Some(flag) = [
             "--profile",
@@ -752,6 +768,7 @@ fn execute(
             path,
             repo_dir,
             arguments.edge.as_ref(),
+            arguments.alias_destination.as_ref(),
             arguments.emit,
             arguments.capture_bundle(),
         );
@@ -786,6 +803,9 @@ fn effects(arguments: &Arguments, cwd: &Path) -> Value {
             "github:repository and issue identity",
             "github:authenticated actor",
         ]);
+        if arguments.alias_destination.is_some() {
+            reads.push("github:destination main branch policy");
+        }
         let writes = if arguments.command == "edit" {
             vec!["github:verified issue body"]
         } else if arguments.capture_bundle() {
@@ -861,6 +881,9 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
         options["alias_settings"] = json!(relative(&cwd.join(path), cwd));
         options["planning_profile"] = json!(issue_dag_core::VERIFIED_REPOSITORY_ALIASES_PROFILE);
     }
+    if let Some(reference) = &arguments.alias_destination {
+        options["check_alias_destination"] = json!(reference.to_string());
+    }
     if let Some(reference) = &arguments.explain {
         options["explain"] = json!(reference.to_string());
     }
@@ -935,6 +958,7 @@ fn help(run: &mut Run<'_>, command: &str) {
                 include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.4.0.schema.json"),
             ),
         );
+        described.push(aliases::DESTINATION_SCHEMA);
         described.extend([
             (
                 "taskalisk.frontier_node",

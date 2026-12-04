@@ -737,6 +737,12 @@ Use `taskalisk plan --alias-settings FILE --capture-bundle` to read GitHub and r
 
 Use the numeric ID and historical name from a verified pre-move observation. Set `effect_scope.repositories` to include the canonical repository only when the operator authorizes the edit. The settings file controls roots and trust for this run. Legacy flags for roots, trust, capacities, replay and planning profile cannot override the file. Taskalisk obtains live bindings from GitHub. Use a retained bundle or evaluation record with the offline replay commands.
 
+### Check live destination policy
+
+Run `taskalisk plan --alias-settings FILE --check-alias-destination 'new/widgets#17' --capture-bundle` with the current canonical issue address. The issue must be in the proposed batch. The command verifies the repository identity, actor, execution scope and current rules on `main`, then rechecks for changes. A refusal exits with status 2. The plan and any completed capture remain available for comparison and replay.
+
+The `taskalisk.repository_alias_destination` result records the target and policy verdict. The command performs GitHub reads only. The executor still needs a current claim, the approved runtime and fresh admission at launch. [Result schema](../../../skills/taskalisk/schemas/taskalisk.repository_alias_destination.schema.json)
+
 ### Settle claims before a repository move
 
 Pause dispatch for the affected scope before cutover. Drain or explicitly settle every claim under its existing task key. Reconcile in-flight effects before releasing ownership. The alias profile can interpret historical issue addresses and produce a proposed batch. It leaves worker launch and resume unavailable. After cutover, an alias-aware executor must verify fresh destination preflight and the exact current acquisition and deadline before any launch or publication. A stale acquisition stays stale after a name resolves. [ADR 0015](../../decisions/0015-task-claiming.md) · [ADR 0016](../../adr/0016-transparent-repository-moves.md)

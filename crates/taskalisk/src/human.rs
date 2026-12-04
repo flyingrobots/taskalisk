@@ -38,6 +38,11 @@ pub fn render(line: &Value) -> Option<String> {
     match line["event"].as_str()? {
         "plan" => Some(plan(line)),
         "plan_comparison" => Some(comparison(line)),
+        "repository_alias_destination" => Some(format!(
+            "Destination policy for {} is {}.",
+            hs(&line["target"]),
+            hs(&line["verdict"]),
+        )),
         "budget_plan" => Some(budget_plan(line)),
         "explanation" => Some(explanation(line)),
         "frontier_node" => Some(format!(

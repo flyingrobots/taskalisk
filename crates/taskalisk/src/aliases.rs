@@ -3,9 +3,10 @@
 use std::path::Path;
 
 use issue_dag_bundle::{AliasCapture, AliasOperatorSettings, HomeInventory};
-use issue_dag_core::{Bundle, EdgeEdit, PlanningProfile, Repo};
+use issue_dag_core::{Bundle, EdgeEdit, IssueRef, PlanningProfile, Repo, RepositoryBinding};
 use issue_dag_gh::{
-    AliasEffectSettings, GhForge, LiveAliasEditError, LiveAliasError, LiveAliasPlan,
+    AliasEffectError, AliasEffectKind, AliasEffectSettings, GhForge, LiveAliasEditError,
+    LiveAliasError, LiveAliasPlan,
 };
 use serde_json::json;
 
@@ -18,11 +19,19 @@ use crate::views::View;
 
 const FLAG: &str = "--alias-settings";
 
+pub const DESTINATION_SCHEMA: (&str, &str) = (
+    "taskalisk.repository_alias_destination",
+    include_str!(
+        "../../../skills/taskalisk/schemas/taskalisk.repository_alias_destination.schema.json"
+    ),
+);
+
 pub fn execute(
     run: &mut Run<'_>,
     path: &Path,
     repo_dir: &Path,
     request: Option<&Request>,
+    destination: Option<&IssueRef>,
     emit: Option<View>,
     capture: bool,
 ) {
@@ -35,6 +44,9 @@ pub fn execute(
     };
     let forge = GhForge::new(settings.parameters.home.clone()).current_dir(repo_dir);
     let Some(mut plan) = live_plan(run, &forge, &settings, false) else {
+        if let Some(target) = destination {
+            report_destination(run, target, None, Some("plan_unavailable"));
+        }
         return;
     };
     if let Some(request) = request {
@@ -71,7 +83,7 @@ pub fn execute(
         };
         replay::capture_envelope(run, bundle.envelope());
     }
-    let mut parameters = settings.parameters;
+    let mut parameters = settings.parameters.clone();
     let evaluated = plan.plan();
     parameters.home = evaluated.canonical_home.clone();
     let mut display = cli::display(plan.shown.clone(), plan.observed(), &parameters, &[]);
@@ -92,6 +104,9 @@ pub fn execute(
     );
     cli::observed(run, plan.observed(), &display);
     cli::conclude(run, &parameters, &evaluated.outcome, &[], &display, emit);
+    if let Some(target) = destination {
+        check_destination(run, &forge, &settings, &plan, path, target);
+    }
 }
 
 fn parse(run: &mut Run<'_>, text: &str) -> Option<AliasOperatorSettings> {
@@ -172,6 +187,80 @@ const fn effect_settings(settings: &AliasOperatorSettings) -> AliasEffectSetting
     }
 }
 
+fn settings_are_current(path: &Path, expected: &AliasOperatorSettings) -> bool {
+    replay::read_limited(path)
+        .ok()
+        .and_then(|text| AliasOperatorSettings::read(&text).ok())
+        .is_some_and(|latest| &latest == expected)
+}
+
+fn check_destination(
+    run: &mut Run<'_>,
+    forge: &GhForge,
+    settings: &AliasOperatorSettings,
+    plan: &LiveAliasPlan,
+    path: &Path,
+    target: &IssueRef,
+) {
+    let effect = effect_settings(settings);
+    let result = forge
+        .check_alias_effect(plan, &effect, target, AliasEffectKind::Dispatch)
+        .and_then(|check| forge.recheck_alias_effect(plan, &effect, &check))
+        .and_then(|()| {
+            if settings_are_current(path, settings) {
+                Ok(())
+            } else {
+                Err(AliasEffectError::OperatorSettingsChanged)
+            }
+        });
+    let repository_id = match plan.inputs().bindings.get(&Repo::of(target)) {
+        Some(RepositoryBinding::Bound { id, canonical }) if *canonical == Repo::of(target) => {
+            Some(id.get())
+        }
+        _ => None,
+    };
+    if let Err(error) = result {
+        let reason = match error {
+            AliasEffectError::Aliases(_) => "repository_identity_unverified",
+            AliasEffectError::OutsideEffectScope => "outside_effect_scope",
+            AliasEffectError::EffectScopeChanged => "effect_scope_changed",
+            AliasEffectError::IneligibleTarget => "ineligible_target",
+            AliasEffectError::Observation(_) => "observation_unavailable",
+            AliasEffectError::ActorNotAdmitted => "actor_not_admitted",
+            AliasEffectError::BranchPolicyInsufficient => "branch_policy_insufficient",
+            AliasEffectError::OperatorSettingsChanged => "operator_settings_changed",
+            AliasEffectError::AuthorityChanged => "authority_changed",
+        };
+        report_destination(run, target, repository_id, Some(reason));
+        run.error(
+            "repository_alias.destination_refused",
+            "could not verify the current destination policy for the requested issue",
+            Some("use a canonical issue in the proposed batch and inspect the live destination policy"),
+            Some(false),
+            Some(json!({"phase": "destination_check", "reason": reason, "target": target.to_string()})),
+        );
+    } else {
+        report_destination(run, target, repository_id, None);
+    }
+}
+
+fn report_destination(
+    run: &mut Run<'_>,
+    target: &IssueRef,
+    repository_id: Option<u64>,
+    reason: Option<&str>,
+) {
+    run.result(json!({
+        "event": "repository_alias_destination",
+        "_schema": {"id": DESTINATION_SCHEMA.0, "version": "1.0.0"},
+        "target": target.to_string(),
+        "repository_id": repository_id,
+        "verdict": if reason.is_some() { "refused" } else { "verified" },
+        "reason": reason,
+        "launch_authorized": false,
+    }));
+}
+
 fn edit(
     run: &mut Run<'_>,
     forge: &GhForge,
@@ -203,10 +292,7 @@ fn edit(
             }
         };
         if let Err(error) = forge.apply_alias_edit(plan, &effect_settings(&fresh), prepared, || {
-            replay::read_limited(path)
-                .ok()
-                .and_then(|text| AliasOperatorSettings::read(&text).ok())
-                .is_some_and(|latest| latest == fresh)
+            settings_are_current(path, &fresh)
         }) {
             return refuse_edit(run, error);
         }
