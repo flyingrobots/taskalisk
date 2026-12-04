@@ -1,7 +1,10 @@
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
 use std::collections::BTreeSet;
 
 use issue_dag_core::{IssueRef, MeterClaim};
-use taskalisk::git_locks_reservations::wrapper_args;
+use taskalisk::git_locks_reservations::{GitLocksStore, ReservationError, wrapper_args};
 
 #[test]
 fn one_wrapper_invocation_reserves_the_canonical_task_and_all_resources() {
@@ -44,16 +47,38 @@ fn a_task_with_no_declared_resources_still_reserves_its_task_key() {
 }
 
 #[test]
+fn overlapping_hold_cannot_replace_the_exact_task_key() {
+    let task = IssueRef::parse("example/taskalisk#12").expect("issue");
+    for hold in [
+        "task/example/taskalisk#12",
+        "task/example/taskalisk#12/",
+        "task/example",
+    ] {
+        assert!(
+            wrapper_args(
+                &task,
+                "executor",
+                45,
+                &BTreeSet::from([hold.to_owned()]),
+                &[]
+            )
+            .is_none(),
+            "cannot substitute {hold} for the task key"
+        );
+    }
+}
+
+#[test]
 #[ignore = "requires the pinned Git Locks 0.9.0 executable and access to process state"]
 fn released_git_locks_holds_the_whole_reservation_for_the_caller() {
-    use std::path::{Path, PathBuf};
-    use std::process::Command;
-    use taskalisk::git_locks_reservations::{GitLocksStore, ReservationError};
-
     let bin =
         PathBuf::from(std::env::var_os("TASKALISK_TEST_GIT_LOCKS").expect("trusted test binary"));
     let path = std::env::var_os("PATH").expect("trusted utilities");
-    let temp = std::env::temp_dir().join(format!("taskalisk-locks-{}", std::process::id()));
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("working clock")
+        .as_nanos();
+    let temp = std::env::temp_dir().join(format!("taskalisk-locks-{}-{nonce}", std::process::id()));
     let authority = temp.join("authority");
     assert!(
         Command::new("git")
@@ -134,9 +159,51 @@ fn released_git_locks_holds_the_whole_reservation_for_the_caller() {
     sibling_claim
         .release()
         .expect("independent sibling cleanup");
-    backend
-        .reserve(&task, "next", 45, &no_holds, &[cpu(2)])
-        .expect("task and meters are free after scope exit")
-        .release()
-        .expect("release exact successor");
+    verify_meter_loss(&backend, &bin, &authority, &task, cpu(2));
+}
+
+fn verify_meter_loss(
+    backend: &GitLocksStore,
+    bin: &Path,
+    authority: &Path,
+    task: &IssueRef,
+    meter: MeterClaim,
+) {
+    let no_holds = BTreeSet::new();
+    let meters = [meter];
+    let mut successor = backend
+        .reserve(task, "next", 45, &no_holds, &meters)
+        .expect("task and meters are free after scope exit");
+    let command = |args: &[&str]| {
+        let output = Command::new(bin)
+            .args(args)
+            .env("GIT_LOCKS_STORE", authority)
+            .current_dir(authority)
+            .output()
+            .expect("invoke pinned Git Locks");
+        assert!(output.status.success());
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).expect("JSON observation")
+    };
+    let args = wrapper_args(task, "next", 45, &no_holds, &meters).expect("wrapper arguments");
+    let job = &args[2];
+    let record = command(&["show", "--job", job]);
+    let acquisition = record["acquisition"].as_str().expect("exact acquisition");
+    assert_eq!(
+        command(&[
+            "sem",
+            "release",
+            "cpu",
+            "--job",
+            job,
+            "--acquisition",
+            acquisition
+        ])["event"],
+        "released",
+    );
+    assert_eq!(command(&["show", "--job", job])["state"], "live");
+    assert!(matches!(
+        backend.verify_current(&mut successor),
+        Err(ReservationError::Unconfirmed)
+    ));
+    let _ = successor.release();
 }
