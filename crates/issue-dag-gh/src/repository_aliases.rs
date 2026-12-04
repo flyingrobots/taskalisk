@@ -36,6 +36,8 @@ pub struct LiveAliasPlan {
     pub observed: Observations,
     /// Display metadata read for the plan.
     pub shown: Shown,
+    parameters: Parameters,
+    metadata_scope: ReadScope,
 }
 
 impl GhForge {
@@ -76,21 +78,45 @@ impl GhForge {
             inputs,
             observed: fresh.observations(),
             shown: fresh.shown(),
+            parameters: parameters.clone(),
+            metadata_scope: metadata_scope.clone(),
         })
     }
 
     /// Rechecks the live alias bindings against the plan and current approvals.
     ///
+    /// Read the settings from current operator policy. This checks scope and
+    /// identity continuity only. The affected operation still needs its own
+    /// current authorization and task eligibility checks.
+    ///
     /// # Errors
     /// Returns the changed settings or the failed identity check.
     pub fn recheck_live_aliases(
         &self,
-        _planned: &LiveAliasPlan,
-        _parameters: &Parameters,
-        _metadata_scope: &ReadScope,
-        _approvals: &RepositoryAliasInputs,
+        planned: &LiveAliasPlan,
+        parameters: &Parameters,
+        metadata_scope: &ReadScope,
+        approvals: &RepositoryAliasInputs,
     ) -> Result<(), LiveAliasError> {
-        Err(LiveAliasError::SettingsChanged)
+        let mut previous_settings = planned.inputs.clone();
+        let previous_bindings = std::mem::take(&mut previous_settings.bindings);
+        let mut current_settings = approvals.clone();
+        current_settings.bindings.clear();
+        if parameters != &planned.parameters
+            || metadata_scope != &planned.metadata_scope
+            || current_settings != previous_settings
+        {
+            return Err(LiveAliasError::SettingsChanged);
+        }
+        let observed =
+            self.refresh_alias_bindings(parameters, metadata_scope, &current_settings)?;
+        verified_alias_home(parameters, &observed).map_err(LiveAliasError::Plan)?;
+        for (name, binding) in previous_bindings {
+            if observed.bindings.get(&name) != Some(&binding) {
+                return Err(LiveAliasError::BindingChanged(name));
+            }
+        }
+        Ok(())
     }
 
     fn refresh_alias_bindings(

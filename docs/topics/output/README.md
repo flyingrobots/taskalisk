@@ -702,6 +702,10 @@ The internal core API `plan_with_repository_aliases` evaluates the `taskalisk/ve
 
 The planner resolves the home, roots, and frontmatter references to canonical addresses, collapses mixed spellings, and retains authored field values and source line spans. Reused names, changed destinations, ambiguous evidence, conflicting declarations, and unverified ordering enrollment stop evaluation. Existing profiles retain their evaluation rules. Live execution admission is tracked separately. [Execution admission issue #211](https://github.com/flyingrobots/taskalisk/issues/211)
 
+The GitHub adapter’s internal `GhForge::plan_verified_aliases` entry point reads fresh bindings for approved names within an explicit metadata scope. It binds inventory reads to the verified canonical home. If GitHub returns a different binding or cannot verify a linked PR, the adapter stops the compile. The alias preview uses the observed PR head and verifies that the PR belongs to the canonical home. Legacy planning retains its existing inventory behavior.
+
+`GhForge::recheck_live_aliases` compares the original plan’s bindings against fresh GitHub metadata under the current operator’s scope and approvals. This check covers identity and planning settings. Actor permissions, branch protection, task eligibility and claim ownership belong to admission for the particular protected operation.
+
 ### Replay verified repository aliases
 
 Use `taskalisk plan --from-bundle FILE` for a `taskalisk-repository-alias-observations/1` capture, or `taskalisk plan --from-record FILE` for the corresponding `taskalisk-repository-alias-evaluation/1` record. Both commands use the shared alias planner with the retained forge and make no GitHub or Git reads. A successful replay emits `taskalisk.plan` 1.4.0 with planning profile `taskalisk/verified-repository-aliases-preview/1` and its enrolled rank and batch. Existing bundle and record versions continue to use their recorded profiles.
