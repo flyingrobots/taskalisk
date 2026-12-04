@@ -777,20 +777,24 @@ fn alias_edge_write_preserves_authored_identity_and_uses_one_bound_mutation() {
     assert!(matches!(
         changed
             .forge(OLD)
-            .apply_alias_edit(&plan, &settings, prepare()),
+            .apply_alias_edit(&plan, &settings, prepare(), || true),
         Err(LiveAliasEditError::Authority(
             AliasEffectError::AuthorityChanged
         ))
     ));
     assert_eq!(mutation_count(&changed), 0);
     let mut cycle = initial.clone();
-    cycle["issues"]["moved/zeta#2"]["body"] =
-        json!(parent_body.replace(".blocked_by: []", ".blocked_by: [legacy/alpha#1]"));
+    cycle["edit_on_get"] = json!({
+        "issue": "moved/zeta#1", "read": 1,
+        "related": {"issue": "moved/zeta#2", "set": {
+            "body": parent_body.replace(".blocked_by: []", ".blocked_by: [legacy/alpha#1]"),
+        }},
+    });
     let changed = Fake::new(&cycle);
     assert!(matches!(
         changed
             .forge(OLD)
-            .apply_alias_edit(&plan, &settings, prepare()),
+            .apply_alias_edit(&plan, &settings, prepare(), || true),
         Err(LiveAliasEditError::Graph(_))
     ));
     assert_eq!(mutation_count(&changed), 0);
@@ -803,14 +807,14 @@ fn alias_edge_write_preserves_authored_identity_and_uses_one_bound_mutation() {
     assert!(matches!(
         changed
             .forge(OLD)
-            .apply_alias_edit(&plan, &settings, prepare()),
+            .apply_alias_edit(&plan, &settings, prepare(), || true),
         Err(LiveAliasEditError::Mutation(_))
     ));
     assert_eq!(mutation_count(&changed), 1);
 
     let expected_body = prepared.checked().rewrite.body.clone();
     forge
-        .apply_alias_edit(&plan, &settings, prepared)
+        .apply_alias_edit(&plan, &settings, prepared, || true)
         .expect("bound edit");
     assert_eq!(mutation_count(&fake), 1);
     assert!(fake.calls().iter().flatten().all(|arg| arg != "PATCH"));
@@ -840,12 +844,15 @@ fn refuse_late_issue_changes(
     ] {
         let mut changed = initial.clone();
         changed["edit_on_get"] = json!({
-            "issue": "moved/zeta#1", "read": 1, "set": late_change,
+            "issue": "moved/zeta#1", "read": 2, "set": late_change,
         });
         let fake = Fake::new(&changed);
         assert!(matches!(
-            fake.forge(OLD).apply_alias_edit(plan, settings, prepare()),
-            Err(LiveAliasEditError::Authority(_))
+            fake.forge(OLD)
+                .apply_alias_edit(plan, settings, prepare(), || true),
+            Err(LiveAliasEditError::Authority(
+                AliasEffectError::AuthorityChanged
+            ))
         ));
         assert_eq!(mutation_count(&fake), 0);
     }

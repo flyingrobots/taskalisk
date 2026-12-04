@@ -710,7 +710,7 @@ The GitHub adapter can prepare and apply an edge edit using the same verified al
 
 ### Run the live alias preview
 
-Use `taskalisk plan --alias-settings FILE --capture-bundle` to read GitHub and retain the plan for replay. Use `taskalisk edit --alias-settings FILE --add-edge 'old/widgets#12->new/widgets#17'` to validate and apply an approved dependency edit. The `--remove-edge` form takes the same address syntax. Taskalisk reloads the settings file before applying a changed edit. Supply the file explicitly from a trusted operator-controlled location.
+Use `taskalisk plan --alias-settings FILE --capture-bundle` to read GitHub and retain the plan for replay. Use `taskalisk edit --alias-settings FILE --add-edge 'old/widgets#12->new/widgets#17'` to validate and apply an approved dependency edit. The `--remove-edge` form takes the same address syntax. Taskalisk reloads the settings file after the final GitHub checks and before applying a changed edit. If a confirmed edit is followed by a failed refresh, run a separate read-only plan. Supply the file explicitly from a trusted operator-controlled location.
 
 ```json
 {

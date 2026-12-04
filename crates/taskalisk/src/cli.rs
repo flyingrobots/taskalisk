@@ -1226,7 +1226,7 @@ pub(crate) fn observed(run: &mut Run<'_>, observations: &Observations, display: 
         "issue bodies are declared inputs by digest and id; the input's digest is over this list (docs/topics/output); a body that was not read has a null digest",
         Some(json!({"issues": items})),
     );
-    run.input(&parley::canonical(&Value::Array(items)));
+    run.input_at(0, &parley::canonical(&Value::Array(items)));
 }
 
 /// The error lines a rendered plan's `error_codes` call for, after its

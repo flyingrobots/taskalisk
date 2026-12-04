@@ -51,6 +51,8 @@ pub enum AliasEffectError {
     ActorNotAdmitted,
     /// The effective main branch rules do not meet C14.
     BranchPolicyInsufficient,
+    /// The caller could not confirm that live operator settings still authorize the effect.
+    OperatorSettingsChanged,
     /// The effective actor, issue identity, permissions or branch rules changed.
     AuthorityChanged,
 }
@@ -191,6 +193,8 @@ impl GhForge {
 
     /// Revalidates and applies the single prepared edit by immutable issue ID.
     ///
+    /// The caller's `settings_current` check runs after the last GitHub read.
+    /// It must reload mutable operator settings and confirm their continuity.
     /// The mutation is optimistic, as GitHub provides no compare-and-set
     /// for issue bodies. A lost or mismatched response is never retried.
     ///
@@ -202,6 +206,7 @@ impl GhForge {
         plan: &LiveAliasPlan,
         settings: &AliasEffectSettings<'_>,
         prepared: PreparedAliasEdit,
+        settings_current: impl FnOnce() -> bool,
     ) -> Result<(), LiveAliasEditError> {
         let PreparedAliasEdit {
             child,
@@ -212,14 +217,33 @@ impl GhForge {
         let Some(authority) = authority else {
             return Ok(());
         };
+        self.recheck_alias_effect(plan, settings, &authority)
+            .map_err(LiveAliasEditError::Authority)?;
         let current = self.alias_edit_candidate(plan, settings, &child, &edit)?;
         if current != checked {
             return Err(LiveAliasEditError::Authority(
                 AliasEffectError::AuthorityChanged,
             ));
         }
-        self.recheck_alias_effect(plan, settings, &authority)
+        let final_authority = self
+            .observe_destination_authority(
+                plan,
+                settings,
+                &authority.target,
+                &current.body,
+                authority.kind,
+            )
             .map_err(LiveAliasEditError::Authority)?;
+        if final_authority != authority.authority {
+            return Err(LiveAliasEditError::Authority(
+                AliasEffectError::AuthorityChanged,
+            ));
+        }
+        if !settings_current() {
+            return Err(LiveAliasEditError::Authority(
+                AliasEffectError::OperatorSettingsChanged,
+            ));
+        }
         apply_issue_edit(&self.alias_runner(), &authority, &current.rewrite.body)
             .map_err(LiveAliasEditError::Mutation)
     }
@@ -262,14 +286,6 @@ impl GhForge {
             return Err(AliasEffectError::OutsideEffectScope);
         }
         let original_body = eligible(plan, target, kind)?;
-        let Some(RepositoryBinding::Bound { canonical, id }) =
-            plan.inputs().bindings.get(&repository)
-        else {
-            return Err(AliasEffectError::IneligibleTarget);
-        };
-        if canonical != &repository {
-            return Err(AliasEffectError::IneligibleTarget);
-        }
         self.recheck_live_aliases(
             plan,
             settings.parameters,
@@ -292,6 +308,26 @@ impl GhForge {
             return Err(AliasEffectError::AuthorityChanged);
         }
 
+        self.observe_destination_authority(plan, settings, target, body, kind)
+    }
+
+    fn observe_destination_authority(
+        &self,
+        plan: &LiveAliasPlan,
+        settings: &AliasEffectSettings<'_>,
+        target: &IssueRef,
+        body: &Body,
+        kind: AliasEffectKind,
+    ) -> Result<EffectAuthority, AliasEffectError> {
+        let repository = Repo::of(target);
+        let Some(RepositoryBinding::Bound { canonical, id }) =
+            plan.inputs().bindings.get(&repository)
+        else {
+            return Err(AliasEffectError::IneligibleTarget);
+        };
+        if canonical != &repository {
+            return Err(AliasEffectError::IneligibleTarget);
+        }
         let mut fresh = Self::new(repository.clone());
         fresh.runner = self.alias_runner();
         let (actor, actor_id) =

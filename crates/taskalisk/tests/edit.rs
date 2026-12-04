@@ -1007,13 +1007,8 @@ fn edit_help_describes_the_edge_edit_result() {
     }
 }
 
-#[test]
-fn live_alias_cli_plans_and_applies_one_edit_using_separate_operator_scope() {
-    let parent = task("old/r#1", &[]);
-    let child = task("old/r#2", &[]);
-    let mut target = issue(102, &child);
-    target["node_id"] = json!("I_bound_child");
-    let fixture = Fixture::new(&json!({
+fn alias_cli_state(parent: &str, target: &Value) -> Value {
+    json!({
         "home": "old/r",
         "writer": {"login": "owner", "type": "User", "id": 65},
         "collaborators": {"new/r": {"owner":"write"}},
@@ -1022,11 +1017,14 @@ fn live_alias_cli_plans_and_applies_one_edit_using_separate_operator_scope() {
             "new/r":{"full_name":"new/r","id":17},
         },
         "issues": {
-            "new/r#1": issue(101, &parent),
+            "new/r#1": issue(101, parent),
             "new/r#2": target
         }
-    }));
-    let mut settings = json!({
+    })
+}
+
+fn alias_cli_settings() -> Value {
+    json!({
         "settings": issue_dag_bundle::ALIAS_SETTINGS_VERSION,
         "profile": issue_dag_core::VERIFIED_REPOSITORY_ALIASES_PROFILE,
         "parameters": {
@@ -1045,11 +1043,30 @@ fn live_alias_cli_plans_and_applies_one_edit_using_separate_operator_scope() {
             "enrolled_repositories": {},
             "ordering": {"17":"old/r"}
         }
-    });
+    })
+}
+
+#[test]
+fn live_alias_cli_plans_and_applies_one_edit_using_separate_operator_scope() {
+    let parent = task("old/r#1", &[]);
+    let child = task("old/r#2", &[]);
+    let mut target = issue(102, &child);
+    target["node_id"] = json!("I_bound_child");
+    let state = alias_cli_state(&parent, &target);
+    let fixture = Fixture::new(&state);
+    let mut settings = alias_cli_settings();
     let path = fixture.dir.join("operator.json");
     let path_arg = path.to_str().expect("settings path");
     fs::write(&path, settings.to_string()).expect("operator settings");
-    assert_live_alias_capture(&fixture, path_arg);
+    let first_inputs = assert_live_alias_capture(&fixture, path_arg);
+    fs::write(&path, format!("{settings}\n")).expect("settings with different bytes");
+    let second_inputs = assert_live_alias_capture(&fixture, path_arg);
+    assert_eq!(first_inputs["inputs"][0], second_inputs["inputs"][0]);
+    assert_ne!(
+        first_inputs["inputs"][1]["sha256"],
+        second_inputs["inputs"][1]["sha256"]
+    );
+    assert_ne!(first_inputs["inv"], second_inputs["inv"]);
 
     let calls = fixture.calls();
     let unsupported = fixture
@@ -1096,7 +1113,77 @@ fn live_alias_cli_plans_and_applies_one_edit_using_separate_operator_scope() {
     assert_eq!(fixture.patches(), 0);
 }
 
-fn assert_live_alias_capture(fixture: &Fixture, path_arg: &str) {
+#[test]
+fn alias_cli_refuses_late_scope_revocation_and_reports_confirmed_edit_even_if_refresh_fails() {
+    let parent = task("old/r#1", &[]);
+    let child = task("old/r#2", &[]);
+    let mut target = issue(102, &child);
+    target["node_id"] = json!("I_bound_child");
+    let mut state = alias_cli_state(&parent, &target);
+    let bootstrap = Fixture::new(&state);
+    let path = bootstrap.dir.join("operator.json");
+    let path_arg = path.to_str().expect("settings path");
+    let mut settings = alias_cli_settings();
+    settings["effect_scope"]["repositories"] = json!(["new/r"]);
+    fs::write(&path, settings.to_string()).expect("operator effect scope");
+    state["edit_on_get"] = json!({
+        "issue":"new/r#2", "read":3, "revoke_alias_effect_scope": path_arg,
+    });
+    let revoked = Fixture::new(&state);
+    let args = [
+        "--alias-settings",
+        path_arg,
+        "--add-edge",
+        "old/r#1->old/r#2",
+    ];
+    let refused = revoked.run(&args);
+    assert_eq!(refused.status(), 2, "{:?}", refused.errors());
+    assert!(
+        refused
+            .errors()
+            .iter()
+            .any(|line| line["code"] == "repository_alias.effect_refused"
+                && line["detail"]["reason"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("OperatorSettingsChanged"))),
+        "{:?}",
+        refused.errors()
+    );
+    assert_eq!(revoked.body("new/r#2"), child);
+    assert!(revoked.calls().iter().flatten().all(|arg| arg != "--input"));
+
+    fs::write(&path, settings.to_string()).expect("operator effect scope restored");
+    state
+        .as_object_mut()
+        .expect("fixture")
+        .remove("edit_on_get");
+    state["fail_alias_refresh"] = json!(true);
+    let fake = Fixture::new(&state);
+    let edited = fake.run(&args);
+    assert_eq!(edited.status(), 2);
+    assert_eq!(
+        edited.edge_edit().expect("confirmed edge edit")["changed"],
+        true
+    );
+    let errors = edited.errors();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0]["code"], "repository_alias.refresh_failed");
+    assert_eq!(errors[0]["retryable"], false);
+    assert_eq!(
+        fake.body("new/r#2"),
+        child.replace(".blocked_by: []", ".blocked_by: [new/r#1]")
+    );
+    assert_eq!(
+        fake.calls()
+            .iter()
+            .flatten()
+            .filter(|arg| *arg == "--input")
+            .count(),
+        1
+    );
+}
+
+fn assert_live_alias_capture(fixture: &Fixture, path_arg: &str) -> Value {
     let output = fixture
         .command_for("plan", &["--alias-settings", path_arg, "--capture-bundle"])
         .output()
@@ -1123,4 +1210,15 @@ fn assert_live_alias_capture(fixture: &Fixture, path_arg: &str) {
         issue_dag_bundle::AliasCapture::read(&fs::read_to_string(&bundle).expect("alias bundle"))
             .expect("replayable alias capture");
     assert!(capture.plan().is_ok());
+    let receipt = bundle
+        .parent()
+        .expect("run directory")
+        .with_extension("jsonl");
+    let receipt = lines(&fs::read(receipt).expect("plan receipt"));
+    let inputs = receipt
+        .into_iter()
+        .find(|row| row["event"] == "receipt.inputs")
+        .expect("inputs");
+    assert_ne!(inputs["inputs"][0]["sha256"], inputs["inputs"][1]["sha256"]);
+    inputs
 }

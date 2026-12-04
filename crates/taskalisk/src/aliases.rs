@@ -34,7 +34,7 @@ pub fn execute(
         return;
     };
     let forge = GhForge::new(settings.parameters.home.clone()).current_dir(repo_dir);
-    let Some(mut plan) = live_plan(run, &forge, &settings) else {
+    let Some(mut plan) = live_plan(run, &forge, &settings, false) else {
         return;
     };
     if let Some(request) = request {
@@ -42,7 +42,7 @@ pub fn execute(
             return;
         };
         if changed {
-            let Some(updated) = live_plan(run, &forge, &settings) else {
+            let Some(updated) = live_plan(run, &forge, &settings, true) else {
                 return;
             };
             plan = updated;
@@ -105,6 +105,7 @@ fn live_plan(
     run: &mut Run<'_>,
     forge: &GhForge,
     settings: &AliasOperatorSettings,
+    confirmed_edit: bool,
 ) -> Option<LiveAliasPlan> {
     match forge.plan_verified_aliases(
         &settings.parameters,
@@ -122,6 +123,16 @@ fn live_plan(
                 })),
             );
             Some(plan)
+        }
+        Err(error) if confirmed_edit => {
+            run.error(
+                "repository_alias.refresh_failed",
+                "the issue edit was confirmed, but the follow-up plan could not be refreshed",
+                Some("run taskalisk plan --alias-settings FILE to refresh without another edit"),
+                Some(false),
+                Some(json!({"phase": "after_edit", "reason": format!("{error:?}")})),
+            );
+            None
         }
         Err(LiveAliasError::Adapter(error)) => {
             cli::Failure::gh(&error).report_in(run, "discovery");
@@ -182,7 +193,12 @@ fn edit(
                 return None;
             }
         };
-        if let Err(error) = forge.apply_alias_edit(plan, &effect_settings(&fresh), prepared) {
+        if let Err(error) = forge.apply_alias_edit(plan, &effect_settings(&fresh), prepared, || {
+            replay::read_limited(path)
+                .ok()
+                .and_then(|text| AliasOperatorSettings::read(&text).ok())
+                .is_some_and(|latest| latest == fresh)
+        }) {
             return refuse_edit(run, error);
         }
     }

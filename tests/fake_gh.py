@@ -124,6 +124,8 @@ def graphql(state, args):
         repository, number = issue_key.split("#")
         repository_id = state["repository_identities"][repository]["id"]
         issue["body"] = data["body"]
+        if state.get("fail_alias_refresh"):
+            state.setdefault("fail_paths", {})[f"repos/{repository}"] = "gh: unavailable after alias edit (HTTP 503)"
         save(state)
         if state.get("patch_lost"):
             fail("gh: response lost after updateIssue")
@@ -510,6 +512,16 @@ def main(argv):
             gets[key] = gets.get(key, 0) + 1
             if gets[key] == change["read"]:
                 state["issues"][key].update(change.get("set", {}))
+                related = change.get("related")
+                if related:
+                    state["issues"][related["issue"]].update(related["set"])
+                operator_file = change.get("revoke_alias_effect_scope")
+                if operator_file:
+                    with open(operator_file) as settings_file:
+                        settings = json.load(settings_file)
+                    settings["effect_scope"] = {"owners": [], "repositories": []}
+                    with open(operator_file, "w") as settings_file:
+                        json.dump(settings, settings_file)
                 if change.get("remove"):
                     del state["issues"][key]
             save(state)
