@@ -62,12 +62,23 @@ impl GitLocksStore {
             utilities: utilities.to_owned(),
         };
         let deadline = Instant::now() + WAIT;
-        let version = store.read(&["version"], deadline)?;
+        let version = store.read_version(deadline)?;
         if version["name"] != "git-locks" || version["version"] != "0.9.0" {
             return Err(ReservationError::Unavailable);
         }
-        let location = store.read(&["store"], deadline)?;
-        if location["store"].as_str().map(Path::new) != Some(store.directory.as_path())
+        let mut git = Command::new("git");
+        git.env_clear()
+            .env("PATH", &store.utilities)
+            .current_dir(&store.directory)
+            .args([
+                "--git-dir=.",
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-common-dir",
+            ]);
+        let location =
+            read_output(git, None, deadline).map_err(|_| ReservationError::Unavailable)?;
+        if Path::new(location.trim_end_matches('\n')) != store.directory
             || store_identity(&store.directory)? != store.identity
         {
             return Err(ReservationError::Unavailable);
@@ -84,7 +95,8 @@ impl GitLocksStore {
             .env_clear()
             .env("PATH", &self.utilities)
             // Discover the configured Git directory through the process cwd.
-            // An absolute selector would allow Git Locks to initialize it if it disappeared.
+            // Git Locks 0.9.0 can still initialize a vanished resolved path.
+            // Store maintenance requires the deployment to be frozen and drained.
             .env("GIT_LOCKS_STORE", "self")
             .env("GIT_DIR", ".")
             .current_dir(&self.directory)
@@ -92,9 +104,9 @@ impl GitLocksStore {
         Ok(command)
     }
 
-    fn read(&self, args: &[&str], deadline: Instant) -> Result<Value, ReservationError> {
+    fn read_version(&self, deadline: Instant) -> Result<Value, ReservationError> {
         let mut command = self.command()?;
-        command.args(args);
+        command.arg("version");
         let text =
             read_output(command, None, deadline).map_err(|_| ReservationError::Unavailable)?;
         issue_dag_bundle::parse_strict_json(&text, "Git Locks store observation")
@@ -129,7 +141,9 @@ impl GitLocksStore {
             "printf '%s\n' taskalisk-reserved-v1; /bin/cat >/dev/null",
         ]);
         let (mut process, messages) = HeldProcess::start(command)?;
-        let (private_handle, lease) = match await_grant(&expected, &messages, deadline) {
+        let mut found = Found::default();
+        let (private_handle, lease) = match await_grant(&expected, &messages, &mut found, deadline)
+        {
             Ok(grant) => grant,
             Err(observed_refusal) => {
                 process.request_stop();
@@ -141,7 +155,9 @@ impl GitLocksStore {
                 }
                 return Err(ReserveFailure::Pending(Box::new(PendingReservation {
                     process,
-                    acquisition: None,
+                    messages,
+                    expected,
+                    found,
                     observed_refusal,
                     store: self.identity,
                     directory: self.directory.clone(),
@@ -160,7 +176,9 @@ impl GitLocksStore {
             reservation.process.request_stop();
             return Err(ReserveFailure::Pending(Box::new(PendingReservation {
                 process: reservation.process,
-                acquisition: Some(reservation.lease),
+                messages,
+                expected: reservation.expected,
+                found,
                 observed_refusal: false,
                 store: self.identity,
                 directory: self.directory.clone(),
@@ -199,6 +217,7 @@ impl GitLocksStore {
         if store_identity(&self.directory)? == self.identity
             && grant.process.is_running()
             && is_live(&grant.lease)
+            && Instant::now() < deadline
         {
             Ok(())
         } else {
@@ -234,17 +253,19 @@ impl From<ReservationError> for ReserveFailure {
 #[must_use = "retain the operation until cleanup is established"]
 pub struct PendingReservation {
     process: HeldProcess,
-    acquisition: Option<Lease>,
+    messages: Receiver<Output>,
+    expected: Expected,
+    found: Found,
     observed_refusal: bool,
     store: StoreIdentity,
     directory: PathBuf,
 }
 
 impl PendingReservation {
-    /// Returns the observed acquisition when the complete grant was received.
+    /// Returns observed acquisition evidence without authorizing protected work.
     #[must_use]
-    pub const fn acquisition(&self) -> Option<&Lease> {
-        self.acquisition.as_ref()
+    pub fn acquisition(&self) -> Option<Lease> {
+        self.found.evidence().ok().map(|(_, lease)| lease)
     }
 
     /// Polls cleanup of this exact wrapper without starting a new operation.
@@ -252,6 +273,13 @@ impl PendingReservation {
     /// # Errors
     /// A still-running wrapper or an unsuccessful exit leaves cleanup unknown.
     pub fn poll_cleanup(&mut self) -> Result<(), ReservationError> {
+        for message in self.messages.try_iter().take(32) {
+            if let Output::Lifecycle(line) = message
+                && self.found.observe(&self.expected, &line).is_err()
+            {
+                self.observed_refusal = false;
+            }
+        }
         let exit = self.process.poll_exit()?;
         if (exit == Some(0) || (exit == Some(1) && self.observed_refusal))
             && store_identity(&self.directory).ok() == Some(self.store)
@@ -310,9 +338,9 @@ enum Output {
 fn await_grant(
     expected: &Expected,
     messages: &Receiver<Output>,
+    found: &mut Found,
     deadline: Instant,
 ) -> Result<(String, Lease), bool> {
-    let mut found = Found::default();
     let mut ready = false;
     let mut stdout_closed = false;
     let mut lifecycle_closed = false;
@@ -334,8 +362,11 @@ fn await_grant(
         if lifecycle_closed && (ready || stdout_closed) {
             return Err(!ready && found.definitely_refused());
         }
-        if ready && expected.complete(&found) {
-            return found.finish().map_err(|_| false);
+        if ready && expected.complete(found) && Instant::now() < deadline {
+            return found
+                .evidence()
+                .map(|(handle, lease)| (handle.to_owned(), lease))
+                .map_err(|_| false);
         }
     }
 }
@@ -400,10 +431,10 @@ impl HeldProcess {
         let (sender, receiver) = mpsc::sync_channel(32);
         let ready = sender.clone();
         thread::spawn(move || {
-            let mut line = String::new();
+            let mut line = Vec::new();
             let event = match read_line(&mut BufReader::new(stdout), &mut line) {
-                Ok(false) => Output::StdoutClosed,
-                Ok(true) if line == READY => Output::Ready,
+                Ok(Line::Closed) => Output::StdoutClosed,
+                Ok(Line::Complete) if line == READY.as_bytes() => Output::Ready,
                 _ => Output::Invalid,
             };
             let _ = ready.send(event);
@@ -457,38 +488,110 @@ impl Drop for HeldProcess {
     }
 }
 
-fn read_line(reader: &mut impl BufRead, line: &mut String) -> Result<bool, ReservationError> {
+enum Line {
+    Closed,
+    Complete,
+    Invalid,
+}
+
+fn read_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> std::io::Result<Line> {
     line.clear();
     reader
         .take(MAX_LIFECYCLE_LINE + 1)
-        .read_line(line)
-        .map_err(|_| ReservationError::Unconfirmed)?;
+        .read_until(b'\n', line)?;
     if line.is_empty() {
-        Ok(false)
-    } else if (line.len() as u64) > MAX_LIFECYCLE_LINE || !line.ends_with('\n') {
-        Err(ReservationError::Unconfirmed)
+        Ok(Line::Closed)
+    } else if (line.len() as u64) > MAX_LIFECYCLE_LINE || !line.ends_with(b"\n") {
+        if !line.ends_with(b"\n") {
+            reader.skip_until(b'\n')?;
+        }
+        Ok(Line::Invalid)
     } else {
         line.pop();
-        Ok(true)
+        Ok(Line::Complete)
     }
 }
 
 fn drain_lifecycle(reader: impl Read, sender: &SyncSender<Output>) {
     let mut reader = BufReader::new(reader);
-    let mut line = String::new();
+    let mut line = Vec::new();
     loop {
-        match read_line(&mut reader, &mut line) {
-            Ok(true) => {
-                let _ = sender.send(Output::Lifecycle(line.clone()));
+        let event = match read_line(&mut reader, &mut line) {
+            Ok(Line::Complete) => {
+                String::from_utf8(line.clone()).map_or(Output::Invalid, Output::Lifecycle)
             }
-            Ok(false) => {
+            Ok(Line::Invalid) => Output::Invalid,
+            Ok(Line::Closed) => {
                 let _ = sender.send(Output::LifecycleClosed);
-                break;
+                return;
             }
             Err(_) => {
                 let _ = sender.send(Output::Invalid);
-                break;
+                return;
             }
-        }
+        };
+        let _ = sender.send(event);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn expected_grant() -> (Expected, String) {
+        let task = IssueRef::parse("example/taskalisk#12").expect("task");
+        let args = wrapper_args(&task, "worker", 45, &BTreeSet::new(), &[]).expect("wrapper args");
+        let expected = Expected::from_args(&args).expect("expected grant");
+        let response = serde_json::json!({
+            "event": "claimed",
+            "job": expected.job,
+            "acquisition": "original",
+            "expires": 60,
+            "paths": ["task/example/taskalisk#12"],
+        });
+        (expected, response.to_string())
+    }
+
+    #[test]
+    fn an_oversized_receipt_does_not_close_the_lifecycle_pipe() {
+        let mut stream = vec![b'x'; usize::try_from(MAX_LIFECYCLE_LINE).expect("line bound") + 5];
+        stream.extend_from_slice(b"\nfollow-up\n");
+        let (sender, receiver) = mpsc::sync_channel(4);
+        drain_lifecycle(stream.as_slice(), &sender);
+        assert!(matches!(receiver.try_recv(), Ok(Output::Invalid)));
+        assert!(matches!(receiver.try_recv(), Ok(Output::Lifecycle(line)) if line == "follow-up"));
+        assert!(matches!(receiver.try_recv(), Ok(Output::LifecycleClosed)));
+    }
+
+    #[test]
+    fn a_complete_receipt_remains_available_when_readiness_fails() {
+        let (expected, response) = expected_grant();
+        let (sender, receiver) = mpsc::sync_channel(4);
+        sender
+            .send(Output::Lifecycle(response))
+            .expect("send receipt");
+        sender
+            .send(Output::Invalid)
+            .expect("send invalid readiness");
+        let mut found = Found::default();
+        let result = await_grant(&expected, &receiver, &mut found, Instant::now() + WAIT);
+        assert!(matches!(result, Err(false)));
+        let (handle, lease) = found.evidence().expect("retain exact acquisition");
+        assert_eq!(handle, "original");
+        assert_eq!(lease.expires_at, 60_000);
+    }
+
+    #[test]
+    fn buffered_success_is_not_admitted_after_the_deadline() {
+        let (expected, response) = expected_grant();
+        let (sender, receiver) = mpsc::sync_channel(4);
+        sender
+            .send(Output::Lifecycle(response))
+            .expect("send receipt");
+        sender.send(Output::Ready).expect("send readiness");
+        let mut found = Found::default();
+        let result = await_grant(&expected, &receiver, &mut found, Instant::now());
+        assert!(matches!(result, Err(false)));
+        assert!(matches!(receiver.try_recv(), Ok(Output::Lifecycle(_))));
     }
 }

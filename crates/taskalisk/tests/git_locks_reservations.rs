@@ -300,14 +300,20 @@ fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
         .as_nanos();
     let directory =
         std::env::temp_dir().join(format!("taskalisk-pending-{}-{nonce}", std::process::id()));
-    std::fs::create_dir(&directory).expect("isolated reservation fixture");
+    assert!(
+        Command::new("git")
+            .args(["init", "--bare", "-q"])
+            .arg(&directory)
+            .status()
+            .expect("initialize fixture store")
+            .success()
+    );
     let client = directory.join("client");
     std::fs::write(
         &client,
         concat!(
             "#!/bin/sh\ncase \"$1\" in\n",
             "version) printf '%s\\n' '{\"name\":\"git-locks\",\"version\":\"0.9.0\"}' ;;\n",
-            "store) printf '{\"store\":\"%s\"}\\n' \"$PWD\" ;;\n",
             "with) printf 'unexpected output\\n';\n",
             "  n=0; while [ ! -f settled ] && [ \"$n\" -lt 250 ]; do\n",
             "    /bin/sleep 0.01; n=$((n + 1)); done;\n",

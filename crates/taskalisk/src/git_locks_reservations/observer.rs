@@ -71,5 +71,8 @@ pub(super) fn read_output(
         .and_then(Result::ok)
         .filter(|bytes| (bytes.len() as u64) <= MAX_OUTPUT)
         .ok_or(ReservationError::Unconfirmed)?;
+    if Instant::now() >= deadline {
+        return Err(ReservationError::Unconfirmed);
+    }
     String::from_utf8(bytes).map_err(|_| ReservationError::Unconfirmed)
 }

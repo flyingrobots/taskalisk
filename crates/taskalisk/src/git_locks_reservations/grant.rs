@@ -179,11 +179,14 @@ impl Found {
         }
     }
 
-    pub(super) fn finish(self) -> Result<(String, Lease), ReservationError> {
-        let (handle, expires_at) = self.identity.ok_or(ReservationError::Unconfirmed)?;
+    pub(super) fn evidence(&self) -> Result<(&str, Lease), ReservationError> {
+        let (handle, expires_at) = self
+            .identity
+            .as_ref()
+            .ok_or(ReservationError::Unconfirmed)?;
         let acquisition = AcquisitionId::from_backend_handle(handle.as_bytes())
             .ok_or(ReservationError::Unconfirmed)?;
-        Ok((handle, Lease::new(acquisition, expires_at)))
+        Ok((handle, Lease::new(acquisition, *expires_at)))
     }
 }
 
