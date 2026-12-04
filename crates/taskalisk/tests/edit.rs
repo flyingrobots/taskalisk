@@ -12,6 +12,8 @@ use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
+#[path = "../src/sha256.rs"]
+mod sha256;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -1183,6 +1185,22 @@ fn alias_cli_refuses_late_scope_revocation_and_reports_confirmed_edit_even_if_re
         .find(|row| row["event"] == "receipt.inputs")
         .expect("receipt inputs");
     assert_eq!(inputs["inv"].as_str().expect("invocation digest").len(), 64);
+    let issues = rows
+        .iter()
+        .find_map(|row| row["detail"].get("issues"))
+        .expect("recorded observations");
+    let prewrite_child = issues
+        .as_array()
+        .expect("issue list")
+        .iter()
+        .find(|issue| issue["id"] == "new/r#2")
+        .expect("canonical child");
+    assert_eq!(prewrite_child["body_sha256"], sha256::hex(child.as_bytes()));
+    let projection = taskalisk::parley::canonical(issues);
+    assert_eq!(
+        inputs["inputs"][0]["sha256"],
+        sha256::hex(projection.as_bytes())
+    );
     for input in inputs["inputs"].as_array().expect("input list") {
         assert_eq!(input["sha256"].as_str().expect("input digest").len(), 64);
     }
