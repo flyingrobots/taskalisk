@@ -2251,3 +2251,36 @@ fn an_invalid_aliased_graph_reports_the_violation_without_a_dispatch_batch() {
     validate(&lines);
     validate(&run.stderr());
 }
+
+#[test]
+fn a_changed_alias_batch_lock_claim_refuses_record_replay_even_with_the_same_winner() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let capture = include_str!("../../../tests/fixtures/live/alias-replay.json");
+    let record = evaluate(capture, &evaluator()).expect("alias evaluation record");
+    let mut edited: Value = serde_json::from_str(&record.to_json()).expect("record JSON");
+    for id in ["middle/work#1", "moved/zeta#1"] {
+        let text = &mut edited["observations"]["value"]["observations"]["issues"][id]["value"]["body"]
+            ["value"]["text"];
+        *text = json!(
+            text.as_str()
+                .expect("task body")
+                .replace("[shared]", "[renamed]")
+        );
+    }
+    let path = fixture.dir.join("drifted-lock-record.json");
+    fs::write(&path, edited.to_string()).expect("drifted alias record");
+
+    let run = fixture.replay(
+        "changed-alias-lock",
+        &["--from-record", path.to_str().expect("path")],
+    );
+    assert_eq!(run.status(), 2, "first error: {:?}", run.errors().first());
+    assert_eq!(run.errors()[0]["code"], "evaluation.differs");
+    assert!(
+        run.stdout()
+            .iter()
+            .all(|line| schema(line) != "taskalisk.batch")
+    );
+    assert_eq!(fixture.reads(), "");
+    validate(&run.stderr());
+}

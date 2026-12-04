@@ -131,3 +131,18 @@ fn invalid_evidence_shapes_cannot_fall_back_to_the_legacy_planner() {
         Err(EvaluationError::Bundle(_))
     ));
 }
+
+#[test]
+fn a_verified_move_replays_with_only_the_current_home_in_read_scope() {
+    let mut input = fixture();
+    input["parameters"]["read_scope"]["owners"] = json!([]);
+    let capture = AliasCapture::read(&input.to_string()).expect("the canonical home is in scope");
+    let envelope = capture.envelope().expect("typed round trip");
+    let record = evaluate(&envelope.to_string(), &evaluator()).expect("verified alias evaluates");
+    assert_eq!(record.result()["canonical_home"], "moved/zeta");
+    assert_eq!(record.result()["batch"], json!(["moved/zeta#1"]));
+    assert!(matches!(
+        replay(&record.to_json(), &evaluator()),
+        Ok(Replay::Reproduced { .. })
+    ));
+}
