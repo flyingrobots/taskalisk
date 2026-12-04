@@ -30,7 +30,7 @@ use crate::not_found;
 use crate::parley::Run;
 
 /// What `edit --help` says the command does.
-pub const INTENT: &str = "Apply one prerequisite edit after checking the candidate graph and rereading the child. Choose --add-edge or --remove-edge exactly once. Use a compatible --profile for version-three and version-four documents. Repeated edit flags are rejected before GitHub is read. A failed write is never retried or restored.";
+pub const INTENT: &str = "Apply one prerequisite edit after checking the candidate graph and rereading the child. Choose --add-edge or --remove-edge exactly once. Use a compatible --profile for version-three and version-four documents. Repeated edit flags are rejected before GitHub is read. Use --alias-settings FILE to check a live edit against operator-approved repository aliases. A failed write is never retried or restored.";
 
 /// The result schema `edit --help` describes besides the plan's.
 pub const DESCRIBED: [(&str, &str); 1] = [(
@@ -122,12 +122,34 @@ impl Request {
         })
     }
 
-    fn edit(&self) -> EdgeEdit {
+    pub(crate) const fn child(&self) -> &IssueRef {
+        &self.child
+    }
+
+    pub(crate) fn edit(&self) -> EdgeEdit {
         if self.add {
             EdgeEdit::Add(self.parent.clone())
         } else {
             EdgeEdit::Remove(self.parent.clone())
         }
+    }
+
+    pub(crate) fn report_edit(
+        &self,
+        run: &mut Run<'_>,
+        parent: &IssueRef,
+        child: &IssueRef,
+        changed: bool,
+    ) {
+        run.result(json!({
+            "event": "edge_edit",
+            "_schema": {"id": "taskalisk.edge_edit", "version": "2.0.0"},
+            "type": if self.add { "add_blocked_by" } else { "remove_blocked_by" },
+            "parent": parent.to_string(),
+            "child": child.to_string(),
+            "changed": changed,
+            "recorded_in": format!("frontmatter of {} (the issue edit history is the ledger)", child),
+        }));
     }
 
     /// The error line of an edit refused for `code`, naming the child.
@@ -217,15 +239,12 @@ pub fn edit_live(
             None,
         );
     }
-    run.result(json!({
-        "event": "edge_edit",
-        "_schema": {"id": "taskalisk.edge_edit", "version": "2.0.0"},
-        "type": if request.add { "add_blocked_by" } else { "remove_blocked_by" },
-        "parent": request.parent.to_string(),
-        "child": request.child.to_string(),
-        "changed": checked.rewrite.changed,
-        "recorded_in": format!("frontmatter of {} (the issue edit history is the ledger)", request.child),
-    }));
+    request.report_edit(
+        run,
+        &request.parent,
+        &request.child,
+        checked.rewrite.changed,
+    );
     // The plan of the run's own roots, over the proposal that was checked
     // and written: not a new observation of GitHub after the write.
     let proposed = Proposed::new(&forge, &request.child, Some(checked.rewrite.body.clone()));

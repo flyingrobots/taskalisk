@@ -50,7 +50,8 @@ pub use carrier::{Block, Entry, Integer, Parse, Slot, Value, parse, trim};
 pub use create::{CreateFailure, ForgeCreate, TaskDraft};
 pub use edit::{
     AliasEditRefusal, Checked, Conflict, EditRefusal, ForgeWrite, Proposed, check_alias_edit,
-    check_edit, check_edit_with_profile, recheck, writer_admitted, writer_admitted_in,
+    check_edit, check_edit_with_profile, recheck, reread_edit_body, writer_admitted,
+    writer_admitted_in,
 };
 pub use finding::{
     CODES, Code, Finding, LABELS, PROFILE_RULES, RELATIONSHIP_DRIFT, Rule, Severity, code, findings,

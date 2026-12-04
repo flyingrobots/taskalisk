@@ -708,6 +708,39 @@ The GitHub adapter’s internal `GhForge::plan_verified_aliases` entry point rea
 
 The GitHub adapter can prepare and apply an edge edit using the same verified alias plan. It checks the original and proposed graphs, preserves the authored `.id`, and rechecks the proposed edit and live authority before replacing the issue body by its GitHub node ID. This preview write requires an open child and complete, valid graphs. GitHub provides no conditional issue-body update. If the final request returns an uncertain result, inspect the issue before taking another action. The adapter sends the mutation once.
 
+### Run the live alias preview
+
+Use `taskalisk plan --alias-settings FILE --capture-bundle` to read GitHub and retain the plan for replay. Use `taskalisk edit --alias-settings FILE --add-edge 'old/widgets#12->new/widgets#17'` to validate and apply an approved dependency edit. The `--remove-edge` form takes the same address syntax. Taskalisk reloads the settings file before applying a changed edit. Supply the file explicitly from a trusted operator-controlled location.
+
+```json
+{
+  "settings": "taskalisk-repository-alias-settings/1",
+  "profile": "taskalisk/verified-repository-aliases-preview/1",
+  "parameters": {
+    "home": "old/widgets",
+    "roots": [],
+    "read_scope": {"owners": [], "repositories": ["new/widgets"]},
+    "trust": {"policy": "taskalisk/threat-model", "logins": [], "codeowners": false},
+    "capacities": {}
+  },
+  "metadata_scope": {"owners": [], "repositories": ["old/widgets", "new/widgets"]},
+  "effect_scope": {"owners": [], "repositories": []},
+  "alias_evidence": {
+    "approvals": [{"historical": "old/widgets", "canonical": "new/widgets", "id": 123456}],
+    "historical_ids": {"old/widgets": 123456},
+    "approved_destinations": ["new/widgets"],
+    "enrolled_repositories": {},
+    "ordering": {"123456": "old/widgets"}
+  }
+}
+```
+
+Use the numeric ID and historical name from a verified pre-move observation. Set `effect_scope.repositories` to include the canonical repository only when the operator authorizes the edit. The settings file controls roots and trust for this run. Legacy flags for roots, trust, capacities, replay and planning profile cannot override the file. Taskalisk obtains live bindings from GitHub. Use a retained bundle or evaluation record with the offline replay commands.
+
+### Settle claims before a repository move
+
+Pause dispatch for the affected scope before cutover. Drain or explicitly settle every claim under its existing task key. Reconcile in-flight effects before releasing ownership. The alias profile can interpret historical issue addresses and produce a proposed batch. It leaves worker launch and resume unavailable. After cutover, an alias-aware executor must verify fresh destination preflight and the exact current acquisition and deadline before any launch or publication. A stale acquisition stays stale after a name resolves. [ADR 0015](../../decisions/0015-task-claiming.md) · [ADR 0016](../../adr/0016-transparent-repository-moves.md)
+
 ### Replay verified repository aliases
 
 Use `taskalisk plan --from-bundle FILE` for a `taskalisk-repository-alias-observations/1` capture, or `taskalisk plan --from-record FILE` for the corresponding `taskalisk-repository-alias-evaluation/1` record. Both commands use the shared alias planner with the retained forge and make no GitHub or Git reads. A successful replay emits `taskalisk.plan` 1.4.0 with planning profile `taskalisk/verified-repository-aliases-preview/1` and its enrolled rank and batch. Existing bundle and record versions continue to use their recorded profiles.

@@ -43,11 +43,11 @@ use issue_dag_gh::{GhError, GhForge, Shown, repository_of};
 use issue_dag_git::{GitError, GitRepository};
 use serde_json::{Value, json};
 
-use crate::edit;
 use crate::parley::{self, Run, Start, StartupFailure, schemas};
 use crate::render::{self, Display};
 use crate::replay::{self, Source};
 use crate::views::{self, View};
+use crate::{aliases, edit};
 use crate::{human, not_found, sha256, task_body};
 
 /// The tool's name in every line and receipt: the Python's, because this
@@ -66,7 +66,7 @@ pub(crate) const SECRETS: [&str; 4] = [
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
 ];
-const INTENT: &str = "Compile issue-dag frontmatter into a reduced DAG, rank the open frontier and propose a conflict-free batch (read-only). Select --profile issue-dag-planning/4 to admit versions two through four, or use --explain OWNER/REPO#N to explain one issue.";
+const INTENT: &str = "Compile issue-dag frontmatter into a reduced DAG, rank the open frontier and propose a conflict-free batch (read-only). Select --profile issue-dag-planning/4 to admit versions two through four, or use --explain OWNER/REPO#N to explain one issue. Use --alias-settings FILE for an operator-approved live repository move plan.";
 pub(crate) const GITHUB_FINDING_READS: [&str; 3] = [
     "github:issues and their body edit history",
     "github:pull-requests",
@@ -217,6 +217,7 @@ pub(crate) struct Arguments {
     pub(crate) edge: Option<edit::Request>,
     /// `--from-bundle` or `--from-record`, and its file.
     replay: Option<(Source, String)>,
+    alias_settings: Option<String>,
     pub(crate) profile: PlanningProfile,
     explain: Option<IssueRef>,
     /// `--emit-roadmap` or `--emit-mermaid`: the view written after the
@@ -339,13 +340,18 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
         if REFUSED.contains(&flag) {
             return Err(unsupported(flag));
         }
-        if !parsed.given.insert(flag.to_owned()) && matches!(flag, "--profile" | "--explain") {
+        if !parsed.given.insert(flag.to_owned())
+            && matches!(flag, "--profile" | "--explain" | "--alias-settings")
+        {
             return Err(usage(format!("give {flag} once")));
         }
         if switch(&mut parsed, flag, inline)? {
             continue;
         }
-        if !VALUE_FLAGS.contains(&flag) && !OWN_VALUE_FLAGS.contains(&flag) {
+        if !VALUE_FLAGS.contains(&flag)
+            && !OWN_VALUE_FLAGS.contains(&flag)
+            && flag != "--alias-settings"
+        {
             return Err(usage(if flag.starts_with('-') {
                 format!("unrecognized argument {flag}; every flag is spelled in full")
             } else {
@@ -420,6 +426,7 @@ fn value_flag(
         "--trust" => parsed.trust.push(value),
         "--trust-owner" => parsed.trust_owners.push(value),
         "--add-edge" | "--remove-edge" => edges.push((flag == "--add-edge", value)),
+        "--alias-settings" => parsed.alias_settings = Some(value),
         "--from-bundle" => parsed.replay = Some((Source::Bundle, value)),
         "--from-record" => parsed.replay = Some((Source::Record, value)),
         _ => parsed.trust_repos.push(value),
@@ -473,6 +480,27 @@ fn edge_arguments(parsed: &mut Arguments, edges: &[(bool, String)]) -> Result<()
 /// parameters a recorded bundle already holds (flyingrobots/taskalisk#59).
 /// An edit reads GitHub live, so it takes none of them.
 fn contradictions(parsed: &Arguments, rest: &[String]) -> Result<(), StartupFailure> {
+    if parsed.alias_settings.is_some()
+        && let Some(flag) = [
+            "--profile",
+            "--root",
+            "--sem-capacity",
+            "--trust",
+            "--trust-owner",
+            "--trust-repo",
+            "--trust-codeowners",
+            "--from-bundle",
+            "--from-record",
+            "--offline",
+            "--explain",
+        ]
+        .into_iter()
+        .find(|flag| parsed.given.contains(*flag))
+    {
+        return Err(usage(format!(
+            "{flag} cannot be combined with live --alias-settings"
+        )));
+    }
     if parsed.explain.is_some()
         && (parsed.command != "plan"
             || parsed.replay.is_some()
@@ -600,21 +628,14 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
         .replay
         .as_ref()
         .map(|(source, file)| (*source, cwd.join(file)));
-    let resolved = match &recorded {
-        _ if arguments.writer.help => {
-            json!({"discovery": "help", "command": arguments.command})
-        }
-        Some((source, file)) => json!({
-            "command": "plan",
-            "question": {source.flag().trim_start_matches("--from-"): relative(file, cwd)},
-        }),
-        None => resolved(&arguments, cwd, &repo_dir),
-    };
-    let inputs = match &recorded {
-        _ if arguments.writer.help => Vec::new(),
-        Some((_, file)) => vec![json!({"path": relative(file, cwd), "role": "observations"})],
-        None => vec![json!({"path": OBSERVATIONS_INPUT, "role": "observations"})],
-    };
+    let resolved = resolved_input(&arguments, cwd, &repo_dir, recorded.as_ref());
+    let alias_settings = arguments.alias_settings.as_ref().map(|file| cwd.join(file));
+    let inputs = input_specs(
+        &arguments,
+        cwd,
+        recorded.as_ref(),
+        alias_settings.as_deref(),
+    );
     let start = Start {
         tool: TOOL,
         v: VERSION,
@@ -655,8 +676,51 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
         }
         return run.end();
     }
-    let status = execute(&mut run, &arguments, recorded, &repo_dir);
+    let status = execute(
+        &mut run,
+        &arguments,
+        recorded,
+        alias_settings.as_deref(),
+        &repo_dir,
+    );
     run.end_with(status)
+}
+
+fn resolved_input(
+    arguments: &Arguments,
+    cwd: &Path,
+    repo_dir: &Path,
+    recorded: Option<&(Source, PathBuf)>,
+) -> Value {
+    match recorded {
+        _ if arguments.writer.help => {
+            json!({"discovery": "help", "command": arguments.command})
+        }
+        Some((source, file)) => json!({
+            "command": "plan",
+            "question": {source.flag().trim_start_matches("--from-"): relative(file, cwd)},
+        }),
+        None => resolved(arguments, cwd, repo_dir),
+    }
+}
+
+fn input_specs(
+    arguments: &Arguments,
+    cwd: &Path,
+    recorded: Option<&(Source, PathBuf)>,
+    alias_settings: Option<&Path>,
+) -> Vec<Value> {
+    match recorded {
+        _ if arguments.writer.help => Vec::new(),
+        Some((_, file)) => vec![json!({"path": relative(file, cwd), "role": "observations"})],
+        None => {
+            let mut inputs = vec![json!({"path": OBSERVATIONS_INPUT, "role": "observations"})];
+            if let Some(path) = alias_settings {
+                inputs.push(json!({"path": relative(path, cwd), "role": "operator_settings"}));
+            }
+            inputs
+        }
+    }
 }
 
 fn list_subcommands(run: &mut Run<'_>) {
@@ -672,6 +736,7 @@ fn execute(
     run: &mut Run<'_>,
     arguments: &Arguments,
     recorded: Option<(Source, PathBuf)>,
+    alias_settings: Option<&Path>,
     repo_dir: &Path,
 ) -> u8 {
     if arguments.inferred {
@@ -680,6 +745,17 @@ fn execute(
             "no command was named; --add-edge or --remove-edge means edit, --from-github plan, --verify-dag verify, none of them inventory",
             None,
         );
+    }
+    if let Some(path) = alias_settings {
+        aliases::execute(
+            run,
+            path,
+            repo_dir,
+            arguments.edge.as_ref(),
+            arguments.emit,
+            arguments.capture_bundle(),
+        );
+        return 0;
     }
     match recorded {
         Some((source, file)) => replay::replay(run, source, &file, arguments.emit),
@@ -702,6 +778,26 @@ fn execute(
 /// with `--capture-bundle` writes its bundle and record beside the receipt;
 /// a replay reads its file alone, and `--offline` reads nothing.
 fn effects(arguments: &Arguments, cwd: &Path) -> Value {
+    if let Some(path) = &arguments.alias_settings {
+        let path = relative(&cwd.join(path), cwd);
+        let mut reads = READS.to_vec();
+        reads.extend([
+            path.as_str(),
+            "github:repository and issue identity",
+            "github:authenticated actor",
+        ]);
+        let writes = if arguments.command == "edit" {
+            vec!["github:verified issue body"]
+        } else if arguments.capture_bundle() {
+            vec![
+                ".parley/receipts/<run>/bundle.json",
+                ".parley/receipts/<run>/evaluation.json",
+            ]
+        } else {
+            Vec::new()
+        };
+        return json!({"reads": reads, "writes": writes, "network": true, "idempotent": true});
+    }
     if arguments.command == "edit" {
         return edit::effects(&READS);
     }
@@ -760,6 +856,10 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
         )
     {
         options["planning_profile"] = json!(arguments.profile.id());
+    }
+    if let Some(path) = &arguments.alias_settings {
+        options["alias_settings"] = json!(relative(&cwd.join(path), cwd));
+        options["planning_profile"] = json!(issue_dag_core::VERIFIED_REPOSITORY_ALIASES_PROFILE);
     }
     if let Some(reference) = &arguments.explain {
         options["explain"] = json!(reference.to_string());

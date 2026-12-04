@@ -685,21 +685,32 @@ pub fn recheck<F: Forge + ?Sized>(
     fresh: &F,
     checked: &Checked,
 ) -> Result<(), EditRefusal> {
-    let child = &checked.child;
-    let body = match admitted_child(parameters, fresh, child) {
-        Ok((_, Ok(body))) => body,
-        Ok((_, Err(_))) => return Err(EditRefusal::Conflict(Conflict::Trust)),
-        Err(
-            EditRefusal::PullRequest
-            | EditRefusal::Transferred(_)
-            | EditRefusal::Incomplete { cause: Some(_), .. },
-        ) => return Err(EditRefusal::Conflict(Conflict::Address)),
-        Err(other) => return Err(other),
-    };
+    let (_, body) = reread_edit_body(parameters, fresh, &checked.child)?;
     if body.text != checked.body.text {
         return Err(EditRefusal::Conflict(Conflict::Body));
     }
     Ok(())
+}
+
+/// Rereads the issue and body together, requiring current author and editor admission.
+///
+/// # Errors
+/// Refuses changed addresses, untrusted edits or unavailable observations.
+pub fn reread_edit_body<F: Forge + ?Sized>(
+    parameters: &Parameters,
+    fresh: &F,
+    child: &IssueRef,
+) -> Result<(Issue, Body), EditRefusal> {
+    match admitted_child(parameters, fresh, child) {
+        Ok((issue, Ok(body))) => Ok((issue, body)),
+        Ok((_, Err(_))) => Err(EditRefusal::Conflict(Conflict::Trust)),
+        Err(
+            EditRefusal::PullRequest
+            | EditRefusal::Transferred(_)
+            | EditRefusal::Incomplete { cause: Some(_), .. },
+        ) => Err(EditRefusal::Conflict(Conflict::Address)),
+        Err(other) => Err(other),
+    }
 }
 
 #[cfg(test)]

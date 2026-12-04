@@ -112,6 +112,10 @@ impl Fixture {
     }
 
     fn command(&self, args: &[&str]) -> Command {
+        self.command_for("edit", args)
+    }
+
+    fn command_for(&self, subcommand: &str, args: &[&str]) -> Command {
         let cwd = self.dir.join("cwd");
         fs::create_dir_all(&cwd).expect("the working directory");
         let mut path = self.dir.join("bin").into_os_string();
@@ -133,7 +137,7 @@ impl Fixture {
             command.env_remove(name);
         }
         let repo = self.dir.join("repo");
-        command.arg("edit").arg("--repo").arg(&repo).args(args);
+        command.arg(subcommand).arg("--repo").arg(&repo).args(args);
         command
     }
 
@@ -1001,4 +1005,122 @@ fn edit_help_describes_the_edge_edit_result() {
             assert_eq!(metadata["version"], "1.0.0", "{metadata}");
         }
     }
+}
+
+#[test]
+fn live_alias_cli_plans_and_applies_one_edit_using_separate_operator_scope() {
+    let parent = task("old/r#1", &[]);
+    let child = task("old/r#2", &[]);
+    let mut target = issue(102, &child);
+    target["node_id"] = json!("I_bound_child");
+    let fixture = Fixture::new(&json!({
+        "home": "old/r",
+        "writer": {"login": "owner", "type": "User", "id": 65},
+        "collaborators": {"new/r": {"owner":"write"}},
+        "repository_identities": {
+            "old/r":{"full_name":"new/r","id":17},
+            "new/r":{"full_name":"new/r","id":17},
+        },
+        "issues": {
+            "new/r#1": issue(101, &parent),
+            "new/r#2": target
+        }
+    }));
+    let mut settings = json!({
+        "settings": issue_dag_bundle::ALIAS_SETTINGS_VERSION,
+        "profile": issue_dag_core::VERIFIED_REPOSITORY_ALIASES_PROFILE,
+        "parameters": {
+            "home": "old/r",
+            "roots": [],
+            "read_scope": {"owners": [], "repositories": ["new/r"]},
+            "trust": {"policy": issue_dag_core::TRUST_POLICY, "logins": [], "codeowners":false},
+            "capacities": {}
+        },
+        "metadata_scope": {"owners":[], "repositories":["old/r","new/r"]},
+        "effect_scope": {"owners":[], "repositories":[]},
+        "alias_evidence": {
+            "approvals": [{"historical":"old/r","canonical":"new/r","id":17}],
+            "historical_ids": {"old/r":17},
+            "approved_destinations": ["new/r"],
+            "enrolled_repositories": {},
+            "ordering": {"17":"old/r"}
+        }
+    });
+    let path = fixture.dir.join("operator.json");
+    let path_arg = path.to_str().expect("settings path");
+    fs::write(&path, settings.to_string()).expect("operator settings");
+    assert_live_alias_capture(&fixture, path_arg);
+
+    let calls = fixture.calls();
+    let unsupported = fixture
+        .command_for("execute", &["--alias-settings", path_arg])
+        .output()
+        .expect("unsupported alias execution");
+    assert_eq!(unsupported.status.code(), Some(3));
+    assert_eq!(fixture.calls(), calls);
+
+    let args = [
+        "--alias-settings",
+        path_arg,
+        "--add-edge",
+        "old/r#1->old/r#2",
+    ];
+    let refused = fixture.run(&args);
+    assert_eq!(refused.status(), 2);
+    assert!(
+        refused
+            .errors()
+            .iter()
+            .any(|line| line["code"] == "repository_alias.effect_refused")
+    );
+    assert_eq!(fixture.body("new/r#2"), child);
+    assert!(fixture.calls().iter().flatten().all(|arg| arg != "--input"));
+
+    settings["effect_scope"]["repositories"] = json!(["new/r"]);
+    fs::write(&path, settings.to_string()).expect("operator effect scope");
+    let changed = fixture.run(&args);
+    assert_eq!(changed.status(), 0, "{:?}", changed.errors());
+    assert_eq!(
+        fixture.body("new/r#2"),
+        child.replace(".blocked_by: []", ".blocked_by: [new/r#1]")
+    );
+    assert_eq!(
+        fixture
+            .calls()
+            .iter()
+            .flatten()
+            .filter(|arg| *arg == "--input")
+            .count(),
+        1
+    );
+    assert_eq!(fixture.patches(), 0);
+}
+
+fn assert_live_alias_capture(fixture: &Fixture, path_arg: &str) {
+    let output = fixture
+        .command_for("plan", &["--alias-settings", path_arg, "--capture-bundle"])
+        .output()
+        .expect("alias CLI plan");
+    assert!(output.status.success(), "{:?}", lines(&output.stderr));
+    let stdout = lines(&output.stdout);
+    assert!(
+        stdout
+            .iter()
+            .any(|line| line["event"] == "plan" && line["_schema"]["version"] == "1.4.0")
+    );
+    assert!(
+        stdout
+            .iter()
+            .any(|line| line.to_string().contains("new/r#2"))
+    );
+    let run_id = stdout[0]["run"].as_str().expect("run ID");
+    let bundle = fixture
+        .dir
+        .join("cwd/.parley/receipts")
+        .join(run_id)
+        .join("bundle.json");
+    let capture =
+        issue_dag_bundle::AliasCapture::read(&fs::read_to_string(&bundle).expect("alias bundle"))
+            .expect("replayable alias capture");
+    assert!(capture.plan().is_ok());
 }

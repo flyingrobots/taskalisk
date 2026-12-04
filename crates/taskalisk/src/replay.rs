@@ -100,6 +100,14 @@ pub fn capture(
     observations: &Observations,
     profile: PlanningProfile,
 ) {
+    let bundle = Bundle {
+        parameters: parameters.clone(),
+        observations: observations.clone(),
+    };
+    capture_envelope(run, envelope_for_profile(&bundle, profile));
+}
+
+pub fn capture_envelope(run: &mut Run<'_>, envelope: Result<Value, BundleError>) {
     let failed = |run: &mut Run<'_>, why: &str| {
         run.error(
             "bundle.capture_failed",
@@ -109,13 +117,9 @@ pub fn capture(
             Some(json!({"phase": "capture", "error": why})),
         );
     };
-    let bundle = Bundle {
-        parameters: parameters.clone(),
-        observations: observations.clone(),
-    };
-    let mut value: Value = match envelope_for_profile(&bundle, profile) {
+    let mut value = match envelope {
         Ok(value) => value,
-        Err(e) => return failed(run, &e.to_string()),
+        Err(error) => return failed(run, &error.to_string()),
     };
     let redacted = run.redact(&mut value);
     let text = value.to_string();
@@ -153,7 +157,7 @@ pub const READ_LIMIT: u64 = 64 * 1024 * 1024;
 /// The text of `path`, refused when it holds more than [`READ_LIMIT`]
 /// bytes: by its size first, so a large file is not read, and by the bytes
 /// read, so one that grows, or a pipe, is not read past the limit.
-fn read_limited(path: &Path) -> std::io::Result<String> {
+pub fn read_limited(path: &Path) -> std::io::Result<String> {
     let too_large = || {
         std::io::Error::new(
             std::io::ErrorKind::FileTooLarge,

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use issue_dag_core::{
     Actor, AliasEditRefusal, Body, Checked, CodeownersFile, EdgeEdit, Forge, IssueRef, IssueState,
     Observed, Outcome, Parameters, ReadScope, Repo, RepositoryAliasInputs, RepositoryBinding,
-    check_alias_edit, writer_admitted_in,
+    check_alias_edit, reread_edit_body, writer_admitted_in,
 };
 use serde_json::{Value, json};
 
@@ -106,6 +106,7 @@ struct EffectAuthority {
 
 #[derive(Debug, PartialEq, Eq)]
 struct BranchPolicy {
+    revision: String,
     rules: Vec<Value>,
     bypasses: BTreeMap<NonZeroU64, Vec<Value>>,
     codeowners: Option<CodeownersFile>,
@@ -200,20 +201,26 @@ impl GhForge {
         &self,
         plan: &LiveAliasPlan,
         settings: &AliasEffectSettings<'_>,
-        prepared: &PreparedAliasEdit,
+        prepared: PreparedAliasEdit,
     ) -> Result<(), LiveAliasEditError> {
-        let Some(authority) = &prepared.authority else {
+        let PreparedAliasEdit {
+            child,
+            edit,
+            checked,
+            authority,
+        } = prepared;
+        let Some(authority) = authority else {
             return Ok(());
         };
-        let current = self.alias_edit_candidate(plan, settings, &prepared.child, &prepared.edit)?;
-        if current != prepared.checked {
+        let current = self.alias_edit_candidate(plan, settings, &child, &edit)?;
+        if current != checked {
             return Err(LiveAliasEditError::Authority(
                 AliasEffectError::AuthorityChanged,
             ));
         }
-        self.recheck_alias_effect(plan, settings, authority)
+        self.recheck_alias_effect(plan, settings, &authority)
             .map_err(LiveAliasEditError::Authority)?;
-        apply_issue_edit(&self.alias_runner(), authority, &current.rewrite.body)
+        apply_issue_edit(&self.alias_runner(), &authority, &current.rewrite.body)
             .map_err(LiveAliasEditError::Mutation)
     }
 
@@ -304,8 +311,18 @@ impl GhForge {
             AliasEffectKind::IssueEdit => None,
             AliasEffectKind::Dispatch => Some(main_branch_policy(&fresh.runner, &repository, *id)?),
         };
-        let issue_node_id = current_issue_identity(&fresh.runner, target, body, kind)
+        let issue_node_id = current_issue_identity(&fresh.runner, target, body)
             .map_err(AliasEffectError::Observation)?;
+        let (issue, reread_body) =
+            reread_edit_body(settings.parameters, &fresh, target).map_err(|_| {
+                fresh.failures().into_iter().next().map_or(
+                    AliasEffectError::AuthorityChanged,
+                    AliasEffectError::Observation,
+                )
+            })?;
+        if issue.state != IssueState::Open || &reread_body != body {
+            return Err(AliasEffectError::AuthorityChanged);
+        }
         self.recheck_live_aliases(
             plan,
             settings.parameters,
@@ -428,7 +445,6 @@ fn current_issue_identity(
     runner: &Runner,
     target: &IssueRef,
     body: &Body,
-    kind: AliasEffectKind,
 ) -> Result<String, GhError> {
     let source = "GitHub canonical effect issue";
     let path = format!("repos/{}/issues/{}", Repo::of(target), target.number());
@@ -440,7 +456,7 @@ fn current_issue_identity(
     if &issue.address != target
         || issue.pull_request
         || response["body"].as_str() != Some(&body.text)
-        || (kind == AliasEffectKind::Dispatch && issue.state != IssueState::Open)
+        || issue.state != IssueState::Open
     {
         return Err(GhError::invalid(
             source,
@@ -475,6 +491,7 @@ fn main_branch_policy(
     if metadata["default_branch"] != "main" {
         return Err(AliasEffectError::BranchPolicyInsufficient);
     }
+    let revision = main_revision(runner, repository)?;
     let path = format!("repos/{repository}/rules/branches/main");
     let response = json_read(runner, source, &["api", "--paginate", "--slurp", &path])
         .map_err(AliasEffectError::Observation)?;
@@ -503,7 +520,6 @@ fn main_branch_policy(
         }
         rules.extend(items.iter().cloned());
     }
-    let revision = main_revision(runner, repository)?;
     let codeowners_ref = format!("?ref={revision}");
     let codeowners = read::codeowners_on(runner, repository, &codeowners_ref)
         .map_err(AliasEffectError::Observation)?;
@@ -545,6 +561,7 @@ fn main_branch_policy(
     }
     rules.sort_by_cached_key(Value::to_string);
     Ok(BranchPolicy {
+        revision,
         rules,
         bypasses,
         codeowners,
