@@ -152,3 +152,23 @@ fn a_confirmed_acquisition_records_authority_time_and_exact_identity() {
         Err(taskalisk::claim_authority::ReplayError::ResultMismatch)
     );
 }
+
+#[test]
+fn a_live_lease_requires_a_known_predecessor_before_mutation() {
+    let current = acquisition(3);
+    let request = request(Operation::Renew(current.clone()));
+    let mut authority = fake(
+        subject(1, 1),
+        None,
+        Mutation::Granted(Lease::new(current.clone(), EXPIRY + 1)),
+    );
+    authority.observation = Observation::available(
+        subject(1, 1),
+        INSTANT,
+        None,
+        Some(Lease::new(current, EXPIRY)),
+    );
+    let live = attempt(&mut authority, &request, Eligibility::Eligible);
+    assert_eq!(live.receipt().outcome(), Outcome::Unavailable);
+    assert_eq!(authority.calls, Vec::<Request>::new());
+}
