@@ -70,7 +70,7 @@ def issue_obj(state, key):
     slug, num = key.split("#")
     it = state["issues"][key]
     author = author_of(state, it)
-    obj = {"number": int(num), "id": it["id"], "title": it["title"], "state": it["state"],
+    obj = {"number": int(num), "id": it["id"], "node_id": it.get("node_id"), "title": it["title"], "state": it["state"],
            "state_reason": it.get("state_reason"), "labels": [{"name": n} for n in it.get("labels", [])],
            "body": it.get("body", ""), "milestone": None,
            "html_url": f"https://github.com/{slug}/issues/{num}",
@@ -339,6 +339,13 @@ def main(argv):
         if name is None or is_private(state, name):
             fail("gh: Not Found (HTTP 404)")
         print(name if "--jq" in args else json.dumps({"full_name": name})); return
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/rules/branches/main", path)
+    if m:
+        rules = state.get("branch_rules", {}).get(m.group(1).lower())
+        if rules is None:
+            fail("gh: Not Found (HTTP 404)")
+        print(json.dumps([rules] if "--slurp" in argv else rules))
+        return
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/pulls/(\d+)", path)
     if m:
         key = f"{m.group(1).lower()}#{m.group(2)}"

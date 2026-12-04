@@ -11,7 +11,7 @@ use issue_dag_core::{
     AliasRefusal, IssueRef, Outcome, Parameters, ReadScope, Repo, RepositoryAlias,
     RepositoryAliasInputs, RepositoryBinding, TRUST_POLICY, TrustParameters,
 };
-use issue_dag_gh::LiveAliasError;
+use issue_dag_gh::{AliasEffectError, AliasEffectKind, AliasEffectSettings, LiveAliasError};
 use serde_json::{Value, json};
 
 const OLD: &str = "legacy/alpha";
@@ -417,4 +417,105 @@ fn an_unknown_cross_repository_flag_never_changes_task_status() {
     let root = IssueRef::parse("moved/zeta#1").expect("issue");
     assert_eq!(graph.nodes[&root].pull_requests.as_slice(), []);
     assert_eq!(graph.untrusted_pull_requests, BTreeSet::from([21]));
+}
+
+fn effect_state() -> Value {
+    let mut input = state();
+    input["prs_by_repo"][CURRENT] = json!([]);
+    input["writer"] = json!({"login": "maintainer", "type": "User", "id": 65});
+    input["repository_identities"][CURRENT]["default_branch"] = json!("main");
+    input["branch_rules"][CURRENT] = json!([
+        {"type":"required_signatures", "ruleset_id":8},
+        {"type":"pull_request", "ruleset_id":8, "parameters":{"require_code_owner_review":true}},
+    ]);
+    input["issues"]["moved/zeta#1"]["node_id"] = json!("I_ready_1");
+    input
+}
+
+#[test]
+fn live_write_authority_refuses_a_downgraded_or_changed_actor() {
+    let initial = effect_state();
+    let fake = Fake::new(&initial);
+    let parameters = parameters();
+    let scope = metadata_scope();
+    let approvals = approvals();
+    let settings = AliasEffectSettings {
+        parameters: &parameters,
+        metadata_scope: &scope,
+        aliases: &approvals,
+        effect_scope: &parameters.read_scope,
+    };
+    let target = IssueRef::parse("moved/zeta#1").expect("target");
+    let forge = fake.forge(OLD);
+    let plan = forge
+        .plan_verified_aliases(&parameters, &scope, &approvals)
+        .expect("plan");
+    let check = forge
+        .check_alias_effect(&plan, &settings, &target, AliasEffectKind::IssueEdit)
+        .expect("the current actor is admitted");
+    forge
+        .recheck_alias_effect(&plan, &settings, &check)
+        .expect("unchanged actor and authority");
+
+    let mut downgraded = initial.clone();
+    downgraded["collaborators"][CURRENT]["maintainer"] = json!("read");
+    let fake = Fake::new(&downgraded);
+    assert!(matches!(
+        fake.forge(OLD)
+            .recheck_alias_effect(&plan, &settings, &check),
+        Err(AliasEffectError::ActorNotAdmitted)
+    ));
+
+    let mut replaced = initial;
+    replaced["writer"]["id"] = json!(66);
+    let fake = Fake::new(&replaced);
+    assert!(matches!(
+        fake.forge(OLD)
+            .recheck_alias_effect(&plan, &settings, &check),
+        Err(AliasEffectError::AuthorityChanged)
+    ));
+}
+
+#[test]
+fn dispatch_refuses_changed_or_incomplete_active_main_rules() {
+    let initial = effect_state();
+    let fake = Fake::new(&initial);
+    let parameters = parameters();
+    let scope = metadata_scope();
+    let approvals = approvals();
+    let settings = AliasEffectSettings {
+        parameters: &parameters,
+        metadata_scope: &scope,
+        aliases: &approvals,
+        effect_scope: &parameters.read_scope,
+    };
+    let target = IssueRef::parse("moved/zeta#1").expect("target");
+    let forge = fake.forge(OLD);
+    let plan = forge
+        .plan_verified_aliases(&parameters, &scope, &approvals)
+        .expect("plan");
+    let check = forge
+        .check_alias_effect(&plan, &settings, &target, AliasEffectKind::Dispatch)
+        .expect("the destination meets C14");
+    forge
+        .recheck_alias_effect(&plan, &settings, &check)
+        .expect("unchanged active rules");
+
+    let mut changed = initial.clone();
+    changed["branch_rules"][CURRENT][0]["ruleset_id"] = json!(9);
+    let fake = Fake::new(&changed);
+    assert!(matches!(
+        fake.forge(OLD)
+            .recheck_alias_effect(&plan, &settings, &check),
+        Err(AliasEffectError::AuthorityChanged)
+    ));
+
+    let mut insufficient = initial;
+    insufficient["branch_rules"][CURRENT][0]["type"] = json!("deletion");
+    let fake = Fake::new(&insufficient);
+    assert!(matches!(
+        fake.forge(OLD)
+            .recheck_alias_effect(&plan, &settings, &check),
+        Err(AliasEffectError::BranchPolicyInsufficient)
+    ));
 }

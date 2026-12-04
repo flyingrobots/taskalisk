@@ -37,6 +37,7 @@
 //! A write is never cached: a second forge reads the issue afresh, which is
 //! how the final reread before a write is made.
 
+mod alias_effects;
 mod error;
 mod read;
 mod repository_aliases;
@@ -54,6 +55,7 @@ use issue_dag_core::{
     PullRequest, Repo,
 };
 
+pub use alias_effects::{AliasEffectCheck, AliasEffectError, AliasEffectKind, AliasEffectSettings};
 pub use error::GhError;
 use read::Label;
 pub use read::{CODEOWNERS_PATHS, EDIT_HISTORY_QUERY};
