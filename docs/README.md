@@ -23,6 +23,8 @@
 | [decisions/0012-keep-gates-acceptance-and-view-scope-narrow.md](decisions/0012-keep-gates-acceptance-and-view-scope-narrow.md) | Decision: no new gate type, no automatic closing, no cross-repository views |
 | [decisions/0013-define-the-root-failure-scope-and-board-partition.md](decisions/0013-define-the-root-failure-scope-and-board-partition.md) | Decision: the strict root, the failure matrix and the board partition |
 | [decisions/0015-task-claiming.md](decisions/0015-task-claiming.md) | Decision: task lease eligibility, same-host coordination, and the multi-host pilot |
+| [ADR 0016](adr/0016-transparent-repository-moves.md) | Decision: preserve Taskalisk graphs across verified repository moves |
+| [ADR 0016 COOL IDEAS](adr/0016-transparent-repository-moves-cool-ideas.md) | Follow-on repository move experiments |
 | [decisions/decision-rulings.md](decisions/decision-rulings.md) | The adopted contract behind ADRs 0008 to 0013: failure matrix, board predicates, clarifications to 0004 to 0007 |
 | [decisions/council/README.md](decisions/council/README.md) | The council packet for rounds 2 and 3: raw counsel, evidence, records and provisional records for other repositories |
 | [decisions/decisions-ledger.md](decisions/decisions-ledger.md) | The ledger of decisions about the views: conclusions, actions required, and each round of counsel |
