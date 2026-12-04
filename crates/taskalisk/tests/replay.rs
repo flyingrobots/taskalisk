@@ -2129,3 +2129,59 @@ fn compare_plans_reports_both_preview_deltas_in_a_single_result() {
     assert!(stdout.contains("Closed prerequisite changes:"), "{stdout}");
     assert!(stdout.contains("Hold conflict changes:"), "{stdout}");
 }
+
+#[test]
+fn repository_alias_bundle_replay_keeps_the_enrolled_batch_and_never_reads_live() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let path = fixture.dir.join("aliases.json");
+    fs::write(
+        &path,
+        include_str!("../../../tests/fixtures/live/alias-replay.json"),
+    )
+    .expect("alias bundle");
+    let run = fixture.replay(
+        "alias-planning",
+        &["--from-bundle", path.to_str().expect("path")],
+    );
+    assert_eq!(
+        run.status(),
+        0,
+        "first replay error: {:?}",
+        run.errors().first()
+    );
+    let lines = run.stdout();
+    let plan = lines
+        .iter()
+        .find(|line| schema(line) == "taskalisk.plan")
+        .expect("alias plan line");
+    assert_eq!(plan["frontier"], json!(["moved/zeta#1", "middle/work#1"]));
+    assert_eq!(plan["batch"], json!(["moved/zeta#1"]));
+    assert_eq!(fixture.reads(), "");
+}
+
+#[test]
+fn repository_alias_refusal_from_a_bundle_has_no_plan_and_never_reads_live() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let mut input: Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/live/alias-replay.json"
+    ))
+    .expect("fixture JSON");
+    input["alias_evidence"]["bindings"]["legacy/alpha"] =
+        json!({"bound":{"canonical":"legacy/alpha","id":24}});
+    input["observations"] = json!({});
+    let path = fixture.dir.join("aliases-refused.json");
+    fs::write(&path, input.to_string()).expect("refused alias bundle");
+    let run = fixture.replay(
+        "alias-refusal",
+        &["--from-bundle", path.to_str().expect("path")],
+    );
+    assert_eq!(run.status(), 2);
+    assert_eq!(run.errors()[0]["code"], "repository_alias.refused");
+    assert_eq!(run.errors()[0]["detail"]["code"], "historical_name_reused");
+    assert!(
+        run.stdout()
+            .iter()
+            .all(|line| schema(line) != "taskalisk.plan")
+    );
+    assert_eq!(fixture.reads(), "");
+}
