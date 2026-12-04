@@ -79,8 +79,8 @@ Taskalisk already computes a transitively reduced dependency graph, ranked front
 
 | Option | Pros | Cons | Remarks |
 | --- | --- | --- | --- |
-| Bijou TUI consuming `taskalisk` Parley NDJSON | Zero duplicated DAG logic; enforces existing trust and schema boundaries; works locally in any terminal and over SSH; offline bundle replay works identically | Requires spawning `taskalisk` subprocesses and parsing NDJSON streams | Recommended; aligns with `docs/topics/output/README.md` and `ui/` |
-| Web dashboard served by a new Rust HTTP daemon | Rich browser graphics and mouse layout | Adds an HTTP server, auth/CORS surface, and browser dependency for a CLI-first workflow | Deferred; can reuse the same Parley projection later if needed |
+| Bijou TUI consuming `taskalisk` Parley NDJSON via `TaskaliskPort` | Zero duplicated DAG logic; enforces existing trust, `gh` auth, and receipt boundaries; works locally and over SSH; keeps a clean seam for WASM later | Subprocess spawn latency on refresh and what-if simulations | Recommended for Phase 1; aligns with `docs/topics/output/README.md` and `ui/` |
+| Rust `issue-dag-core` compiled to WASM + TypeScript/Bijou (`bijou-node` / `bijou-web`) | In-memory library calls for instant what-if planning and bundle replay; runs in browsers via a `GitBrowserAdapter` (GitHub REST/GraphQL `fetch`) | Requires `wasm-bindgen` build plumbing and re-implementing `gh`/`git` adapters in TS/browser | Recommended Phase 2+ target behind the same `TaskaliskPort` seam |
 | Extend `taskalisk --human` prose only | No new package or runtime dependencies | Cannot support live filtering, split-pane inspection, interactive diffing, or keyboard navigation | Insufficient for multi-agent dispatch and triage |
 
 _Table 1. Architectural options for presenting Taskalisk state. Consuming Parley NDJSON from Bijou keeps the Rust compiler as the single source of truth._
@@ -307,9 +307,26 @@ _Figure 7. System architecture of taskalisk-ui. All GitHub and bundle I/O flows 
 
 Because all data enters through `Parser`, the UI can switch seamlessly between live `--repo .` runs and offline `--offline --from-bundle` replays using the exact same model and views.
 
+### Hexagonal port and WASM browser path
+
+Because Taskalisk already isolates pure DAG compilation (`issue-dag-core`) and bundle replay (`issue-dag-bundle`) from `gh` and `git` I/O (`issue-dag-gh`, `issue-dag-git`), `taskalisk-ui` can sit behind a `TaskaliskPort` interface in TypeScript. Phase 1 implements `TaskaliskPort` with the `taskalisk` CLI subprocess adapter, while a future WASM build of `issue-dag-core` can power both instant in-memory what-if edits in Node and a browser-hosted `@flyingrobots/bijou-web` build using a `GitBrowserAdapter` backed by GitHub REST or GraphQL `fetch` calls. Figure 8 shows how both adapters share the same Bijou views and `TaskaliskSnapshot` model.
+
+```mermaid
+flowchart LR
+    UI["Bijou Views & State (ui/)"] --> Port["TaskaliskPort"]
+    Port -->|"Phase 1: Terminal"| Sub["CliSubprocessAdapter (taskalisk + gh + git)"]
+    Port -->|"Phase 2+: Terminal / Web"| Wasm["WasmCoreAdapter (issue-dag-core WASM)"]
+    Wasm -->|"Browser (bijou-web)"| GitBrowser["GitBrowserAdapter (GitHub REST / GraphQL)"]
+    Wasm -->|"Offline"| Bundle["BundleBytesAdapter (.parley bundle)"]
+```
+
+_Figure 8. Hexagonal adapter seam for taskalisk-ui. Putting TaskaliskPort between Bijou views and the Rust engine lets the same UI run over the CLI today and over WASM plus a GitBrowserAdapter in the browser later._
+
+Isolating `TaskaliskPort` from day one avoids rewriting any Bijou components if `issue-dag-core` is later compiled to `wasm32-unknown-unknown`.
+
 ### Projection data model
 
-The Parley NDJSON stream emits typed records identified by `_schema`. The UI folds those records into a normalized, immutable `TaskaliskSnapshot` for fast cross-tab lookup. Figure 8 models the entities and relationships in `TaskaliskSnapshot`.
+The Parley NDJSON stream emits typed records identified by `_schema`. The UI folds those records into a normalized, immutable `TaskaliskSnapshot` for fast cross-tab lookup. Figure 9 models the entities and relationships in `TaskaliskSnapshot`.
 
 ```mermaid
 erDiagram
@@ -358,13 +375,13 @@ erDiagram
     }
 ```
 
-_Figure 8. Entity-relationship model of the UI's normalized Parley snapshot. Normalizing by node ID lets Frontier, Board, DAG, and Doctor tabs share selection state._
+_Figure 9. Entity-relationship model of the UI's normalized Parley snapshot. Normalizing by node ID lets Frontier, Board, DAG, and Doctor tabs share selection state._
 
 Sharing a single `selectedIssueId` across tabs means pressing `enter` or switching from `Doctor` to `DAG` keeps the operator focused on the same issue.
 
 ### Prioritizing views by impact and effort
 
-Not all five tabs need to land at once. Figure 9 plots candidate UI capabilities on two axes—implementation effort versus operator value—to sequence delivery cleanly.
+Not all five tabs need to land at once. Figure 10 plots candidate UI capabilities on two axes—implementation effort versus operator value—to sequence delivery cleanly.
 
 ```mermaid
 quadrantChart
@@ -385,7 +402,7 @@ quadrantChart
     Live watch polling: [0.60, 0.45]
 ```
 
-_Figure 9. Prioritization quadrant for taskalisk-ui features. Frontier, Doctor, and offline bundle replay deliver high value with low risk and form Phase 1._
+_Figure 10. Prioritization quadrant for taskalisk-ui features. Frontier, Doctor, and offline bundle replay deliver high value with low risk and form Phase 1._
 
 This ordering lets maintainers use `taskalisk-ui` productively in Phase 1 while the interactive DAG layout and write modals are built incrementally.
 
@@ -402,7 +419,7 @@ Every `taskalisk` invocation can fail due to missing `gh` authentication, networ
 
 _Table 3. Failure modes and degraded states for taskalisk-ui. Preserving the last valid snapshot keeps the workbench usable during transient network errors._
 
-Development of `taskalisk-ui` itself stays isolated on its own worktree and feature branch (`feat/taskalisk-ui`), separate from `main` and task execution branches, as illustrated in Figure 10.
+Development of `taskalisk-ui` itself stays isolated on its own worktree and feature branch (`feat/taskalisk-ui`), separate from `main` and task execution branches, as illustrated in Figure 11.
 
 ```mermaid
 gitGraph
@@ -417,7 +434,7 @@ gitGraph
     commit id: "implement claim authority"
 ```
 
-_Figure 10. Branch isolation for taskalisk-ui. UI work evolves in the taskalisk-ui worktree without blocking concurrent Rust compiler tasks._
+_Figure 11. Branch isolation for taskalisk-ui. UI work evolves in the taskalisk-ui worktree without blocking concurrent Rust compiler tasks._
 
 ## Verification and rollout
 
@@ -442,7 +459,7 @@ gantt
         Watch mode and Baker Street status     :p4b, after p4a, 2d
 ```
 
-_Figure 11. Phased delivery schedule for taskalisk-ui. Each phase ends with a green Vitest suite and a runnable `make tui` checkpoint._
+_Figure 12. Phased delivery schedule for taskalisk-ui. Each phase ends with a green Vitest suite and a runnable `make tui` checkpoint._
 
 Verification criteria across all phases require:
 
@@ -461,6 +478,7 @@ Four design questions remain open for maintainer review before Phase 2 and Phase
 | `OD-2` | How should the `DAG` tab render graphs wider than 120 terminal columns? | Panning 2D surface vs collapsible indented dependency tree (`TreeView`) with focus | Collapsible dependency tree by default, with optional 2D box-art view |
 | `OD-3` | Should `make tui` accept a `--bundle FILE` argument for instant offline launch? | CLI flag passthrough (`make tui ARGS="--bundle ..."`) vs in-app file picker only | Support both CLI flags (`--repo`, `--bundle`) and an in-app `Bundles` tab |
 | `OD-4` | Should `ui/` be included in root CI (`.github/workflows/test.yml`) when `ui/` changes? | Add Node/Vitest job on `ui/**` paths vs manual local checks until Phase 1 lands | Add a path-filtered `ui` CI job once Phase 1 lands |
+| `OD-5` | When should we add a `wasm32` build of `issue-dag-core` + `GitBrowserAdapter` (GitHub REST/GraphQL) for in-memory what-if planning and `bijou-web`? | After Phase 2 (behind `TaskaliskPort`) vs defer indefinitely | Prototype behind `TaskaliskPort` once Phase 1-2 views stabilize |
 
 _Table 4. Open decisions requiring maintainer input before merging Phase 2+ work._
 
