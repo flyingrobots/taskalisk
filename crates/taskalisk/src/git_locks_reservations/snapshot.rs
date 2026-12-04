@@ -46,11 +46,7 @@ impl<'a> Snapshot<'a> {
         let job_oid = self.lookup(&format!("jobs/{}", expected.job))?;
         let job_body = self.blob(&job_oid)?;
         let job = Record::parse(&job_body)?;
-        if job.field("schema") != Some("git-locks/1")
-            || !job.matches(&expected.job, handle, expires_at)
-            || job
-                .field("family")
-                .is_some_and(|value| decimal(value).is_none())
+        if !job.matches_job(&expected.job, handle, expires_at)
             || !job
                 .paths
                 .iter()
@@ -84,16 +80,9 @@ impl<'a> Snapshot<'a> {
             let slot = self.lookup(&format!("sem/{meter}/slots/{}", expected.job))?;
             let slot_body = self.blob(&slot)?;
             let slot = Record::parse(&slot_body)?;
-            let slot_count = match (slot.field("schema"), slot.field("count")) {
-                (Some("git-locks-slot/1"), None) => Some(1),
-                (Some("git-locks-slot/2"), Some(count)) => decimal(count)
-                    .and_then(|n| u32::try_from(n).ok())
-                    .filter(|n| *n > 1),
-                _ => None,
-            };
             if slot.field("semaphore") != Some(meter)
                 || !slot.paths.is_empty()
-                || slot_count != Some(count)
+                || slot.slot_count() != Some(count)
                 || !slot.matches(&expected.job, handle, expires_at)
             {
                 return Err(ReservationError::Unconfirmed);
@@ -262,6 +251,24 @@ impl<'a> Record<'a> {
         self.fields.get(name).copied()
     }
 
+    fn matches_job(&self, job: &str, handle: &str, expires_at: u64) -> bool {
+        self.field("schema") == Some("git-locks/1")
+            && self
+                .field("family")
+                .is_none_or(|value| decimal(value).is_some())
+            && self.matches(job, handle, expires_at)
+    }
+
+    fn slot_count(&self) -> Option<u32> {
+        match (self.field("schema"), self.field("count")) {
+            (Some("git-locks-slot/1"), None) => Some(1),
+            (Some("git-locks-slot/2"), Some(count)) => decimal(count)
+                .and_then(|n| u32::try_from(n).ok())
+                .filter(|n| *n > 1),
+            _ => None,
+        }
+    }
+
     fn number(&self, key: &str) -> Option<u64> {
         self.field(key).and_then(decimal)
     }
@@ -277,5 +284,42 @@ impl<'a> Record<'a> {
                 .number("expires")
                 .and_then(|seconds| seconds.checked_mul(1000))
                 == Some(expires_at)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Record;
+
+    #[test]
+    fn a_job_requires_valid_claimed_and_family_fields() {
+        let record = concat!(
+            "schema: git-locks/1\njob: test-job\nholder: test-holder\n",
+            "acquisition: exact\nclaimed: 2\nexpires: 60\nfamily: 0\n",
+            "paths:\ntask/example/taskalisk#12\n",
+        );
+        assert!(
+            Record::parse(record)
+                .expect("job record")
+                .matches_job("test-job", "exact", 60_000)
+        );
+        for malformed in [
+            record.replace("claimed: 2", "claimed: +2"),
+            record.replace("family: 0", "family: 9223372036854775808"),
+        ] {
+            assert!(
+                !Record::parse(&malformed)
+                    .expect("well-formed record fields")
+                    .matches_job("test-job", "exact", 60_000)
+            );
+        }
+    }
+
+    #[test]
+    fn a_weighted_slot_rejects_a_sign_in_the_count() {
+        let valid = Record::parse("schema: git-locks-slot/2\ncount: 2").expect("slot fields");
+        let invalid = Record::parse("schema: git-locks-slot/2\ncount: +2").expect("slot fields");
+        assert_eq!(valid.slot_count(), Some(2));
+        assert_eq!(invalid.slot_count(), None);
     }
 }
