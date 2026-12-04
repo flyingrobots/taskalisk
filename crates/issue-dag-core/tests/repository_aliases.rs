@@ -3,7 +3,7 @@ use std::num::NonZeroU64;
 
 use issue_dag_core::{
     Actor, AliasRefusal, AliasedPlan, Body, Graph, Issue, IssueRef, IssueState, Observations,
-    Observed, Outcome, Parameters, ReadScope, RecordedForge, Repo, RepositoryAlias,
+    Observed, Outcome, Parameters, PullRequest, ReadScope, RecordedForge, Repo, RepositoryAlias,
     RepositoryAliasInputs, RepositoryBinding, TRUST_POLICY, TrustParameters,
     VERIFIED_REPOSITORY_ALIASES_PROFILE, plan_with_repository_aliases,
 };
@@ -20,7 +20,7 @@ fn issue(address: &str) -> IssueRef {
     IssueRef::parse(address).expect("issue address")
 }
 
-fn id(number: u64) -> NonZeroU64 {
+const fn id(number: u64) -> NonZeroU64 {
     NonZeroU64::new(number).expect("repository id")
 }
 
@@ -171,32 +171,7 @@ fn old_spelling(reference: &IssueRef) -> String {
     reference.to_string().replace(NEW, OLD)
 }
 
-#[test]
-fn verified_move_keeps_graph_rank_and_ordered_batch_with_mixed_spelling() {
-    let before_obs = observations(OLD, OLD, false);
-    let before = plan_with_repository_aliases(
-        &parameters(&[format!("{OLD}#10")]),
-        &RecordedForge::new(&before_obs),
-        &RepositoryAliasInputs::default(),
-    )
-    .expect("baseline plan");
-    let after_obs = observations(NEW, "Legacy/Alpha", true);
-    let after = plan_with_repository_aliases(
-        &parameters(&[format!("{OLD}#10"), format!("{NEW}#10")]),
-        &RecordedForge::new(&after_obs),
-        &inputs(),
-    )
-    .expect("moved plan");
-    assert_eq!(after.profile, VERIFIED_REPOSITORY_ALIASES_PROFILE);
-    assert_eq!(after.canonical_home, repo(NEW));
-    assert_eq!(
-        after.roots,
-        vec![
-            (format!("{OLD}#10"), issue(&format!("{NEW}#10"))),
-            (format!("{NEW}#10"), issue(&format!("{NEW}#10")))
-        ]
-    );
-    let after_graph = graph(&after);
+fn assert_equivalent_graph(before: &Graph, after: &Graph) {
     let structure = |g: &Graph| {
         let refs = |collection: Vec<&IssueRef>| {
             collection
@@ -227,7 +202,36 @@ fn verified_move_keeps_graph_rank_and_ordered_batch_with_mixed_spelling() {
             membership,
         )
     };
-    assert_eq!(structure(graph(&before)), structure(after_graph));
+    assert_eq!(structure(before), structure(after));
+}
+
+#[test]
+fn verified_move_keeps_graph_rank_and_ordered_batch_with_mixed_spelling() {
+    let before_obs = observations(OLD, OLD, false);
+    let before = plan_with_repository_aliases(
+        &parameters(&[format!("{OLD}#10")]),
+        &RecordedForge::new(&before_obs),
+        &RepositoryAliasInputs::default(),
+    )
+    .expect("baseline plan");
+    let after_obs = observations(NEW, "Legacy/Alpha", true);
+    let after = plan_with_repository_aliases(
+        &parameters(&[format!("{OLD}#10"), format!("{NEW}#10")]),
+        &RecordedForge::new(&after_obs),
+        &inputs(),
+    )
+    .expect("moved plan");
+    assert_eq!(after.profile, VERIFIED_REPOSITORY_ALIASES_PROFILE);
+    assert_eq!(after.canonical_home, repo(NEW));
+    assert_eq!(
+        after.roots,
+        vec![
+            (format!("{OLD}#10"), issue(&format!("{NEW}#10"))),
+            (format!("{NEW}#10"), issue(&format!("{NEW}#10")))
+        ]
+    );
+    let after_graph = graph(&after);
+    assert_equivalent_graph(graph(&before), after_graph);
     assert_eq!(
         after_graph
             .visit_order
@@ -306,7 +310,7 @@ fn verifies_both_names_baseline_scope_and_direct_mapping_before_issue_reads() {
                 historical: repo(NEW),
                 canonical: repo("elsewhere/q"),
                 id: id(23),
-            })
+            });
         },
         AliasRefusal::ChainedAlias(repo(OLD)),
     );
@@ -368,11 +372,164 @@ fn canonical_destination_still_rejects_an_individually_transferred_issue_or_pr()
             panic!("invalid issue observation should hold dependents");
         };
         let code = if is_pr { "profile.D4" } else { "profile.D5" };
-        assert!(
-            findings
-                .iter()
-                .any(|finding| finding.code().to_string() == code)
-        );
+        assert!(findings.iter().any(|finding| finding.code() == code));
         assert_eq!(plan.batch, None);
     }
+}
+
+#[test]
+fn cycle_findings_and_aliased_self_references_keep_their_semantics() {
+    let cycle = |canonical: &str, authored: &str| {
+        let mut observed = observations(canonical, authored, canonical == NEW);
+        record(
+            &mut observed,
+            &format!("{canonical}#3"),
+            &task(&format!("{authored}#3"), &format!("{authored}#4"), false),
+            false,
+        );
+        observed
+    };
+    let before_obs = cycle(OLD, OLD);
+    let before = plan_with_repository_aliases(
+        &parameters(&[]),
+        &RecordedForge::new(&before_obs),
+        &RepositoryAliasInputs::default(),
+    )
+    .expect("baseline");
+    let after_obs = cycle(NEW, OLD);
+    let after =
+        plan_with_repository_aliases(&parameters(&[]), &RecordedForge::new(&after_obs), &inputs())
+            .expect("moved graph");
+    let findings = |plan: AliasedPlan| {
+        let Outcome::Invalid { findings, .. } = plan.outcome else {
+            panic!("the plan must refuse a cycle");
+        };
+        assert!(plan.batch.is_none());
+        findings
+            .into_iter()
+            .map(|finding| {
+                (
+                    old_spelling(&finding.subject),
+                    finding.code().to_string(),
+                    finding.concerns.as_ref().map(old_spelling),
+                )
+            })
+            .collect::<BTreeSet<_>>()
+    };
+    let before = findings(before);
+    let after = findings(after);
+    assert!(before.iter().any(|(_, code, _)| code == "profile.G4"));
+    assert_eq!(before, after);
+
+    let mut self_reference = observations(NEW, OLD, true);
+    record(
+        &mut self_reference,
+        &format!("{NEW}#3"),
+        &task(&format!("{OLD}#3"), &format!("{NEW}#3"), false),
+        false,
+    );
+    let plan = plan_with_repository_aliases(
+        &parameters(&[]),
+        &RecordedForge::new(&self_reference),
+        &inputs(),
+    )
+    .expect("self-reference test");
+    assert!(
+        findings(plan)
+            .iter()
+            .any(|(_, code, _)| code == "format.V7")
+    );
+}
+
+#[test]
+fn moving_the_home_does_not_authorize_another_repository_at_the_destination_owner() {
+    let mut observed = observations(NEW, OLD, true);
+    let unexpected = "moved/unapproved#3";
+    record(
+        &mut observed,
+        &format!("{NEW}#3"),
+        &task(&format!("{OLD}#3"), unexpected, false),
+        false,
+    );
+    let plan =
+        plan_with_repository_aliases(&parameters(&[]), &RecordedForge::new(&observed), &inputs())
+            .expect("the out-of-scope issue needs no observation");
+    let Outcome::Invalid { findings, .. } = plan.outcome else {
+        panic!("a move cannot widen the destination scope");
+    };
+    assert!(findings.iter().any(|finding| {
+        finding.code() == "profile.D3" && finding.concerns.as_ref() == Some(&issue(unexpected))
+    }));
+    assert_eq!(plan.batch, None);
+}
+
+#[test]
+fn a_definitive_absence_is_usable_with_direct_destination_and_historical_identity() {
+    let observed = observations(NEW, OLD, true);
+    let mut evidence = inputs();
+    evidence
+        .bindings
+        .insert(repo(OLD), RepositoryBinding::Absent);
+    let plan =
+        plan_with_repository_aliases(&parameters(&[]), &RecordedForge::new(&observed), &evidence)
+            .expect("verified destination");
+    assert_eq!(plan.canonical_home, repo(NEW));
+    assert!(graph(&plan).nodes.contains_key(&issue(&format!("{NEW}#1"))));
+}
+
+#[test]
+fn pull_attribution_uses_the_verified_current_repository() {
+    let mut observed = observations(NEW, OLD, true);
+    let request = |number: u64, repository: &str, head: &str| PullRequest {
+        number,
+        repository: repo(repository),
+        head_repository: Some(repo(head)),
+        cross_repository: Some(false),
+        author: Some(Actor {
+            login: "maintainer".to_owned(),
+            actor_type: "User".to_owned(),
+        }),
+        draft: Observed::Value(true),
+        closes: vec![issue(&format!("{OLD}#1")), issue(&format!("{NEW}#1"))],
+    };
+    observed.home_open_pull_requests = Some(Observed::Value(vec![
+        request(1, OLD, OLD),
+        request(2, NEW, OLD),
+        request(3, NEW, NEW),
+    ]));
+    observed.permissions.insert(
+        repo(NEW),
+        BTreeMap::from([(
+            "maintainer".to_owned(),
+            Observed::Value(Some("write".to_owned())),
+        )]),
+    );
+    let plan =
+        plan_with_repository_aliases(&parameters(&[]), &RecordedForge::new(&observed), &inputs())
+            .expect("plan");
+    let graph = graph(&plan);
+    assert_eq!(graph.untrusted_pull_requests, BTreeSet::from([1, 2]));
+    let node = &graph.nodes[&issue(&format!("{NEW}#1"))];
+    assert_eq!(node.pull_requests.len(), 1);
+    assert_eq!(node.pull_requests[0].repository, repo(NEW));
+    assert_eq!(node.pull_requests[0].number, 3);
+}
+
+#[test]
+fn an_enrolled_ordering_name_is_used_before_any_alias_is_needed() {
+    let observed = observations(NEW, NEW, false);
+    let mut parameters = parameters(&[]);
+    parameters.home = repo(NEW);
+    let evidence = RepositoryAliasInputs {
+        historical_ids: BTreeMap::from([(repo(OLD), id(23))]),
+        bindings: BTreeMap::from([(repo(NEW), bound(NEW, 23))]),
+        ordering: BTreeMap::from([(id(23), repo(OLD))]),
+        ..RepositoryAliasInputs::default()
+    };
+    let before =
+        plan_with_repository_aliases(&parameters, &RecordedForge::new(&observed), &evidence)
+            .expect("enrolled baseline");
+    let selected = before.batch.expect("ordered batch").selected;
+    assert!(selected.contains(&issue(&format!("{NEW}#1"))));
+    assert!(!selected.contains(&issue(&format!("{PEER}#1"))));
 }

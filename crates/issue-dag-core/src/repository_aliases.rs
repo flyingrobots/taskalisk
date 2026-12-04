@@ -4,7 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 use std::ops::Range;
 
-use crate::{Batch, Forge, IssueRef, Missing, Outcome, Parameters, Ranking, Repo};
+use crate::plan::plan_with_alias_evaluation;
+use crate::rank::rank_with_ordering;
+use crate::{
+    Batch, Forge, Graph, IssueRef, Missing, Outcome, Parameters, Parse, PlanningProfile, Ranking,
+    ReadScope, Repo, Value, select_with_profile,
+};
 
 /// The identity of the alias-capable internal planning profile.
 pub const VERIFIED_REPOSITORY_ALIASES_PROFILE: &str =
@@ -117,9 +122,217 @@ pub struct AliasedPlan {
 /// Returns an explicit refusal when an approved alias or its evidence cannot
 /// be verified, or a required graph observation is missing.
 pub fn plan_with_repository_aliases<F: Forge + ?Sized>(
-    _parameters: &Parameters,
-    _forge: &F,
-    _inputs: &RepositoryAliasInputs,
+    parameters: &Parameters,
+    forge: &F,
+    inputs: &RepositoryAliasInputs,
 ) -> Result<AliasedPlan, AliasRefusal> {
-    unimplemented!("verified repository alias planning")
+    let mut aliases = AliasEvaluation::verify(inputs, &parameters.read_scope)?;
+    let mut current = parameters.clone();
+    current.home = aliases.canonical_repository(&parameters.home).clone();
+    let mut roots = Vec::new();
+    for root in &mut current.roots {
+        if let Some(reference) = IssueRef::parse(root) {
+            let canonical = aliases.canonical_issue(&reference);
+            roots.push((std::mem::replace(root, canonical.to_string()), canonical));
+        }
+    }
+    let profile = PlanningProfile::V4;
+    let outcome = plan_with_alias_evaluation(&current, forge, profile, Some(&mut aliases))
+        .map_err(AliasRefusal::Missing)?;
+    let (ranking, batch) = if let Outcome::Planned { graph, .. } = &outcome {
+        aliases.verify_ordering(graph)?;
+        let ranking =
+            rank_with_ordering(graph, profile, |reference| aliases.ordering_key(reference));
+        let batch = ranking
+            .as_ref()
+            .map(|ranking| select_with_profile(graph, ranking, &current.capacities, profile));
+        (ranking, batch)
+    } else {
+        (None, None)
+    };
+    Ok(AliasedPlan {
+        profile: VERIFIED_REPOSITORY_ALIASES_PROFILE,
+        canonical_home: current.home,
+        roots,
+        outcome,
+        ranking,
+        batch,
+        references: aliases.references,
+    })
+}
+
+pub struct AliasEvaluation {
+    destinations: BTreeMap<Repo, Repo>,
+    ordering: BTreeMap<Repo, Repo>,
+    references: Vec<ReferenceResolution>,
+}
+
+impl AliasEvaluation {
+    fn verify(
+        inputs: &RepositoryAliasInputs,
+        read_scope: &ReadScope,
+    ) -> Result<Self, AliasRefusal> {
+        let mut declarations = BTreeMap::new();
+        for alias in &inputs.approvals {
+            if declarations.insert(&alias.historical, alias).is_some() {
+                return Err(AliasRefusal::ConflictingAlias(alias.historical.clone()));
+            }
+        }
+        let mut destinations = BTreeMap::new();
+        let mut ordering = BTreeMap::new();
+        let mut targets = BTreeMap::new();
+        for alias in declarations.values() {
+            if declarations.contains_key(&alias.canonical) {
+                return Err(AliasRefusal::ChainedAlias(alias.historical.clone()));
+            }
+            verify_alias(alias, inputs, read_scope)?;
+            let anchor = inputs
+                .ordering
+                .get(&alias.id)
+                .filter(|name| inputs.historical_ids.get(*name) == Some(&alias.id))
+                .ok_or_else(|| AliasRefusal::OrderingUnverified(alias.canonical.clone()))?;
+            if targets
+                .insert(alias.id, &alias.canonical)
+                .is_some_and(|previous| previous != &alias.canonical)
+            {
+                return Err(AliasRefusal::ConflictingIdentity(alias.canonical.clone()));
+            }
+            ordering.insert(alias.canonical.clone(), anchor.clone());
+            destinations.insert(alias.historical.clone(), alias.canonical.clone());
+        }
+        // A baseline evaluation can have an enrolled ordering name even when
+        // no alias is needed at its current addresses.
+        for (requested, binding) in &inputs.bindings {
+            if let RepositoryBinding::Bound { canonical, id } = binding
+                && requested == canonical
+                && read_scope.contains(canonical)
+                && let Some(anchor) = inputs.ordering.get(id)
+            {
+                if inputs.historical_ids.get(anchor) != Some(id) {
+                    return Err(AliasRefusal::OrderingUnverified(canonical.clone()));
+                }
+                ordering.insert(canonical.clone(), anchor.clone());
+            }
+        }
+        Ok(Self {
+            destinations,
+            ordering,
+            references: Vec::new(),
+        })
+    }
+
+    fn canonical_repository<'a>(&'a self, repository: &'a Repo) -> &'a Repo {
+        self.destinations.get(repository).unwrap_or(repository)
+    }
+
+    pub(crate) fn canonical_issue(&self, issue: &IssueRef) -> IssueRef {
+        self.destinations.get(&Repo::of(issue)).map_or_else(
+            || issue.clone(),
+            |repository| issue.in_repository(repository),
+        )
+    }
+
+    fn ordering_key(&self, issue: &IssueRef) -> String {
+        self.ordering.get(&Repo::of(issue)).map_or_else(
+            || issue.to_string(),
+            |anchor| issue.in_repository(anchor).to_string(),
+        )
+    }
+
+    fn verify_ordering(&self, graph: &Graph) -> Result<(), AliasRefusal> {
+        let mut repositories_by_key = BTreeMap::new();
+        for reference in graph.nodes.keys() {
+            let repository = Repo::of(reference);
+            let key = self.ordering.get(&repository).unwrap_or(&repository);
+            if repositories_by_key
+                .insert(key.clone(), repository.clone())
+                .is_some_and(|previous| previous != repository)
+            {
+                return Err(AliasRefusal::ConflictingIdentity(key.clone()));
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn canonicalize_document(&mut self, subject: &IssueRef, parsed: &mut Parse) {
+        let Parse::Block(block) = parsed else {
+            return;
+        };
+        for entry in block.entries_mut() {
+            let field = match entry.key.as_str() {
+                ".id" => ".id",
+                ".blocked_by" => ".blocked_by",
+                ".children" => ".children",
+                _ => continue,
+            };
+            match &mut entry.value {
+                Some(Value::String(text)) if field == ".id" => {
+                    self.canonicalize_field(subject, field, &entry.line, text);
+                }
+                Some(Value::List(items)) if field != ".id" => {
+                    let mut seen = BTreeSet::new();
+                    items.retain_mut(|text| {
+                        self.canonicalize_field(subject, field, &entry.line, text)
+                            .is_none_or(|canonical| seen.insert(canonical))
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn canonicalize_field(
+        &mut self,
+        subject: &IssueRef,
+        field: &'static str,
+        line: &Range<usize>,
+        text: &mut String,
+    ) -> Option<IssueRef> {
+        let canonical = self.canonical_issue(&IssueRef::parse(text)?);
+        let authored = std::mem::replace(text, canonical.to_string());
+        self.references.push(ReferenceResolution {
+            subject: subject.clone(),
+            field,
+            line: line.clone(),
+            authored,
+            canonical: canonical.clone(),
+        });
+        Some(canonical)
+    }
+}
+
+fn verify_alias(
+    alias: &RepositoryAlias,
+    inputs: &RepositoryAliasInputs,
+    read_scope: &ReadScope,
+) -> Result<(), AliasRefusal> {
+    if inputs.historical_ids.get(&alias.historical) != Some(&alias.id) {
+        return Err(AliasRefusal::MissingHistoricalIdentity(
+            alias.historical.clone(),
+        ));
+    }
+    if !inputs.approved_destinations.contains(&alias.canonical)
+        || !read_scope.contains(&alias.canonical)
+    {
+        return Err(AliasRefusal::DestinationOutsideScope(
+            alias.canonical.clone(),
+        ));
+    }
+    let expected = RepositoryBinding::Bound {
+        canonical: alias.canonical.clone(),
+        id: alias.id,
+    };
+    if inputs.bindings.get(&alias.canonical) != Some(&expected) {
+        return Err(AliasRefusal::DestinationUnverified(alias.canonical.clone()));
+    }
+    match inputs.bindings.get(&alias.historical) {
+        Some(RepositoryBinding::Bound { id, .. }) if *id != alias.id => {
+            Err(AliasRefusal::HistoricalNameReused(alias.historical.clone()))
+        }
+        Some(RepositoryBinding::Absent) => Ok(()),
+        Some(binding) if *binding == expected => Ok(()),
+        _ => Err(AliasRefusal::HistoricalBindingUnverified(
+            alias.historical.clone(),
+        )),
+    }
 }
