@@ -2317,19 +2317,27 @@ fn a_future_alias_record_still_has_alias_specific_guidance_without_a_known_bundl
     let capture = include_str!("../../../tests/fixtures/live/alias-replay.json");
     let record = evaluate(capture, &evaluator()).expect("an alias evaluation record");
     let original: Value = serde_json::from_str(&record.to_json()).expect("record JSON");
-    for (record_tag, observations) in [
+    // Each case identifies the alias family in exactly one field.
+    for (record_tag, profile_tag, observations) in [
         (
             "taskalisk-repository-alias-evaluation/99",
+            "issue-dag-planning/4",
             json!({"unavailable": "not retained"}),
         ),
         (
             "taskalisk-evaluation/99",
+            "taskalisk/verified-repository-aliases-preview/99",
             json!({"unavailable": "not retained"}),
+        ),
+        (
+            "taskalisk-evaluation/99",
+            "issue-dag-planning/4",
+            json!({"value": {"bundle": "taskalisk-repository-alias-observations/99"}}),
         ),
     ] {
         let mut input = original.clone();
         input["record"] = json!(record_tag);
-        input["profile"] = json!("taskalisk/verified-repository-aliases-preview/99");
+        input["profile"] = json!(profile_tag);
         input["observations"] = observations;
         let path = fixture.dir.join("future-alias-record.json");
         fs::write(&path, input.to_string()).expect("future alias record");
@@ -2343,7 +2351,9 @@ fn a_future_alias_record_still_has_alias_specific_guidance_without_a_known_bundl
             errors[0]["remedy"]
                 .as_str()
                 .expect("remedy")
-                .contains("recorded alias format")
+                .contains("recorded alias format"),
+            "wrong remedy for {record_tag} with {profile_tag}: {:?}",
+            errors[0]["remedy"],
         );
         assert_eq!(fixture.reads(), "");
     }
