@@ -1,6 +1,6 @@
 # Validate retirement of a repository alias
 
-Before removing an alias, pause dispatch and settle claims in the affected scope. Compare the issues named by the same roots and frontmatter references before and after the change. Use the GitHub provider instance, numeric repository ID and issue number as the comparison key. Keep the scope paused until the graph and destination policy pass their separate checks. [ADR 0016](../../adr/0016-transparent-repository-moves.md)
+Before removing an alias, pause dispatch and settle claims in the affected scope. Compare the issues named by the same roots and frontmatter references before and after the change. This procedure covers GitHub.com repositories. Use the provider instance, numeric repository ID and issue number as the comparison key. Keep the scope paused until the graph and destination policy pass their separate checks. [ADR 0016](../../adr/0016-transparent-repository-moves.md)
 
 ## Worked example
 
@@ -17,7 +17,7 @@ The alias replay fixture maps `legacy/alpha#1` to `moved/zeta#1`. Both addresses
 
 ## Reproduce the retirement check
 
-The [baseline](../../../tests/fixtures/live/alias-retirement/alias-intact.json), [refused alias](../../../tests/fixtures/live/alias-retirement/alias-refuses-reuse.json), [premature removal](../../../tests/fixtures/live/alias-retirement/retired-too-soon.json) and [corrected removal](../../../tests/fixtures/live/alias-retirement/retired-and-corrected.json) captures retain the exact evaluated inputs. Run from the repository root with a build that includes the repository-move comparison command. [Taskalisk comparison issue #212](https://github.com/flyingrobots/taskalisk/issues/212)
+The [baseline](../../../tests/fixtures/live/alias-retirement/alias-intact.json), [refused alias](../../../tests/fixtures/live/alias-retirement/alias-refuses-reuse.json), [premature removal](../../../tests/fixtures/live/alias-retirement/retired-too-soon.json) and [corrected removal](../../../tests/fixtures/live/alias-retirement/retired-and-corrected.json) captures retain the exact evaluated inputs. Run the commands from the repository root with a build that includes the repository-move comparison command. The retained [premature](../../../tests/fixtures/live/alias-retirement/premature-comparison.json) and [corrected](../../../tests/fixtures/live/alias-retirement/corrected-comparison.json) receipts came from the exact [comparison revision](https://github.com/flyingrobots/taskalisk/commit/35f62d8467150058770919dae1335d28e2a33f52).
 
 ```sh
 fixtures=tests/fixtures/live/alias-retirement
@@ -28,17 +28,19 @@ taskalisk compare-repo-moves --baseline "$fixtures/alias-intact.json" --candidat
 
 *Listing 1. The alias replay refuses reuse. The comparison reports `different` for premature removal and `equivalent` for the corrected graph.*
 
-Both comparison commands exit 0 because they produced receipts. Use the complete projections and the explicit `graph.verdict` to decide whether the graph matches. Keep dispatch paused if the verdict is missing, different or unverifiable. A verified graph still needs a passing fresh live destination check and the executor’s current claim admission.
+Both comparison commands exit 0 because they produced receipts. Require a supported receipt with `baseline_projection` and `candidate_projection` both set to `complete` and `graph.verdict` set to `equivalent`.
+
+Independently require a fresh destination policy result for the verified repository ID and canonical issue being considered, plus current claim admission in the executor. With a build that includes live alias policy checks, run `taskalisk plan --alias-settings FILE --check-alias-destination 'OWNER/REPO#N' --capture-bundle`. Require an explicit `repository_alias_destination.verdict` of `verified` under the current settings. The destination result records policy evidence with `launch_authorized: false`. Keep dispatch paused if any graph, policy or claim evidence is missing, stale, refused or unsupported, including when the executor lacks alias-aware claim admission. [Live destination check](https://github.com/flyingrobots/taskalisk/pull/219)
 
 ## Evidence to review
 
 1. Retain the alias-enabled baseline captured before reuse. Preserve the original repository ID, the canonical destination, the authored references and their source locations. Use the retained baseline even if the latest live alias check now refuses.
 2. Verify the configured home by numeric repository ID. Inspect every authorized root, `.id`, `.blocked_by` and `.children` that uses the historical name. Include closed prerequisites and containers reached by discovery. An unreadable required issue or an out-of-scope reference leaves the check unresolved.
-3. Capture the candidate after approved root or frontmatter corrections and deliberate alias removal. Preserve the other inputs, including ordering anchors. Replay both snapshots from their retained evidence. Compare enrolled task and container identities, typed edges, frontier, rank and ordered batch. A valid plan alone can still select repository ID 99, as Table 1 shows.
+3. After approved root or frontmatter corrections, omit the alias from the candidate settings and capture the candidate with dispatch still paused. Adopt those settings for normal planning only after completing the checks. Preserve the other inputs, including ordering anchors. Replay both snapshots from their retained evidence. Compare enrolled task and container identities, typed edges, frontier, rank and ordered batch. A valid plan alone can still select repository ID 99, as Table 1 shows.
 4. Retain both capture digests, the identity comparison and a separate live destination policy result. Keep affected work paused on a mismatch, an unverifiable observation or a policy refusal. A matching comparison leaves the executor responsible for fresh eligibility and claim checks.
 
 ## Recovery options
 
-- Correct the affected references to the current canonical repository when its continuity is verified and the edits are approved. Recompile and replay the corrected graph before removing the alias.
+- Correct the affected references to the current canonical repository when its continuity is verified and the edits are approved. Recompile and replay the corrected graph with the alias absent from the candidate settings while dispatch is paused.
 - Restore the approved alias if GitHub again provides acceptable evidence for the historical name and the destination still has the expected numeric ID. While the old name points to a different repository, restoring the alias preserves the refusal.
 - Hold dispatch when neither recovery is available. Preserve the unresolved references and their observations for maintainer review. Any change to the accepted retirement policy requires a separate maintainer decision.
