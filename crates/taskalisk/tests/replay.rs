@@ -2172,7 +2172,7 @@ fn repository_alias_bundle_and_record_keep_the_enrolled_batch_and_never_read_liv
             .expect("roadmap");
         let text = roadmap["text"].as_str().expect("roadmap text");
         assert!(text.contains("taskalisk/verified-repository-aliases-preview/1"));
-        assert!(text.contains("taskalisk plan --from-bundle FILE --emit-roadmap"));
+        assert!(text.contains(&format!("taskalisk plan {flag} FILE --emit-roadmap")));
         assert_eq!(fixture.reads(), "");
         validate(&lines);
         validate(&run.receipt());
@@ -2283,4 +2283,30 @@ fn a_changed_alias_batch_lock_claim_refuses_record_replay_even_with_the_same_win
     );
     assert_eq!(fixture.reads(), "");
     validate(&run.stderr());
+}
+
+#[test]
+fn an_unsupported_alias_record_names_a_compatible_evaluator_as_the_remedy() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let capture = include_str!("../../../tests/fixtures/live/alias-replay.json");
+    let record = evaluate(capture, &evaluator()).expect("an alias evaluation record");
+    let mut record: Value = serde_json::from_str(&record.to_json()).expect("record JSON");
+    let profile = json!("taskalisk/verified-repository-aliases-preview/99");
+    record["profile"] = profile.clone();
+    record["observations"]["value"]["profile"] = profile;
+    let path = fixture.dir.join("unsupported-alias-record.json");
+    fs::write(&path, record.to_string()).expect("unsupported alias record");
+    let run = fixture.replay(
+        "unsupported-alias-record",
+        &["--from-record", path.to_str().expect("path")],
+    );
+    let errors = run.errors();
+    assert_eq!(errors[0]["code"], "evaluation.unavailable");
+    assert!(
+        errors[0]["remedy"]
+            .as_str()
+            .expect("remedy")
+            .contains("recorded alias format")
+    );
+    assert_eq!(fixture.reads(), "");
 }
