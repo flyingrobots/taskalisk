@@ -599,11 +599,47 @@ export interface UiModel {
 }
 ```
 
-_Listing 8. Core TypeScript state structures in ui/src/model.ts. Keeping `TaskaliskSnapshot` immutable and indexed by `nodesById` allows instant cross-tab navigation._
+_Listing 8. Core TypeScript state structures in ui/src/model.ts. Keeping `TaskaliskSnapshot` immutable and indexed by `nodesById` allows instant cross-tab navigation.
+
+### Parley stream to UI projection
+
+Every UI screen is constructed deterministically from the Parley NDJSON lines emitted on stdout by `taskalisk`. Listing 9 shows an abridged real stream from `taskalisk plan --offline --from-bundle`, `taskalisk doctor --bundle`, and `taskalisk budget-plan`, illustrating the exact `_schema` records and permitted `seq` gaps (such as `seq=0` jumping to `seq=3` when receipt-only lines are omitted from stdout).
+
+```json
+{"_schema":{"id":"parley.run.bootstrap","version":"1.1.1"},"event":"run","paths":{"receipt":".parley/receipts/01M8ZPH5Y7DWRJ3VQ27M0N567X.jsonl"},"run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","seq":0,"t":1796360148936,"tool":"taskalisk","v":"0.1.0"}
+{"_schema":{"id":"taskalisk.plan","version":"1.0.0"},"artifact_hash":"316b74b5...","batch":["flyingrobots/taskalisk#1"],"error_codes":[],"event":"plan","frontier":["flyingrobots/taskalisk#1","flyingrobots/taskalisk#59"],"metrics":{"critical_path":["flyingrobots/taskalisk#68","flyingrobots/taskalisk#32"],"critical_path_length":6,"open_frontier_count":11,"open_node_count":33,"reduced_open_edge_count":25,"transitive_redundant_edges_removed_count":1},"mode":"github","ok":true,"outcome":"compiled","run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","seq":3,"source":{"kind":"issue-frontmatter","repository":"flyingrobots/taskalisk","schema":"issue-dag/2"}}
+{"_schema":{"id":"taskalisk.frontier_node","version":"1.0.0"},"completed_parents":["flyingrobots/taskalisk#31"],"critical_path_remaining_depth":6,"derived_status":"open-frontier","directly_unlocks":["flyingrobots/taskalisk#32"],"event":"frontier_node","holds":[],"id":"flyingrobots/taskalisk#1","linked_open_prs":[{"isDraft":true,"number":19}],"meters":[],"open_parents":[],"priority_score":2961,"rank":1,"recoverable_branches":[],"run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","score":{"terms":{"critical_path_depth":{"points":60},"descendants":{"points":1900},"in_flight":{"points":1000}}},"seq":4,"size_hours":5,"status":"wip","title":"(title not recorded in the bundle)","transitive_unblocks_count":19,"type":"bug","untrusted":false,"url":null,"wave":0,"workstream":"bug"}
+{"_schema":{"id":"taskalisk.batch","version":"1.0.0"},"event":"batch","members":[{"id":"flyingrobots/taskalisk#1","holds":[],"meters":[],"priority_score":2961}],"run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","semaphores_with_unknown_capacity_treated_as_1":[],"seq":15,"skipped":[]}
+{"_schema":{"id":"taskalisk.node","version":"1.0.0"},"derived_status":"blocked","directly_unlocks":["flyingrobots/taskalisk#10"],"event":"node","id":"flyingrobots/taskalisk#9","open_parents":["flyingrobots/taskalisk#3"],"priority_score":331,"run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","seq":31,"size_hours":6,"status":"open","wave":3,"workstream":"feature"}
+{"_schema":{"id":"taskalisk.edge","version":"1.0.0"},"event":"edge","evidence":"declared","from":"flyingrobots/taskalisk#3","run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","seq":44,"to":"flyingrobots/taskalisk#9"}
+{"_schema":{"id":"taskalisk.doctor","version":"1.0.0"},"errors":0,"event":"doctor","home":"flyingrobots/taskalisk","ok":true,"outcome":"clean","run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","seq":3,"strict":false,"warnings":0}
+{"_schema":{"id":"taskalisk.doctor.issue","version":"1.0.0"},"errors":0,"event":"doctor.issue","findings":[],"run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","seq":4,"subject":"flyingrobots/taskalisk#1","warnings":0}
+{"_schema":{"id":"taskalisk.budget_plan","version":"1.0.0"},"batch":[],"bundle_sha256":"...","catalog":{},"catalog_sha256":"...","estimates":{},"event":"budget_plan","ignored_untrusted":[],"recommended":{},"requested_order":[]}
+{"_schema":{"id":"parley.end","version":"1.0.0"},"event":"end","receipt":".parley/receipts/01M8ZPH5Y7DWRJ3VQ27M0N567X.jsonl","redacted":false,"run":"01M8ZPH5Y7DWRJ3VQ27M0N567X","seq":80,"status":"ok"}
+```
+
+_Listing 9. Abridged Parley NDJSON lines observed from `taskalisk plan`, `doctor`, and `budget-plan`. The UI folds records into a candidate snapshot and promotes it only when `parley.end` closes with a valid completion state._
+
+Table 6 maps each screen and UI region directly to the Parley `_schema` event and fields that populate it.
+
+| Screen / region | Primary Parley `_schema` events | Fields consumed | How the UI constructs the view |
+| --- | --- | --- | --- |
+| Splash & header bar | `parley.run.bootstrap`, `taskalisk.plan`, `parley.end` | `paths.receipt`, `source.repository`, `metrics.open_node_count`, `metrics.open_frontier_count`, `ok`, `outcome` | Shows centered `Taskalisk` until `parley.end`; header displays `source.repository` and counts; `ok: false` surfaces `error_codes` |
+| `Frontier` left pane | `taskalisk.frontier_node`, `taskalisk.batch` | `rank`, `id`, `title`, `size_hours`, `status`, `members[].id`, `skipped[]` | Sorts by `rank` (ascending); badges tasks present in `batch.members` (`[B1]`) vs `batch.skipped` with exclusion reason |
+| `Frontier` right pane & `o` drawer | `taskalisk.frontier_node`, `taskalisk.batch` (`1.1.0`), `parley.end` | `type`, `workstream`, `derived_status`, `holds`, `meters`, `members[].lock_args`, `linked_open_prs`, `recoverable_branches`, `score.terms`, `receipt` | Renders `badge`s for `type`/`size_hours`/`derived_status`, `lock_args` (`none` vs `null` vs `args`), PR links, and `score.terms` breakdown |
+| `Board` (8-column grid) | `taskalisk.plan`, `taskalisk.frontier_node`, `taskalisk.node` | `derived_status`, `status`, `linked_open_prs`, `untrusted`, `opaque` | Maps adopted board partition + PR/claim badges; requires complete view inputs or marks canonical board unavailable |
+| `DAG` tree & neighborhood | `taskalisk.edge`, `taskalisk.node`, `taskalisk.frontier_node`, `taskalisk.plan` | `edge.from`, `edge.to`, `edge.evidence`, `open_parents`, `completed_parents`, `directly_unlocks`, `metrics.transitive_redundant_edges_removed_count` | Builds adjacency lists from `taskalisk.edge`; renders collapsible `hierarchyBlock` tree on left and `open_parents`/`directly_unlocks` on right |
+| `Doctor` tab | `taskalisk.doctor`, `taskalisk.doctor.issue`, `taskalisk.finding` | `doctor.errors`, `doctor.warnings`, `doctor.strict`, `doctor.issue.subject`, `doctor.issue.findings[]`, `finding.code`, `finding.severity`, `finding.message` | Groups issues with non-zero errors/warnings; renders `ERR`/`WRN` `badge`s and `alertSurface` detail; keeps `untrusted` bodies excluded |
+| `Bundles` tab | `taskalisk.budget_plan`, `taskalisk.plan_comparison`, `taskalisk.frontier_change` | `budget_plan.catalog`, `budget_plan.estimates`, `budget_plan.recommended`, `budget_plan.ignored_untrusted`, `plan_comparison.*` | Renders `tableSurface` of recommended merge order, headroom per step, and omitted-estimate indicators |
+| Write confirmation modal | `taskalisk.edge_edit` (`2.0.0`), `taskalisk.create` | `changed`, target issue, diff, proposal/digest binding | Freezes proposal target/diff/digest with Cancel default; preserves `changed: true` on exit `2` and unknown outcome on exit `4` |
+
+_Table 6. Exact binding from Taskalisk Parley `_schema` messages to every taskalisk-ui screen and widget._
+
+Because every screen reads exclusively from these normalized Parley records, live runs and offline bundle replays share the exact same projection code._
 
 ### Storage details and caches
 
-`taskalisk-ui` maintains **no separate database** of its own; Taskalisk's `.parley/` directory is the sole durable store on disk, paired with bounded in-memory caches in the UI process. Table 6 specifies every storage and cache layer.
+`taskalisk-ui` maintains **no separate database** of its own; Taskalisk's `.parley/` directory is the sole durable store on disk, paired with bounded in-memory caches in the UI process. Table 7 specifies every storage and cache layer.
 
 | Layer | Location / lifetime | Contents | Eviction / invalidation |
 | --- | --- | --- | --- |
@@ -614,7 +650,7 @@ _Listing 8. Core TypeScript state structures in ui/src/model.ts. Keeping `Taskal
 | Sub-command result cache | `Map<string, unknown>` (in-memory, keyed by `(bundleDigest, command, args)`) | `doctor`, `budget-plan`, and `compare-plans` projections | Invalidated when `snapshot` changes or user presses `r` |
 | Rendered surface cache | Per-pane `(width, height, selectedIssueId, snapshotId)` memo | Memoized `Surface` trees for `DAG` and `Board` panes | Cleared on terminal `resize` or snapshot update |
 
-_Table 6. Storage and caching architecture for taskalisk-ui. Durable state stays in `.parley/`, while in-memory caches prevent redundant subprocess spawns during tab switching._
+_Table 7. Storage and caching architecture for taskalisk-ui. Durable state stays in `.parley/`, while in-memory caches prevent redundant subprocess spawns during tab switching._
 
 Keeping all durable artifacts inside `.parley/` ensures `taskalisk-ui` and the `taskalisk` CLI always agree on history and offline replay.
 
@@ -674,7 +710,7 @@ _Figure 15. Security and safety requirements for taskalisk-ui mapped to UI compo
 
 ### Online vs. offline-first behavior
 
-Table 7 summarizes how each UI capability behaves when online with `gh` versus offline with a `.parley` bundle.
+Table 8 summarizes how each UI capability behaves when online with `gh` versus offline with a `.parley` bundle.
 
 | Capability | Online (`gh` authenticated) | Offline / degraded (`--from-bundle` or `gh` unavailable) |
 | --- | --- | --- |
@@ -683,11 +719,11 @@ Table 7 summarizes how each UI capability behaves when online with `gh` versus o
 | Transient network failure mid-session | Preserves last valid `TaskaliskSnapshot`; warning badge in footer | Operator switches to `Bundles` tab via `l` or `]` |
 | Edge edits & issue creation | Previewed via `--dry-run`, gated by Confirm Modal | Disabled with clear `[OFFLINE: writes unavailable]` badge in modal/footer |
 
-_Table 7. Online vs. offline-first capability matrix. All read and analysis views remain 100% functional offline._
+_Table 8. Online vs. offline-first capability matrix. All read and analysis views remain 100% functional offline._
 
 ### GitHub read-only vs. write interactions
 
-`taskalisk-ui` never calls `gh` or the GitHub REST/GraphQL API directly in Phase 1; every GitHub interaction is mediated by `taskalisk` and classified strictly as read-only or explicitly gated write. Table 8 lists every interaction.
+`taskalisk-ui` never calls `gh` or the GitHub REST/GraphQL API directly in Phase 1; every GitHub interaction is mediated by `taskalisk` and classified strictly as read-only or explicitly gated write. Table 9 lists every interaction.
 
 | Operation | Access mode | Underlying `taskalisk` / `gh` action | Gate required |
 | --- | --- | --- | --- |
@@ -698,7 +734,7 @@ _Table 7. Online vs. offline-first capability matrix. All read and analysis view
 | Create new task issue on GitHub | **Write** | `taskalisk create ... --approve DIGEST` | Explicit Confirm Modal (`y`) showing body + digest |
 | Merge PRs or force-push branches | **Forbidden** | *(not exposed in taskalisk-ui)* | Always requires human/CLI merge gate outside UI |
 
-_Table 8. GitHub read-only vs. write boundary in taskalisk-ui. Only `edit` and `create --approve` can write to GitHub, and both require explicit modal confirmation._
+_Table 9. GitHub read-only vs. write boundary in taskalisk-ui. Only `edit` and `create --approve` can write to GitHub, and both require explicit modal confirmation._
 
 ## Verification and rollout
 
@@ -770,7 +806,7 @@ Five original open decisions are resolved below; optional follow-on experiments 
 | `OD-4` | CI integration | `ui/**`-only vs full contract CI | Add CI from the first UI implementation PR covering UI, producer serializers, schemas, and shared fixtures |
 | `OD-5` | WASM and browser path | Automatic Phase 2 vs triggered prototype | Keep `TaskaliskPort` now; prototype offline pure-core WASM only on a measured bottleneck or accepted browser requirement |
 
-_Table 9. Open decisions requiring maintainer input before merging Phase 2+ work._
+_Table 10. Open decisions requiring maintainer input before merging Phase 2+ work._
 
 ## Appendices
 
@@ -787,7 +823,7 @@ Terms below match `GLOSSARY.md` and `docs/frontmatter-model.md`.
 | **Bundle** | A captured observation archive (`plan --capture-bundle`) used for deterministic offline replay via `--offline --from-bundle`. |
 | **Lock args** | `git locks with` arguments emitted on batch members (`members[].lock_args`) to prevent resource contention. |
 
-_Table 10. Glossary of Taskalisk and UI terms._
+_Table 11. Glossary of Taskalisk and UI terms._
 
 ### Prior art
 
