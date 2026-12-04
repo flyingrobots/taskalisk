@@ -84,6 +84,8 @@ pub enum AliasRefusal {
     OrderingNotEnrolled(NonZeroU64),
     /// The resolved home is outside the current read scope.
     HomeOutsideScope(Repo),
+    /// The forge inventories target another home or lack its enrolled identity.
+    HomeInventoryUnverified(Repo),
     /// A graph observation required by the evaluator was not recorded.
     Missing(Missing),
 }
@@ -120,6 +122,12 @@ pub struct AliasedPlan {
     pub batch: Option<Batch>,
     /// Source references recorded after author and editor admission.
     pub references: Vec<ReferenceResolution>,
+}
+
+/// A forge whose home inventories are bound to an observed repository.
+pub trait RepositoryAliasForge: Forge {
+    /// The configured home name and its observed ID, when available.
+    fn home_binding(&self) -> (&Repo, Option<NonZeroU64>);
 }
 
 /// Plans the alias-capable profile against scoped canonical observations.

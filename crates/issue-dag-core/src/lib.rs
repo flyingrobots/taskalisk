@@ -73,8 +73,9 @@ pub use rank::{Ranking, Terms, WeightedCriticalPath, rank, rank_with_profile};
 pub use record::{FormatVersion, Kind, MeterClaim, Record, Status, TaskType, VERSION};
 pub use reference::{IssueRef, MAX_NUMBER, is_name};
 pub use repository_aliases::{
-    AliasRefusal, AliasedPlan, ReferenceResolution, RepositoryAlias, RepositoryAliasInputs,
-    RepositoryBinding, VERIFIED_REPOSITORY_ALIASES_PROFILE, plan_with_repository_aliases,
+    AliasRefusal, AliasedPlan, ReferenceResolution, RepositoryAlias, RepositoryAliasForge,
+    RepositoryAliasInputs, RepositoryBinding, VERIFIED_REPOSITORY_ALIASES_PROFILE,
+    plan_with_repository_aliases,
 };
 pub use rewrite::{EdgeEdit, Refusal, Rewrite, rewrite_blocked_by};
 pub use shape::{Detail, SHAPE_WARNINGS, ShapeFinding, ShapeWarning, shape_warnings};

@@ -5,8 +5,9 @@ use std::num::NonZeroU64;
 use issue_dag_core::{
     Actor, AliasRefusal, AliasedPlan, Body, CodeownersFile, Edge, Forge, Graph, Issue, IssueRef,
     IssueState, Lookup, Observations, Observed, Outcome, Parameters, PullRequest, ReadScope,
-    RecordedForge, Repo, RepositoryAlias, RepositoryAliasInputs, RepositoryBinding, TRUST_POLICY,
-    TrustParameters, VERIFIED_REPOSITORY_ALIASES_PROFILE, plan_with_repository_aliases,
+    RecordedForge, Repo, RepositoryAlias, RepositoryAliasForge, RepositoryAliasInputs,
+    RepositoryBinding, TRUST_POLICY, TrustParameters, VERIFIED_REPOSITORY_ALIASES_PROFILE,
+    plan_with_repository_aliases,
 };
 
 const OLD: &str = "legacy/alpha";
@@ -94,14 +95,18 @@ fn record(observations: &mut Observations, address: &str, document: &str, closed
     );
 }
 
-struct ReadCounter<'a> {
+struct BoundForge<'a> {
+    home: Repo,
+    home_id: Option<NonZeroU64>,
     inner: RecordedForge<'a>,
     calls: Cell<usize>,
 }
 
-impl<'a> ReadCounter<'a> {
-    const fn new(observations: &'a Observations) -> Self {
+impl<'a> BoundForge<'a> {
+    fn new(observations: &'a Observations, home: &str, home_id: Option<NonZeroU64>) -> Self {
         Self {
+            home: repo(home),
+            home_id,
             inner: RecordedForge::new(observations),
             calls: Cell::new(0),
         }
@@ -112,7 +117,13 @@ impl<'a> ReadCounter<'a> {
     }
 }
 
-impl Forge for ReadCounter<'_> {
+impl RepositoryAliasForge for BoundForge<'_> {
+    fn home_binding(&self) -> (&Repo, Option<NonZeroU64>) {
+        (&self.home, self.home_id)
+    }
+}
+
+impl Forge for BoundForge<'_> {
     fn home_open_issues(&self) -> Lookup<Vec<IssueRef>> {
         self.count();
         self.inner.home_open_issues()
@@ -598,7 +609,7 @@ fn a_recycled_name_refuses_a_matching_issue_number_before_reading_either_reposit
     let mut observed = observations(NEW, OLD, true);
     let root = format!("{OLD}#1");
     record(&mut observed, &root, &task(&root, "", false), false);
-    let forge = ReadCounter::new(&observed);
+    let forge = BoundForge::new(&observed, OLD, Some(id(23)));
     let mut evidence = inputs();
     evidence.bindings.insert(repo(OLD), bound(OLD, 24));
 
@@ -698,11 +709,25 @@ fn alias_free_home_outside_scope_is_refused_without_inventory_observations() {
     let mut params = parameters(&[]);
     params.read_scope.owners.clear();
     let observed = Observations::default();
-    let forge = ReadCounter::new(&observed);
+    let forge = BoundForge::new(&observed, OLD, Some(id(23)));
     assert_eq!(
         plan_with_repository_aliases(&params, &forge, &RepositoryAliasInputs::default())
             .expect_err("home scope required"),
         AliasRefusal::HomeOutsideScope(repo(OLD))
     );
     assert_eq!(forge.calls.get(), 0);
+}
+
+#[test]
+fn a_forge_bound_to_the_wrong_home_or_identity_is_refused_before_inventory_reads() {
+    let observed = observations(NEW, OLD, true);
+    let params = parameters(&[]);
+    for (home, home_id) in [(OLD, Some(id(23))), (NEW, None), (NEW, Some(id(24)))] {
+        let forge = BoundForge::new(&observed, home, home_id);
+        assert_eq!(
+            plan_with_repository_aliases(&params, &forge, &inputs()).err(),
+            Some(AliasRefusal::HomeInventoryUnverified(repo(NEW)))
+        );
+        assert_eq!(forge.calls.get(), 0);
+    }
 }
