@@ -378,6 +378,10 @@ def main(argv):
         rules = state.get("branch_rules", {}).get(m.group(1).lower())
         if rules is None:
             fail("gh: Not Found (HTTP 404)")
+        advance = state.get("advance_rules_after_read", {}).pop(m.group(1).lower(), None)
+        if advance is not None:
+            state["branch_rules"][m.group(1).lower()] = advance
+            save(state)
         print(json.dumps([rules] if "--slurp" in argv else rules))
         return
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/pulls/(\d+)", path)

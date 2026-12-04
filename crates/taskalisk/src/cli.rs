@@ -81,8 +81,10 @@ const READS: [&str; 5] = [
 ];
 const COMMANDS: [&str; 4] = ["plan", "edit", "verify", "inventory"];
 /// The Python's flags that take a value.
-const VALUE_FLAGS: [&str; 13] = [
+const VALUE_FLAGS: [&str; 15] = [
     "--profile",
+    "--alias-settings",
+    "--check-alias-destination",
     "--explain",
     "--repo",
     "--milestone",
@@ -352,10 +354,7 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
         if switch(&mut parsed, flag, inline)? {
             continue;
         }
-        if !VALUE_FLAGS.contains(&flag)
-            && !OWN_VALUE_FLAGS.contains(&flag)
-            && !matches!(flag, "--alias-settings" | "--check-alias-destination")
-        {
+        if !VALUE_FLAGS.contains(&flag) && !OWN_VALUE_FLAGS.contains(&flag) {
             return Err(usage(if flag.starts_with('-') {
                 format!("unrecognized argument {flag}; every flag is spelled in full")
             } else {

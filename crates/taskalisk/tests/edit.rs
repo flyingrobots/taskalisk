@@ -118,6 +118,10 @@ impl Fixture {
     }
 
     fn command_for(&self, subcommand: &str, args: &[&str]) -> Command {
+        self.command_with_prefix(&[], subcommand, args)
+    }
+
+    fn command_with_prefix(&self, prefix: &[&str], subcommand: &str, args: &[&str]) -> Command {
         let cwd = self.dir.join("cwd");
         fs::create_dir_all(&cwd).expect("the working directory");
         let mut path = self.dir.join("bin").into_os_string();
@@ -139,7 +143,12 @@ impl Fixture {
             command.env_remove(name);
         }
         let repo = self.dir.join("repo");
-        command.arg(subcommand).arg("--repo").arg(&repo).args(args);
+        command
+            .args(prefix)
+            .arg(subcommand)
+            .arg("--repo")
+            .arg(&repo)
+            .args(args);
         command
     }
 
@@ -1259,11 +1268,10 @@ fn assert_live_alias_capture(fixture: &Fixture, path_arg: &str) -> Value {
     inputs
 }
 
-#[test]
-fn live_alias_destination_check_is_read_only_and_refuses_ineligible_targets() {
+fn alias_destination_state() -> Value {
     let mut target = issue(102, &task("old/r#2", &[]));
     target["node_id"] = json!("I_bound_child");
-    let mut state = alias_cli_state(&task("old/r#1", &[]), &target);
+    let mut state = alias_cli_state(&task("old/r#1", &["old/r#2"]), &target);
     state["repository_identities"]["new/r"]["default_branch"] = json!("main");
     state["main_revision"]["new/r"] = json!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     state["contents_main"]["new/r"] = json!([{"name": "README.md", "type": "file"}]);
@@ -1273,6 +1281,65 @@ fn live_alias_destination_check_is_read_only_and_refuses_ineligible_targets() {
     ]);
     state["ruleset_details"]["new/r"]["8"] =
         json!({"id":8, "target":"branch", "enforcement":"active", "bypass_actors":[]});
+    state
+}
+
+fn destination_result(run: &Run) -> Value {
+    run.stdout()
+        .into_iter()
+        .find(|line| line["event"] == "repository_alias_destination")
+        .unwrap_or_else(|| panic!("missing destination check result: {:?}", run.errors()))
+}
+
+fn refuses_destination(run: &Run, reason: &str) {
+    assert_eq!(run.status(), 2, "{:?}", run.errors());
+    let result = destination_result(run);
+    assert_eq!(result["verdict"], "refused");
+    assert_eq!(result["reason"], reason);
+    assert_eq!(result["launch_authorized"], false);
+    let errors = run.errors();
+    assert_eq!(errors[0]["code"], "repository_alias.destination_refused");
+    assert_eq!(errors[0]["detail"]["reason"], reason);
+}
+
+fn assert_github_reads_only(fixture: &Fixture) {
+    for call in fixture.calls() {
+        let args: Vec<&str> = call.iter().map(String::as_str).collect();
+        match args.as_slice() {
+            ["api", "graphql", options @ ..] => {
+                assert!(options.iter().any(|arg| {
+                    arg.strip_prefix("query=").is_some_and(|query| {
+                        ["query ", "query(", "{"]
+                            .iter()
+                            .any(|start| query.trim_start().starts_with(start))
+                    })
+                }));
+                assert!(options.iter().all(|arg| !arg.starts_with("--input")));
+            }
+            ["api", options @ ..] => {
+                assert!(options.iter().all(|arg| {
+                    ![
+                        "-X",
+                        "--method",
+                        "-f",
+                        "--raw-field",
+                        "-F",
+                        "--field",
+                        "--input",
+                    ]
+                    .iter()
+                    .any(|flag| arg == flag || arg.starts_with(&format!("{flag}=")))
+                }));
+            }
+            ["pr", "list", ..] => {}
+            other => panic!("unexpected command: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn live_alias_destination_check_is_read_only_and_refuses_ineligible_targets() {
+    let mut state = alias_destination_state();
     let fixture = Fixture::new(&state);
     let path = fixture.dir.join("operator.json");
     let path_arg = path.to_str().expect("settings path");
@@ -1281,48 +1348,63 @@ fn live_alias_destination_check_is_read_only_and_refuses_ineligible_targets() {
     fs::write(&path, settings.to_string()).expect("operator settings");
     let check = |fixture: &Fixture, issue| Run {
         output: fixture
-            .command_for(
+            .command_with_prefix(
+                &["--check-alias-destination", issue],
                 "plan",
-                &[
-                    "--alias-settings",
-                    path_arg,
-                    "--check-alias-destination",
-                    issue,
-                ],
+                &["--alias-settings", path_arg],
             )
             .output()
             .expect("read-only destination check"),
     };
-    let find = |run: &Run| {
-        run.stdout()
-            .into_iter()
-            .find(|line| line["event"] == "repository_alias_destination")
-            .unwrap_or_else(|| panic!("missing destination check result: {:?}", run.errors()))
-    };
     let allowed = check(&fixture, "new/r#2");
     assert_eq!(allowed.status(), 0, "{:?}", allowed.errors());
-    let result = find(&allowed);
+    let result = destination_result(&allowed);
     assert_eq!(result["verdict"], "verified");
     assert_eq!(result["launch_authorized"], false);
     assert_eq!(result["target"], "new/r#2");
+    assert_eq!(result["repository_id"], 17);
+    let help = fixture
+        .command_for("plan", &["--help"])
+        .output()
+        .expect("help");
+    let schema = lines(&help.stdout)
+        .into_iter()
+        .find(|row| row["event"] == "schema" && row["id"] == result["_schema"]["id"])
+        .expect("documented result schema");
+    assert_eq!(schema["version"], result["_schema"]["version"]);
+    for property in schema["schema"]["required"]
+        .as_array()
+        .expect("required properties")
+    {
+        assert!(result.get(property.as_str().expect("property")).is_some());
+    }
 
-    let historical = check(&fixture, "old/r#2");
-    assert_eq!(historical.status(), 2);
-    assert_eq!(find(&historical)["reason"], "outside_effect_scope");
-
-    state["ruleset_details"]["new/r"]["8"]["bypass_actors"] =
-        json!([{"actor_type":"RepositoryRole","actor_id":5,"bypass_mode":"always"}]);
+    refuses_destination(&check(&fixture, "new/r#1"), "ineligible_target");
+    refuses_destination(&check(&fixture, "old/r#2"), "outside_effect_scope");
+    state["advance_rules_after_read"]["new/r"] = json!([]);
     let weakened = Fixture::new(&state);
-    let refused = check(&weakened, "new/r#2");
-    assert_eq!(refused.status(), 2);
-    assert_eq!(find(&refused)["reason"], "branch_policy_insufficient");
-    for fixture in [&fixture, &weakened] {
-        assert!(
-            fixture
-                .calls()
+    refuses_destination(&check(&weakened, "new/r#2"), "branch_policy_insufficient");
+    assert_eq!(
+        weakened
+            .calls()
+            .iter()
+            .filter(|args| args
                 .iter()
-                .flatten()
-                .all(|arg| arg != "--input" && arg != "PATCH")
-        );
+                .any(|arg| arg == "repos/new/r/rules/branches/main"))
+            .count(),
+        2
+    );
+
+    state
+        .as_object_mut()
+        .expect("fields")
+        .remove("advance_rules_after_read");
+    state["edit_on_get"] = json!({
+        "issue":"new/r#2", "read":1, "revoke_alias_effect_scope": path_arg,
+    });
+    let revoked = Fixture::new(&state);
+    refuses_destination(&check(&revoked, "new/r#2"), "operator_settings_changed");
+    for fixture in [&fixture, &weakened, &revoked] {
+        assert_github_reads_only(fixture);
     }
 }
