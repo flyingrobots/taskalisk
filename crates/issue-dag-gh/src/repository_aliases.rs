@@ -6,7 +6,7 @@ use issue_dag_core::{
     RepositoryAliasInputs, RepositoryBinding, plan_with_repository_aliases, verified_alias_home,
 };
 
-use crate::{GhError, GhForge, Shown};
+use crate::{GhError, GhForge, Shown, read, run::Runner};
 
 /// Failure to make a live plan using repository aliases.
 #[derive(Debug)]
@@ -29,15 +29,29 @@ pub struct LiveAliasPlan {
     /// The alias planner's result.
     pub plan: AliasedPlan,
     /// The freshly observed ID of the canonical home.
-    pub home_id: NonZeroU64,
+    home_id: NonZeroU64,
     /// The alias inputs including the live bindings.
-    pub inputs: RepositoryAliasInputs,
+    inputs: RepositoryAliasInputs,
     /// The issue and permission observations read for the plan.
     pub observed: Observations,
     /// Display metadata read for the plan.
     pub shown: Shown,
     parameters: Parameters,
     metadata_scope: ReadScope,
+}
+
+impl LiveAliasPlan {
+    /// The directly observed identity of the canonical home.
+    #[must_use]
+    pub const fn home_id(&self) -> NonZeroU64 {
+        self.home_id
+    }
+
+    /// The retained alias inputs, including live bindings.
+    #[must_use]
+    pub const fn inputs(&self) -> &RepositoryAliasInputs {
+        &self.inputs
+    }
 }
 
 impl GhForge {
@@ -65,7 +79,7 @@ impl GhForge {
         }
         let home_id = *id;
         let mut fresh = Self::new(home);
-        fresh.runner = self.runner.clone();
+        fresh.runner = self.alias_runner();
         fresh.limits = self.limits;
         fresh.required_home_id = Some(home_id);
         let evaluated = plan_with_repository_aliases(parameters, &fresh, &inputs);
@@ -110,11 +124,20 @@ impl GhForge {
         }
         let observed =
             self.refresh_alias_bindings(parameters, metadata_scope, &current_settings)?;
-        verified_alias_home(parameters, &observed).map_err(LiveAliasError::Plan)?;
-        for (name, binding) in previous_bindings {
-            if observed.bindings.get(&name) != Some(&binding) {
-                return Err(LiveAliasError::BindingChanged(name));
-            }
+        let home = verified_alias_home(parameters, &observed).map_err(LiveAliasError::Plan)?;
+        let expected_home = RepositoryBinding::Bound {
+            canonical: home.clone(),
+            id: planned.home_id,
+        };
+        if observed.bindings.get(&home) != Some(&expected_home) {
+            return Err(LiveAliasError::BindingChanged(home));
+        }
+        if let Some(name) = previous_bindings
+            .keys()
+            .chain(observed.bindings.keys())
+            .find(|name| previous_bindings.get(*name) != observed.bindings.get(*name))
+        {
+            return Err(LiveAliasError::BindingChanged(name.clone()));
         }
         Ok(())
     }
@@ -137,10 +160,10 @@ impl GhForge {
         }
         let mut inputs = approvals.clone();
         inputs.bindings.clear();
+        let runner = self.alias_runner();
         for name in names {
-            let fresh = self
-                .repository_identity(name)
-                .map_err(LiveAliasError::Adapter)?;
+            let fresh =
+                read::repository_identity(&runner, name).map_err(LiveAliasError::Adapter)?;
             let binding = fresh.map_or(RepositoryBinding::Unavailable, |identity| {
                 RepositoryBinding::Bound {
                     canonical: identity.canonical,
@@ -150,6 +173,13 @@ impl GhForge {
             inputs.bindings.insert(name.clone(), binding);
         }
         Ok(inputs)
+    }
+
+    fn alias_runner(&self) -> Runner {
+        let mut runner = self.runner.clone();
+        // Numeric repository IDs are scoped to one GitHub installation.
+        runner.env.push(("GH_HOST".into(), "github.com".into()));
+        runner
     }
 
     pub(crate) fn alias_read_failure(&self) -> Option<GhError> {
@@ -173,7 +203,7 @@ impl GhForge {
         Ok(value)
     }
 
-    fn recheck_home(&self, id: NonZeroU64) -> Result<(), GhError> {
+    pub(crate) fn recheck_home(&self, id: NonZeroU64) -> Result<(), GhError> {
         if self
             .repository_identity(&self.home)?
             .is_some_and(|observed| observed.canonical == self.home && observed.id == id)

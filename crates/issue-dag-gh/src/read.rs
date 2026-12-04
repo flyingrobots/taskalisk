@@ -211,16 +211,34 @@ pub fn open_pull_requests(
     home: &Repo,
     limits: Limits,
 ) -> Result<Vec<(PullRequest, Option<String>)>, GhError> {
-    pull_inventory(runner, home, limits, PULL_REQUEST_FIELDS, false)
+    let (source, items) = pull_inventory(runner, home, limits, PULL_REQUEST_FIELDS)?;
+    parse_pull_inventory(home, &source, &items, |_, _, _| Ok(()))
 }
 
 pub fn bound_open_pull_requests(
     runner: &Runner,
     home: &Repo,
     limits: Limits,
+    id: NonZeroU64,
+    recheck: impl FnOnce() -> Result<(), GhError>,
 ) -> Result<Vec<(PullRequest, Option<String>)>, GhError> {
-    let fields = format!("{PULL_REQUEST_FIELDS},headRepository");
-    pull_inventory(runner, home, limits, &fields, true)
+    let fields = format!("{PULL_REQUEST_FIELDS},id");
+    let (source, items) = pull_inventory(runner, home, limits, &fields)?;
+    recheck()?;
+    parse_pull_inventory(home, &source, &items, |row, pull, url| {
+        if !pull.closes.is_empty() {
+            // The web URL is useful display data only. Verify the REST
+            // response belongs to this exact list row and repository.
+            if url.is_none_or(|url| pull_url_repository(url, pull.number).as_ref() != Some(home)) {
+                return Err(GhError::invalid(
+                    &source,
+                    "pull request has an invalid home URL",
+                ));
+            }
+            verify_pull_repositories(runner, home, id, row, pull)?;
+        }
+        Ok(())
+    })
 }
 
 fn pull_inventory(
@@ -228,12 +246,11 @@ fn pull_inventory(
     home: &Repo,
     limits: Limits,
     fields: &str,
-    require_base: bool,
-) -> Result<Vec<(PullRequest, Option<String>)>, GhError> {
-    let source = &format!("gh pr list --repo {home}");
+) -> Result<(String, Vec<Value>), GhError> {
+    let source = format!("gh pr list --repo {home}");
     let limit = limits.pull_requests.to_string();
     let out = runner.run_strict(
-        source,
+        &source,
         &args(&[
             "pr",
             "list",
@@ -247,16 +264,25 @@ fn pull_inventory(
             fields,
         ]),
     )?;
-    let list = json(source, &out)?;
-    let items = list
-        .as_array()
-        .ok_or_else(|| GhError::invalid(source, "expected a JSON array"))?;
+    let list = json(&source, &out)?;
+    let Value::Array(items) = list else {
+        return Err(GhError::invalid(&source, "expected a JSON array"));
+    };
     if items.len() >= limits.pull_requests {
         return Err(GhError::ListLimitReached {
-            source: source.clone(),
+            source,
             limit: limits.pull_requests,
         });
     }
+    Ok((source, items))
+}
+
+fn parse_pull_inventory(
+    home: &Repo,
+    source: &str,
+    items: &[Value],
+    verify: impl Fn(&Map<String, Value>, &mut PullRequest, Option<&str>) -> Result<(), GhError>,
+) -> Result<Vec<(PullRequest, Option<String>)>, GhError> {
     let mut seen = BTreeSet::new();
     items
         .iter()
@@ -269,42 +295,64 @@ fn pull_inventory(
                     format!("pull request {} was listed twice", pull.number),
                 ));
             }
-            let url = item.get("url").and_then(Value::as_str).map(str::to_owned);
-            if require_base {
-                let base = url
-                    .as_deref()
-                    .and_then(|url| pull_url_repository(url, pull.number));
-                if base.as_ref() != Some(home) {
-                    return Err(GhError::invalid(
-                        source,
-                        "pull request is not in the verified home",
-                    ));
-                }
-                pull.head_repository = item
-                    .get("headRepository")
-                    .and_then(|head| head["nameWithOwner"].as_str())
-                    .and_then(Repo::parse);
-                if pull.cross_repository == Some(false)
-                    && pull.head_repository.is_none()
-                    && !pull.closes.is_empty()
-                {
-                    return Err(GhError::invalid(
-                        source,
-                        "linked pull request has no verified head repository",
-                    ));
-                }
-            }
-            Ok((pull, url))
+            let url = item.get("url").and_then(Value::as_str);
+            verify(item, &mut pull, url)?;
+            Ok((pull, url.map(str::to_owned)))
         })
         .collect()
 }
 
 fn pull_url_repository(url: &str, number: u64) -> Option<Repo> {
-    let (_, path) = url.strip_prefix("https://")?.split_once('/')?;
+    let path = url.strip_prefix("https://github.com/")?;
     let (repository, suffix) = path.rsplit_once("/pull/")?;
     (suffix == number.to_string())
         .then(|| Repo::parse(repository))
         .flatten()
+}
+
+fn verified_pr_repository(value: &Value) -> Option<(Repo, NonZeroU64)> {
+    let name = Repo::parse(value["full_name"].as_str()?)?;
+    let id = NonZeroU64::new(value["id"].as_u64()?)?;
+    Some((name, id))
+}
+
+fn verify_pull_repositories(
+    runner: &Runner,
+    home: &Repo,
+    home_id: NonZeroU64,
+    row: &Map<String, Value>,
+    pull: &mut PullRequest,
+) -> Result<(), GhError> {
+    let path = format!("repos/{home}/pulls/{}", pull.number);
+    let source = "GitHub linked pull request identity";
+    let node_id = text(source, row, "id")?;
+    let response = runner.run_strict(source, &args(&["api", &path]))?;
+    let detail = json(source, &response)?;
+    if node_id.is_empty()
+        || detail["node_id"].as_str() != Some(&node_id)
+        || verified_pr_repository(&detail["base"]["repo"]) != Some((home.clone(), home_id))
+    {
+        return Err(GhError::invalid(
+            source,
+            "the pull request or its base identity changed",
+        ));
+    }
+    if let Some((head, id)) = verified_pr_repository(&detail["head"]["repo"]) {
+        let cross = &head != home || id != home_id;
+        if pull.cross_repository != Some(cross) {
+            return Err(GhError::invalid(
+                source,
+                "the pull request head contradicts the inventory",
+            ));
+        }
+        pull.head_repository = Some(head);
+    } else if pull.cross_repository == Some(false) {
+        return Err(GhError::invalid(
+            source,
+            "linked pull request has no verified head repository",
+        ));
+    }
+    Ok(())
 }
 
 fn pull_request(

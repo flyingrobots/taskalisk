@@ -353,7 +353,20 @@ impl Forge for GhForge {
             return Ok(slot);
         }
         let listed = self
-            .bound_home_read(|| read::home_open_issues(&self.runner, &self.home, self.limits))
+            .bound_home_read(|| {
+                let issues = read::home_open_issues(&self.runner, &self.home, self.limits)?;
+                if self.required_home_id.is_some()
+                    && issues
+                        .iter()
+                        .any(|(listed, issue, _)| listed != &issue.address)
+                {
+                    return Err(GhError::invalid(
+                        "verified repository issue inventory",
+                        "the issue inventory includes a row outside the verified home",
+                    ));
+                }
+                Ok(issues)
+            })
             .map(|listed| {
                 // Each listed issue is read: its own lookup makes no query.
                 let mut read = self.read.borrow_mut();
@@ -381,11 +394,18 @@ impl Forge for GhForge {
         let slot = cached.unwrap_or_else(|| {
             let read = self
                 .bound_home_read(|| {
-                    if self.required_home_id.is_some() {
-                        read::bound_open_pull_requests(&self.runner, &self.home, self.limits)
-                    } else {
-                        read::open_pull_requests(&self.runner, &self.home, self.limits)
-                    }
+                    self.required_home_id.map_or_else(
+                        || read::open_pull_requests(&self.runner, &self.home, self.limits),
+                        |id| {
+                            read::bound_open_pull_requests(
+                                &self.runner,
+                                &self.home,
+                                self.limits,
+                                id,
+                                || self.recheck_home(id),
+                            )
+                        },
+                    )
                 })
                 .map(|pulls| {
                     let mut shown = self.shown.borrow_mut();

@@ -88,7 +88,6 @@ fn state() -> Value {
                 "isCrossRepository": false,
                 "url": "https://github.com/moved/zeta/pull/21",
                 "author": {"login": "maintainer", "is_bot": false},
-                "headRepository": {"name": "zeta", "nameWithOwner": "moved/zeta"},
                 "closingIssuesReferences": [{"number": 1, "repository": {"name": "alpha", "owner": {"login": "legacy"}}}]
             }]
         },
@@ -109,7 +108,7 @@ fn verified_live_planning_reads_only_canonical_inventories_and_links_the_current
         .plan_verified_aliases(&parameters(), &metadata_scope(), &approvals())
         .expect("verified live alias plan");
     assert_eq!(live.plan.canonical_home, repo(CURRENT));
-    assert_eq!(live.home_id, id(17));
+    assert_eq!(live.home_id(), id(17));
     let Outcome::Planned { graph, .. } = &live.plan.outcome else {
         panic!("expected a compiled alias graph");
     };
@@ -200,7 +199,11 @@ fn partial_pr_inventory_cannot_contribute_to_a_live_alias_plan() {
         ("url", json!("https://github.com/legacy/alpha/pull/21")),
     ] {
         let mut state = state();
-        state["prs_by_repo"][CURRENT][0][field] = observation;
+        if field == "headRepository" {
+            state["pull_details"]["moved/zeta#21"]["head"]["repo"] = observation;
+        } else {
+            state["prs_by_repo"][CURRENT][0][field] = observation;
+        }
         let fake = Fake::new(&state);
         assert!(
             matches!(
@@ -309,16 +312,17 @@ fn an_unenrolled_home_cannot_pass_recheck_after_a_same_name_identity_change() {
     let settings = RepositoryAliasInputs::default();
     let initial = state();
     let fake = Fake::new(&initial);
-    let mut plan = fake
+    let plan = fake
         .forge(CURRENT)
         .plan_verified_aliases(&current, &scope, &settings)
         .expect("direct home plan");
-    plan.inputs.bindings.clear();
+    let mut exported = plan.inputs().clone();
+    exported.bindings.clear();
     let mut changed = initial;
     changed["repository_identities"][CURRENT]["id"] = json!(18);
     let fake = Fake::new(&changed);
     assert!(matches!(
-        fake.forge(CURRENT).recheck_live_aliases(&plan, &current, &scope, &settings),
+        fake.forge(CURRENT).recheck_live_aliases(&plan, &current, &scope, &exported),
         Err(LiveAliasError::BindingChanged(name)) if name == repo(CURRENT)
     ));
 }
@@ -333,6 +337,36 @@ fn a_pull_request_display_url_cannot_prove_its_base_repository() {
             .plan_verified_aliases(&parameters(), &metadata_scope(), &approvals()),
         Err(LiveAliasError::Adapter(_))
     ));
+}
+
+#[test]
+fn live_alias_metadata_and_inventory_stay_on_github_dot_com() {
+    let mut input = state();
+    input["record_env"] = json!(["GH_HOST"]);
+    let fake = Fake::new(&input);
+    fake.forge(OLD)
+        .env("GH_HOST", "forge.example")
+        .plan_verified_aliases(&parameters(), &metadata_scope(), &approvals())
+        .expect("the alias profile uses the supported GitHub instance");
+    let hosts = fake.environments();
+    assert_eq!(hosts.len(), fake.calls().len());
+    assert!(hosts.iter().all(|env| env["GH_HOST"] == "github.com"));
+}
+
+#[test]
+fn linked_pr_detail_must_match_the_listed_node_and_verified_head() {
+    let mut wrong_node = state();
+    wrong_node["pull_details"]["moved/zeta#21"]["node_id"] = json!("PR_other21");
+    let mut wrong_head = state();
+    wrong_head["pull_details"]["moved/zeta#21"]["head"]["repo"]["id"] = json!(99);
+    for input in [wrong_node, wrong_head] {
+        let fake = Fake::new(&input);
+        assert!(matches!(
+            fake.forge(OLD)
+                .plan_verified_aliases(&parameters(), &metadata_scope(), &approvals()),
+            Err(LiveAliasError::Adapter(_))
+        ));
+    }
 }
 
 #[test]
