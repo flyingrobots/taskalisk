@@ -10,7 +10,7 @@ const outDir = resolve(here, '../../docs/rfc/mockups');
 const ctx = createTestContext({
   mode: 'interactive',
   colorScheme: 'dark',
-  runtime: { columns: 92, rows: 26 },
+  runtime: { columns: 80, rows: 24 },
 });
 
 const mockups = generateRfcMockups(ctx);

@@ -16,7 +16,7 @@ import {
   type SkeletonPageModel,
   type SkeletonTab,
 } from '@flyingrobots/bijou-tui-app';
-import { createTaskaliskApp } from './app.js';
+import { renderCenteredTitleSurface } from './app.js';
 import { surfaceToSvg } from './surface-svg.js';
 
 export interface MockupArtifact {
@@ -25,8 +25,8 @@ export interface MockupArtifact {
   readonly svg: string;
 }
 
-const COLS = 92;
-const ROWS = 26;
+const COLS = 80;
+const ROWS = 24;
 
 function extractSurface(
   app: FramedApp<SkeletonPageModel, SkeletonMsg>,
@@ -59,29 +59,41 @@ function buildTabs(
   );
 }
 
+function renderSplashPane(width: number, height: number): Surface {
+  const s = renderCenteredTitleSurface('Taskalisk', width, height);
+  const msg = 'Loading live plan...';
+  const mx = Math.max(0, Math.floor((width - msg.length) / 2));
+  const my = Math.min(height - 1, Math.max(0, Math.floor((height - 1) / 2) + 2));
+  if (width >= msg.length && height >= 4) {
+    s.blit(stringToSurface(msg, msg.length, 1), mx, my);
+  }
+  return s;
+}
+
 function renderFrontierPaneLeft(width: number, height: number, ctx: BijouContext): Surface {
-  const s = createSurface(Math.max(10, width - 4), Math.max(4, height - 2));
+  const innerW = Math.max(10, width - 4);
+  const s = createSurface(innerW, Math.max(4, height - 2));
   const items: readonly { readonly id: string; readonly label: string; readonly tag: string; readonly variant: 'success' | 'muted' }[] = [
-    { id: '#191', label: 'Claim authority', tag: 'Batch', variant: 'success' },
-    { id: '#197', label: 'Explain holds', tag: 'Batch', variant: 'success' },
-    { id: '#196', label: 'Same-host claim', tag: 'Skipped', variant: 'muted' },
+    { id: '#191', label: 'Claim auth', tag: 'Batch', variant: 'success' },
+    { id: '#197', label: 'Hold expl', tag: 'Batch', variant: 'success' },
+    { id: '#196', label: 'Same-host', tag: 'Skipped', variant: 'muted' },
   ];
 
   let y = 1;
   for (let i = 0; i < items.length; i += 1) {
     const item = items[i];
-    if (item === undefined || y + 1 >= height) break;
+    if (item === undefined || y + 1 >= s.height) break;
     const prefix = i === 0 ? '> ' : '  ';
-    s.blit(stringToSurface(`${prefix}${item.id} ${item.label}`, width, 1), 1, y);
+    s.blit(stringToSurface(`${prefix}${item.id} ${item.label}`, innerW, 1), 0, y);
     const b = badge(item.tag, { variant: item.variant, ctx });
-    s.blit(b, 3, y + 1);
-    s.blit(stringToSurface('ready', 6, 1), 4 + b.width + 1, y + 1);
+    s.blit(b, 2, y + 1);
+    s.blit(stringToSurface('ready', 5, 1), 2 + b.width + 1, y + 1);
     y += 3;
   }
 
   return boxSurface(s, {
     width,
-    title: 'Ranked Frontier (3)',
+    title: 'Frontier (3)',
     ctx,
   });
 }
@@ -92,18 +104,17 @@ function renderFrontierPaneRight(width: number, height: number, ctx: BijouContex
   s.blit(stringToSurface('#191 Define the task-claim authority', innerW, 1), 0, 0);
   const bType = badge('decision', { variant: 'accent', ctx });
   const bSize = badge('4h', { variant: 'info', ctx });
-  const bReady = badge('Q2 dispatchable', { variant: 'success', ctx });
+  const bReady = badge('Q2 ready', { variant: 'success', ctx });
   s.blit(bType, 0, 2);
   s.blit(bSize, bType.width + 1, 2);
   s.blit(bReady, bType.width + bSize.width + 2, 2);
   s.blit(separatorSurface({ label: 'Resources & Lock Args', width: innerW, ctx }), 0, 4);
-  s.blit(stringToSurface('Holds:     (none)', innerW, 1), 0, 5);
-  s.blit(stringToSurface('Meters:    cargo-build*1', innerW, 1), 0, 6);
-  s.blit(stringToSurface('Member lock_args (preview): --sem cargo-build', innerW, 1), 0, 7);
-  s.blit(separatorSurface({ label: 'Pull Requests & Branches', width: innerW, ctx }), 0, 9);
-  s.blit(stringToSurface('Linked PRs:           (none)', innerW, 1), 0, 10);
-  s.blit(stringToSurface('Recoverable branches: (none in home checkout)', innerW, 1), 0, 11);
-  s.blit(stringToSurface('Next: press [b] to preview batch or [e] to propose edge', innerW, 1), 0, 13);
+  s.blit(stringToSurface('Holds: (none)   Meters: cargo-build*1', innerW, 1), 0, 5);
+  s.blit(stringToSurface('Member lock_args: --sem cargo-build', innerW, 1), 0, 6);
+  s.blit(separatorSurface({ label: 'PRs & Branches', width: innerW, ctx }), 0, 8);
+  s.blit(stringToSurface('Linked PRs: (none)', innerW, 1), 0, 9);
+  s.blit(stringToSurface('Branches:   (none in home checkout)', innerW, 1), 0, 10);
+  s.blit(stringToSurface('Press [b] batch preview or [e] propose', innerW, 1), 0, 12);
 
   return boxSurface(s, {
     width,
@@ -120,31 +131,31 @@ function renderBoardColumn(
   height: number,
   ctx: BijouContext,
 ): Surface {
-  const innerW = Math.max(10, width - 4);
+  const innerW = Math.max(8, width - 4);
   const s = createSurface(innerW, Math.max(4, height - 2));
   s.blit(badge(`${title} (${String(cards.length)})`, { variant, ctx }), 0, 0);
   let y = 2;
   for (const card of cards) {
     if (y >= s.height) break;
     s.blit(stringToSurface(card, innerW, 1), 0, y);
-    y += 2;
+    y += 1;
   }
   return boxSurface(s, { width, ctx });
 }
 
 function renderDagLeft(width: number, height: number, ctx: BijouContext): Surface {
   const lines = [
-    'v #191 Define claim authority',
-    '  +-- #192 Reserve task leases',
-    '  |   +-- #194 Gate task writes',
-    '  +-- #198 Store task claims',
-    '      +-- #200 Verify multi-host',
-    'v #10 Task lifecycle [InRev PR]',
-    '  +-- #15 Resume stalled tasks',
-    '  +-- #9 Executor preflight',
-    '      +-- (ext) locks#126 [closed]',
+    'v #191 Claim authority',
+    '  +-- #192 Reserve leases',
+    '  |   +-- #194 Gate writes',
+    '  +-- #198 Store claims',
+    '      +-- #200 Verify host',
+    'v #10 Lifecycle [InRev]',
+    '  +-- #15 Resume stalled',
+    '  +-- #9 Preflight',
+    '  (p) #126 [closed]',
   ];
-  const dagContent = createSurface(Math.max(20, width - 4), Math.max(4, height - 2));
+  const dagContent = createSurface(Math.max(18, width - 4), Math.max(4, height - 2));
   lines.forEach((line, idx) => {
     if (idx < dagContent.height) {
       dagContent.blit(stringToSurface(line, dagContent.width, 1), 0, idx);
@@ -152,7 +163,7 @@ function renderDagLeft(width: number, height: number, ctx: BijouContext): Surfac
   });
   return boxSurface(dagContent, {
     width,
-    title: 'Reduced DAG (27 nodes, 31 edges)',
+    title: 'Reduced DAG (33n, 25e)',
     ctx,
   });
 }
@@ -163,13 +174,13 @@ function renderDagRight(width: number, height: number, ctx: BijouContext): Surfa
   s.blit(stringToSurface('Selected: flyingrobots/taskalisk#191', innerW, 1), 0, 0);
   s.blit(separatorSurface({ label: 'Upstream Blockers', width: innerW, ctx }), 0, 2);
   s.blit(stringToSurface('(none -- root of frontier)', innerW, 1), 0, 3);
-  s.blit(separatorSurface({ label: 'Downstream Dependents (4)', width: innerW, ctx }), 0, 5);
-  s.blit(stringToSurface('-> #192 Reserve task leases [open]', innerW, 1), 0, 6);
-  s.blit(stringToSurface('-> #198 Store task claims [open]', innerW, 1), 0, 7);
-  s.blit(stringToSurface('-> #194 Gate task writes [open]', innerW, 1), 0, 8);
-  s.blit(stringToSurface('-> #200 Verify multi-host [open]', innerW, 1), 0, 9);
-  s.blit(separatorSurface({ label: 'Display Options', width: innerW, ctx }), 0, 11);
-  s.blit(stringToSurface('Transitive edges hidden: 3 (press x)', innerW, 1), 0, 12);
+  s.blit(separatorSurface({ label: 'Reachable Descendants (4)', width: innerW, ctx }), 0, 5);
+  s.blit(stringToSurface('-> #192 Reserve leases [open]', innerW, 1), 0, 6);
+  s.blit(stringToSurface('-> #198 Store claims [open]', innerW, 1), 0, 7);
+  s.blit(stringToSurface('-> #194 Gate writes (indirect)', innerW, 1), 0, 8);
+  s.blit(stringToSurface('-> #200 Verify host (indirect)', innerW, 1), 0, 9);
+  s.blit(separatorSurface({ label: 'Graph Metrics', width: innerW, ctx }), 0, 11);
+  s.blit(stringToSurface('Removed transitive edges: 3', innerW, 1), 0, 12);
 
   return boxSurface(s, {
     width,
@@ -179,22 +190,22 @@ function renderDagRight(width: number, height: number, ctx: BijouContext): Surfa
 }
 
 function renderDoctorLeft(width: number, height: number, ctx: BijouContext): Surface {
-  const innerW = Math.max(20, width - 4);
+  const innerW = Math.max(16, width - 4);
   const s = createSurface(innerW, Math.max(8, height - 2));
   const errBadge = badge('ERR', { variant: 'error', ctx });
   const wrnBadge = badge('WRN', { variant: 'warning', ctx });
 
-  s.blit(errBadge, 0, 1);
-  s.blit(stringToSurface('> #210 [excluded]', innerW - errBadge.width - 1, 1), errBadge.width + 1, 1);
-  s.blit(stringToSurface('  issue.untrusted', innerW, 1), 0, 2);
+  s.blit(wrnBadge, 0, 1);
+  s.blit(stringToSurface('> #210 [excluded]', innerW - wrnBadge.width - 1, 1), wrnBadge.width + 1, 1);
+  s.blit(stringToSurface('  taskalisk.untrusted-author', innerW, 1), 0, 2);
 
   s.blit(wrnBadge, 0, 4);
-  s.blit(stringToSurface('  #189 Phase resources', innerW - wrnBadge.width - 1, 1), wrnBadge.width + 1, 4);
-  s.blit(stringToSurface('  frontmatter.size_missing', innerW, 1), 0, 5);
+  s.blit(stringToSurface('  #189', innerW - wrnBadge.width - 1, 1), wrnBadge.width + 1, 4);
+  s.blit(stringToSurface('  taskalisk.estimate-missing', innerW, 1), 0, 5);
 
-  s.blit(wrnBadge, 0, 7);
-  s.blit(stringToSurface('  #42 Doctor checks', innerW - wrnBadge.width - 1, 1), wrnBadge.width + 1, 7);
-  s.blit(stringToSurface('  ref.transferred_hint', innerW, 1), 0, 8);
+  s.blit(errBadge, 0, 7);
+  s.blit(stringToSurface('  #42', innerW - errBadge.width - 1, 1), errBadge.width + 1, 7);
+  s.blit(stringToSurface('  profile.D5', innerW, 1), 0, 8);
 
   return boxSurface(s, {
     width,
@@ -207,19 +218,19 @@ function renderDoctorRight(width: number, height: number, ctx: BijouContext): Su
   const innerW = Math.max(20, width - 4);
   const s = createSurface(innerW, Math.max(10, height - 2));
   s.blit(
-    alertSurface('issue.untrusted: author "external-user" not in allowlist', {
-      variant: 'error',
+    alertSurface('taskalisk.untrusted-author: not in allowlist', {
+      variant: 'warning',
       ctx,
     }),
     0,
     0,
   );
-  s.blit(stringToSurface('Issue:  flyingrobots/taskalisk#210', innerW, 1), 0, 4);
-  s.blit(separatorSurface({ label: 'Impact', width: innerW, ctx }), 0, 6);
-  s.blit(stringToSurface('Excluded from compiled DAG and Frontier.', innerW, 1), 0, 7);
-  s.blit(stringToSurface('No edges from #210 are trusted.', innerW, 1), 0, 8);
+  s.blit(stringToSurface('Subject: flyingrobots/taskalisk#210', innerW, 1), 0, 4);
+  s.blit(separatorSurface({ label: 'Impact (C3)', width: innerW, ctx }), 0, 6);
+  s.blit(stringToSurface('Excluded from compiled DAG & Frontier.', innerW, 1), 0, 7);
+  s.blit(stringToSurface('Jump to DAG disabled (no graph node).', innerW, 1), 0, 8);
   s.blit(separatorSurface({ label: 'Remediation', width: innerW, ctx }), 0, 10);
-  s.blit(stringToSurface('Review issue body manually before trusting or closing.', innerW, 1), 0, 11);
+  s.blit(stringToSurface('Review issue body manually before trust.', innerW, 1), 0, 11);
 
   return boxSurface(s, {
     width,
@@ -230,16 +241,16 @@ function renderDoctorRight(width: number, height: number, ctx: BijouContext): Su
 
 function renderBundlesLeft(width: number, height: number, ctx: BijouContext): Surface {
   const lines = [
-    '> .parley/receipts/01M8Z/bundle.json',
-    '    27 issues | observation bundle',
+    '> 01M8Z/bundle.json',
+    '    33 nodes | bundle',
     '',
-    '  .parley/receipts/01M8Z/evaluation.json',
-    '    25 issues | evaluation record',
+    '  01M8Z/evaluation.json',
+    '    33 nodes | evaluation',
     '',
-    '  .parley/receipts/01M8Z.jsonl',
+    '  01M8Z.jsonl',
     '    plan | 2026-12-03',
   ];
-  const bundlesContent = createSurface(Math.max(20, width - 4), Math.max(4, height - 2));
+  const bundlesContent = createSurface(Math.max(18, width - 4), Math.max(4, height - 2));
   lines.forEach((line, idx) => {
     if (idx < bundlesContent.height) {
       bundlesContent.blit(stringToSurface(line, bundlesContent.width, 1), 0, idx);
@@ -247,7 +258,7 @@ function renderBundlesLeft(width: number, height: number, ctx: BijouContext): Su
   });
   return boxSurface(bundlesContent, {
     width,
-    title: 'Artifacts (.parley/)',
+    title: '.parley/receipts/',
     ctx,
   });
 }
@@ -261,14 +272,14 @@ function renderBundlesRight(width: number, height: number, ctx: BijouContext): S
     columns: [
       { header: 'Step' },
       { header: 'Delta' },
-      { header: 'Usage' },
+      { header: 'Used' },
       { header: 'Headroom' },
     ],
     rows: [
-      ['Baseline (2026-12-03)', '0 MB', '95 MB', '+5 MB'],
-      ['1. #191 (Merge A)', '-20 MB', '75 MB', '+25 MB'],
-      ['2. #197 (Merge B)', '+15 MB', '90 MB', '+10 MB'],
-      ['If reversed: #197 first', '+15 MB', '110 MB', '-10 OVER'],
+      ['Baseline', '0', '95', '5'],
+      ['1. #191', '-20', '75', '25'],
+      ['2. #197', '+15', '90', '10'],
+      ['Rev #197', '+15', '110', 'OVER'],
     ],
     ctx,
   });
@@ -276,21 +287,34 @@ function renderBundlesRight(width: number, height: number, ctx: BijouContext): S
 
   return boxSurface(s, {
     width,
-    title: 'Budget: ci-runtime-mb (cap=100 MB)',
+    title: 'Budget: ci-runtime-mb (cap=100)',
     ctx,
   });
 }
 
 /**
- * Generate SVG mockups for all 7 RFC 0008 screens using real Bijou Surfaces.
+ * Generate 80x24 SVG mockups for all 7 RFC 0008 screens using real Bijou Surfaces.
  */
 export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[] {
-  const splashSurface = extractSurface(createTaskaliskApp(ctx));
+  const splashSurface = extractSurface(
+    createTuiAppSkeleton({
+      ctx,
+      title: 'Taskalisk',
+      tabs: buildTabs('frontier', {
+        id: 'frontier',
+        title: 'Frontier',
+        render: (w, h) => renderSplashPane(w, h),
+      }),
+      defaultTabId: 'frontier',
+      keyLegend: '[ ] pages | l load bundle | r retry | q quit',
+      statusMessage: 'Taskalisk loading (plan --repo .)',
+    }),
+  );
 
   const frontierSurface = extractSurface(
     createTuiAppSkeleton({
       ctx,
-      title: 'Taskalisk — flyingrobots/taskalisk (13 members, 3 frontier, 2 in batch)',
+      title: 'Taskalisk — flyingrobots/taskalisk (33 open nodes, 3 frontier, 2 batch)',
       tabs: buildTabs('frontier', {
         id: 'frontier',
         title: 'Frontier',
@@ -312,7 +336,7 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
         }),
       }),
       defaultTabId: 'frontier',
-      keyLegend: 'j/k select | [ ] tabs | b batch | e propose edge | o inspector | q quit',
+      keyLegend: 'j/k select | [ ] tabs | b batch | e propose | o inspector | q quit',
       statusMessage: 'Frontier ready (3 frontier, 2 in batch; Doctor not run)',
     }),
   );
@@ -320,7 +344,7 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
   const boardSurface = extractSurface(
     createTuiAppSkeleton({
       ctx,
-      title: 'Taskalisk — Board: #144 Rust cutover (8-column adopted partition)',
+      title: 'Taskalisk — Board: #144 Rust cutover (8 adopted columns)',
       tabs: buildTabs('board', {
         id: 'board',
         title: 'Board',
@@ -330,7 +354,7 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
           columns: ['1fr', '1fr', '1fr', '1fr'],
           rows: ['1fr', '1fr'],
           areas: ['c1 c2 c3 c4', 'c5 c6 c7 c8'],
-          gap: 1,
+          gap: 0,
           cells: {
             c1: {
               kind: 'pane',
@@ -340,7 +364,7 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
             c2: {
               kind: 'pane',
               paneId: 'col-not-planned',
-              render: (w, h) => renderBoardColumn('NotPlan', ['#140'], 'muted', w, h, ctx),
+              render: (w, h) => renderBoardColumn('NotPln', ['#140'], 'muted', w, h, ctx),
             },
             c3: {
               kind: 'pane',
@@ -360,7 +384,7 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
             c6: {
               kind: 'pane',
               paneId: 'col-blocked',
-              render: (w, h) => renderBoardColumn('Blocked', ['#192', '#193', '#194'], 'muted', w, h, ctx),
+              render: (w, h) => renderBoardColumn('Blockd', ['#192', '#193', '#194'], 'muted', w, h, ctx),
             },
             c7: {
               kind: 'pane',
@@ -370,7 +394,7 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
             c8: {
               kind: 'pane',
               paneId: 'col-waiting',
-              render: (w, h) => renderBoardColumn('Waiting', ['#198'], 'info', w, h, ctx),
+              render: (w, h) => renderBoardColumn('Wait', ['#198'], 'info', w, h, ctx),
             },
           },
         }),
@@ -384,7 +408,7 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
   const dagSurface = extractSurface(
     createTuiAppSkeleton({
       ctx,
-      title: 'Taskalisk — Dependency DAG (reduced: 27 nodes, 31 edges)',
+      title: 'Taskalisk — Dependency DAG (reduced: 33 nodes, 25 edges)',
       tabs: buildTabs('dag', {
         id: 'dag',
         title: 'DAG',
@@ -392,7 +416,7 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
           kind: 'split',
           splitId: 'dag-split',
           direction: 'row',
-          state: createSplitPaneState({ ratio: 0.44 }),
+          state: createSplitPaneState({ ratio: 0.43 }),
           paneA: {
             kind: 'pane',
             paneId: 'dag-tree',
@@ -406,8 +430,8 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
         }),
       }),
       defaultTabId: 'dag',
-      keyLegend: 'j/k move | space fold | f focus | x transitive | e edit edge | q quit',
-      statusMessage: 'DAG focused on #191 (depth 0, unblocks 4 downstream)',
+      keyLegend: 'j/k move | space fold | f focus | p completed | e propose | q quit',
+      statusMessage: 'DAG focused on #191 (4 reachable descendants)',
     }),
   );
 
@@ -422,7 +446,7 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
           kind: 'split',
           splitId: 'doctor-split',
           direction: 'row',
-          state: createSplitPaneState({ ratio: 0.38 }),
+          state: createSplitPaneState({ ratio: 0.42 }),
           paneA: {
             kind: 'pane',
             paneId: 'doctor-list',
@@ -436,15 +460,15 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
         }),
       }),
       defaultTabId: 'doctor',
-      keyLegend: 'j/k select | s toggle strict | o drawer | enter jump to DAG | r rerun | q quit',
-      statusMessage: 'Doctor found 1 error, 2 warnings (strict=off)',
+      keyLegend: 'j/k select | s strict | o drawer | enter DAG | r rerun | q quit',
+      statusMessage: 'Doctor: 1 error, 2 warnings (strict=off)',
     }),
   );
 
   const bundlesSurface = extractSurface(
     createTuiAppSkeleton({
       ctx,
-      title: 'Taskalisk — Offline Bundles & Budget Plans (.parley/)',
+      title: 'Taskalisk — Offline Bundles & Budget Plans (.parley/receipts/)',
       tabs: buildTabs('bundles', {
         id: 'bundles',
         title: 'Bundles',
@@ -452,7 +476,7 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
           kind: 'split',
           splitId: 'bundles-split',
           direction: 'row',
-          state: createSplitPaneState({ ratio: 0.38 }),
+          state: createSplitPaneState({ ratio: 0.40 }),
           paneA: {
             kind: 'pane',
             paneId: 'bundles-list',
@@ -466,12 +490,11 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
         }),
       }),
       defaultTabId: 'bundles',
-      keyLegend: 'j/k select | enter load into tabs | c compare-plans | b budget-plan | q quit',
-      statusMessage: 'Loaded bundle-2026-12-03T1510.json (offline)',
+      keyLegend: 'j/k select | enter load | c compare-plans | b budget-plan | q quit',
+      statusMessage: 'Loaded bundle.json (offline; titles and branches omitted)',
     }),
   );
 
-  // Compose the Propose-then-apply confirmation modal over the Frontier surface
   const modalBase = frontierSurface.clone();
   const modalBody = [
     'Proposal:         edge_edit proposal (A03)',
@@ -482,7 +505,7 @@ export function generateRfcMockups(ctx: BijouContext): readonly MockupArtifact[]
     '[n/esc] Cancel (default)    [y] Apply proposal',
   ].join('\n');
   const modalBox = boxSurface(modalBody, {
-    width: 54,
+    width: 58,
     title: 'Confirm Edge Edit (Propose, then apply)',
     ctx,
   });
