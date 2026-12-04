@@ -35,7 +35,7 @@ use issue_dag_bundle::{
 };
 use issue_dag_core::{
     AliasRefusal, Bundle, Missing, Observations, Observed, Outcome, Parameters, PlanningProfile,
-    RecordedForge, plan_with_profile,
+    RecordedForge, VERIFIED_REPOSITORY_ALIASES_PROFILE, plan_with_profile,
 };
 use issue_dag_gh::Shown;
 use serde_json::{Value, json};
@@ -382,13 +382,27 @@ pub fn unavailable(run: &mut Run<'_>, unavailable: &str) {
     );
 }
 
+// Diagnose an unsupported version by its family. Admission still uses the
+// exact versions supported by the bundle and record readers.
+fn same_version_family(value: &Value, supported: &str) -> bool {
+    value
+        .as_str()
+        .and_then(|name| name.rsplit_once('/'))
+        .zip(supported.rsplit_once('/'))
+        .is_some_and(|((given, _), (expected, _))| given == expected)
+}
+
 /// The bundle a record retains, once [`replay_record`] has planned it
 /// again and found the recorded result; `None` after reporting why not.
 fn retained(run: &mut Run<'_>, text: &str) -> Option<String> {
     let record = serde_json::from_str::<Value>(text).ok();
     let alias_record = record.as_ref().is_some_and(|record| {
-        record["record"] == ALIAS_RECORD_VERSION
-            || record["observations"]["value"]["bundle"] == ALIAS_BUNDLE_VERSION
+        same_version_family(&record["record"], ALIAS_RECORD_VERSION)
+            || same_version_family(
+                &record["observations"]["value"]["bundle"],
+                ALIAS_BUNDLE_VERSION,
+            )
+            || same_version_family(&record["profile"], VERIFIED_REPOSITORY_ALIASES_PROFILE)
     });
     let remedy = if alias_record {
         "use a Taskalisk evaluator that supports the recorded alias format and supply the complete retained alias evidence"
@@ -401,7 +415,7 @@ fn retained(run: &mut Run<'_>, text: &str) -> Option<String> {
                 "evaluation.invalid",
                 &cli::one_sentence(&format!("not a supported Taskalisk evaluation record: {e}")),
                 Some(if alias_record {
-                    "give the complete evaluation record written by the alias capture evaluator"
+                    remedy
                 } else {
                     "give the evaluation.json that plan --capture-bundle wrote"
                 }),
