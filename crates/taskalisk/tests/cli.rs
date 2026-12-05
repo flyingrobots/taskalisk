@@ -1438,6 +1438,49 @@ fn executor_dry_run_never_adopts_a_fork_draft() {
     );
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn executor_dry_run_human_output_names_rejected_pull_requests_and_ignored_settings() {
+    let fixture = executor_fixture(
+        |state| {
+            let mut fork = review_pr("echo", 8, true, 5);
+            fork["isCrossRepository"] = json!(true);
+            state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+            state["prs_by_repo"]["flyingrobots/echo"] = json!([fork]);
+        },
+        None,
+    );
+    let ignored = fixture.repo().join(".taskalisk");
+    fs::create_dir(&ignored).expect("repository settings directory");
+    fs::write(ignored.join("settings.toml"), "never = 'read'\n").expect("repository settings");
+    let run = fixture.run_in(
+        "repo",
+        &[
+            "execute",
+            "--dry-run",
+            "--config-dir",
+            "../operator",
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+            "--human",
+        ],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert_only_github_reads(&fixture);
+    let text = run.text();
+    assert!(
+        text.lines()
+            .any(|line| line == "Rejected pull request flyingrobots/echo#8"),
+        "{text}"
+    );
+    assert!(
+        text.lines()
+            .any(|line| line == "Ignored repository settings in .taskalisk/settings.toml"),
+        "{text}"
+    );
+    assert!(!text.contains("{\""), "no JSON on stdout under --human");
+}
+
 #[test]
 fn executor_refuses_execution_and_any_operator_sandbox_override() {
     let fixture = executor_fixture(|_| {}, None);
