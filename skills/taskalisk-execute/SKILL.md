@@ -55,7 +55,10 @@ merge.
 2. Create a dedicated worktree and branch off the default branch. Never work
    in another agent's worktree and never push to the default branch.
 3. Open a draft pull request before implementation, with `Closes owner/repo#N`
-   in the body. Work only after it exists.
+   in the body. Work only after it exists. The body ends with a `## Changelog`
+   section that describes the user-visible change, or says `none: <reason>`.
+   Where the repository writes `CHANGELOG.md` at release time from these
+   sections, do not edit `CHANGELOG.md` in the pull request.
 4. Write the Test Plan's cases first. Show each one RED, failing for the
    intended reason, then implement until GREEN. Never weaken, skip or delete a
    test to go green; if a test looks wrong, stop and say so.
@@ -121,7 +124,8 @@ test, reply, and resolve the thread only after the fix.
 
 Merge only when all of these hold: green CI, Baker Street `READY`, zero
 unresolved review threads, and no open review request. Record the three results
-in the merge report; a missing result is a refusal. An issue whose
+in the merge report, with the pull request's `## Changelog` text; a missing
+result or section is a refusal. An issue whose
 frontmatter says `.type: decision` needs human sign-off and a human merge: it
 is never auto-merged, and the agent stops at a ready pull request with the
 decision card.
