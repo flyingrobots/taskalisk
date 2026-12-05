@@ -123,6 +123,21 @@ class ParseChangelog(unittest.TestCase):
             "```", "## Changelog", "- Removed: example", "```", "", "## Changelog", "- Fixed: x (flyingrobots/taskalisk#9)"))
         self.assertEqual(entries, (Entry("Fixed", "x (flyingrobots/taskalisk#9)"),))
 
+    def test_a_heading_inside_a_comment_does_not_end_the_section(self):
+        entries = changelog.parse_changelog(body(
+            "## Changelog", "<!--", "## Notes", "-->", "- Fixed: x (flyingrobots/taskalisk#9)"))
+        self.assertEqual(entries, (Entry("Fixed", "x (flyingrobots/taskalisk#9)"),))
+
+    def test_a_section_only_inside_a_comment_does_not_count(self):
+        self.assert_refused(body("Text.", "<!--", "## Changelog", "none", "-->"), "no `## Changelog` section")
+
+    def test_a_one_line_comment_around_the_heading_hides_it(self):
+        self.assert_refused(body("<!-- ## Changelog -->", "none"), "no `## Changelog` section")
+
+    def test_a_comment_opener_inside_a_fence_hides_nothing(self):
+        entries = changelog.parse_changelog(body("```", "<!--", "```", "## Changelog", "none", "<!-- -->"))
+        self.assertEqual(entries, ())
+
     def test_an_indented_heading_is_code_not_a_section(self):
         self.assert_refused(body("    ## Changelog", "    none"), "no `## Changelog` section")
 
@@ -282,6 +297,17 @@ class RenderRelease(unittest.TestCase):
         self.assertEqual(release.problems, ())
         self.assertTrue(any("#10" in n and "#11" in n for n in release.notices), release.notices)
 
+    def test_a_reverts_line_inside_a_fence_or_comment_reverts_nothing(self):
+        for wrapper in (("```text", "```"), ("<!--", "-->")):
+            with self.subTest(wrapper=wrapper[0]):
+                original = pull(10, body("## Changelog", "- Added: the widget (flyingrobots/taskalisk#3)"))
+                example = pull(11, body("GitHub writes this line:", wrapper[0], "Reverts flyingrobots/taskalisk#10",
+                                        wrapper[1], "", "## Changelog", "- Fixed: the example (flyingrobots/taskalisk#4)"))
+                release = self.render([original, example])
+                self.assertIn("the widget", release.text)
+                self.assertIn("the example", release.text)
+                self.assertEqual(release.notices, ())
+
     def test_a_reverted_revert_in_one_range_is_a_problem(self):
         original = pull(10, body("## Changelog", "- Added: the widget (flyingrobots/taskalisk#3)"))
         revert = pull(11, body("Reverts flyingrobots/taskalisk#10", "", "## Changelog", "none"))
@@ -328,6 +354,13 @@ FAKE_GH = textwrap.dedent("""\
     """)
 
 
+def add_check(repo):
+    """Stage the Changelog workflow: a pull request merged with it on the branch must carry a section."""
+    (repo / ".github" / "workflows").mkdir(parents=True)
+    (repo / ".github" / "workflows" / "changelog.yml").write_text("name: Changelog\n", encoding="utf-8")
+    git(repo, "add", ".github/workflows/changelog.yml")
+
+
 class ReleaseCommand(unittest.TestCase):
     """`release` end to end: a repository with tagged history, merged pull requests and a fake `gh`."""
 
@@ -350,6 +383,7 @@ class ReleaseCommand(unittest.TestCase):
         git(r, "init", "-q", "-b", "main")
         (r / "CHANGELOG.md").write_text("# Changelog\n\n## Unreleased\n\nSee pull request bodies.\n\n"
                                         "## 1.0.0 - 2026-11-01\n\n### Added\n\n- The start.\n", encoding="utf-8")
+        add_check(r)
         git(r, "add", "CHANGELOG.md")
         git(r, "commit", "-q", "-m", "Release 1.0.0")
         git(r, "tag", "v1.0.0")
@@ -433,6 +467,73 @@ class ReleaseCommand(unittest.TestCase):
         result = self.release("--from", "HEAD~1")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls.read_text(encoding="utf-8").splitlines(), [f"api repos/{REPO}/pulls/303"])
+
+
+class ReleaseCutOver(unittest.TestCase):
+    """The first generated release: pull requests merged before the Changelog check existed are not read, and the
+    hand-written Unreleased entries move into the release section."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        tmp = pathlib.Path(self.tmp.name)
+        self.repo = tmp / "repo"
+        self.repo.mkdir()
+        self.calls = tmp / "calls.log"
+        self.calls.write_text("", encoding="utf-8")
+        self.gh = tmp / "gh"
+        self.gh.write_text(FAKE_GH.replace("OWNER_REPO", REPO), encoding="utf-8")
+        self.gh.chmod(0o755)
+        r = self.repo
+        git(r, "init", "-q", "-b", "main")
+        (r / "CHANGELOG.md").write_text((FIXTURES / "cutover" / "CHANGELOG.before.md").read_text(encoding="utf-8"),
+                                        encoding="utf-8")
+        git(r, "add", "CHANGELOG.md")
+        git(r, "commit", "-q", "-m", "Release 1.0.0")
+        git(r, "tag", "v1.0.0")
+        # Before the cut-over: no section in their bodies, and no fixture, so reading one fails the test.
+        git(r, "commit", "-q", "--allow-empty", "-m", "Merge pull request #401: an old change")
+        git(r, "commit", "-q", "--allow-empty", "-m", "Another old change (#402)")
+        # The cut-over: this merge adds the check, so it and every later pull request carry a section.
+        add_check(r)
+        git(r, "commit", "-q", "-m", "Merge pull request #301: list the widgets of a plan")
+        git(r, "commit", "-q", "--allow-empty", "-m", "Fix the install command in the README (#302)")
+        git(r, "commit", "-q", "--allow-empty", "-m", "Merge pull request #303: rename an internal module")
+
+    def release(self, *extra):
+        return run_script(["release", "--version", "2.2.0", "--date", "2026-12-05", "--repo", REPO,
+                           "--gh", str(self.gh)] + list(extra),
+                          env={"FAKE_PULLS_DIR": str(FIXTURES / "pulls"), "FAKE_GH_CALLS": str(self.calls)},
+                          cwd=self.repo)
+
+    def test_pull_requests_before_the_check_are_not_read_or_required(self):
+        result = self.release()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted(self.calls.read_text(encoding="utf-8").splitlines()),
+                         [f"api repos/{REPO}/pulls/{n}" for n in (301, 302, 303)])
+        self.assertIn("2 pull requests merged before", result.stderr)
+
+    def test_write_moves_the_hand_written_entries_into_the_release(self):
+        # Oracle: change detection; CHANGELOG.after.md was written by hand from CHANGELOG.before.md, the three
+        # fixture bodies and the documented order (hand-written entries first, then generated ones).
+        result = self.release("--write")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.repo / "CHANGELOG.md").read_text(encoding="utf-8"),
+                         (FIXTURES / "cutover" / "CHANGELOG.after.md").read_text(encoding="utf-8"))
+
+    def test_stdout_is_the_section_that_write_inserts(self):
+        result = self.release()
+        after = (FIXTURES / "cutover" / "CHANGELOG.after.md").read_text(encoding="utf-8")
+        section = after[after.index("## 2.2.0"):after.index("## 1.0.0")]
+        self.assertEqual(result.stdout + "\n", section)
+
+    def test_a_pull_request_after_the_cut_over_still_needs_a_section(self):
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "Merge pull request #304: skipped the check")
+        result = self.release("--write")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f"{REPO}#304", result.stderr)
+        self.assertEqual((self.repo / "CHANGELOG.md").read_text(encoding="utf-8"),
+                         (FIXTURES / "cutover" / "CHANGELOG.before.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
