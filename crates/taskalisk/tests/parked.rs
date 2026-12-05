@@ -727,6 +727,40 @@ fn an_invalid_plan_emits_the_findings_plan_emits() {
     }
 }
 
+/// `parked` writes `taskalisk.finding` lines on a plan that does not compile,
+/// so `parked --help` declares each finding version `plan --help` declares
+/// and describes its schema (review of #271).
+#[test]
+fn help_declares_every_finding_version_plan_declares() {
+    let fixture = Fixture::new(&backlog());
+    let finding_versions = |name: &str| -> Vec<String> {
+        let run = fixture.command(name, &["--help"]);
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let out = run.stdout();
+        let command = out
+            .iter()
+            .find(|l| l["event"] == "command")
+            .expect("a command line");
+        let declared: Vec<String> = command["emits"]
+            .as_array()
+            .expect("emits")
+            .iter()
+            .filter(|e| e["id"] == "taskalisk.finding")
+            .map(|e| e["version"].as_str().expect("a version").to_owned())
+            .collect();
+        let described: Vec<String> = out
+            .iter()
+            .filter(|l| l["_schema"]["id"] == "parley.schema" && l["id"] == "taskalisk.finding")
+            .map(|l| l["version"].as_str().expect("a version").to_owned())
+            .collect();
+        assert_eq!(declared, described, "{name}: emits and schemas agree");
+        declared
+    };
+    let plan = finding_versions("plan");
+    assert!(!plan.is_empty(), "plan declares finding versions");
+    assert_eq!(finding_versions("parked"), plan);
+}
+
 /// The flags that change what a plan writes, or where it reads from, belong
 /// to `plan`: `parked` refuses them before any GitHub read.
 #[test]
