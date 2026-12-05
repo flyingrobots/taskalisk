@@ -5,20 +5,25 @@ use std::num::NonZeroU64;
 
 use issue_dag_core::{
     AliasRefusal, AliasedPlan, Body, Bundle, CodeownersFile, Forge, Issue, IssueRef, Lookup,
-    NotFound, Outcome, PlanningProfile, PullRequest, RecordedForge, Rejection, Repo,
-    RepositoryAlias, RepositoryAliasForge, RepositoryAliasInputs, RepositoryBinding,
-    VERIFIED_REPOSITORY_ALIASES_PROFILE, plan_with_repository_aliases,
+    NotFound, Outcome, Parameters, PlanningProfile, PullRequest, ReadScope, RecordedForge,
+    Rejection, Repo, RepositoryAlias, RepositoryAliasForge, RepositoryAliasInputs,
+    RepositoryBinding, VERIFIED_REPOSITORY_ALIASES_PROFILE, plan_with_repository_aliases,
 };
 use serde_json::{Map, Value, json};
 
 use crate::dump::envelope_for_profile;
 use crate::result::{outcome_graph_json, ranking_fields};
-use crate::{Read, exact, expect_text, fail, list, observations, parameters, repo, strict};
+use crate::{
+    Read, exact, expect_text, fail, list, observations, parameters, read_scope, repo, strict,
+};
 
 /// The bundle version that retains the verified aliases profile's inputs.
 pub const ALIAS_BUNDLE_VERSION: &str = "taskalisk-repository-alias-observations/1";
 /// The evaluation record version that retains a verified aliases result.
 pub const ALIAS_RECORD_VERSION: &str = "taskalisk-repository-alias-evaluation/1";
+
+/// The version of the explicit live operator settings input.
+pub const ALIAS_SETTINGS_VERSION: &str = "taskalisk-repository-alias-settings/1";
 
 const PROFILE: PlanningProfile = PlanningProfile::V4;
 const EVIDENCE_MEMBERS: [&str; 7] = [
@@ -30,6 +35,70 @@ const EVIDENCE_MEMBERS: [&str; 7] = [
     "enrolled_repositories",
     "ordering",
 ];
+
+const ALIAS_APPROVAL_MEMBERS: [&str; 5] = [
+    "approvals",
+    "historical_ids",
+    "approved_destinations",
+    "enrolled_repositories",
+    "ordering",
+];
+
+/// Operator-approved settings for live alias discovery and protected effects.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AliasOperatorSettings {
+    /// The configured home, roots, read scope and trust policy.
+    pub parameters: Parameters,
+    /// The addresses that may be checked for repository identity.
+    pub metadata_scope: ReadScope,
+    /// The repositories separately approved for the requested protected effect.
+    pub effect_scope: ReadScope,
+    /// Operator approvals and prior identity evidence. Live bindings are observed afresh.
+    pub inputs: RepositoryAliasInputs,
+}
+
+impl AliasOperatorSettings {
+    /// Reads the explicitly provided operator file.
+    ///
+    /// # Errors
+    /// Refuses an invalid or unsupported operator file, including captured
+    /// observations and results supplied in place of live settings.
+    pub fn read(text: &str) -> Read<Self> {
+        let value = strict::parse(text, "settings")?;
+        let top = exact(
+            &value,
+            "settings",
+            &[
+                "settings",
+                "profile",
+                "parameters",
+                "metadata_scope",
+                "effect_scope",
+                "alias_evidence",
+            ],
+            &[],
+        )?;
+        expect_text(&top["settings"], "settings", ALIAS_SETTINGS_VERSION)?;
+        expect_text(
+            &top["profile"],
+            "profile",
+            VERIFIED_REPOSITORY_ALIASES_PROFILE,
+        )?;
+        let evidence = exact(
+            &top["alias_evidence"],
+            "alias_evidence",
+            &ALIAS_APPROVAL_MEMBERS,
+            &[],
+        )?;
+        let inputs = read_inputs(evidence, BTreeMap::new())?;
+        Ok(Self {
+            parameters: parameters(&top["parameters"], false)?,
+            metadata_scope: read_scope(&top["metadata_scope"], "metadata_scope")?,
+            effect_scope: read_scope(&top["effect_scope"], "effect_scope")?,
+            inputs,
+        })
+    }
+}
 
 /// The independently retained binding for both home inventories.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -120,7 +189,10 @@ impl AliasCapture {
                 observations,
             },
             home_inventory,
-            inputs: read_inputs(evidence)?,
+            inputs: read_inputs(
+                evidence,
+                repositories(&evidence["bindings"], "alias_evidence.bindings", binding)?,
+            )?,
         })
     }
 
@@ -253,7 +325,10 @@ fn destinations(value: &Value) -> Read<BTreeSet<Repo>> {
     Ok(names)
 }
 
-fn read_inputs(evidence: &Map<String, Value>) -> Read<RepositoryAliasInputs> {
+fn read_inputs(
+    evidence: &Map<String, Value>,
+    bindings: BTreeMap<Repo, RepositoryBinding>,
+) -> Read<RepositoryAliasInputs> {
     Ok(RepositoryAliasInputs {
         approvals: approvals(&evidence["approvals"])?,
         historical_ids: repositories(
@@ -261,7 +336,7 @@ fn read_inputs(evidence: &Map<String, Value>) -> Read<RepositoryAliasInputs> {
             "alias_evidence.historical_ids",
             identity,
         )?,
-        bindings: repositories(&evidence["bindings"], "alias_evidence.bindings", binding)?,
+        bindings,
         approved_destinations: destinations(&evidence["approved_destinations"])?,
         enrolled_repositories: repositories(
             &evidence["enrolled_repositories"],

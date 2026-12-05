@@ -31,18 +31,28 @@ fn texts(values: &Value) -> Vec<String> {
     values.as_array().into_iter().flatten().map(hs).collect()
 }
 
+fn repository_move_comparison(line: &Value) -> String {
+    format!(
+        "Graph {}. Destination preflight {}.",
+        hs(&line["graph"]["verdict"]),
+        hs(&line["destination_preflight"]["verdict"]),
+    )
+}
+
 /// One line as prose: `None` for the writer's default, `Some("")` for
 /// nothing.
 #[must_use]
 pub fn render(line: &Value) -> Option<String> {
     match line["event"].as_str()? {
         "plan" => Some(plan(line)),
+        "preflight" => Some(preflight(line)),
         "plan_comparison" => Some(comparison(line)),
-        "repository_move_comparison" => Some(format!(
-            "Graph {}. Destination preflight {}.",
-            hs(&line["graph"]["verdict"]),
-            hs(&line["destination_preflight"]["verdict"]),
+        "repository_alias_destination" => Some(format!(
+            "Destination policy for {} is {}.",
+            hs(&line["target"]),
+            hs(&line["verdict"]),
         )),
+        "repository_move_comparison" => Some(repository_move_comparison(line)),
         "budget_plan" => Some(budget_plan(line)),
         "explanation" => Some(explanation(line)),
         "frontier_node" => Some(format!(
@@ -136,6 +146,31 @@ pub fn render(line: &Value) -> Option<String> {
         )),
         _ => None,
     }
+}
+
+fn preflight(line: &Value) -> String {
+    let mut lines = vec![format!(
+        "Plan {} on main {}",
+        hs(&line["artifact_hash"]),
+        hs(&line["main_sha"])
+    )];
+    lines.push("Dry run. Sandbox readiness is unverified.".to_owned());
+    let selected = line["selected"].as_array().into_iter().flatten();
+    for item in selected {
+        lines.push(format!(
+            "Candidate {} with configured agent {}",
+            hs(&item["issue"]),
+            hs(&item["agent"])
+        ));
+    }
+    for item in line["excluded"].as_array().into_iter().flatten() {
+        lines.push(format!(
+            "Excluded {} ({})",
+            hs(&item["issue"]),
+            hs(&item["reason"])
+        ));
+    }
+    lines.join("\n")
 }
 
 fn budget_plan(line: &Value) -> String {

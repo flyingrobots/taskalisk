@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:taskalisk:schema:repository-alias-destination:1.0.0",
+  "title": "Taskalisk repository alias destination check",
+  "description": "A live read-only policy result for one canonical issue in the selected batch. It grants no claim or launch authority.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event", "_schema", "t", "seq", "run", "target", "repository_id", "verdict", "reason", "launch_authorized"],
+  "properties": {
+    "event": {"const":"repository_alias_destination"},
+    "_schema": {
+      "type":"object",
+      "additionalProperties":false,
+      "required":["id","version"],
+      "properties": {
+        "id":{"const":"taskalisk.repository_alias_destination"},
+        "version":{"const":"1.0.0"}
+      }
+    },
+    "t":{"type":"integer","minimum":0},
+    "seq":{"type":"integer","minimum":1},
+    "run":{"type":"string","minLength":1},
+    "target":{"type":"string","minLength":1},
+    "repository_id":{"type":["integer","null"],"minimum":1},
+    "verdict":{"enum":["verified","refused"]},
+    "reason":{"enum":[null,"plan_unavailable","repository_identity_unverified","outside_effect_scope","effect_scope_changed","ineligible_target","observation_unavailable","actor_not_admitted","branch_policy_insufficient","operator_settings_changed","authority_changed"]},
+    "launch_authorized":{"const":false}
+  },
+  "if":{"properties":{"verdict":{"const":"verified"}}},
+  "then":{"properties":{"reason":{"type":"null"},"repository_id":{"type":"integer"}}},
+  "else":{"properties":{"reason":{"type":"string"}}}
+}

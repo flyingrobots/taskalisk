@@ -11,6 +11,7 @@
 //! edge in a child issue's `.blocked_by`, checked before its one write
 //! (flyingrobots/taskalisk#1).
 
+mod aliases;
 mod budget_plan;
 pub mod claim_authority;
 pub mod cli;
@@ -23,6 +24,7 @@ pub mod git_locks_reservations;
 mod human;
 mod not_found;
 pub mod parley;
+mod preflight;
 #[cfg(target_os = "macos")]
 mod progress;
 pub mod render;

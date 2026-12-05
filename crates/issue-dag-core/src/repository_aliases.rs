@@ -133,6 +133,18 @@ pub trait RepositoryAliasForge: Forge {
     fn home_binding(&self) -> (&Repo, Option<NonZeroU64>);
 }
 
+/// Resolves the authorized home before the live adapter binds its inventories.
+///
+/// # Errors
+/// Refuses invalid aliases, ordering evidence, or current read scope.
+pub fn verified_alias_home(
+    parameters: &Parameters,
+    inputs: &RepositoryAliasInputs,
+) -> Result<Repo, AliasRefusal> {
+    let aliases = AliasEvaluation::verify(inputs, &parameters.read_scope)?;
+    aliases.checked_home(parameters)
+}
+
 /// Plans the alias-capable profile against scoped canonical observations.
 ///
 /// The caller must obtain fresh bindings within the approved read scope and
@@ -156,10 +168,7 @@ pub fn plan_with_repository_aliases<F: RepositoryAliasForge + ?Sized>(
 ) -> Result<AliasedPlan, AliasRefusal> {
     let mut aliases = AliasEvaluation::verify(inputs, &parameters.read_scope)?;
     let mut current = parameters.clone();
-    current.home = aliases.canonical_repository(&parameters.home).clone();
-    if !current.read_scope.contains(&current.home) {
-        return Err(AliasRefusal::HomeOutsideScope(current.home));
-    }
+    current.home = aliases.checked_home(parameters)?;
     let (forge_home, forge_home_id) = forge.home_binding();
     if forge_home != &current.home
         || aliases
@@ -208,7 +217,7 @@ pub struct AliasEvaluation {
 }
 
 impl AliasEvaluation {
-    fn verify(
+    pub fn verify(
         inputs: &RepositoryAliasInputs,
         read_scope: &ReadScope,
     ) -> Result<Self, AliasRefusal> {
@@ -259,6 +268,14 @@ impl AliasEvaluation {
             ordering,
             references: Vec::new(),
         })
+    }
+
+    fn checked_home(&self, parameters: &Parameters) -> Result<Repo, AliasRefusal> {
+        let home = self.canonical_repository(&parameters.home).clone();
+        if !parameters.read_scope.contains(&home) {
+            return Err(AliasRefusal::HomeOutsideScope(home));
+        }
+        Ok(home)
     }
 
     fn canonical_repository<'a>(&'a self, repository: &'a Repo) -> &'a Repo {

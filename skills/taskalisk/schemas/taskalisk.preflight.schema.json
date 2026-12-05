@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.preflight/1.0.0",
+  "title": "Taskalisk executor preflight",
+  "description": "Read-only eligibility, approval, and exclusion observations from a live plan.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "event": {
+      "const": "preflight"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "POSIX time in milliseconds (Parley spec 1.3)."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The run's single counter (Parley spec 1.3)."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The execution this line belongs to (Parley spec 2.1)."
+    },
+    "artifact_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "main_sha": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "selected": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "issue",
+          "agent",
+          "body_sha256"
+        ],
+        "properties": {
+          "issue": {
+            "type": "string",
+            "minLength": 1
+          },
+          "agent": {
+            "type": "string",
+            "minLength": 1
+          },
+          "body_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      }
+    },
+    "excluded": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "issue",
+          "reason"
+        ],
+        "properties": {
+          "issue": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "enum": [
+              "approval-required",
+              "needs-reapproval",
+              "untrusted",
+              "unmodeled",
+              "in-flight",
+              "stalled",
+              "in-review",
+              "outside-batch",
+              "waiting-on-prerequisite",
+              "blocked",
+              "in-progress",
+              "parked",
+              "approval-digest-required"
+            ]
+          },
+          "body_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        }
+      }
+    },
+    "ignored_repository_settings": {
+      "type": "boolean"
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "const": "taskalisk.preflight"
+        },
+        "version": {
+          "const": "1.0.0"
+        }
+      }
+    },
+    "planning_profile": {
+      "type": "string",
+      "minLength": 1
+    },
+    "rejected_pull_requests": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repository",
+          "number"
+        ],
+        "properties": {
+          "repository": {
+            "type": "string",
+            "minLength": 1
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "sandbox": {
+      "const": "configured",
+      "description": "The operator settings configure the production sandbox and its GitHub App broker. The dry run creates no task checkout, so the runner verifies the sandbox against each checkout at launch."
+    }
+  },
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "artifact_hash",
+    "main_sha",
+    "selected",
+    "excluded",
+    "ignored_repository_settings",
+    "_schema",
+    "planning_profile",
+    "rejected_pull_requests",
+    "sandbox"
+  ]
+}

@@ -45,7 +45,9 @@ impl IssueRef {
         &self.repo
     }
 
-    pub(crate) fn in_repository(&self, repository: &crate::Repo) -> Self {
+    /// Retains this issue number with the supplied qualified repository name.
+    #[must_use]
+    pub fn in_repository(&self, repository: &crate::Repo) -> Self {
         Self {
             owner: repository.owner().to_owned(),
             repo: repository.name().to_owned(),
