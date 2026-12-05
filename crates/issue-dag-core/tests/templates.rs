@@ -1,4 +1,4 @@
-//! The normal frontmatter admission path accepts all filed task forms.
+//! The normal frontmatter admission path accepts all filed task and container forms.
 
 use std::fs;
 use std::path::Path;
@@ -15,6 +15,23 @@ const TASK_TYPES: [&str; 7] = [
     "task",
 ];
 
+/// The container forms the skill builds (flyingrobots/taskalisk#287). The
+/// format has no key for which one an issue is: the template carries it.
+const CONTAINERS: [&str; 4] = ["milestone", "release", "roadmap", "workstream"];
+
+const FOLDERS: [(&str, &str, &str); 2] = [
+    (
+        "skills/taskalisk/templates/issue",
+        "OWNER/REPO#NEW",
+        "example-owner/example-repo#7",
+    ),
+    (
+        ".github/ISSUE_TEMPLATE",
+        "flyingrobots/taskalisk#NEW",
+        "flyingrobots/taskalisk#83",
+    ),
+];
+
 fn template(folder: &str, name: &str) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let text = fs::read_to_string(root.join(folder).join(format!("{name}.md"))).expect("task form");
@@ -27,18 +44,7 @@ fn template(folder: &str, name: &str) -> String {
 
 #[test]
 fn filed_templates_are_valid_tasks_of_the_expected_type() {
-    for (folder, placeholder, address) in [
-        (
-            "skills/taskalisk/templates/issue",
-            "OWNER/REPO#NEW",
-            "example-owner/example-repo#7",
-        ),
-        (
-            ".github/ISSUE_TEMPLATE",
-            "flyingrobots/taskalisk#NEW",
-            "flyingrobots/taskalisk#83",
-        ),
-    ] {
+    for (folder, placeholder, address) in FOLDERS {
         let id = IssueRef::parse(address).expect("fixture address");
         for name in TASK_TYPES {
             let body = template(folder, name).replace(placeholder, address);
@@ -48,6 +54,35 @@ fn filed_templates_are_valid_tasks_of_the_expected_type() {
             assert_eq!(record.kind, Kind::Task, "{folder}/{name}");
             assert_eq!(record.task_type, TaskType::parse(name), "{folder}/{name}");
         }
+    }
+}
+
+#[test]
+fn filed_container_templates_are_valid_containers_without_a_type() {
+    for (folder, placeholder, address) in FOLDERS {
+        let id = IssueRef::parse(address).expect("fixture address");
+        for name in CONTAINERS {
+            let body = template(folder, name).replace(placeholder, address);
+            let Judgement::Valid { record, .. } = admit(&body, Some(&id)) else {
+                panic!("{folder}/{name} is not accepted as a container");
+            };
+            assert_eq!(record.kind, Kind::Container, "{folder}/{name}");
+            assert_eq!(record.task_type, None, "{folder}/{name}");
+            assert_eq!(record.blocked_by, None, "{folder}/{name}");
+            assert_eq!(record.children, Some(Vec::new()), "{folder}/{name}");
+        }
+    }
+}
+
+#[test]
+fn an_unfilled_container_template_is_rejected() {
+    let id = IssueRef::parse("example-owner/example-repo#7").expect("fixture address");
+    for name in CONTAINERS {
+        let body = template("skills/taskalisk/templates/issue", name);
+        assert!(
+            matches!(admit(&body, Some(&id)), Judgement::Invalid(_)),
+            "{name}"
+        );
     }
 }
 
