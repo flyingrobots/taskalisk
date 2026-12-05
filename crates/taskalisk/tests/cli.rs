@@ -2625,6 +2625,59 @@ fn assert_no_token(run: &Run) {
     }
 }
 
+/// A declared secret's value in a trusted issue's title is redacted from
+/// every build artifact (flyingrobots/taskalisk#234) before it is written,
+/// and the receipt step names the pointers redacted from the graph.
+/// `dag.json` holds the title as data, so it shows `[redacted]`; a diagram
+/// label turns `[` and `]` into parentheses (threat model C5), so `dag.md`
+/// and `dag.dot` show `(redacted)`.
+#[test]
+fn a_secret_in_a_title_is_redacted_from_every_artifact() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        state["issues"]["flyingrobots/geordi#3"]["title"] = json!(format!("Home three {TOKEN}"));
+    }));
+    let repo = fixture.repo();
+    let run = with_token(
+        &fixture,
+        &fixture.dir.join("rust"),
+        &[
+            "plan",
+            "--repo",
+            repo.to_str().expect("UTF-8"),
+            "--sem-capacity",
+            "gpu=1",
+        ],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let out = run.stdout();
+    let artifacts = of(&out, "taskalisk.artifact");
+    assert_eq!(artifacts.len(), 4, "{}", run.explain());
+    for artifact in &artifacts {
+        let path = artifact["path"].as_str().expect("a path");
+        let text = fs::read_to_string(path).expect("the artifact");
+        assert!(!text.contains(TOKEN), "{path}:\n{text}");
+        let shown = match artifact["kind"].as_str() {
+            Some("graph") => "Home three [redacted]",
+            Some("mermaid" | "dot") => "Home three (redacted)",
+            _ => continue,
+        };
+        assert!(text.contains(shown), "{path}: no {shown:?}:\n{text}");
+    }
+    let receipt = run.receipt();
+    let step = receipt
+        .iter()
+        .find(|l| l["decision"] == "wrote the plan's build artifacts")
+        .expect("the artifact step");
+    let pointers = step["detail"]["redacted"].as_array().expect("pointers");
+    assert_eq!(pointers.len(), 1, "{step}");
+    let pointer = pointers[0].as_str().expect("a pointer");
+    assert!(
+        pointer.starts_with("/nodes/") && pointer.ends_with("/title"),
+        "{pointer}"
+    );
+    assert_no_token(&run);
+}
+
 /// The JSON Pointers into `resolved` the receipt head says were redacted.
 fn redacted_resolved(run: &Run) -> Vec<Value> {
     run.receipt()[0]["redacted"]["resolved"]
@@ -3064,6 +3117,39 @@ fn doctor_relationships_preserves_cross_repository_targets_and_strict_warning_st
     let requests = fs::read_to_string(fixture.dir.join("log")).expect("GitHub log");
     assert!(!requests.contains("repos/another/other"), "{requests}");
     assert_valid(&lines);
+}
+
+/// `plan --explain` writes no build artifact (flyingrobots/taskalisk#234),
+/// so its receipt declares none: the declared effects are the ones the run
+/// may perform.
+#[test]
+fn explain_declares_and_writes_no_build_artifact() {
+    let fixture = Fixture::new(RICH_STATE);
+    let run = fixture.plan(&["--explain", "flyingrobots/geordi#4"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let out = run.stdout();
+    assert_eq!(
+        of(&out, "taskalisk.explanation").len(),
+        1,
+        "{}",
+        run.explain()
+    );
+    assert!(
+        of(&out, "taskalisk.artifact").is_empty(),
+        "{}",
+        run.explain()
+    );
+    let writes = run.receipt()[0]["effects"]["writes"].clone();
+    assert_eq!(writes, json!([]), "declared writes: {writes}");
+    let dirs: Vec<PathBuf> = fs::read_dir(run.cwd.join(".parley/receipts"))
+        .expect("the receipts")
+        .map(|e| e.expect("an entry").path())
+        .filter(|p| p.is_dir())
+        .collect();
+    assert!(
+        dirs.is_empty(),
+        "an explanation wrote beside its receipt: {dirs:?}"
+    );
 }
 
 #[test]

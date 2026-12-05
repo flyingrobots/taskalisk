@@ -159,29 +159,50 @@ const GOLDEN: [&str; 5] = [
     "g2-not-planned-satisfies",
 ];
 
+/// The golden directory of the rich plan with titles that hold backslashes
+/// and Graphviz escape sequences ([`BACKSLASH_TITLES`]), so CI's
+/// `dot -Tsvg` sees them (flyingrobots/taskalisk#234, review F-3).
+const BACKSLASHES: &str = "golden-plan-rich--every-status--backslashes";
+
+/// Titles for [`BACKSLASHES`]: a backslash inside a word, the escapes
+/// Graphviz expands in a label (`\N` the node name, `\G` the graph name,
+/// `\l` a line break), and a backslash at the end, which must not escape
+/// the closing quote. CI checks the SVG shows each title literally.
+const BACKSLASH_TITLES: [(&str, &str); 3] = [
+    ("flyingrobots/geordi#3", r"Path C:\temp\new"),
+    ("flyingrobots/echo#5", r"Escapes \N and \G and \l stay text"),
+    ("flyingrobots/bunny#110", r"Ends with a backslash \"),
+];
+
+/// Compares the three files with the golden files in `dir`, or writes them
+/// under `TASKALISK_BLESS`.
+fn check_golden(dir: &std::path::Path, got: &Files, failures: &mut Vec<String>) {
+    let bless = std::env::var_os("TASKALISK_BLESS").is_some();
+    for (name, text) in [
+        ("dag.json", &got.json),
+        ("dag.md", &got.markdown),
+        ("dag.dot", &got.dot),
+    ] {
+        let path = dir.join(name);
+        if bless {
+            fs::create_dir_all(dir).expect("mkdir");
+            fs::write(&path, text).expect("write the golden file");
+        } else if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+            failures.push(format!(
+                "{}/{name} differs (TASKALISK_BLESS=1 rewrites it):\n{text}",
+                dir.display()
+            ));
+        }
+    }
+}
+
 #[test]
 fn the_golden_fixtures_write_their_golden_files() {
-    let bless = std::env::var_os("TASKALISK_BLESS").is_some();
     let root = fixtures().join("artifacts");
     let mut failures = Vec::new();
     for case in GOLDEN {
-        let dir = root.join(case);
         let got = files(case).expect("an ok plan");
-        for (name, text) in [
-            ("dag.json", &got.json),
-            ("dag.md", &got.markdown),
-            ("dag.dot", &got.dot),
-        ] {
-            let path = dir.join(name);
-            if bless {
-                fs::create_dir_all(&dir).expect("mkdir");
-                fs::write(&path, text).expect("write the golden file");
-            } else if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-                failures.push(format!(
-                    "{case}/{name} differs (TASKALISK_BLESS=1 rewrites it):\n{text}"
-                ));
-            }
-        }
+        check_golden(&root.join(case), &got, &mut failures);
         // The diagram is the one CI parses with Mermaid (decision 0014).
         let parsed = fs::read_to_string(
             fixtures()
@@ -196,8 +217,34 @@ fn the_golden_fixtures_write_their_golden_files() {
         .expect("the golden directory")
         .map(|e| e.expect("entry").file_name().into_string().expect("UTF-8"))
         .collect();
-    let want: BTreeSet<String> = GOLDEN.iter().map(|c| (*c).to_owned()).collect();
+    let mut want: BTreeSet<String> = GOLDEN.iter().map(|c| (*c).to_owned()).collect();
+    want.insert(BACKSLASHES.to_owned());
     assert_eq!(on_disk, want, "a golden directory without a case, or none");
+}
+
+#[test]
+fn titles_with_backslashes_write_their_golden_files() {
+    const CASE: &str = "golden-plan-rich--every-status";
+    let mut display = display(CASE);
+    for (id, title) in BACKSLASH_TITLES {
+        let id = issue_dag_core::IssueRef::parse(id).expect("an id");
+        display.titles.insert(id, title.to_owned());
+    }
+    let got = files_with(CASE, Some(&display)).expect("an ok plan");
+    let mut failures = Vec::new();
+    check_golden(
+        &fixtures().join("artifacts").join(BACKSLASHES),
+        &got,
+        &mut failures,
+    );
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    // Each title reaches its DOT label whole, as the characters it holds.
+    let dot = dot_syntax::parse(&got.dot).expect("DOT");
+    for (id, title) in BACKSLASH_TITLES {
+        let (_, attributes) = dot.nodes.iter().find(|(n, _)| n == id).expect("the node");
+        let label = dot_syntax::unescape(&attributes["label"]).expect("only \\\\");
+        assert_eq!(label, format!("{id}: {title}"));
+    }
 }
 
 #[test]
