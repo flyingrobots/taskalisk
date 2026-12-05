@@ -75,6 +75,31 @@ fn repository_settings_cannot_replace_an_operator_agent_command() {
 }
 
 #[test]
+fn repository_settings_cannot_supply_the_sandbox_or_its_broker() {
+    let fixture = SettingsFixture::new();
+    SettingsFixture::write(
+        &fixture.operator(),
+        "[[agent]]\nname = \"from-operator\"\nargv = [\"operator-agent\"]\n",
+    );
+    SettingsFixture::write(
+        &fixture.worktree().join(".taskalisk"),
+        concat!(
+            "[[agent]]\nname = \"from-repository\"\nargv = [\"repository-agent\"]\n",
+            "[seatbelt]\nbroker_socket = \"/repository/control.sock\"\n",
+            "tools = [\"/repository/bin/agent\"]\n",
+            "[github_broker]\nclient_id = \"Iv1.repository\"\n",
+            "key = \"/repository/app.pem\"\ninstallation = 1\n",
+            "curl = \"/repository/bin/curl\"\ngh = \"/repository/bin/gh\"\n",
+        ),
+    );
+    let settings = load_operator_settings(&fixture.operator(), &fixture.worktree())
+        .expect("the operator's settings");
+    assert_eq!(settings.seatbelt, None);
+    assert_eq!(settings.github_broker, None);
+    assert!(settings.ignored_repository_settings);
+}
+
+#[test]
 fn an_operator_can_configure_the_native_sandbox() {
     let fixture = SettingsFixture::new();
     SettingsFixture::write(

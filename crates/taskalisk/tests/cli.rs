@@ -751,6 +751,12 @@ fn live_pr_inventory_profile_changes_the_receipt_invocation() {
 const EXECUTOR_ISSUE: &str = "flyingrobots/echo#5";
 const EXECUTOR_APPROVED_BODY: &str =
     "flyingrobots/echo#5=13e5b265ac44df29c58389df2fb2065f7c483cfaee95e820242eb56e765fd273";
+const EXECUTOR_AGENT: &str =
+    "[[agent]]\nname = \"fixture-agent\"\nargv = [\"never-start-this-agent\"]\n";
+/// The production sandbox from #13 as the operator configures it. Preflight
+/// only checks that it is configured; nothing here is contacted or launched.
+const EXECUTOR_SANDBOX: &str = "[seatbelt]\nbroker_socket = \"/operator/seatbelt/control.sock\"\ntools = [\"/operator/bin/agent\"]\n";
+const EXECUTOR_BROKER: &str = "[github_broker]\nclient_id = \"Iv1.fixture\"\nkey = \"/operator/github/app.pem\"\ninstallation = 1\ncurl = \"/operator/bin/curl\"\ngh = \"/operator/bin/gh\"\n";
 
 fn executor_fixture(change: impl FnOnce(&mut Value), lease: Option<Value>) -> Fixture {
     let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
@@ -761,7 +767,7 @@ fn executor_fixture(change: impl FnOnce(&mut Value), lease: Option<Value>) -> Fi
     fs::create_dir(&config).expect("operator settings directory");
     fs::write(
         config.join("settings.toml"),
-        "[[agent]]\nname = \"fixture-agent\"\nargv = [\"never-start-this-agent\"]\n",
+        format!("{EXECUTOR_AGENT}{EXECUTOR_SANDBOX}{EXECUTOR_BROKER}"),
     )
     .expect("operator settings");
     let agent = fixture.dir.join("bin/never-start-this-agent");
@@ -813,6 +819,91 @@ fn executor_preflight(fixture: &Fixture, flags: &[&str]) -> Run {
     run
 }
 
+/// A preflight that passes every planning check reports candidates only where
+/// a production sandbox exists. Elsewhere the same run is refused for that
+/// reason alone.
+fn assert_ready(run: &Run, ready: bool) {
+    if !ready {
+        assert_ne!(run.status(), 0, "{}", run.explain());
+        return;
+    }
+    if cfg!(target_os = "macos") {
+        assert_eq!(run.status(), 0, "{}", run.explain());
+    } else {
+        assert_sandbox_refusal(run, "platform-unsupported");
+    }
+}
+
+fn assert_sandbox_refusal(run: &Run, reason: &str) {
+    assert_ne!(run.status(), 0, "{}", run.explain());
+    assert!(
+        of(&run.stdout(), "taskalisk.preflight").is_empty(),
+        "{}",
+        run.explain()
+    );
+    assert!(
+        run.stderr()
+            .iter()
+            .any(|line| line["code"] == "preflight.sandbox" && line["context"]["reason"] == reason),
+        "{reason}: {}",
+        run.explain()
+    );
+}
+
+#[test]
+fn executor_dry_run_refuses_settings_without_the_production_sandbox() {
+    for (settings, reason) in [
+        (EXECUTOR_AGENT.to_owned(), "sandbox-not-configured"),
+        (
+            format!("{EXECUTOR_AGENT}{EXECUTOR_BROKER}"),
+            "sandbox-not-configured",
+        ),
+        (
+            format!("{EXECUTOR_AGENT}{EXECUTOR_SANDBOX}"),
+            "broker-not-configured",
+        ),
+    ] {
+        let fixture = executor_fixture(|_| {}, None);
+        fs::write(fixture.dir.join("operator/settings.toml"), settings)
+            .expect("operator settings without a complete sandbox");
+        let run = executor_preflight(
+            &fixture,
+            &[
+                "--approve",
+                EXECUTOR_ISSUE,
+                "--approved-body",
+                EXECUTOR_APPROVED_BODY,
+            ],
+        );
+        assert_sandbox_refusal(&run, reason);
+    }
+}
+
+#[test]
+fn executor_dry_run_never_takes_the_sandbox_from_repository_settings() {
+    let fixture = executor_fixture(|_| {}, None);
+    fs::write(fixture.dir.join("operator/settings.toml"), EXECUTOR_AGENT)
+        .expect("operator settings without a sandbox");
+    let repository = fixture.repo().join(".taskalisk");
+    fs::create_dir(&repository).expect("repository settings directory");
+    fs::write(
+        repository.join("settings.toml"),
+        format!("{EXECUTOR_AGENT}{EXECUTOR_SANDBOX}{EXECUTOR_BROKER}"),
+    )
+    .expect("repository settings that name a sandbox");
+    let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+    assert_sandbox_refusal(&run, "sandbox-not-configured");
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn executor_dry_run_refuses_where_no_production_sandbox_exists() {
+    let fixture = executor_fixture(|_| {}, None);
+    let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+    assert_sandbox_refusal(&run, "platform-unsupported");
+}
+
+#[cfg(target_os = "macos")]
 #[test]
 fn executor_dry_run_reports_the_plan_agent_and_approval_without_writes() {
     let fixture = executor_fixture(|_| {}, None);
@@ -839,7 +930,7 @@ fn executor_dry_run_reports_the_plan_agent_and_approval_without_writes() {
     );
     assert_eq!(result["selected"][0]["issue"], EXECUTOR_ISSUE);
     assert_eq!(result["selected"][0]["agent"], "fixture-agent");
-    assert_eq!(result["sandbox_verified"], false);
+    assert_eq!(result["sandbox"], "configured");
     let plan = fixture.plan(&[]);
     assert_eq!(plan.status(), 0, "{}", plan.explain());
     let lines = plan.stdout();
@@ -854,6 +945,7 @@ fn executor_dry_run_reports_the_plan_agent_and_approval_without_writes() {
     );
 }
 
+#[cfg(target_os = "macos")]
 fn executor_exclusion(run: &Run, expected: &str) {
     assert_eq!(run.status(), 0, "{}", run.explain());
     let lines = run.stdout();
@@ -891,12 +983,7 @@ fn executor_requires_the_configured_check_and_its_publisher_on_main() {
             None,
         );
         let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
-        assert_eq!(
-            run.status() == 0,
-            ready,
-            "check {name} from app {app_id}: {}",
-            run.explain()
-        );
+        assert_ready(&run, ready);
         if !ready {
             assert!(
                 run.stderr()
@@ -927,7 +1014,7 @@ fn executor_verifies_a_classic_branch_check_publisher() {
             None,
         );
         let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
-        assert_eq!(run.status() == 0, ready, "app {app}: {}", run.explain());
+        assert_ready(&run, ready);
     }
 }
 
@@ -958,7 +1045,7 @@ fn executor_reads_required_commit_status_contexts_on_later_pages() {
             None,
         );
         let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
-        assert_eq!(run.status() == 0, complete, "{}", run.explain());
+        assert_ready(&run, complete);
         if !complete {
             assert!(
                 run.stderr()
@@ -1026,7 +1113,7 @@ fn executor_dry_run_refuses_bad_plans_and_main_without_green_checks() {
                     "flyingrobots/geordi#110",
                 ],
             );
-            assert_eq!(allowed.status(), 0, "{}", allowed.explain());
+            assert_ready(&allowed, true);
         }
     }
 }
@@ -1045,6 +1132,7 @@ fn executor_dry_run_refuses_main_with_a_failed_commit_status() {
     );
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn executor_dry_run_uses_the_operator_trust_allowlist() {
     let fixture = executor_fixture(
@@ -1071,6 +1159,7 @@ fn executor_dry_run_uses_the_operator_trust_allowlist() {
     );
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn executor_dry_run_excludes_an_untrusted_author_or_editor() {
     for change in ["author", "editor"] {
@@ -1093,6 +1182,7 @@ fn executor_dry_run_excludes_an_untrusted_author_or_editor() {
     }
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn executor_dry_run_distinguishes_leased_drafts_from_stalled_drafts() {
     for (state, reason) in [("live", "in-flight"), ("expired", "stalled")] {
@@ -1125,7 +1215,7 @@ fn executor_distinguishes_an_absent_store_from_inventory_errors() {
         writeln!(script, "printf '%s\\n' '{status}' >&2\nexit {code}").expect("inventory reply");
         fs::write(&tool, script).expect("set the inventory reply");
         let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
-        assert_eq!(run.status() == 0, ready, "{}", run.explain());
+        assert_ready(&run, ready);
         if !ready {
             assert!(
                 run.stderr()
@@ -1136,6 +1226,7 @@ fn executor_distinguishes_an_absent_store_from_inventory_errors() {
     }
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn executor_dry_run_never_adopts_a_fork_draft() {
     let fixture = executor_fixture(
@@ -1217,6 +1308,7 @@ fn executor_dry_run_refuses_settings_from_the_checkout_root_even_when_run_in_a_s
     );
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn executor_dry_run_does_not_bind_an_approval_to_unseen_body_text() {
     let fixture = executor_fixture(|_| {}, None);
@@ -1224,6 +1316,7 @@ fn executor_dry_run_does_not_bind_an_approval_to_unseen_body_text() {
     executor_exclusion(&run, "approval-digest-required");
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 fn executor_dry_run_distinguishes_missing_and_changed_approvals() {
     let fixture = executor_fixture(|_| {}, None);
