@@ -180,16 +180,20 @@ fn scrub_keeping(
 ) {
     match value {
         Value::String(text) => {
-            let mut changed = false;
-            for secret in secrets {
+            if !secrets.iter().any(|secret| text.contains(secret.as_str())) {
+                return;
+            }
+            // Longest value first, as the vendored writer's
+            // `replace_secrets` does, so a secret that contains another is
+            // replaced whole and leaves no tail.
+            let mut ordered: Vec<&String> = secrets.iter().collect();
+            ordered.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+            for secret in ordered {
                 if text.contains(secret.as_str()) {
                     *text = text.replace(secret.as_str(), REDACTED);
-                    changed = true;
                 }
             }
-            if changed {
-                found.push(pointer.to_owned());
-            }
+            found.push(pointer.to_owned());
         }
         Value::Array(items) => {
             for (i, item) in items.iter_mut().enumerate() {
