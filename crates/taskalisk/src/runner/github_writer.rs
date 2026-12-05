@@ -519,12 +519,17 @@ mod tests {
 
     use super::*;
 
-    /// The smallest credential lifetime the test tries. Starting the fixture
-    /// shell scripts that precede the POST can take longer than any fixed
-    /// lifetime on a loaded machine, so the test widens the lifetime until the
-    /// POST has demonstrably started, then checks the interrupt.
-    const FIRST_LIFETIME: Duration = Duration::from_secs(2);
-    const ATTEMPTS: u32 = 7;
+    /// Credential lifetimes to try, in seconds. Starting the fixture shell
+    /// scripts that precede the POST can take longer than a short lifetime on
+    /// a loaded machine, so the test widens the lifetime until the POST has
+    /// demonstrably started, then checks the interrupt.
+    ///
+    /// Every lifetime must stay below `HTTP_TIMEOUT` (10 s, `github_issuer`).
+    /// `request_by_until` caps each request at `remaining.min(HTTP_TIMEOUT)`,
+    /// so a POST that starts with 10 s or more of credential left is ended by
+    /// that cap with `ErrorKind::Other`, not by expiry with `TimedOut`, and the
+    /// test would no longer pin interruption at expiry.
+    const LIFETIMES: [u64; 10] = [2, 4, 8, 8, 8, 8, 8, 8, 8, 8];
 
     struct Outcome {
         result: io::Result<()>,
@@ -604,28 +609,36 @@ esac
     #[test]
     fn writer_posts_are_interrupted_at_credential_expiry() {
         for progress in [false, true] {
-            let mut lifetime = FIRST_LIFETIME;
+            let mut tries = LIFETIMES
+                .iter()
+                .map(|seconds| Duration::from_secs(*seconds));
+            let mut lifetime = tries.next().expect("at least one lifetime");
             let mut outcome = attempt(progress, lifetime);
             // No POST means the credential expired during the preceding
             // verification requests; the interrupt was not exercised.
-            for _ in 1..ATTEMPTS {
+            for next in tries {
                 if outcome.posts.is_some() {
                     break;
                 }
-                lifetime *= 2;
+                lifetime = next;
                 outcome = attempt(progress, lifetime);
             }
+            assert_eq!(
+                outcome.posts.as_deref(),
+                Some("attempt\n"),
+                "the POST never started in any attempt (last lifetime {lifetime:?})"
+            );
             assert!(
                 matches!(outcome.result, Err(ref error) if error.kind() == io::ErrorKind::TimedOut),
                 "{:?}",
                 outcome.result
             );
-            assert_eq!(
-                outcome.posts.as_deref(),
-                Some("attempt\n"),
-                "the POST never started within {lifetime:?}"
-            );
             assert!(!outcome.finished);
+            assert!(
+                outcome.elapsed >= lifetime,
+                "interrupted at {:?}, before expiry at {lifetime:?}",
+                outcome.elapsed
+            );
             assert!(outcome.elapsed < outcome.response_delay);
         }
     }
