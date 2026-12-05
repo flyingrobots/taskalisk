@@ -37,12 +37,17 @@ impl<'a> Snapshot<'a> {
         Ok(snapshot)
     }
 
+    /// Checks the complete reservation in this immutable state tree.
+    ///
+    /// Returns `Ok(false)` when every check passed but the state ref moved
+    /// while reading, so the tree is no longer the current state. A grant
+    /// missing or different in this tree is a definite mismatch.
     pub(super) fn verify(
         &self,
         expected: &Expected,
         handle: &str,
         expires_at: u64,
-    ) -> Result<(), ReservationError> {
+    ) -> Result<bool, ReservationError> {
         let job_oid = self.lookup(&format!("jobs/{}", expected.job))?;
         let job_body = self.blob(&job_oid)?;
         let job = Record::parse(&job_body)?;
@@ -89,10 +94,7 @@ impl<'a> Snapshot<'a> {
                 return Err(ReservationError::Unconfirmed);
             }
         }
-        if self.root()? != self.root {
-            return Err(ReservationError::Unconfirmed);
-        }
-        Ok(())
+        Ok(self.root()? == self.root)
     }
 
     pub(super) fn task_lease(

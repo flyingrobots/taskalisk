@@ -279,12 +279,17 @@ impl GitLocksStore {
         {
             return Err(ReservationError::Unconfirmed);
         }
-        let snapshot = Snapshot::open(&self.directory, &self.utilities, deadline)?;
-        snapshot.verify(
+        // Unrelated commits can move the state ref during the read. Verify
+        // again on the newer tree until one whole read sees a current tree.
+        while !Snapshot::open(&self.directory, &self.utilities, deadline)?.verify(
             &grant.expected,
             &grant.private_handle,
             grant.lease.expires_at,
-        )?;
+        )? {
+            if Instant::now() >= deadline {
+                return Err(ReservationError::Unconfirmed);
+            }
+        }
         if store_identity(&self.directory)? == self.identity
             && grant.process.is_running()
             && is_live(&grant.lease)
