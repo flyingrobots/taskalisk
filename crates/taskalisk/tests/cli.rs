@@ -1955,6 +1955,33 @@ fn no_view_shows_the_title_of_an_untrusted_issue() {
     }
 }
 
+/// The build artifacts of a live plan (flyingrobots/taskalisk#234) hold no
+/// untrusted title either (threat model C3), and do hold trusted ones.
+#[test]
+fn no_artifact_holds_the_title_of_an_untrusted_issue() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        state["issues"]["flyingrobots/geordi#2"]["body"] = json!(concat!(
+            "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/geordi#2\n.kind: task\n.type: feature\n",
+            ".blocked_by: [flyingrobots/geordi#1, flyingrobots/geordi#77]\n```\n"
+        ));
+    }));
+    let run = fixture.plan(&["--sem-capacity", "gpu=1"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let out = run.stdout();
+    let artifacts = of(&out, "taskalisk.artifact");
+    assert_eq!(artifacts.len(), 4, "{}", run.explain());
+    for artifact in artifacts {
+        let path = artifact["path"].as_str().expect("a path");
+        let text = fs::read_to_string(path).expect("the artifact");
+        assert!(!text.contains("Stranger seed"), "{path}:\n{text}");
+        if artifact["kind"] != "manifest" {
+            assert!(text.contains("flyingrobots/geordi#77"), "{path}:\n{text}");
+            assert!(text.contains("(untrusted issue)"), "{path}:\n{text}");
+            assert!(text.contains("Home one"), "{path}:\n{text}");
+        }
+    }
+}
+
 #[test]
 fn equal_inputs_give_identical_output_but_for_the_run() {
     let fixture = Fixture::new(RICH_STATE);

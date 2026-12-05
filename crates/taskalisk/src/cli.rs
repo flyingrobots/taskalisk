@@ -43,6 +43,7 @@ use issue_dag_gh::{GhError, GhForge, Shown, repository_of};
 use issue_dag_git::{GitError, GitRepository};
 use serde_json::{Value, json};
 
+use crate::artifacts;
 use crate::parley::{self, Run, Start, StartupFailure, schemas};
 use crate::render::{self, Display};
 use crate::replay::{self, Source};
@@ -1500,6 +1501,9 @@ pub(crate) fn results(
                 && let Ok(Some(line)) = views::rendering(parameters, outcome, Some(display), which)
             {
                 run.result(line);
+            }
+            if run.command() == "plan" {
+                artifacts::write(run, parameters, outcome, display);
             }
             plan_errors(run, &lines);
         }
