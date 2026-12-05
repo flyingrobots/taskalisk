@@ -785,6 +785,35 @@ mod tests {
     }
 
     #[test]
+    fn a_late_refusal_before_stdout_closes_stays_unconfirmed() {
+        let (mut pending, sender) = exited_pending(1);
+        sender
+            .send(Output::Lifecycle(refusal_of_the_task_path()))
+            .expect("late refusal");
+        sender
+            .send(Output::LifecycleClosed)
+            .expect("finish lifecycle stream");
+        // The stdout reader runs on its own thread and has not reported yet.
+        assert_eq!(pending.poll_cleanup(), Err(ReservationError::Unconfirmed));
+    }
+
+    #[test]
+    fn readiness_after_lifecycle_eof_keeps_a_late_refusal_unconfirmed() {
+        let (mut pending, sender) = exited_pending(1);
+        sender
+            .send(Output::Lifecycle(refusal_of_the_task_path()))
+            .expect("late refusal");
+        sender
+            .send(Output::LifecycleClosed)
+            .expect("finish lifecycle stream");
+        assert_eq!(pending.poll_cleanup(), Err(ReservationError::Unconfirmed));
+        sender
+            .send(Output::Ready)
+            .expect("readiness after lifecycle EOF");
+        assert_eq!(pending.poll_cleanup(), Err(ReservationError::Unconfirmed));
+    }
+
+    #[test]
     fn a_late_refusal_with_exit_2_stays_unconfirmed() {
         let (mut pending, sender) = exited_pending(2);
         sender
