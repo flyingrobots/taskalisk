@@ -59,12 +59,22 @@ pub fn effects(reads: &[&str]) -> Value {
 pub fn describe(run: &mut Run<'_>, reads: &[&str], include_errors: bool) {
     let mut effect = effects(reads);
     effect["bookkeeping"] = run.bookkeeping();
-    let emits = [RESULT, schemas::ERROR, schemas::STARTUP_FAILED];
+    let findings = cli::finding_schemas();
+    let emits: Vec<Value> = [RESULT, schemas::ERROR, schemas::STARTUP_FAILED]
+        .into_iter()
+        .map(|(id, version)| (id, version.to_owned()))
+        .chain(
+            findings
+                .iter()
+                .map(|(id, text)| (*id, cli::schema_version(text))),
+        )
+        .map(|(id, version)| json!({"id": id, "version": version}))
+        .collect();
     run.describe(
         json!({
             "event": "command", "name": COMMAND, "intent": INTENT, "effects": effect,
             "secrets": SECRETS,
-            "emits": emits.map(|(id, version)| json!({"id": id, "version": version})),
+            "emits": emits,
         }),
         schemas::COMMAND,
     );
@@ -79,6 +89,15 @@ pub fn describe(run: &mut Run<'_>, reads: &[&str], include_errors: bool) {
             json!({"event": "schema", "id": id, "version": version, "schema": schema}),
             schemas::SCHEMA,
         );
+    }
+    if include_errors {
+        for (id, text) in findings {
+            let schema = serde_json::from_str::<Value>(text).unwrap_or_default();
+            run.describe(
+                json!({"event": "schema", "id": id, "version": cli::schema_version(text), "schema": schema}),
+                schemas::SCHEMA,
+            );
+        }
     }
 }
 

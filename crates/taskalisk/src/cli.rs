@@ -985,6 +985,29 @@ pub(crate) fn relative(path: &Path, base: &Path) -> String {
     }
 }
 
+/// The `taskalisk.finding` versions after 1.0.0, which `plan` declares and
+/// `parked` shares because both write the findings of `render::lines`.
+pub(crate) const FINDINGS_SINCE_1_1: [(&str, &str); 2] = [
+    (
+        "taskalisk.finding",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.finding.v1.1.0.schema.json"),
+    ),
+    (
+        "taskalisk.finding",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.finding.v1.2.0.schema.json"),
+    ),
+];
+
+/// Every `taskalisk.finding` schema `plan --help` declares.
+pub(crate) fn finding_schemas() -> Vec<(&'static str, &'static str)> {
+    DESCRIBED
+        .iter()
+        .filter(|(id, _)| *id == "taskalisk.finding")
+        .chain(FINDINGS_SINCE_1_1.iter())
+        .copied()
+        .collect()
+}
+
 /// `plan --help` or `edit --help`: the command and the schemas of its
 /// results and errors.
 fn help(run: &mut Run<'_>, command: &str) {
@@ -1033,19 +1056,8 @@ fn help(run: &mut Run<'_>, command: &str) {
                 "taskalisk.node",
                 include_str!("../../../skills/taskalisk/schemas/taskalisk.node.v1.1.0.schema.json"),
             ),
-            (
-                "taskalisk.finding",
-                include_str!(
-                    "../../../skills/taskalisk/schemas/taskalisk.finding.v1.1.0.schema.json"
-                ),
-            ),
-            (
-                "taskalisk.finding",
-                include_str!(
-                    "../../../skills/taskalisk/schemas/taskalisk.finding.v1.2.0.schema.json"
-                ),
-            ),
         ]);
+        described.extend(FINDINGS_SINCE_1_1);
     }
     let emits: Vec<Value> = described
         .iter()
