@@ -352,6 +352,7 @@ fn native_codex_completes_a_turn_through_the_host_relay() {
                     ],
                     timeout: Duration::from_secs(15),
                 }],
+                trust: Vec::new(),
                 max_concurrent_agents: NonZeroUsize::MIN,
                 seatbelt: None,
                 github_broker: None,

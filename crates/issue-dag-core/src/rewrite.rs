@@ -65,24 +65,40 @@ pub fn rewrite_blocked_by_through(
     edit: &EdgeEdit,
     latest: FormatVersion,
 ) -> Result<Rewrite, Refusal> {
+    rewrite_resolved_blocked_by(body, address, edit, latest, Some(address), IssueRef::clone)
+}
+
+pub fn rewrite_resolved_blocked_by(
+    body: &str,
+    address: &IssueRef,
+    edit: &EdgeEdit,
+    latest: FormatVersion,
+    literal_address: Option<&IssueRef>,
+    canonical: impl Fn(&IssueRef) -> IssueRef,
+) -> Result<Rewrite, Refusal> {
     let block = match parse(body) {
         Parse::NoDocument => return Err(Refusal::NoDocument),
         Parse::Unreadable => return Err(Refusal::Invalid(vec![Label::C4])),
         Parse::Block(block) => block,
     };
-    let (validation, record) = decode_through(&block, Some(address), latest);
+    let (validation, record) = decode_through(&block, literal_address, latest);
     if !validation.violations.is_empty() {
         return Err(Refusal::Invalid(
             validation.violations.into_iter().collect(),
         ));
     }
-    let Some(mut references) = record.and_then(|r| r.blocked_by) else {
+    let record = record.expect("a valid document decodes to a record");
+    if canonical(&record.id) != *address {
+        return Err(Refusal::Invalid(vec![Label::X1]));
+    }
+    let Some(mut references) = record.blocked_by else {
         return Err(Refusal::NotATask);
     };
     let parent = match edit {
         EdgeEdit::Add(parent) | EdgeEdit::Remove(parent) => parent,
     };
-    if parent == address {
+    let canonical_parent = canonical(parent);
+    if canonical_parent == *address {
         return Err(Refusal::SelfEdge);
     }
     // Defensive: a valid task has exactly one `.blocked_by` line (C7, V5).
@@ -96,11 +112,16 @@ pub fn rewrite_blocked_by_through(
     };
     match edit {
         EdgeEdit::Add(parent) => {
-            if !references.contains(parent) {
+            if !references
+                .iter()
+                .any(|reference| canonical(reference) == canonical_parent)
+            {
                 references.push(parent.clone());
             }
         }
-        EdgeEdit::Remove(parent) => references.retain(|r| r != parent),
+        EdgeEdit::Remove(_) => {
+            references.retain(|reference| canonical(reference) != canonical_parent);
+        }
     }
     let written: Vec<String> = references.iter().map(ToString::to_string).collect();
     let new_line = format!(".blocked_by: [{}]", written.join(", "));

@@ -65,12 +65,38 @@ fn repository_settings_cannot_replace_an_operator_agent_command() {
                 argv: vec!["operator-agent".into(), "{prompt_file}".into()],
                 timeout: Duration::from_mins(90),
             }],
+            trust: Vec::new(),
             max_concurrent_agents: NonZeroUsize::MIN,
             seatbelt: None,
             github_broker: None,
             ignored_repository_settings: true,
         }),
     );
+}
+
+#[test]
+fn repository_settings_cannot_supply_the_sandbox_or_its_broker() {
+    let fixture = SettingsFixture::new();
+    SettingsFixture::write(
+        &fixture.operator(),
+        "[[agent]]\nname = \"from-operator\"\nargv = [\"operator-agent\"]\n",
+    );
+    SettingsFixture::write(
+        &fixture.worktree().join(".taskalisk"),
+        concat!(
+            "[[agent]]\nname = \"from-repository\"\nargv = [\"repository-agent\"]\n",
+            "[seatbelt]\nbroker_socket = \"/repository/control.sock\"\n",
+            "tools = [\"/repository/bin/agent\"]\n",
+            "[github_broker]\nclient_id = \"Iv1.repository\"\n",
+            "key = \"/repository/app.pem\"\ninstallation = 1\n",
+            "curl = \"/repository/bin/curl\"\ngh = \"/repository/bin/gh\"\n",
+        ),
+    );
+    let settings = load_operator_settings(&fixture.operator(), &fixture.worktree())
+        .expect("the operator's settings");
+    assert_eq!(settings.seatbelt, None);
+    assert_eq!(settings.github_broker, None);
+    assert!(settings.ignored_repository_settings);
 }
 
 #[test]

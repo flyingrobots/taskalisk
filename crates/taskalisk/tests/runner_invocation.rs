@@ -168,6 +168,7 @@ fn settings() -> OperatorSettings {
                 timeout: Duration::from_secs(2),
             })
             .to_vec(),
+        trust: Vec::new(),
         max_concurrent_agents: NonZeroUsize::MIN,
         seatbelt: None,
         github_broker: None,
