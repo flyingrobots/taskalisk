@@ -22,7 +22,11 @@ use std::process::{Command, Stdio};
 /// Writes `contents` to `path` from a separate process, then sets `mode`.
 pub fn write(path: &Path, contents: impl AsRef<[u8]>, mode: u32) {
     let mut writer = Command::new("/bin/sh")
-        .args(["-c", "umask 077 && exec /bin/cat > \"$1\"", "fixture-writer"])
+        .args([
+            "-c",
+            "umask 077 && exec /bin/cat > \"$1\"",
+            "fixture-writer",
+        ])
         .arg(path)
         .stdin(Stdio::piped())
         .spawn()
