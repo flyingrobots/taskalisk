@@ -266,10 +266,10 @@ Result lines by command (a schema with several versions is one id: match
 
 | Command | Result lines |
 | --- | --- |
-| `plan` | `taskalisk.plan` and the lines under *Reading a plan*; `taskalisk.explanation` with `--explain` |
+| `plan` | the lines under *Reading a plan*; with `--explain` only `taskalisk.explanation` (after the bootstrap, before `parley.end`), in place of the plan lines |
 | `edit` | `taskalisk.edge_edit` (`type`, `parent`, `child`, `changed`, `recorded_in`), then the plan lines |
 | `create` | `taskalisk.create`: `status` `approval_required` (the draft and its `approval` digest) or `created` (the `issue`) |
-| `doctor` | `taskalisk.doctor` (`outcome`, `errors`, `warnings`, `strict`, `ok`), then one `taskalisk.doctor.issue` per subject with its `findings`; `taskalisk.doctor.repositories` reports repository identity, never approving an alias |
+| `doctor` | `taskalisk.doctor` (`outcome`, `errors`, `warnings`, `strict`, `ok`), then one `taskalisk.doctor.issue` for each subject that has findings, with its `findings`; `taskalisk.doctor.repositories` reports repository identity, never approving an alias |
 | `compare-plans` | `taskalisk.plan_comparison`: what two profiles' plans of one bundle change |
 | `compare-repo-moves` | `taskalisk.repository_move_comparison`: baseline, candidate, graph and destination preflight |
 | `budget-plan` | `taskalisk.budget_plan`: a cumulative merge budget plan (`recommended`, `requested_order`, `batch`) |
@@ -283,40 +283,65 @@ git-ignored; the newest 50 are kept. Read it with `jq -s . "$receipt"`: a
 result lines, `parley.receipt.inputs` (digests of what the run read), and
 `parley.end`. A line over 65,536 bytes is stored in
 `.parley/receipts/<run>/` and a `sidecar` record stands in its place;
-`--capture-bundle` writes `bundle.json` and `evaluation.json` there. A
-bundle can hold trusted issue bodies. Declared secrets (the `gh` token
-variables) appear as `[redacted]`, and `parley.end` says `redacted: true`.
+`--capture-bundle` writes `bundle.json` and `evaluation.json` there.
+`parley.end` says `redacted: true` when a declared secret was set or
+scrubbed. The declared secrets are the values of `GH_TOKEN`, `GITHUB_TOKEN`,
+`GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN`; each appears as
+`[redacted]`, and the receipt head names which were set. Nothing else is
+redacted (a secret in an object key is not), so a redacted receipt is not
+thereby safe to paste.
 
-Under `--human` stdout is prose: no bootstrap, no `parley.end` on success.
-A failed run prints `end: status N; receipt at PATH` on stdout and the error
-on stderr. To know the receipt of a successful `--human` run, read the
-newest `.parley/receipts/*.jsonl` of the working directory, or run without
-`--human` and keep the bootstrap line.
+The `receipt` in `parley.end` and `paths.receipt` in the bootstrap are
+absolute machine-local paths. Before one appears in an issue, pull request
+or comment, rewrite it to `~` or a repository-relative path.
+
+Every run in a working directory writes under the same `.parley/receipts/`,
+so recency never identifies your receipt: another agent's run may be the
+newest. Take the receipt from your own run's bootstrap line (`paths.receipt`,
+`run`). Under `--human`, stdout is prose: a successful run prints neither the
+bootstrap nor `parley.end`, so it names no receipt and no run ID. A failed
+`--human` run prints `end: status N; receipt at PATH`. When you will cite or
+act on a result or receipt, run without `--human` and keep the bootstrap
+line. If you only have a candidate path, confirm it before citing: its
+`parley.receipt.head` line holds the run ID and the argument vector, which
+must match your command; with concurrent runs even that proves only that the
+receipt belongs to a run like yours.
 
 ### Before acting on a result
 
-An empty or failed run is never an empty backlog. Check in order:
+An empty or failed run is never an empty backlog. Act only on a run whose
+JSON output you kept (see above); checks 2 to 4 read JSON lines. Check in
+order:
 
 1. The exit status, and `parley.end` `status`, are `0` (`doctor` and
    `--explain` have their own `1`, above).
 2. No `parley.error` line on stderr. An error names its `code`; read its
-   `remedy` and `retryable`.
-3. For `plan` and `edit`, exactly one `taskalisk.plan` line, with `ok: true`. `ok: false` means do
-   not dispatch: `error_codes` say why.
-4. The plan is from this run: its `run` equals the bootstrap's `run`, and
-   the receipt is the one this run named. Never answer from an earlier
-   output, receipt or capture; recompile.
+   `remedy` and `retryable`. (Under `--human` the same error is a prose line
+   `error CODE: ...` on stderr.)
+3. For `plan` and `edit` (not `plan --explain`, which prints no plan line),
+   exactly one `taskalisk.plan` line, with `ok: true`. `ok: false` means do
+   not dispatch: `error_codes` say why. (Under `--human` a plan that is not
+   ok prints `NOT OK (codes): do not dispatch from this plan`.)
+4. The plan is from this run: its `run` equals the bootstrap's `run`.
+   `--human` output carries no run ID, so this check needs the JSON run.
+   Never answer from an earlier output, receipt or capture; recompile.
 
 ### Show the output
 
 When you run the CLI or a script, show the user the output: the `--human`
 rendering, or the result lines you acted on. Your own summary never replaces
-the result, and give the receipt path.
+the result. Report the receipt path, from your run's bootstrap line, with
+the machine-local prefix rewritten.
 
+- Acting or citing needs the JSON run (above). Show the `--human`
+  projection from a second, display-only run, or re-render the captured
+  bundle (`plan --capture-bundle`, then `plan --offline --from-bundle B
+  --human`; titles are not recorded in a bundle), and say which you showed.
+  The second run reads GitHub again and may differ.
 - For a large result show the `--human` projection and keep the full
   records in the receipt.
-- Copy no credential, no secret receipt field and no machine-local absolute
-  path into a public comment; write `~` or a repository-relative path.
+- Copy no credential, no receipt field a declared secret reached and no
+  machine-local absolute path into a public comment.
 - A receipt that validates is evidence of what ran, never authorization to
   write, merge or dispatch.
 

@@ -74,16 +74,22 @@ merge.
 ## Show the output
 
 When you run the CLI or a script, show the user (or the coordinator) the
-output: the `--human` rendering, or the lines you acted on, plus the receipt
-path (`.parley/receipts/<run>.jsonl`, from the bootstrap or `parley.end`
-line). Your own summary never replaces it. The `taskalisk` skill's *Before
-acting on a result* gives the checks, and an empty or failed run is never an
-empty backlog.
+output: the `--human` rendering, or the lines you acted on. Your own summary
+never replaces it. Report the receipt path from your run's bootstrap line
+(`paths.receipt`), rewritten to `~` or a repository-relative path.
+
+A successful `--human` run prints neither the bootstrap nor `parley.end`, so
+it names no receipt; and the newest file in `.parley/receipts/` may be
+another agent's run, so never pick a receipt by recency. Run without
+`--human` and keep the bootstrap line when you will cite or act on the
+result; show the `--human` projection from a second, display-only run and
+say so. The `taskalisk` skill's *Before acting on a result* gives the checks,
+and an empty or failed run is never an empty backlog.
 
 - For a large result show the `--human` projection; the receipt keeps the
   full records.
-- A pull request comment is public: no credential, secret receipt field or
-  machine-local absolute path in it. Write `~` or a repository-relative path.
+- A pull request comment is public: no credential, no receipt field a
+  declared secret reached and no machine-local absolute path in it.
 - A receipt that validates is evidence, never authorization.
 
 ## Review and merge gate

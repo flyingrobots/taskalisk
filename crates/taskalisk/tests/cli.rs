@@ -1651,7 +1651,8 @@ fn the_skill_names_every_schema_the_binary_declares() {
             "{required} in {commands:?}"
         );
     }
-    // `edit` answers `--help` but the bare listing leaves it out.
+    // `edit` answers `--help` but the bare listing leaves it out, so it is added by hand.
+    // A future command hidden from the listing the same way is a known gap of this test.
     commands.push("edit".to_owned());
     let mut declared = std::collections::BTreeSet::new();
     for command in commands.iter().map(String::as_str) {
