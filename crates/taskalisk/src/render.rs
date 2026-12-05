@@ -237,18 +237,12 @@ fn built(
     }
     out.extend(finding_lines(&report, &discovery, compiled.as_ref()));
     if let Some(display) = display {
-        out.extend(display.body_findings.iter().map(|warning| {
-            message_at(
-                "finding",
-                "1.2.0",
-                object(json!({
-                    "code": warning.code().as_str(),
-                    "subject": warning.subject.to_string(),
-                    "severity": "warning",
-                    "message": warning.message,
-                })),
-            )
-        }));
+        out.extend(
+            display
+                .body_findings
+                .iter()
+                .map(|warning| crate::task_body::line(warning, &display.titles)),
+        );
     }
 
     let mut document = document(&plan, &report, &discovery, compiled.as_ref());

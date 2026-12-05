@@ -96,6 +96,9 @@ class TitleJoinDetail(unittest.TestCase):
         result = pe.validate_line(line, pl.ALL_SCHEMAS)
         self.assertTrue(result.ok, (result.errors, result.unsupported))
 
+    def test_another_task_writing_warning_carrying_a_detail_does_not_validate(self):
+        self.assertFalse(pe.validate_line(self.line(code="taskalisk.scope-missing"), pl.ALL_SCHEMAS).ok)
+
 
 class BinarySchemas(unittest.TestCase):
     def test_batch_projection_presence_follows_resource_claims(self):
