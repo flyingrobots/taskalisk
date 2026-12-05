@@ -93,7 +93,7 @@ impl ForgeWrite for GhForge {
     }
 }
 
-fn response(result: Result<Vec<u8>, Refusal>, source: &str) -> Result<Vec<u8>, WriteFailure> {
+pub fn response(result: Result<Vec<u8>, Refusal>, source: &str) -> Result<Vec<u8>, WriteFailure> {
     result.map_err(|refusal| WriteFailure {
         source: source.to_owned(),
         detail: match refusal {

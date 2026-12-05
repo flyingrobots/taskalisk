@@ -12,6 +12,8 @@ use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
+#[path = "../src/sha256.rs"]
+mod sha256;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -112,6 +114,14 @@ impl Fixture {
     }
 
     fn command(&self, args: &[&str]) -> Command {
+        self.command_for("edit", args)
+    }
+
+    fn command_for(&self, subcommand: &str, args: &[&str]) -> Command {
+        self.command_with_prefix(&[], subcommand, args)
+    }
+
+    fn command_with_prefix(&self, prefix: &[&str], subcommand: &str, args: &[&str]) -> Command {
         let cwd = self.dir.join("cwd");
         fs::create_dir_all(&cwd).expect("the working directory");
         let mut path = self.dir.join("bin").into_os_string();
@@ -133,7 +143,12 @@ impl Fixture {
             command.env_remove(name);
         }
         let repo = self.dir.join("repo");
-        command.arg("edit").arg("--repo").arg(&repo).args(args);
+        command
+            .args(prefix)
+            .arg(subcommand)
+            .arg("--repo")
+            .arg(&repo)
+            .args(args);
         command
     }
 
@@ -1001,4 +1016,619 @@ fn edit_help_describes_the_edge_edit_result() {
             assert_eq!(metadata["version"], "1.0.0", "{metadata}");
         }
     }
+}
+
+fn alias_cli_state(parent: &str, target: &Value) -> Value {
+    json!({
+        "home": "old/r",
+        "writer": {"login": "owner", "type": "User", "id": 65},
+        "collaborators": {"new/r": {"owner":"write"}},
+        "repository_identities": {
+            "old/r":{"full_name":"new/r","id":17},
+            "new/r":{"full_name":"new/r","id":17,"default_branch":"main"},
+        },
+        "main_revision": {"new/r":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+        "contents_main": {"new/r":[{"name":"README.md","type":"file"}]},
+        "branch_rules": {"new/r":[]},
+        "issues": {
+            "new/r#1": issue(101, parent),
+            "new/r#2": target
+        }
+    })
+}
+
+fn alias_cli_settings() -> Value {
+    json!({
+        "settings": issue_dag_bundle::ALIAS_SETTINGS_VERSION,
+        "profile": issue_dag_core::VERIFIED_REPOSITORY_ALIASES_PROFILE,
+        "parameters": {
+            "home": "old/r",
+            "roots": [],
+            "read_scope": {"owners": [], "repositories": ["new/r"]},
+            "trust": {"policy": issue_dag_core::TRUST_POLICY, "logins": [], "codeowners":false},
+            "capacities": {}
+        },
+        "metadata_scope": {"owners":[], "repositories":["old/r","new/r"]},
+        "effect_scope": {"owners":[], "repositories":[]},
+        "alias_evidence": {
+            "approvals": [{"historical":"old/r","canonical":"new/r","id":17}],
+            "historical_ids": {"old/r":17},
+            "approved_destinations": ["new/r"],
+            "enrolled_repositories": {},
+            "ordering": {"17":"old/r"}
+        }
+    })
+}
+
+#[test]
+fn live_alias_cli_plans_and_applies_one_edit_using_separate_operator_scope() {
+    let parent = task("old/r#1", &[]);
+    let child = task("old/r#2", &[]);
+    let mut target = issue(102, &child);
+    target["node_id"] = json!("I_bound_child");
+    let state = alias_cli_state(&parent, &target);
+    let fixture = Fixture::new(&state);
+    let mut settings = alias_cli_settings();
+    let path = fixture.dir.join("operator.json");
+    let path_arg = path.to_str().expect("settings path");
+    fs::write(&path, settings.to_string()).expect("operator settings");
+    let first_inputs = assert_live_alias_capture(&fixture, path_arg);
+    fs::write(&path, format!("{settings}\n")).expect("settings with different bytes");
+    let second_inputs = assert_live_alias_capture(&fixture, path_arg);
+    assert_eq!(first_inputs["inputs"][0], second_inputs["inputs"][0]);
+    assert_ne!(
+        first_inputs["inputs"][1]["sha256"],
+        second_inputs["inputs"][1]["sha256"]
+    );
+    assert_ne!(first_inputs["inv"], second_inputs["inv"]);
+
+    let calls = fixture.calls();
+    let unsupported = fixture
+        .command_for("execute", &["--alias-settings", path_arg])
+        .output()
+        .expect("unsupported alias execution");
+    assert_eq!(unsupported.status.code(), Some(3));
+    assert_eq!(fixture.calls(), calls);
+
+    let args = [
+        "--alias-settings",
+        path_arg,
+        "--add-edge",
+        "old/r#1->old/r#2",
+    ];
+    let refused = fixture.run(&args);
+    assert_eq!(refused.status(), 2);
+    assert!(
+        refused
+            .errors()
+            .iter()
+            .any(|line| line["code"] == "repository_alias.effect_refused")
+    );
+    assert_eq!(fixture.body("new/r#2"), child);
+    assert!(fixture.calls().iter().flatten().all(|arg| arg != "--input"));
+
+    settings["effect_scope"]["repositories"] = json!(["new/r"]);
+    fs::write(&path, settings.to_string()).expect("operator effect scope");
+    let changed = fixture.run(&args);
+    assert_eq!(changed.status(), 0, "{:?}", changed.errors());
+    assert_eq!(
+        fixture.body("new/r#2"),
+        child.replace(".blocked_by: []", ".blocked_by: [new/r#1]")
+    );
+    assert_eq!(
+        fixture
+            .calls()
+            .iter()
+            .flatten()
+            .filter(|arg| *arg == "--input")
+            .count(),
+        1
+    );
+    assert_eq!(fixture.patches(), 0);
+}
+
+#[test]
+fn alias_cli_refuses_late_scope_revocation_and_reports_confirmed_edit_even_if_refresh_fails() {
+    let parent = task("old/r#1", &[]);
+    let child = task("old/r#2", &[]);
+    let mut target = issue(102, &child);
+    target["node_id"] = json!("I_bound_child");
+    let mut state = alias_cli_state(&parent, &target);
+    let bootstrap = Fixture::new(&state);
+    let path = bootstrap.dir.join("operator.json");
+    let path_arg = path.to_str().expect("settings path");
+    let mut settings = alias_cli_settings();
+    settings["effect_scope"]["repositories"] = json!(["new/r"]);
+    fs::write(&path, settings.to_string()).expect("operator effect scope");
+    state["edit_on_get"] = json!({
+        "issue":"new/r#2", "read":3, "revoke_alias_effect_scope": path_arg,
+    });
+    let revoked = Fixture::new(&state);
+    let args = [
+        "--alias-settings",
+        path_arg,
+        "--add-edge",
+        "old/r#1->old/r#2",
+    ];
+    let refused = revoked.run(&args);
+    assert_eq!(refused.status(), 2, "{:?}", refused.errors());
+    assert!(
+        refused
+            .errors()
+            .iter()
+            .any(|line| line["code"] == "repository_alias.effect_refused"
+                && line["detail"]["reason"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("OperatorSettingsChanged"))),
+        "{:?}",
+        refused.errors()
+    );
+    assert_eq!(revoked.body("new/r#2"), child);
+    assert!(revoked.calls().iter().flatten().all(|arg| arg != "--input"));
+
+    fs::write(&path, settings.to_string()).expect("operator effect scope restored");
+    state
+        .as_object_mut()
+        .expect("fixture")
+        .remove("edit_on_get");
+    state["fail_alias_refresh"] = json!(true);
+    let fake = Fixture::new(&state);
+    let edited = fake.run(&args);
+    assert_eq!(edited.status(), 2);
+    assert_eq!(
+        edited.edge_edit().expect("confirmed edge edit")["changed"],
+        true
+    );
+    let errors = edited.errors();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0]["code"], "repository_alias.refresh_failed");
+    assert_eq!(errors[0]["retryable"], false);
+    let stdout = edited.stdout();
+    let path = stdout[0]["paths"]["receipt"]
+        .as_str()
+        .expect("edit receipt");
+    let rows = lines(&fs::read(path).expect("read edit receipt"));
+    assert!(
+        rows.iter()
+            .any(|row| row["decision"] == "retained the pre-write issue observations")
+    );
+    let inputs = rows
+        .iter()
+        .find(|row| row["event"] == "receipt.inputs")
+        .expect("receipt inputs");
+    assert_eq!(inputs["inv"].as_str().expect("invocation digest").len(), 64);
+    let issues = rows
+        .iter()
+        .find_map(|row| row["detail"].get("issues"))
+        .expect("recorded observations");
+    let prewrite_child = issues
+        .as_array()
+        .expect("issue list")
+        .iter()
+        .find(|issue| issue["id"] == "new/r#2")
+        .expect("canonical child");
+    assert_eq!(prewrite_child["body_sha256"], sha256::hex(child.as_bytes()));
+    let projection = taskalisk::parley::canonical(issues);
+    assert_eq!(
+        inputs["inputs"][0]["sha256"],
+        sha256::hex(projection.as_bytes())
+    );
+    for input in inputs["inputs"].as_array().expect("input list") {
+        assert_eq!(input["sha256"].as_str().expect("input digest").len(), 64);
+    }
+
+    assert_eq!(
+        fake.body("new/r#2"),
+        child.replace(".blocked_by: []", ".blocked_by: [new/r#1]")
+    );
+    assert_eq!(
+        fake.calls()
+            .iter()
+            .flatten()
+            .filter(|arg| *arg == "--input")
+            .count(),
+        1
+    );
+}
+
+fn assert_live_alias_capture(fixture: &Fixture, path_arg: &str) -> Value {
+    let output = fixture
+        .command_for("plan", &["--alias-settings", path_arg, "--capture-bundle"])
+        .output()
+        .expect("alias CLI plan");
+    assert!(output.status.success(), "{:?}", lines(&output.stderr));
+    let stdout = lines(&output.stdout);
+    assert!(
+        stdout
+            .iter()
+            .any(|line| line["event"] == "plan" && line["_schema"]["version"] == "1.4.0")
+    );
+    assert!(
+        stdout
+            .iter()
+            .any(|line| line.to_string().contains("new/r#2"))
+    );
+    let run_id = stdout[0]["run"].as_str().expect("run ID");
+    let bundle = fixture
+        .dir
+        .join("cwd/.parley/receipts")
+        .join(run_id)
+        .join("bundle.json");
+    let capture =
+        issue_dag_bundle::AliasCapture::read(&fs::read_to_string(&bundle).expect("alias bundle"))
+            .expect("replayable alias capture");
+    assert!(capture.plan().is_ok());
+    let receipt = bundle
+        .parent()
+        .expect("run directory")
+        .with_extension("jsonl");
+    let receipt = lines(&fs::read(receipt).expect("plan receipt"));
+    let inputs = receipt
+        .into_iter()
+        .find(|row| row["event"] == "receipt.inputs")
+        .expect("inputs");
+    assert_ne!(inputs["inputs"][0]["sha256"], inputs["inputs"][1]["sha256"]);
+    inputs
+}
+
+fn alias_destination_state() -> Value {
+    let mut target = issue(102, &task("old/r#2", &[]));
+    target["node_id"] = json!("I_bound_child");
+    let mut state = alias_cli_state(&task("old/r#1", &["old/r#2"]), &target);
+    state["branch_rules"]["new/r"] = json!([
+        {"type":"required_signatures", "ruleset_id":8},
+        {"type":"pull_request", "ruleset_id":8, "parameters":{"require_code_owner_review":true}},
+    ]);
+    state["ruleset_details"]["new/r"]["8"] = json!({
+        "id":8, "target":"branch", "enforcement":"active", "bypass_actors":[],
+        "rules":[
+            {"type":"required_signatures"},
+            {"type":"pull_request","parameters":{"require_code_owner_review":true}}
+        ]
+    });
+    state
+}
+
+fn destination_result(run: &Run) -> Value {
+    let mut results = run
+        .stdout()
+        .into_iter()
+        .filter(|line| line["event"] == "repository_alias_destination");
+    let row = results
+        .next()
+        .unwrap_or_else(|| panic!("missing destination check result: {:?}", run.errors()));
+    assert_eq!(results.next(), None, "one destination result per run");
+    row
+}
+
+fn refuses_destination(run: &Run, target: &str, reason: &str) {
+    assert_eq!(run.status(), 2, "{:?}", run.errors());
+    let result = destination_result(run);
+    assert_eq!(result["verdict"], "refused");
+    assert_eq!(result["target"], target);
+    assert_eq!(result["reason"], reason);
+    assert_eq!(result["launch_authorized"], false);
+    let errors = run.errors();
+    assert_eq!(errors[0]["code"], "repository_alias.destination_refused");
+    assert_eq!(errors[0]["detail"]["reason"], reason);
+}
+
+fn is_rest_read(args: &[&str]) -> bool {
+    let endpoint =
+        |value: &str| value == "user" || value.starts_with("repos/") || value.starts_with("users/");
+    match args {
+        [path]
+        | ["--paginate", path]
+        | ["--paginate", "--slurp", path]
+        | [path, "--jq", _]
+        | [path, "-H", "Accept: application/vnd.github.raw+json"] => endpoint(path),
+        _ => false,
+    }
+}
+
+fn is_single_query(document: &str) -> bool {
+    if document.contains(['#', '"']) {
+        return false;
+    }
+    let Some((prefix, selection)) = document.trim_start().split_once('{') else {
+        return false;
+    };
+    if !prefix.is_empty() && !prefix.starts_with("query ") && !prefix.starts_with("query(") {
+        return false;
+    }
+    let mut depth = 1;
+    for (i, ch) in selection.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return selection[i + 1..].trim().is_empty();
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn is_read_variable(key: &str) -> bool {
+    ["owner", "name", "number", "after"].iter().any(|prefix| {
+        key.strip_prefix(prefix)
+            .is_some_and(|suffix| suffix.bytes().all(|byte| byte.is_ascii_digit()))
+    })
+}
+
+fn assert_github_reads_only(fixture: &Fixture) {
+    for call in fixture.calls() {
+        let args: Vec<&str> = call.iter().map(String::as_str).collect();
+        match args.as_slice() {
+            ["api", "graphql", options @ ..] => {
+                let (fields, remainder) = options.as_chunks::<2>();
+                assert_eq!(
+                    remainder.len(),
+                    0,
+                    "unexpected GraphQL argument: {remainder:?}"
+                );
+                let mut queries = 0;
+                for pair in fields {
+                    assert!(matches!(pair[0], "-f" | "-F"));
+                    let (key, value) = pair[1].split_once('=').expect("a GraphQL request field");
+                    if key == "query" {
+                        queries += 1;
+                        assert!(is_single_query(value), "unsafe GraphQL operation");
+                    } else {
+                        assert!(
+                            is_read_variable(key),
+                            "unexpected GraphQL request field: {key}"
+                        );
+                    }
+                }
+                assert_eq!(queries, 1);
+            }
+            ["api", options @ ..] => assert!(
+                is_rest_read(options),
+                "REST request was not a permitted read: {options:?}"
+            ),
+            ["pr", "list", ..] => {}
+            other => panic!("unexpected command: {other:?}"),
+        }
+    }
+}
+
+fn validate_destination_row(result: &Value, schema: &Value) {
+    let file: Value = serde_json::from_str(include_str!(
+        "../../../skills/taskalisk/schemas/taskalisk.repository_alias_destination.schema.json"
+    ))
+    .expect("checked-in destination schema");
+    assert_eq!(
+        schema["schema"], file,
+        "help advertises the schema the validator reads"
+    );
+    assert_eq!(schema["version"], result["_schema"]["version"]);
+    let mut validator = Command::new("python3")
+        .current_dir(root().join("tests"))
+        .arg("validate_lines.py")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("vendored schema validator");
+    std::io::Write::write_all(
+        validator.stdin.as_mut().expect("validator stdin"),
+        format!("{result}\n").as_bytes(),
+    )
+    .expect("send destination result");
+    let output = validator.wait_with_output().expect("validation finishes");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+}
+
+#[test]
+fn live_alias_destination_check_is_read_only_and_refuses_ineligible_targets() {
+    let mut state = alias_destination_state();
+    let fixture = Fixture::new(&state);
+    let path = fixture.dir.join("operator.json");
+    let path_arg = path.to_str().expect("settings path");
+    let mut settings = alias_cli_settings();
+    settings["effect_scope"]["repositories"] = json!(["new/r"]);
+    fs::write(&path, settings.to_string()).expect("operator settings");
+    let check = |fixture: &Fixture, issue| Run {
+        output: fixture
+            .command_with_prefix(
+                &["--check-alias-destination", issue],
+                "plan",
+                &["--alias-settings", path_arg],
+            )
+            .output()
+            .expect("read-only destination check"),
+    };
+    let allowed = check(&fixture, "new/r#2");
+    assert_eq!(allowed.status(), 0, "{:?}", allowed.errors());
+    let result = destination_result(&allowed);
+    assert_eq!(result["verdict"], "verified");
+    assert_eq!(result["launch_authorized"], false);
+    assert_eq!(result["target"], "new/r#2");
+    assert_eq!(result["repository_id"], 17);
+    let help = fixture
+        .command_for("plan", &["--help"])
+        .output()
+        .expect("help");
+    let schema = lines(&help.stdout)
+        .into_iter()
+        .find(|row| row["event"] == "schema" && row["id"] == result["_schema"]["id"])
+        .expect("documented result schema");
+    validate_destination_row(&result, &schema);
+    assert!(!is_rest_read(&["repos/new/r", "-XPOST"]));
+    assert!(!is_rest_read(&["repos/new/r", "-Fbody=changed"]));
+    assert!(!is_single_query(
+        "query Read { viewer { login } } mutation Update { updateIssue }"
+    ));
+    assert!(!is_read_variable("operationName"));
+
+    let off_batch = check(&fixture, "new/r#1");
+    refuses_destination(&off_batch, "new/r#1", "ineligible_target");
+    validate_destination_row(&destination_result(&off_batch), &schema);
+    let historical = check(&fixture, "old/r#2");
+    refuses_destination(&historical, "old/r#2", "outside_effect_scope");
+    validate_destination_row(&destination_result(&historical), &schema);
+    state["advance_rules_after_read"]["new/r"] = json!([]);
+    let weakened = Fixture::new(&state);
+    let refusal = check(&weakened, "new/r#2");
+    refuses_destination(&refusal, "new/r#2", "branch_policy_insufficient");
+    validate_destination_row(&destination_result(&refusal), &schema);
+    assert_eq!(
+        weakened
+            .calls()
+            .iter()
+            .filter(|args| args
+                .iter()
+                .any(|arg| arg == "repos/new/r/rules/branches/main"))
+            .count(),
+        2
+    );
+
+    state
+        .as_object_mut()
+        .expect("fields")
+        .remove("advance_rules_after_read");
+    state["edit_on_get"] = json!({
+        "issue":"new/r#2", "read":1, "revoke_alias_effect_scope": path_arg,
+    });
+    let revoked = Fixture::new(&state);
+    let refusal = check(&revoked, "new/r#2");
+    refuses_destination(&refusal, "new/r#2", "operator_settings_changed");
+    validate_destination_row(&destination_result(&refusal), &schema);
+    for fixture in [&fixture, &weakened, &revoked] {
+        assert_github_reads_only(fixture);
+    }
+}
+
+/// The destination repository is replaced by another repository under the
+/// same name after the plan verified it (here, at the first read of the
+/// task). The destination check must not report the planned identity as
+/// current.
+#[test]
+fn a_destination_identity_change_after_planning_refuses_the_destination_check() {
+    let mut state = alias_destination_state();
+    state["edit_on_get"] = json!({
+        "issue": "new/r#2", "read": 1,
+        "repository_identities": {"new/r": {"full_name":"new/r","id":18,"default_branch":"main"}},
+    });
+    let fixture = Fixture::new(&state);
+    let path = fixture.dir.join("operator.json");
+    let path_arg = path.to_str().expect("settings path");
+    let mut settings = alias_cli_settings();
+    settings["effect_scope"]["repositories"] = json!(["new/r"]);
+    fs::write(&path, settings.to_string()).expect("operator settings");
+    let run = Run {
+        output: fixture
+            .command_with_prefix(
+                &["--check-alias-destination", "new/r#2"],
+                "plan",
+                &["--alias-settings", path_arg],
+            )
+            .output()
+            .expect("read-only destination check"),
+    };
+    refuses_destination(&run, "new/r#2", "repository_identity_unverified");
+    assert_github_reads_only(&fixture);
+}
+
+/// The same identity change during an approved alias edit stops it before
+/// its one mutation, and the child keeps its body.
+#[test]
+fn a_destination_identity_change_after_planning_refuses_the_alias_edit_without_a_write() {
+    let parent = task("old/r#1", &[]);
+    let child = task("old/r#2", &[]);
+    let mut target = issue(102, &child);
+    target["node_id"] = json!("I_bound_child");
+    let mut state = alias_cli_state(&parent, &target);
+    state["edit_on_get"] = json!({
+        "issue": "new/r#2", "read": 1,
+        "repository_identities": {"new/r": {"full_name":"new/r","id":18,"default_branch":"main"}},
+    });
+    let fixture = Fixture::new(&state);
+    let path = fixture.dir.join("operator.json");
+    let path_arg = path.to_str().expect("settings path");
+    let mut settings = alias_cli_settings();
+    settings["effect_scope"]["repositories"] = json!(["new/r"]);
+    fs::write(&path, settings.to_string()).expect("operator settings");
+    let refused = fixture.run(&[
+        "--alias-settings",
+        path_arg,
+        "--add-edge",
+        "old/r#1->old/r#2",
+    ]);
+    assert_eq!(refused.status(), 2, "{:?}", refused.errors());
+    assert!(
+        refused
+            .errors()
+            .iter()
+            .any(|line| line["code"] == "repository_alias.effect_refused"
+                && line["detail"]["reason"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("DestinationUnverified"))),
+        "{:?}",
+        refused.errors()
+    );
+    assert_eq!(fixture.body("new/r#2"), child);
+    assert!(fixture.calls().iter().flatten().all(|arg| arg != "--input"));
+    assert_eq!(fixture.patches(), 0);
+}
+
+/// The alias lets a historical issue address resolve for planning, but the
+/// destination check accepts only the verified canonical task, even with
+/// both repository names in effect scope.
+#[test]
+fn a_historical_issue_address_is_refused_by_the_destination_check() {
+    let fixture = Fixture::new(&alias_destination_state());
+    let path = fixture.dir.join("operator.json");
+    let path_arg = path.to_str().expect("settings path");
+    let mut settings = alias_cli_settings();
+    settings["effect_scope"]["repositories"] = json!(["old/r", "new/r"]);
+    fs::write(&path, settings.to_string()).expect("operator settings");
+    let run = Run {
+        output: fixture
+            .command_with_prefix(
+                &["--check-alias-destination", "old/r#2"],
+                "plan",
+                &["--alias-settings", path_arg],
+            )
+            .output()
+            .expect("read-only destination check"),
+    };
+    refuses_destination(&run, "old/r#2", "ineligible_target");
+    assert_github_reads_only(&fixture);
+}
+
+#[test]
+fn live_alias_settings_survive_receipt_retention() {
+    let fixture = Fixture::new(&alias_destination_state());
+    let receipts = fixture.dir.join("cwd/.parley/receipts");
+    let sidecars = receipts.join("AA00");
+    fs::create_dir_all(&sidecars).expect("retained inputs");
+    let settings = sidecars.join("operator.json");
+    fs::write(&settings, alias_cli_settings().to_string()).expect("operator settings");
+    let complete = "{\"event\":\"receipt.head\",\"tool\":\"taskalisk\"}\n{\"event\":\"end\"}\n";
+    fs::write(receipts.join("AA00.jsonl"), complete).expect("settings receipt");
+    for n in 0..49 {
+        fs::write(receipts.join(format!("ZZ{n:02}.jsonl")), complete).expect("completed receipt");
+    }
+
+    let output = fixture
+        .command_for(
+            "plan",
+            &["--alias-settings", settings.to_str().expect("path")],
+        )
+        .output()
+        .expect("plan runs");
+    assert!(output.status.success(), "{:?}", lines(&output.stderr));
+    assert!(settings.is_file(), "operator input survives retention");
+    assert!(
+        !receipts.join("ZZ00.jsonl").exists(),
+        "unselected receipts can be pruned"
+    );
 }

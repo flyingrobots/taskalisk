@@ -11,6 +11,7 @@
 //! edge in a child issue's `.blocked_by`, checked before its one write
 //! (flyingrobots/taskalisk#1).
 
+mod aliases;
 mod budget_plan;
 pub mod claim_authority;
 pub mod cli;
