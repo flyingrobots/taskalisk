@@ -604,6 +604,10 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Fixed
 
+- **`--human` escapes the bidirectional marks** (flyingrobots/taskalisk#265). U+200E (left-to-right mark), U+200F (right-to-left mark)
+  and U+061C (Arabic letter mark) in issue titles and other GitHub text are now printed as `\u200e`, `\u200f` and `\u061c`,
+  like the overrides and isolates `--human` already escaped. Contributed by @mir-ashiq.
+
 - **`taskalisk parked` shows why a plan does not compile** (flyingrobots/taskalisk#228). On a backlog with invalid frontmatter or an unknown prerequisite it emitted only the summary errors, so `graph.unresolved_prerequisites` counted references it never named and `frontmatter.invalid` pointed at `frontmatter.violation` findings it never printed. It now emits the findings of the compiled graph (`render::lines`: for example `frontmatter.violation`, `prerequisite.unknown`, `issue.untrusted`, `container.excluded`, `graph.cyclic_node`), in JSON and `--human`, before the errors, but not the task-body lint warnings (`taskalisk.*-missing` and similar) that `plan` adds. `parked --help` declares every `taskalisk.finding` version `plan --help` does. The exit status stays 2 and the command still lists nothing.
 
 - **Receipts no longer hold a declared token found in an input path** (flyingrobots/taskalisk#244).

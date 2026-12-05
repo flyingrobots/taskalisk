@@ -5,10 +5,49 @@ use std::fmt::Write as _;
 
 use serde_json::Value;
 
-/// C0 and C1 controls, line and paragraph separators and bidirectional
-/// overrides: none reaches prose.
+/// C0 and C1 controls, line and paragraph separators, and bidirectional
+/// marks and overrides - U+200E, U+200F and U+061C shift text direction the
+/// way the overrides do, just without rewriting it: none reaches prose
+/// (#265).
 const fn unsafe_char(c: char) -> bool {
-    matches!(c, '\u{00}'..='\u{1f}' | '\u{7f}'..='\u{9f}' | '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    matches!(c, '\u{00}'..='\u{1f}' | '\u{7f}'..='\u{9f}' | '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+#[cfg(test)]
+mod bidi_marks {
+    use super::hs;
+    use serde_json::json;
+
+    /// One test per bidirectional mark: each prints escaped under `--human`
+    /// (#265). GitHub text can carry any of them in a title or a reason.
+    #[test]
+    fn hs_escapes_the_left_to_right_mark() {
+        assert_eq!(hs(&json!("a\u{200e}b")), "a\\u200eb");
+    }
+
+    #[test]
+    fn hs_escapes_the_right_to_left_mark() {
+        assert_eq!(hs(&json!("a\u{200f}b")), "a\\u200fb");
+    }
+
+    #[test]
+    fn hs_escapes_the_arabic_letter_mark() {
+        assert_eq!(hs(&json!("a\u{061c}b")), "a\\u061cb");
+    }
+
+    /// The overrides and isolates the marks join: still escaped.
+    #[test]
+    fn hs_keeps_escaping_the_overrides_and_isolates() {
+        assert_eq!(hs(&json!("a\u{202e}b")), "a\\u202eb");
+        assert_eq!(hs(&json!("a\u{2066}b")), "a\\u2066b");
+        assert_eq!(hs(&json!("a\u{2069}b")), "a\\u2069b");
+    }
+
+    /// Ordinary text is untouched.
+    #[test]
+    fn hs_leaves_ordinary_text_alone() {
+        assert_eq!(hs(&json!("plain title")), "plain title");
+    }
 }
 
 /// GitHub text made safe to print: each unsafe character as `\uXXXX`.
