@@ -36,7 +36,8 @@ State shape:
                                                       # with "fail": true that read fails instead
    "edit_on_get": {"issue": "owner/repo#N", "read": int, "set": {...}},
                                                       # sets these issue fields (such as "is_pr") just before that REST read of it;
-                                                      # with "remove": true the issue is gone from that read on (HTTP 404)
+                                                      # with "remove": true the issue is gone from that read on (HTTP 404);
+                                                      # with "repository_identities": {...} those repos/<owner>/<repo> answers change then
    "issues_list_fail_message": str,                   # the REST issue list fails with this text; {GH_TOKEN}, {$NAME} (any variable) and {HOME} expand
    "issues_list_drop_number": bool,                   # the REST issue list omits "number" (a malformed response)
    "issues_list_pages": [["owner/repo#N", ...], ...], # the REST issue list as these pages; --paginate writes every one
@@ -526,6 +527,8 @@ def main(argv):
                     settings["effect_scope"] = {"owners": [], "repositories": []}
                     with open(operator_file, "w") as settings_file:
                         json.dump(settings, settings_file)
+                for name, identity in change.get("repository_identities", {}).items():
+                    state.setdefault("repository_identities", {})[name] = identity
                 if change.get("remove"):
                     del state["issues"][key]
             save(state)

@@ -1506,6 +1506,79 @@ fn live_alias_destination_check_is_read_only_and_refuses_ineligible_targets() {
     }
 }
 
+/// The destination repository is replaced by another repository under the
+/// same name after the plan verified it (here, at the first read of the
+/// task). The destination check must not report the planned identity as
+/// current.
+#[test]
+fn a_destination_identity_change_after_planning_refuses_the_destination_check() {
+    let mut state = alias_destination_state();
+    state["edit_on_get"] = json!({
+        "issue": "new/r#2", "read": 1,
+        "repository_identities": {"new/r": {"full_name":"new/r","id":18,"default_branch":"main"}},
+    });
+    let fixture = Fixture::new(&state);
+    let path = fixture.dir.join("operator.json");
+    let path_arg = path.to_str().expect("settings path");
+    let mut settings = alias_cli_settings();
+    settings["effect_scope"]["repositories"] = json!(["new/r"]);
+    fs::write(&path, settings.to_string()).expect("operator settings");
+    let run = Run {
+        output: fixture
+            .command_with_prefix(
+                &["--check-alias-destination", "new/r#2"],
+                "plan",
+                &["--alias-settings", path_arg],
+            )
+            .output()
+            .expect("read-only destination check"),
+    };
+    refuses_destination(&run, "new/r#2", "repository_identity_unverified");
+    assert_github_reads_only(&fixture);
+}
+
+/// The same identity change during an approved alias edit stops it before
+/// its one mutation, and the child keeps its body.
+#[test]
+fn a_destination_identity_change_after_planning_refuses_the_alias_edit_without_a_write() {
+    let parent = task("old/r#1", &[]);
+    let child = task("old/r#2", &[]);
+    let mut target = issue(102, &child);
+    target["node_id"] = json!("I_bound_child");
+    let mut state = alias_cli_state(&parent, &target);
+    state["edit_on_get"] = json!({
+        "issue": "new/r#2", "read": 1,
+        "repository_identities": {"new/r": {"full_name":"new/r","id":18,"default_branch":"main"}},
+    });
+    let fixture = Fixture::new(&state);
+    let path = fixture.dir.join("operator.json");
+    let path_arg = path.to_str().expect("settings path");
+    let mut settings = alias_cli_settings();
+    settings["effect_scope"]["repositories"] = json!(["new/r"]);
+    fs::write(&path, settings.to_string()).expect("operator settings");
+    let refused = fixture.run(&[
+        "--alias-settings",
+        path_arg,
+        "--add-edge",
+        "old/r#1->old/r#2",
+    ]);
+    assert_eq!(refused.status(), 2, "{:?}", refused.errors());
+    assert!(
+        refused
+            .errors()
+            .iter()
+            .any(|line| line["code"] == "repository_alias.effect_refused"
+                && line["detail"]["reason"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("DestinationUnverified"))),
+        "{:?}",
+        refused.errors()
+    );
+    assert_eq!(fixture.body("new/r#2"), child);
+    assert!(fixture.calls().iter().flatten().all(|arg| arg != "--input"));
+    assert_eq!(fixture.patches(), 0);
+}
+
 /// A claim taken before cutover names the task by its historical address.
 /// The alias lets that spelling resolve for planning, but dispatch admission
 /// accepts only the verified canonical task, even with both names in effect
