@@ -1,0 +1,12 @@
+{
+  "author_association": "MEMBER",
+  "body": "Internal only.\n\n## Changelog\n\nnone\n",
+  "merged_at": "2026-12-01T12:00:00Z",
+  "number": 303,
+  "state": "closed",
+  "title": "Rename an internal module",
+  "user": {
+    "login": "maintainer-b",
+    "type": "User"
+  }
+}
