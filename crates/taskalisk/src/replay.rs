@@ -518,7 +518,14 @@ fn conclude(
             display.alias_preview = alias_preview;
             display.body_findings =
                 crate::task_body::for_plan(observations, outcome, None, profile.latest_format());
-            cli::results(run, parameters, outcome, &display, emit);
+            cli::results(
+                run,
+                parameters,
+                outcome,
+                &display,
+                emit,
+                cli::Artifacts::Write,
+            );
         }
     }
 }

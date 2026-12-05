@@ -1,0 +1,5 @@
+digraph "taskalisk" {
+  graph [rankdir="TB", fontname="Helvetica"];
+  node [shape="box", style="rounded,filled", fontname="Helvetica", fontsize="11"];
+  edge [color="#57606a"];
+}

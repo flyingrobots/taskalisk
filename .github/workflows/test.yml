@@ -145,3 +145,45 @@ jobs:
           # Ubuntu's Chrome AppArmor profile permits browser sandbox namespaces.
           aa-exec --profile=chrome python scripts/check_mermaid.py \
             --mmdc "$toolchain/node_modules/.bin/mmdc"
+
+  dot:
+    name: Graphviz golden diagrams
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install Graphviz from the runner's Ubuntu archive
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends graphviz
+          dot -V
+      - name: Parse every golden dag.dot with dot -Tsvg
+        shell: bash
+        # Each build-artifact golden file (flyingrobots/taskalisk#234) must
+        # render; no file at all fails rather than passing empty. The Rust
+        # golden test pins which fixtures they are.
+        run: |
+          shopt -s nullglob
+          files=(tests/fixtures/render/artifacts/*/dag.dot)
+          (( ${#files[@]} > 0 ))
+          for file in "${files[@]}"; do
+            dot -Tsvg "$file" -o /dev/null
+            echo "parsed $file"
+          done
+      - name: Check that Graphviz shows backslashes in titles literally
+        shell: bash
+        # The titles of this fixture hold \, \N, \G, \l and a trailing \
+        # (crates/taskalisk/tests/artifacts.rs, BACKSLASH_TITLES). If
+        # Graphviz read one as an escape, the SVG would show the node name,
+        # the graph name or a line break instead.
+        run: |
+          svg="$RUNNER_TEMP/backslashes.svg"
+          dot -Tsvg tests/fixtures/render/artifacts/golden-plan-rich--every-status--backslashes/dag.dot -o "$svg"
+          for text in \
+            'flyingrobots/geordi#3: Path C:\temp\new<' \
+            'flyingrobots/echo#5: Escapes \N and \G and \l stay text<' \
+            'flyingrobots/bunny#110: Ends with a backslash \<'; do
+            grep -F -- "$text" "$svg" || { echo "missing from the SVG: $text"; exit 1; }
+          done

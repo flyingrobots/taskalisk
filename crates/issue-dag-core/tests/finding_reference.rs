@@ -175,6 +175,11 @@ fn every_entry_states_its_code_s_severity_and_cites_its_rule() {
                 entry.rule,
                 "[Native GitHub relationships](../output/README.md#native-github-relationships)."
             );
+        } else if entry.code == issue_dag_core::PARKED_WITHOUT_WORK {
+            assert_eq!(
+                entry.rule,
+                "[Deliberately held tasks](../output/README.md#deliberately-held-tasks)."
+            );
         } else if prefix == "taskalisk" {
             // Taskalisk's convention, not a rule of a specification.
             assert!(

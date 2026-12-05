@@ -264,7 +264,15 @@ pub fn edit_live(
     match outcome {
         Ok(outcome) => {
             cli::record_with_profile(run, &parameters, &outcome, profile);
-            cli::conclude(run, &parameters, &outcome, &failures, &display, None);
+            cli::conclude(
+                run,
+                &parameters,
+                &outcome,
+                &failures,
+                &display,
+                None,
+                cli::Artifacts::Skip,
+            );
         }
         Err(missing) => run.error(
             "plan.observation_missing",

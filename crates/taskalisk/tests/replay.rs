@@ -275,7 +275,10 @@ fn decided(lines: &[Value]) -> Vec<Value> {
     }
     lines
         .iter()
-        .filter(|l| schema(l).starts_with("taskalisk.") && schema(l) != "taskalisk.rendering")
+        .filter(|l| {
+            schema(l).starts_with("taskalisk.")
+                && !matches!(schema(l), "taskalisk.rendering" | "taskalisk.artifact")
+        })
         .map(|l| {
             let mut l = l.clone();
             let object = l.as_object_mut().expect("an object");
@@ -1055,13 +1058,17 @@ fn capture_is_off_by_default() {
     let fixture = Fixture::new(RICH_STATE);
     let run = fixture.live("live", &[]);
     assert_eq!(run.status(), 0, "{}", run.explain());
+    // The run's own directory holds its build artifacts
+    // (flyingrobots/taskalisk#234), and no capture.
     let receipts = run.receipts();
-    let dirs: Vec<PathBuf> = fs::read_dir(&receipts)
+    let captured: Vec<PathBuf> = fs::read_dir(&receipts)
         .expect("the receipts")
         .map(|e| e.expect("an entry").path())
         .filter(|p| p.is_dir())
+        .flat_map(|dir| ["bundle.json", "evaluation.json"].map(|name| dir.join(name)))
+        .filter(|p| p.exists())
         .collect();
-    assert!(dirs.is_empty(), "nothing captured: {dirs:?}");
+    assert!(captured.is_empty(), "nothing captured: {captured:?}");
 }
 
 #[test]
@@ -2356,5 +2363,165 @@ fn a_future_alias_record_still_has_alias_specific_guidance_without_a_known_bundl
             errors[0]["remedy"],
         );
         assert_eq!(fixture.reads(), "");
+    }
+}
+
+/// Every file under the run's receipt directory, sidecars and stored
+/// captures included, with its text.
+fn receipt_files(run: &Run) -> Vec<(PathBuf, String)> {
+    let mut pending = vec![run.receipts()];
+    let mut files = Vec::new();
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir).expect("a receipt directory") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                let text = fs::read_to_string(&path).expect("a receipt file");
+                files.push((path, text));
+            }
+        }
+    }
+    files
+}
+
+/// A copy of the live capture's `which` file under a directory whose name
+/// holds [`TOKEN`], outside the replay's working directory.
+fn input_under_token(fixture: &Fixture, live: &Run, which: &str) -> PathBuf {
+    let dir = fixture.dir.join(format!("in-{TOKEN}"));
+    fs::create_dir_all(&dir).expect("the input directory");
+    let path = dir.join(format!("{which}.json"));
+    fs::copy(live.captured(which), &path).expect("the input is copied");
+    path
+}
+
+/// A replay with reads disabled and `GH_TOKEN` set to [`TOKEN`].
+fn replay_with_token(fixture: &Fixture, cwd: &str, flag: &str, path: &Path) -> Run {
+    fs::write(fixture.dir.join("log"), "").expect("the gh log");
+    fs::write(fixture.dir.join("git.log"), "").expect("the git log");
+    fixture.run(
+        "noread",
+        cwd,
+        &["plan", flag, path.to_str().expect("UTF-8")],
+        &[("GH_TOKEN", TOKEN)],
+    )
+}
+
+#[test]
+fn a_token_in_a_replayed_input_path_reaches_no_receipt_line() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let live = fixture.live("live", &["--capture-bundle"]);
+    assert_eq!(live.status(), 0, "{}", live.explain());
+    for (which, flag) in [("bundle", "--from-bundle"), ("evaluation", "--from-record")] {
+        let path = input_under_token(&fixture, &live, which);
+        let replay = replay_with_token(&fixture, &format!("leak-{which}"), flag, &path);
+        assert_eq!(replay.status(), 0, "{flag}: {}", replay.explain());
+        let files = receipt_files(&replay);
+        assert!(!files.is_empty(), "{flag}: no receipt was written");
+        for (file, text) in files {
+            assert!(
+                !text.contains(TOKEN),
+                "{flag}: {} holds the declared token: {text}",
+                file.display()
+            );
+        }
+        validate(&replay.receipt());
+    }
+}
+
+#[test]
+fn the_receipt_head_names_each_input_a_token_was_scrubbed_from() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let live = fixture.live("live", &["--capture-bundle"]);
+    assert_eq!(live.status(), 0, "{}", live.explain());
+    let path = input_under_token(&fixture, &live, "bundle");
+    let replay = replay_with_token(&fixture, "named", "--from-bundle", &path);
+    assert_eq!(replay.status(), 0, "{}", replay.explain());
+    let receipt = replay.receipt();
+    let head = &receipt[0];
+    // parley.receipt.head 2.0.0: `redacted.inputs` lists the inputs whose
+    // path carried a replaced value; the effect that names the same path
+    // gets a `redaction` record pointing into the head (spec 5.3).
+    assert_eq!(head["redacted"]["inputs"], json!([0]), "{head}");
+    let at: Vec<_> = receipt
+        .iter()
+        .filter(|l| l["event"] == "redaction" && l["in"] == head["seq"])
+        .map(|l| l["at"].clone())
+        .collect();
+    assert_eq!(at, vec![json!("/effects/reads/0")], "{receipt:?}");
+}
+
+#[test]
+fn a_replay_from_a_path_holding_a_token_still_plans_and_keeps_its_digest() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let live = fixture.live("live", &["--capture-bundle"]);
+    assert_eq!(live.status(), 0, "{}", live.explain());
+    for (which, flag) in [("bundle", "--from-bundle"), ("evaluation", "--from-record")] {
+        let path = input_under_token(&fixture, &live, which);
+        let replay = replay_with_token(&fixture, &format!("digest-{which}"), flag, &path);
+        assert_eq!(replay.status(), 0, "{flag}: {}", replay.explain());
+        assert_eq!(fixture.reads(), "", "{flag}: the replay read gh or git");
+        assert_same_plan(&replay.stdout(), &live.stdout());
+        let inputs = replay
+            .receipt()
+            .into_iter()
+            .find(|l| l["event"] == "receipt.inputs")
+            .expect("an inputs line");
+        // Oracle: the live run's capture step, which digested the file
+        // before it was copied under the token's directory.
+        assert_eq!(
+            inputs["inputs"][0]["sha256"],
+            live.capture()[which]["sha256"],
+            "{flag}"
+        );
+    }
+}
+
+#[test]
+fn doctor_with_a_token_in_a_missing_bundle_path_reaches_no_receipt_line() {
+    // The reproduction in flyingrobots/taskalisk#244.
+    let fixture = Fixture::new(PLAN_STATE);
+    let missing = fixture.dir.join(format!("absent/{TOKEN}.json"));
+    let doctor = fixture.run(
+        "noread",
+        "doctor-leak",
+        &["doctor", "--bundle", missing.to_str().expect("UTF-8")],
+        &[("GH_TOKEN", TOKEN)],
+    );
+    assert_ne!(doctor.status(), 3, "{}", doctor.explain());
+    let files = receipt_files(&doctor);
+    assert!(!files.is_empty(), "no receipt was written");
+    for (file, text) in files {
+        assert!(
+            !text.contains(TOKEN),
+            "{} holds the declared token: {text}",
+            file.display()
+        );
+    }
+    validate(&doctor.receipt());
+}
+
+#[test]
+fn a_token_that_contains_another_leaves_no_tail_in_a_receipt() {
+    // GH_TOKEN is a prefix of GITHUB_TOKEN; the binary reads GH_TOKEN
+    // first. Replacing the shorter value first would leave `0123`.
+    let short = &TOKEN[..6];
+    let fixture = Fixture::new(PLAN_STATE);
+    let missing = fixture.dir.join(format!("absent/{TOKEN}.json"));
+    let doctor = fixture.run(
+        "noread",
+        "doctor-nested",
+        &["doctor", "--bundle", missing.to_str().expect("UTF-8")],
+        &[("GH_TOKEN", short), ("GITHUB_TOKEN", TOKEN)],
+    );
+    assert_ne!(doctor.status(), 3, "{}", doctor.explain());
+    let files = receipt_files(&doctor);
+    assert!(!files.is_empty(), "no receipt was written");
+    for (file, text) in files {
+        assert!(
+            !text.contains(short) && !text.contains("[redacted]0123"),
+            "{} holds part of the longer token: {text}",
+            file.display()
+        );
     }
 }

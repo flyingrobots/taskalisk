@@ -67,6 +67,9 @@ pub struct Node {
     pub status: Option<NodeStatus>,
     /// The `.status` declared by an admitted open node, before planning applies precedence.
     pub declared_status: Option<Status>,
+    /// The `.deferred` reason of an admitted open task in a valid
+    /// version-three or later document, as decoded; `None` otherwise.
+    pub deferred: Option<String>,
     /// Its `.holds` keys; empty for an opaque node (rule T2).
     pub holds: BTreeSet<String>,
     /// Its `.meters` claims; empty for an opaque node.
@@ -443,7 +446,8 @@ struct Reading {
     /// `.children` of a container, likewise.
     children: Vec<IssueRef>,
     status: Option<Status>,
-    deferred: bool,
+    /// The decoded `.deferred` reason of a valid document.
+    deferred: Option<String>,
     holds: BTreeSet<String>,
     meters: Vec<MeterClaim>,
     task_type: Option<TaskType>,
@@ -509,7 +513,7 @@ impl Reading {
                 Vec::new()
             },
             status,
-            deferred: false,
+            deferred: None,
             holds,
             meters,
             task_type,
@@ -901,8 +905,10 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             return Ok(Visit::NoDocument(Box::new(issue)));
         }
         let mut reading = Reading::of(&parsed, &issue.address);
-        reading.deferred =
-            matches!(&judgement, Judgement::Valid { record, .. } if record.deferred.is_some());
+        reading.deferred = match &judgement {
+            Judgement::Valid { record, .. } => record.deferred.clone(),
+            _ => None,
+        };
         Ok(Visit::Document(Box::new(Document {
             issue,
             judgement,
@@ -1042,6 +1048,7 @@ impl<'c> Assembly<'c> {
                 untrusted: false,
                 status: None,
                 declared_status: None,
+                deferred: None,
                 holds: reading.holds.clone(),
                 meters: reading.meters.clone(),
                 task_type: reading.task_type,
@@ -1165,10 +1172,13 @@ impl<'c> Assembly<'c> {
             let reading = self.readings.get(id);
             let declared = reading.and_then(|r| r.status);
             node.declared_status = declared;
+            node.deferred = reading.filter(|_| is_task).and_then(|r| r.deferred.clone());
             let held = match profile {
                 PlanningProfile::V3 | PlanningProfile::V4 => {
                     is_task
-                        && reading.is_some_and(|r| r.deferred || r.status == Some(Status::Blocked))
+                        && reading.is_some_and(|r| {
+                            r.deferred.is_some() || r.status == Some(Status::Blocked)
+                        })
                 }
                 PlanningProfile::UnconditionalHoldPreview => declared == Some(Status::Blocked),
                 _ => false,
@@ -2046,6 +2056,12 @@ mod tests {
             assert!(graph.ready.contains(&id));
         }
         assert!(!graph.ready.contains(&reference("o/r#5")));
+        // The node keeps the decoded reason; a task without one has none.
+        assert_eq!(
+            graph.nodes[&reference("o/r#2")].deferred.as_deref(),
+            Some("Waiting")
+        );
+        assert_eq!(graph.nodes[&reference("o/r#1")].deferred, None);
         let ranking = crate::rank_with_profile(&graph, profile).expect("acyclic graph");
         assert_eq!(ranking.terms[&reference("o/r#3")].in_flight, 0);
         assert_eq!(ranking.terms[&reference("o/r#4")].parked, 0);

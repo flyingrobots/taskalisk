@@ -258,17 +258,42 @@ impl GitHubReply {
     }
 }
 
+/// A monotonic time source for credential expiry. Production uses
+/// [`SystemClock`]; tests inject a clock they advance by hand.
+pub(super) trait Clock: Send + Sync {
+    fn now(&self) -> Instant;
+
+    /// The longest a real HTTP request may run when `remaining` of the
+    /// credential's lifetime is left. Production caps it at `HTTP_TIMEOUT`.
+    /// A test whose clock does not follow real time overrides this, so the
+    /// real cap cannot end a request the fake clock has not expired.
+    fn request_limit(&self, remaining: Duration) -> Duration {
+        remaining.min(HTTP_TIMEOUT)
+    }
+}
+
+/// The real monotonic clock, the default everywhere outside tests.
+pub(super) struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+}
+
 pub(super) fn request_by(
+    clock: &dyn Clock,
     curl: &Path,
     endpoint: &str,
     bearer: &str,
     payload: Option<&Value>,
     deadline: Instant,
 ) -> io::Result<GitHubReply> {
-    request_by_until(curl, endpoint, bearer, payload, deadline, &|| false)
+    request_by_until(clock, curl, endpoint, bearer, payload, deadline, &|| false)
 }
 
 pub(super) fn request_by_until(
+    clock: &dyn Clock,
     curl: &Path,
     endpoint: &str,
     bearer: &str,
@@ -276,7 +301,7 @@ pub(super) fn request_by_until(
     deadline: Instant,
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<GitHubReply> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
+    let remaining = deadline.saturating_duration_since(clock.now());
     let timed_out = || io::Error::new(io::ErrorKind::TimedOut, "GitHub request deadline expired");
     if remaining.is_zero() {
         return Err(timed_out());
@@ -286,10 +311,10 @@ pub(super) fn request_by_until(
         endpoint,
         bearer,
         payload,
-        &|| cancelled() || Instant::now() >= deadline,
-        remaining.min(HTTP_TIMEOUT),
+        &|| cancelled() || clock.now() >= deadline,
+        clock.request_limit(remaining),
     );
-    if Instant::now() >= deadline {
+    if clock.now() >= deadline {
         return Err(timed_out());
     }
     reply
@@ -502,7 +527,7 @@ mod deadline_tests {
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
 
-    use super::request_by;
+    use super::{SystemClock, request_by};
 
     #[test]
     fn an_expired_post_never_starts_the_http_client() {
@@ -513,8 +538,14 @@ mod deadline_tests {
             .expect("install the HTTP launch fixture");
         fs::set_permissions(&http, fs::Permissions::from_mode(0o700)).expect("make it executable");
         let payload = serde_json::json!({"body":"fixture"});
-        let Err(error) = request_by(&http, "fixture", "token", Some(&payload), Instant::now())
-        else {
+        let Err(error) = request_by(
+            &SystemClock,
+            &http,
+            "fixture",
+            "token",
+            Some(&payload),
+            Instant::now(),
+        ) else {
             panic!("an expired POST request was attempted");
         };
         assert_eq!(error.kind(), ErrorKind::TimedOut);
@@ -537,10 +568,30 @@ printf '%s\n200' '{"id":7}'
         fs::set_permissions(&http, fs::Permissions::from_mode(0o700)).expect("make it executable");
         let started = Instant::now();
         let deadline = started + Duration::from_millis(200);
-        let Err(error) = request_by(&http, "app", "fixture", None, deadline) else {
+        let Err(error) = request_by(&SystemClock, &http, "app", "fixture", None, deadline) else {
             panic!("a request completed after its verification deadline");
         };
         assert_eq!(error.kind(), ErrorKind::TimedOut);
         assert!(started.elapsed() < Duration::from_secs(1));
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use std::time::Duration;
+
+    use super::{Clock, HTTP_TIMEOUT, SystemClock};
+
+    #[test]
+    fn the_system_clock_caps_a_request_at_the_http_timeout() {
+        for seconds in [0, 1, 9, 10, 11, 3600] {
+            let remaining = Duration::from_secs(seconds);
+            assert_eq!(
+                SystemClock.request_limit(remaining),
+                remaining.min(HTTP_TIMEOUT),
+                "{remaining:?}"
+            );
+        }
+        assert_eq!(HTTP_TIMEOUT, Duration::from_secs(10));
     }
 }
