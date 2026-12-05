@@ -454,6 +454,55 @@ fn no_run_writes_to_github() {
     assert_eq!(command["effects"]["writes"], json!([]), "{command}");
 }
 
+/// `parked` writes no build artifacts: no `taskalisk.artifact` or manifest
+/// line, no DAG file beside its receipt, and its receipt declares no write.
+/// A `plan` of the same backlog writes them, so the check can see them.
+#[test]
+fn parked_writes_no_build_artifacts() {
+    let fixture = Fixture::new(&backlog());
+    let artifact_lines = |run: &Run| -> usize {
+        run.stdout()
+            .iter()
+            .filter(|l| {
+                l["_schema"]["id"]
+                    .as_str()
+                    .is_some_and(|id| id.starts_with("taskalisk.artifact"))
+            })
+            .count()
+    };
+    let plan = fixture.command("plan", &PROFILE_V3);
+    assert_eq!(plan.status(), 0, "{}", plan.explain());
+    assert!(artifact_lines(&plan) > 0, "{}", plan.explain());
+    let receipts = fixture.dir.join("cwd/.parley/receipts");
+    let before = run_directories(&receipts);
+    let run = fixture.parked(&PROFILE_V3);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert_eq!(artifact_lines(&run), 0, "{}", run.explain());
+    let receipt = run.stdout()[0]["paths"]["receipt"]
+        .as_str()
+        .expect("a receipt path")
+        .to_owned();
+    let head = lines(&fs::read(&receipt).expect("the receipt"))
+        .into_iter()
+        .find(|l| l["_schema"]["id"] == "parley.receipt.head")
+        .expect("a receipt head");
+    assert_eq!(head["effects"]["writes"], json!([]), "{head}");
+    assert_eq!(run_directories(&receipts), before, "parked wrote run files");
+}
+
+/// The run directories beside the receipts, where artifacts are written.
+fn run_directories(receipts: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = fs::read_dir(receipts)
+        .map(|dir| {
+            dir.map(|e| e.expect("an entry").path())
+                .filter(|p| p.is_dir())
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort();
+    found
+}
+
 /// Edge (C3): an untrusted parked issue is not listed, even as a node that a
 /// trusted task waits on, and neither is a trusted issue a stranger edited.
 /// Neither title nor `.deferred` reason appears in JSON or prose.
