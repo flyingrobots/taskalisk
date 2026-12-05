@@ -246,6 +246,12 @@ after degradation is refused alone (`view.size`); the other views are
 printed, and the run exits 2. A plan that is not `ok` renders nothing and
 reports its findings and errors, as `parked` does.
 
+A declared secret's value (a token variable that `gh help environment`
+names) is redacted from the titles before any comment is rendered and
+hashed, so each comment matches its own record. A comment whose rendered
+text still spells a secret's value is refused alone (`view.secret`) and is
+not printed.
+
 ## Create a task issue
 
 Run `taskalisk create --repo OWNER/REPO --title TITLE --body-file FILE --human`

@@ -993,3 +993,26 @@ fn a_member_closing_as_not_planned_moves_one_count_and_not_done() {
         assert_eq!(n(ca, "members"), n(cb, "members"), "{container}");
     }
 }
+
+/// A declared secret whose value only the rendered text spells, here the
+/// milestone heading, cannot be redacted without breaking the comment's
+/// hashes: each such comment is refused (`view.secret`), never printed.
+#[test]
+fn a_comment_that_spells_a_secret_only_once_rendered_is_refused() {
+    let fixture = Fixture::new(&backlog());
+    let mut argv: Vec<OsString> = vec![
+        "views".into(),
+        "render".into(),
+        "--repo".into(),
+        fixture.repo(),
+    ];
+    argv.extend(["--roadmap", "o/r#1"].map(OsString::from));
+    let run = fixture.invoke(&argv, &[("GH_TOKEN", "## Milestone view")]);
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    let containers: Vec<Value> = run.views().iter().map(|v| v["container"].clone()).collect();
+    assert_eq!(containers, [json!("o/r#1")]);
+    assert_eq!(
+        run.error_codes(),
+        ["view.secret", "view.secret", "view.secret"]
+    );
+}

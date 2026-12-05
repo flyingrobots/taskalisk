@@ -48,6 +48,7 @@ Where this page is silent, the renderer does the following:
 
 - A milestone's graph draws every member, in written order, coloured as the `dag.json` projection colours it, and closed members as `done`; a not-planned member's label starts with `(not planned)`. It draws every declared edge into a member, dotted when the compiler counts the closed prerequisite as complete, and each prerequisite outside the milestone as a node labelled with its identifier and state only, the inputs the digest covers.
 - A child repeated within one container is selected once, at its first place.
+- A declared secret's value is redacted from the titles before rendering and hashing, as the build artifacts redact theirs. A comment whose rendered text still spells a secret's value is refused alone with `view.secret`, a code this page does not list.
 - The ROADMAP's comment holds its totals (the counts section) and a table of its milestones (the board section). It has no graph.
 - The footer links to the repository's Actions page, `https://github.com/OWNER/REPO/actions`, because the workflow and its file name do not exist yet. The workflow issue should replace it with the workflow's own status page.
 

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::cli::{self, Arguments, Failure, SECRETS};
 use crate::human::hs;
 use crate::parley::{Run, schema_ref, schemas};
-use crate::render;
+use crate::render::{self, Display};
 use crate::view_comments::{self, Comment, Input, Refusal};
 
 /// The command's name, as `--help` lists it; its one subcommand is
@@ -104,6 +104,7 @@ const fn remedy(code: &str) -> &'static str {
         b"view.size" => {
             "split the milestone into smaller ones: even its counts do not fit the comment's budget"
         }
+        b"view.secret" => "unset the secret's variable, or change the text that spells its value",
         b"view.unclassified" => {
             "fix the member's state; a closed member must be closed as completed or not planned"
         }
@@ -221,7 +222,8 @@ pub fn live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
             );
         }
     };
-    let dag = crate::artifacts::project(&document);
+    let mut dag = crate::artifacts::project(&document);
+    let display = redacted(run, &display, &mut dag);
     let input = Input {
         graph,
         display: &display,
@@ -231,6 +233,37 @@ pub fn live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
         dag: &dag,
     };
     write_views(run, &input, plan);
+}
+
+/// The display input and the `dag.json` projection with each declared
+/// secret's value redacted, as the build artifacts are, before any comment
+/// is rendered or hashed: the writer would otherwise redact the finished
+/// line, and the text would no longer match its own record, `text_sha256`
+/// and `characters`.
+fn redacted(run: &mut Run<'_>, display: &Display, dag: &mut Value) -> Display {
+    let mut titles = Value::Object(
+        display
+            .titles
+            .iter()
+            .map(|(id, title)| (id.to_string(), Value::String(title.clone())))
+            .collect(),
+    );
+    let mut found = run.redact(&mut titles);
+    found.extend(run.redact(dag).into_iter().map(|p| format!("/dag{p}")));
+    let mut out = display.clone();
+    for (id, title) in &mut out.titles {
+        if let Some(text) = titles[id.to_string()].as_str() {
+            text.clone_into(title);
+        }
+    }
+    if !found.is_empty() {
+        run.step(
+            "redacted declared secrets from the view inputs",
+            "a declared secret's value is redacted from the titles before the comments are rendered and hashed, so each comment matches its own record (flyingrobots/taskalisk#277)",
+            Some(json!({"redacted": found})),
+        );
+    }
+    out
 }
 
 /// One `taskalisk.view` line per rendered comment, or the refusals.
@@ -244,7 +277,17 @@ fn write_views(run: &mut Run<'_>, input: &Input<'_>, plan: &Value) {
         Ok(views) => {
             for view in views {
                 match view {
-                    Ok(comment) => run.result(line(&comment, plan, input.profile.id())),
+                    Ok(comment) => {
+                        let line = line(&comment, plan, input.profile.id());
+                        // A secret the inputs did not hold whole, formed
+                        // only by the rendered text, would be redacted
+                        // from the line and break its hashes: refuse.
+                        if run.redact(&mut line.clone()).is_empty() {
+                            run.result(line);
+                        } else {
+                            refuse(run, &secret_refusal(&comment));
+                        }
+                    }
                     Err(refusal) => refuse(run, &refusal),
                 }
             }
@@ -267,6 +310,17 @@ fn not_ok(run: &mut Run<'_>, lines: &[Value]) {
             Some(false),
             None,
         );
+    }
+}
+
+/// The refusal of a comment whose rendered text holds a declared secret.
+fn secret_refusal(comment: &Comment) -> Refusal {
+    Refusal {
+        code: "view.secret",
+        subject: comment.container.to_string(),
+        concerns: None,
+        message: "the rendered comment holds a declared secret's value, so it is not printed"
+            .to_owned(),
     }
 }
 
