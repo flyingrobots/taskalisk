@@ -12,7 +12,7 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
-- **Same-host task reservations** (flyingrobots/taskalisk#192). The Rust library reserves the canonical task key, its holds and its weighted meters in one Git Locks 0.9.0 transaction, keeps a durable per-task admission intent, and refuses resource sets split across authorities. Concurrent independent reservations no longer leave a correct grant unconfirmed. CI runs the reservation tests against the SHA-256-verified 0.9.0 release. No CLI command uses the adapter yet. [Same-host task reservations](docs/topics/claims/README.md)
+- **Same-host task reservations** (flyingrobots/taskalisk#192). The Rust library reserves the canonical task key, its holds and its weighted meters in one Git Locks 0.9.0 transaction, keeps a durable per-task admission intent, and refuses resource sets split across authorities. Verification of a held grant tolerates unrelated commits to the same store. CI runs the reservation tests against the SHA-256-verified 0.9.0 release. No CLI command uses the adapter yet. [Same-host task reservations](docs/topics/claims/README.md)
 
 - **Replayable claim authority evidence** (flyingrobots/taskalisk#191). The Rust contract records exact scope, store, task and attempt identities, distinguishes unconfirmed mutations, and replays the decision offline.
 

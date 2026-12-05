@@ -17,7 +17,7 @@ The Rust library reserves a task and all of its execution resources in one Git L
 
 _Table 1. The names one reservation writes. Every item derives from the canonical task address or the attempt, so two processes reserving the same task contend on the same names._
 
-The adapter writes and syncs the admission intent before Git Locks starts, and clears it only after its own wrapper exits cleanly. An intent left by a crashed or unsettled attempt blocks every later attempt for that task until recovery settles it.
+The adapter writes and syncs the admission intent before Git Locks starts. It clears the intent only in three cases: its own wrapper exits cleanly, the wrapper exits 1 with a refusal correlated to this request, or the attempt fails before the wrapper starts. An intent left by a crashed or unsettled attempt blocks every later attempt for that task until recovery settles it.
 
 ## Configuration
 
@@ -60,12 +60,13 @@ The adapter enforces exclusion between cooperating Taskalisk processes on one ho
 
 | Limit | Owner |
 | --- | --- |
-| `git locks with` neither renews a lease nor stops the wrapped work at expiry. Choose a TTL that covers the work, and check `verify_current` before each effect. | Stopping a run on loss of the claim: flyingrobots/taskalisk#193 |
+| The adapter has no renew operation, so the ADR 0015 D6 cadence (a 60-second lease renewed every 15 seconds) is not yet met on one host. Git Locks 0.9.0 `extend --acquisition` renews the job's task path and holds while `with` holds the job, but it leaves weighted meter slots at their original expiry, and the client has no acquisition-guarded slot renewal. Until whole-reservation renewal exists, choose a TTL that covers the work, and check `verify_current` before each effect. | Undecided; raised in the review of flyingrobots/taskalisk#223 |
+| `git locks with` does not stop the wrapped work at expiry. | Stopping a run on loss of the claim: flyingrobots/taskalisk#193 |
 | Git Locks 0.9.0 can initialize a store path that is moved after discovery. Keep store maintenance to a frozen, drained deployment. | git-stunts/locks#200 |
 | Settling an admission intent left by a crashed worker needs the host recovery path. `observe_pending_task_lease` reports the stored lease without changing anything. | flyingrobots/taskalisk#195 |
 | The integrated two-worker rollout evidence for the same-host gate. | flyingrobots/taskalisk#196 |
 
-_Table 4. Behaviour outside this adapter and the issue that owns it. Until those land, a scope stays behind the ADR 0015 rollout gates._
+_Table 4. Behaviour outside this adapter and who owns it. Until those land, a scope stays behind the ADR 0015 rollout gates._
 
 ## Verification evidence
 
@@ -73,10 +74,10 @@ The tests in Table 5 show the acceptance cases of flyingrobots/taskalisk#192. Th
 
 | Case | Tests |
 | --- | --- |
-| Competing same-task processes get one owner; ready siblings reserve independent resources | `competing_processes_admit_one_task_owner_and_independent_siblings` (pinned client, six processes); `released_git_locks_holds_the_whole_reservation_for_the_caller` (pinned client); `an_abandoned_submission_blocks_a_new_process` |
+| Competing same-task processes get one owner; ready siblings reserve independent resources | `competing_processes_admit_one_task_owner_and_independent_siblings` (pinned client, six processes); `released_git_locks_holds_the_whole_reservation_for_the_caller` (pinned client); `an_abandoned_submission_blocks_a_new_process`; `verification_follows_a_moved_ref_that_still_holds_the_grant`, `verification_refuses_a_moved_ref_without_the_grant` and `verification_gives_up_when_the_ref_moves_on_every_read` (pinned client; another commit during verification) |
 | A contended meter grants nothing, launches nothing and leaves no task lease | `a_contended_meter_grants_nothing_and_leaves_no_task_lease` (pinned client); `released_git_locks_holds_the_whole_reservation_for_the_caller` |
 | Definitive staged rejection | `staged_refusal_unwinds_the_task_and_preserves_unrelated_grants` |
-| Committed reservation with a lost acknowledgement | `a_lost_resource_reply_preserves_the_task_until_the_exact_attempt_is_settled`; `an_uncertain_submission_retains_the_original_process_until_cleanup`; `an_active_job_response_cannot_disprove_an_unacknowledged_grant` |
+| Committed reservation with a lost acknowledgement | `a_lost_resource_reply_preserves_the_task_until_the_exact_attempt_is_settled` (its staged fixture commits the grant and then reports `Unknown`, through `commit_then_lose_ack`); `recovery_observation_verifies_the_exact_tree_and_intent` (a committed job record for an unacknowledged attempt is identified by its exact lease) |
 | Exact-acquisition unwind preserving unrelated grants | `staged_refusal_unwinds_the_task_and_preserves_unrelated_grants`; `a_committed_release_with_a_lost_reply_preserves_its_successor` |
 | Resource sets split across authorities are refused | `split_resource_authorities_are_refused_before_admission` |
 
