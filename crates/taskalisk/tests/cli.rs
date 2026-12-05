@@ -1466,10 +1466,13 @@ fn executor_dry_run_does_not_bind_an_approval_to_unseen_body_text() {
 fn executor_dry_run_hashes_the_approved_body_with_lf_line_endings() {
     use sha2::{Digest, Sha256};
     let digest = |text: &str| -> String {
+        use std::fmt::Write as _;
         Sha256::digest(text.as_bytes())
             .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect()
+            .fold(String::with_capacity(64), |mut hex, byte| {
+                let _ = write!(hex, "{byte:02x}");
+                hex
+            })
     };
     let mut raw = String::new();
     let fixture = executor_fixture(
