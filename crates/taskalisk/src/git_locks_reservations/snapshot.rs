@@ -151,11 +151,33 @@ impl<'a> Snapshot<'a> {
         }
     }
 
+    /// Resolves one evidence entry of the captured tree. Like Git Locks
+    /// 0.9.0, it accepts only an ordinary (`100644`) blob at exactly `path`.
     fn lookup(&self, path: &str) -> Result<String, ReservationError> {
-        self.oid(
-            &["rev-parse", "--verify", &format!("{}:{path}", self.root)],
+        let row = self.read(
+            &[
+                "--literal-pathspecs",
+                "ls-tree",
+                "-z",
+                &self.root,
+                "--",
+                path,
+            ],
             None,
-        )
+        )?;
+        let (entry, rest) = row.split_once('\0').ok_or(ReservationError::Unconfirmed)?;
+        let (header, entry_path) = entry
+            .split_once('\t')
+            .ok_or(ReservationError::Unconfirmed)?;
+        let mut fields = header.split(' ');
+        match (fields.next(), fields.next(), fields.next(), fields.next()) {
+            (Some("100644"), Some("blob"), Some(oid), None)
+                if rest.is_empty() && entry_path == path && valid_oid(oid) =>
+            {
+                Ok(oid.to_owned())
+            }
+            _ => Err(ReservationError::Unconfirmed),
+        }
     }
 
     fn blob(&self, oid: &str) -> Result<String, ReservationError> {

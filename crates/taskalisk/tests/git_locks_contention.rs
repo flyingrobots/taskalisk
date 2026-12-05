@@ -411,7 +411,7 @@ fn ref_moving_git(authority: &Path) -> (PathBuf, std::ffi::OsString) {
             "#!/bin/sh\nhelper=${0%/*}\n",
             "IFS= read -r git < \"$helper/real-git\"\n",
             "case \"$*\" in\n",
-            "  *rev-parse*:paths/*)\n",
+            "  *ls-tree*paths/*)\n",
             "    if [ -f \"$helper/move-to\" ]; then\n",
             "      IFS= read -r root < \"$helper/move-to\"\n",
             "      /bin/mv \"$helper/move-to\" \"$helper/moved\" || exit 1\n",

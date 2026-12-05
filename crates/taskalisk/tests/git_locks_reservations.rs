@@ -981,7 +981,7 @@ fn verify_intervening_changes(
             "#!/bin/sh\nhelper=${0%/*}\n",
             "IFS= read -r git < \"$helper/real-git\"\n",
             "case \"$*\" in\n",
-            "  *:paths/*)\n",
+            "  *ls-tree*paths/*)\n",
             "    if [ -f \"$helper/change-root\" ]; then\n",
             "      IFS= read -r root < \"$helper/change-root\"\n",
             "      \"$git\" --git-dir=. update-ref refs/locks/state \"$root\" || exit 1;\n",
