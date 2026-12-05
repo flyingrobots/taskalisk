@@ -266,13 +266,14 @@ Result lines by command (a schema with several versions is one id: match
 
 | Command | Result lines |
 | --- | --- |
-| `plan` | the lines under *Reading a plan*; with `--explain` and a plan without a blocking error finding, `taskalisk.explanation` alone in place of the plan lines; with a blocking error finding, the full plan lines (`ok: false`) and no explanation line |
+| `plan` | the lines under *Reading a plan*; with `--explain` and a plan without a blocking error finding, `taskalisk.explanation` alone in place of the plan lines; with a blocking error finding, the full plan lines (`ok: false`) and no explanation line; with `--alias-settings FILE --check-alias-destination ISSUE`, one `taskalisk.repository_alias_destination` after the plan's results (`launch_authorized` is always `false`) |
 | `edit` | `taskalisk.edge_edit` (`type`, `parent`, `child`, `changed`, `recorded_in`), then the plan lines |
 | `create` | `taskalisk.create`: `status` `approval_required` (the draft and its `approval` digest) or `created` (the `issue`) |
 | `doctor` | `taskalisk.doctor` (`outcome`, `errors`, `warnings`, `strict`, `ok`), then one `taskalisk.doctor.issue` for each subject that has findings, with its `findings`; `taskalisk.doctor.repositories` reports repository identity, never approving an alias |
 | `compare-plans` | `taskalisk.plan_comparison`: what two profiles' plans of one bundle change |
 | `compare-repo-moves` | `taskalisk.repository_move_comparison`: baseline, candidate, graph and destination preflight |
 | `budget-plan` | `taskalisk.budget_plan`: a cumulative merge budget plan (`recommended`, `requested_order`, `batch`) |
+| `execute --dry-run` | `taskalisk.preflight`: the tasks it would start with the configured agent and the reason for each exclusion; it writes nothing to GitHub and refuses (`preflight.*` errors) unless the operator settings configure the sandbox and its broker |
 | `progress` (macOS) | the receipt step `parley.receipt.step` that records a confirmed progress comment |
 
 The receipt is the run's record, kept after the run. It is

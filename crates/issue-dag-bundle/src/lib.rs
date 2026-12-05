@@ -19,7 +19,8 @@ pub use evaluation::{
     replay, unretained, unretained_for_profile, unretained_for_ranking,
 };
 pub use repository_aliases::{
-    ALIAS_BUNDLE_VERSION, ALIAS_RECORD_VERSION, AliasCapture, HomeInventory, alias_refusal,
+    ALIAS_BUNDLE_VERSION, ALIAS_RECORD_VERSION, ALIAS_SETTINGS_VERSION, AliasCapture,
+    AliasOperatorSettings, HomeInventory, alias_refusal,
 };
 pub use result::{in_result_order, outcome_json};
 pub use strict::parse as parse_strict_json;
@@ -210,6 +211,29 @@ fn references(value: &Value, at: &str) -> Read<Vec<IssueRef>> {
         .collect()
 }
 
+fn read_scope(value: &Value, scope_at: &str) -> Read<ReadScope> {
+    let s = exact(value, scope_at, &["owners", "repositories"], &[])?;
+    let mut owners = BTreeSet::new();
+    for (i, owner) in list(&s["owners"], scope_at)?.iter().enumerate() {
+        let at = format!("{scope_at}.owners[{i}]");
+        let raw = text(owner, &at)?;
+        // A name of rule L1, as written (never trimmed), in lower case (OB13).
+        if !is_name(raw) || raw != raw.to_ascii_lowercase() {
+            return fail(&at, format!("{raw:?} is not an owner in canonical form"));
+        }
+        owners.insert(raw.to_owned());
+    }
+    let repositories = list(&s["repositories"], scope_at)?
+        .iter()
+        .enumerate()
+        .map(|(i, r)| repo(r, &format!("{scope_at}.repositories[{i}]")))
+        .collect::<Read<BTreeSet<Repo>>>()?;
+    Ok(ReadScope {
+        owners,
+        repositories,
+    })
+}
+
 fn parameters(value: &Value, require_home_scope: bool) -> Read<Parameters> {
     let at = "parameters";
     let p = exact(
@@ -226,27 +250,7 @@ fn parameters(value: &Value, require_home_scope: bool) -> Read<Parameters> {
         .collect::<Read<Vec<String>>>()?;
 
     let scope_at = "parameters.read_scope";
-    let s = exact(&p["read_scope"], scope_at, &["owners", "repositories"], &[])?;
-    let mut owners = BTreeSet::new();
-    for (i, owner) in list(&s["owners"], scope_at)?.iter().enumerate() {
-        let at = format!("{scope_at}.owners[{i}]");
-        let raw = text(owner, &at)?;
-        // A name of rule L1, as written (never trimmed), in lower case (OB13).
-        if !is_name(raw) || raw != raw.to_ascii_lowercase() {
-            return fail(&at, format!("{raw:?} is not an owner in canonical form"));
-        }
-        owners.insert(raw.to_owned());
-    }
-    let repositories = list(&s["repositories"], scope_at)?
-        .iter()
-        .enumerate()
-        .map(|(i, r)| repo(r, &format!("{scope_at}.repositories[{i}]")))
-        .collect::<Read<BTreeSet<Repo>>>()?;
-    let read_scope = ReadScope {
-        owners,
-        repositories,
-    };
-
+    let read_scope = read_scope(&p["read_scope"], scope_at)?;
     if require_home_scope && !read_scope.contains(&home) {
         return fail(scope_at, "does not include the home repository");
     }

@@ -49,8 +49,9 @@ pub use body::{BODY_WARNINGS, BodyWarning, body_warnings, body_warnings_through}
 pub use carrier::{Block, Entry, Integer, Parse, Slot, Value, parse, trim};
 pub use create::{CreateFailure, ForgeCreate, TaskDraft};
 pub use edit::{
-    Checked, Conflict, EditRefusal, ForgeWrite, Proposed, check_edit, check_edit_with_profile,
-    recheck, writer_admitted, writer_admitted_in,
+    AliasEditRefusal, Checked, Conflict, EditRefusal, ForgeWrite, Proposed, check_alias_edit,
+    check_edit, check_edit_with_profile, recheck, reread_edit_body, writer_admitted,
+    writer_admitted_in,
 };
 pub use finding::{
     CODES, Code, Finding, LABELS, PROFILE_RULES, RELATIONSHIP_DRIFT, Rule, Severity, code, findings,
@@ -75,7 +76,7 @@ pub use reference::{IssueRef, MAX_NUMBER, is_name};
 pub use repository_aliases::{
     AliasRefusal, AliasedPlan, ReferenceResolution, RepositoryAlias, RepositoryAliasForge,
     RepositoryAliasInputs, RepositoryBinding, VERIFIED_REPOSITORY_ALIASES_PROFILE,
-    plan_with_repository_aliases,
+    plan_with_repository_aliases, verified_alias_home,
 };
 pub use rewrite::{EdgeEdit, Refusal, Rewrite, rewrite_blocked_by};
 pub use shape::{Detail, SHAPE_WARNINGS, ShapeFinding, ShapeWarning, shape_warnings};

@@ -146,6 +146,306 @@ pub fn repository(runner: &Runner) -> Result<Repo, GhError> {
         .ok_or_else(|| GhError::invalid(source, "the answer is not a repository owner/name"))
 }
 
+/// Read a stable main tip with successful observed and required checks.
+pub fn green_main(runner: &Runner, repo: &Repo) -> Result<Option<String>, GhError> {
+    let head = main_head(runner, repo)?;
+    let path = format!("repos/{repo}/commits/{head}/check-runs?per_page=100&filter=latest");
+    let source = format!("gh api {path}");
+    let bytes = runner.run_strict(&source, &args(&["api", "--paginate", "--slurp", &path]))?;
+    let response = json(&source, &bytes)?;
+    let pages = response
+        .as_array()
+        .filter(|pages| !pages.is_empty())
+        .ok_or_else(|| GhError::invalid(&source, "expected paginated commit checks"))?;
+    let mut total = None;
+    let mut seen = BTreeSet::new();
+    let mut successful = BTreeSet::new();
+    let mut green = true;
+    for page in pages {
+        let count = page
+            .get("total_count")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| GhError::invalid(&source, "check-run page has no total count"))?;
+        if total
+            .replace(count)
+            .is_some_and(|previous| previous != count)
+        {
+            return Err(GhError::invalid(
+                &source,
+                "check-run total changed during pagination",
+            ));
+        }
+        let checks = page
+            .get("check_runs")
+            .and_then(Value::as_array)
+            .ok_or_else(|| GhError::invalid(&source, "check-run page has no array"));
+        for check in checks? {
+            let id = check
+                .get("id")
+                .and_then(Value::as_u64)
+                .filter(|id| *id > 0)
+                .ok_or_else(|| GhError::invalid(&source, "invalid check-run identity"))?;
+            if !seen.insert(id) || check["head_sha"] != head {
+                return Err(GhError::invalid(
+                    &source,
+                    "a duplicate or mismatched check run was returned",
+                ));
+            }
+            let passed = check["status"] == "completed" && check["conclusion"] == "success";
+            green &= passed;
+            if passed {
+                let name = check["name"]
+                    .as_str()
+                    .filter(|name| !name.is_empty())
+                    .ok_or_else(|| GhError::invalid(&source, "check run has no context name"))?;
+                record_success(&mut successful, name, check["app"]["id"].as_u64());
+            }
+        }
+    }
+    if u64::try_from(seen.len()).ok() != total {
+        return Err(GhError::invalid(&source, "incomplete check-run inventory"));
+    }
+    if !green || seen.is_empty() || !green_commit_status(runner, repo, &head, &mut successful)? {
+        return Ok(None);
+    }
+    let required = required_main_checks(runner, repo)?;
+    Ok((required.is_subset(&successful) && main_head(runner, repo)? == head).then_some(head))
+}
+
+type CheckContext = (String, Option<u64>);
+
+fn record_success(checks: &mut BTreeSet<CheckContext>, name: &str, app: Option<u64>) {
+    checks.insert((name.to_owned(), None));
+    if let Some(app) = app {
+        checks.insert((name.to_owned(), Some(app)));
+    }
+}
+
+fn required_main_checks(runner: &Runner, repo: &Repo) -> Result<BTreeSet<CheckContext>, GhError> {
+    let mut required = BTreeSet::new();
+    let path = format!("repos/{repo}/rules/branches/main?per_page=100");
+    let source = format!("gh api {path}");
+    let bytes = runner.run_strict(&source, &args(&["api", "--paginate", "--slurp", &path]))?;
+    let data = json(&source, &bytes)?;
+    let pages = data
+        .as_array()
+        .filter(|pages| !pages.is_empty())
+        .ok_or_else(|| GhError::invalid(&source, "expected active branch rule pages"))?;
+    for page in pages {
+        let rules = page
+            .as_array()
+            .ok_or_else(|| GhError::invalid(&source, "branch rule page has no array"))?;
+        for rule in rules {
+            match rule["type"].as_str() {
+                Some("required_status_checks") => {
+                    insert_required_checks(
+                        &mut required,
+                        &source,
+                        &rule["parameters"]["required_status_checks"],
+                        PublisherSource::Ruleset,
+                    )?;
+                }
+                Some("workflows") => {
+                    return Err(GhError::invalid(
+                        &source,
+                        "required workflow qualification is unavailable",
+                    ));
+                }
+                Some(_) => (),
+                None => return Err(GhError::invalid(&source, "branch rule has no type")),
+            }
+        }
+    }
+
+    required.extend(classic_main_checks(runner, repo)?);
+    Ok(required)
+}
+
+fn classic_main_checks(runner: &Runner, repo: &Repo) -> Result<BTreeSet<CheckContext>, GhError> {
+    const SOURCE: &str = "gh api graphql (main branch protection)";
+    const QUERY: &str = r#"query TaskaliskMainProtection($owner:String!,$name:String!){repository(owner:$owner,name:$name){ref(qualifiedName:"refs/heads/main"){branchProtectionRule{requiresStatusChecks requiredStatusCheckContexts requiredStatusChecks{context app{databaseId}}}}}}"#;
+    let response = runner.run_strict(
+        SOURCE,
+        &args(&[
+            "api",
+            "graphql",
+            "-f",
+            &format!("query={QUERY}"),
+            "-f",
+            &format!("owner={}", repo.owner()),
+            "-f",
+            &format!("name={}", repo.name()),
+        ]),
+    )?;
+    let data = json(SOURCE, &response)?;
+    if !graphql_errors(SOURCE, &data)?.is_empty() {
+        return Err(GhError::invalid(
+            SOURCE,
+            "branch protection query returned errors",
+        ));
+    }
+    let rule = data
+        .pointer("/data/repository/ref/branchProtectionRule")
+        .ok_or_else(|| GhError::invalid(SOURCE, "branch protection is unavailable"))?;
+    match rule["requiresStatusChecks"].as_bool() {
+        Some(false) => Ok(BTreeSet::new()),
+        None if rule.is_null() => Ok(BTreeSet::new()),
+        Some(true) => {
+            let mut classic = BTreeSet::new();
+            insert_required_checks(
+                &mut classic,
+                SOURCE,
+                &rule["requiredStatusChecks"],
+                PublisherSource::Classic,
+            )?;
+            let contexts = rule["requiredStatusCheckContexts"]
+                .as_array()
+                .ok_or_else(|| GhError::invalid(SOURCE, "branch protection has no context list"))?;
+            for name in contexts {
+                let name = name
+                    .as_str()
+                    .filter(|name| !name.is_empty())
+                    .ok_or_else(|| {
+                        GhError::invalid(SOURCE, "required check has no context name")
+                    })?;
+                if !classic.iter().any(|(context, _)| context == name) {
+                    classic.insert((name.to_owned(), None));
+                }
+            }
+            Ok(classic)
+        }
+        None => Err(GhError::invalid(SOURCE, "branch protection is unavailable")),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum PublisherSource {
+    Ruleset,
+    Classic,
+}
+
+fn insert_required_checks(
+    required: &mut BTreeSet<CheckContext>,
+    source: &str,
+    checks: &Value,
+    publisher: PublisherSource,
+) -> Result<(), GhError> {
+    let checks = checks
+        .as_array()
+        .ok_or_else(|| GhError::invalid(source, "expected a list of required checks"))?;
+    for check in checks {
+        let context = check["context"]
+            .as_str()
+            .filter(|context| !context.is_empty())
+            .ok_or_else(|| GhError::invalid(source, "required check has no context name"))?;
+        let publisher_id = match publisher {
+            PublisherSource::Ruleset => check.get("integration_id").filter(|id| !id.is_null()),
+            PublisherSource::Classic => match check.get("app") {
+                Some(Value::Null) => None,
+                Some(app) if app.is_object() => Some(&app["databaseId"]),
+                _ => {
+                    return Err(GhError::invalid(
+                        source,
+                        "required check publisher is unavailable",
+                    ));
+                }
+            },
+        };
+        let app = publisher_id
+            .map(|id| {
+                id.as_u64()
+                    .filter(|id| *id > 0)
+                    .ok_or_else(|| GhError::invalid(source, "required check publisher is invalid"))
+            })
+            .transpose()?;
+        required.insert((context.to_owned(), app));
+    }
+    Ok(())
+}
+
+fn green_commit_status(
+    runner: &Runner,
+    repo: &Repo,
+    head: &str,
+    successful: &mut BTreeSet<CheckContext>,
+) -> Result<bool, GhError> {
+    let path = format!("repos/{repo}/commits/{head}/status?per_page=100");
+    let source = format!("gh api {path}");
+    let bytes = runner.run_strict(&source, &args(&["api", "--paginate", "--slurp", &path]))?;
+    let response = json(&source, &bytes)?;
+    let pages = response
+        .as_array()
+        .filter(|pages| !pages.is_empty())
+        .ok_or_else(|| GhError::invalid(&source, "expected paginated commit statuses"))?;
+    let mut total = None;
+    let mut contexts = BTreeSet::new();
+    let mut green = true;
+    for page in pages {
+        let count = page["total_count"]
+            .as_u64()
+            .ok_or_else(|| GhError::invalid(&source, "commit status page has no total count"))?;
+        if page["sha"] != head
+            || total
+                .replace(count)
+                .is_some_and(|previous| previous != count)
+        {
+            return Err(GhError::invalid(&source, "mismatched commit status page"));
+        }
+        let statuses = page["statuses"]
+            .as_array()
+            .ok_or_else(|| GhError::invalid(&source, "commit status page has no status list"))?;
+        match (count, statuses.is_empty(), page["state"].as_str()) {
+            (0, true, Some("pending")) | (1.., false, Some("success")) => (),
+            (1.., false, Some("pending" | "failure" | "error")) => green = false,
+            _ => {
+                return Err(GhError::invalid(
+                    &source,
+                    "inconsistent combined commit status",
+                ));
+            }
+        }
+        for status in statuses {
+            let name = status["context"]
+                .as_str()
+                .filter(|name| !name.is_empty())
+                .ok_or_else(|| GhError::invalid(&source, "commit status has no context name"))?;
+            if !contexts.insert(name.to_ascii_lowercase()) {
+                return Err(GhError::invalid(&source, "duplicate commit status context"));
+            }
+            match status["state"].as_str() {
+                Some("success") => record_success(successful, name, None),
+                Some("pending" | "failure" | "error") => green = false,
+                _ => return Err(GhError::invalid(&source, "commit status has unknown state")),
+            }
+        }
+    }
+    if u64::try_from(contexts.len()).ok() != total {
+        return Err(GhError::invalid(
+            &source,
+            "incomplete commit status inventory",
+        ));
+    }
+    Ok(green)
+}
+
+fn main_head(runner: &Runner, repo: &Repo) -> Result<String, GhError> {
+    let path = format!("repos/{repo}/branches/main");
+    let source = format!("gh api {path}");
+    let bytes = runner.run_strict(&source, &args(&["api", &path]))?;
+    let value = json(&source, &bytes)?;
+    value
+        .pointer("/commit/sha")
+        .and_then(Value::as_str)
+        .filter(|sha| {
+            sha.len() == 40
+                && sha
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+        .map(str::to_owned)
+        .ok_or_else(|| GhError::invalid(&source, "main has no readable commit SHA"))
+}
+
 /// The open issues of `home` that are not pull requests (bundle rule OB6),
 /// each with the issue its listed object reads to, as the Python compiler
 /// fills a seed from the listing: a listed issue needs no query of its own
@@ -211,10 +511,46 @@ pub fn open_pull_requests(
     home: &Repo,
     limits: Limits,
 ) -> Result<Vec<(PullRequest, Option<String>)>, GhError> {
-    let source = &format!("gh pr list --repo {home}");
+    let (source, items) = pull_inventory(runner, home, limits, PULL_REQUEST_FIELDS)?;
+    parse_pull_inventory(home, &source, &items, |_, _, _| Ok(()))
+}
+
+pub fn bound_open_pull_requests(
+    runner: &Runner,
+    home: &Repo,
+    limits: Limits,
+    id: NonZeroU64,
+    recheck: impl FnOnce() -> Result<(), GhError>,
+) -> Result<Vec<(PullRequest, Option<String>)>, GhError> {
+    let fields = format!("{PULL_REQUEST_FIELDS},id");
+    let (source, items) = pull_inventory(runner, home, limits, &fields)?;
+    recheck()?;
+    parse_pull_inventory(home, &source, &items, |row, pull, url| {
+        if !pull.closes.is_empty() {
+            // The web URL is useful display data only. Verify the REST
+            // response belongs to this exact list row and repository.
+            if url.is_none_or(|url| pull_url_repository(url, pull.number).as_ref() != Some(home)) {
+                return Err(GhError::invalid(
+                    &source,
+                    "pull request has an invalid home URL",
+                ));
+            }
+            verify_pull_repositories(runner, home, id, row, pull)?;
+        }
+        Ok(())
+    })
+}
+
+fn pull_inventory(
+    runner: &Runner,
+    home: &Repo,
+    limits: Limits,
+    fields: &str,
+) -> Result<(String, Vec<Value>), GhError> {
+    let source = format!("gh pr list --repo {home}");
     let limit = limits.pull_requests.to_string();
     let out = runner.run_strict(
-        source,
+        &source,
         &args(&[
             "pr",
             "list",
@@ -225,35 +561,99 @@ pub fn open_pull_requests(
             "--limit",
             &limit,
             "--json",
-            PULL_REQUEST_FIELDS,
+            fields,
         ]),
     )?;
-    let list = json(source, &out)?;
-    let items = list
-        .as_array()
-        .ok_or_else(|| GhError::invalid(source, "expected a JSON array"))?;
+    let list = json(&source, &out)?;
+    let Value::Array(items) = list else {
+        return Err(GhError::invalid(&source, "expected a JSON array"));
+    };
     if items.len() >= limits.pull_requests {
         return Err(GhError::ListLimitReached {
-            source: source.clone(),
+            source,
             limit: limits.pull_requests,
         });
     }
+    Ok((source, items))
+}
+
+fn parse_pull_inventory(
+    home: &Repo,
+    source: &str,
+    items: &[Value],
+    verify: impl Fn(&Map<String, Value>, &mut PullRequest, Option<&str>) -> Result<(), GhError>,
+) -> Result<Vec<(PullRequest, Option<String>)>, GhError> {
     let mut seen = BTreeSet::new();
     items
         .iter()
         .map(|item| {
             let item = object(source, item, "a pull request")?;
-            let pull = pull_request(source, home, item)?;
+            let mut pull = pull_request(source, home, item)?;
             if !seen.insert(pull.number) {
                 return Err(GhError::invalid(
                     source,
                     format!("pull request {} was listed twice", pull.number),
                 ));
             }
-            let url = item.get("url").and_then(Value::as_str).map(str::to_owned);
-            Ok((pull, url))
+            let url = item.get("url").and_then(Value::as_str);
+            verify(item, &mut pull, url)?;
+            Ok((pull, url.map(str::to_owned)))
         })
         .collect()
+}
+
+fn pull_url_repository(url: &str, number: u64) -> Option<Repo> {
+    let path = url.strip_prefix("https://github.com/")?;
+    let (repository, suffix) = path.rsplit_once("/pull/")?;
+    (suffix == number.to_string())
+        .then(|| Repo::parse(repository))
+        .flatten()
+}
+
+fn verified_pr_repository(value: &Value) -> Option<(Repo, NonZeroU64)> {
+    let name = Repo::parse(value["full_name"].as_str()?)?;
+    let id = NonZeroU64::new(value["id"].as_u64()?)?;
+    Some((name, id))
+}
+
+fn verify_pull_repositories(
+    runner: &Runner,
+    home: &Repo,
+    home_id: NonZeroU64,
+    row: &Map<String, Value>,
+    pull: &mut PullRequest,
+) -> Result<(), GhError> {
+    let path = format!("repos/{home}/pulls/{}", pull.number);
+    let source = "GitHub linked pull request identity";
+    let node_id = text(source, row, "id")?;
+    let response = runner.run_strict(source, &args(&["api", &path]))?;
+    let detail = json(source, &response)?;
+    if node_id.is_empty()
+        || detail["node_id"].as_str() != Some(&node_id)
+        || verified_pr_repository(&detail["base"]["repo"]) != Some((home.clone(), home_id))
+    {
+        return Err(GhError::invalid(
+            source,
+            "the pull request or its base identity changed",
+        ));
+    }
+    let (head, id) = verified_pr_repository(&detail["head"]["repo"]).ok_or_else(|| {
+        GhError::invalid(
+            source,
+            "linked pull request has no verified head repository",
+        )
+    })?;
+    let cross = &head != home || id != home_id;
+    if pull.cross_repository.is_some_and(|listed| listed != cross) {
+        return Err(GhError::invalid(
+            source,
+            "the pull request head contradicts the inventory",
+        ));
+    }
+    // Keep an unknown inventory flag unknown. Admission treats that PR as
+    // untrusted even when its current head identity was observed.
+    pull.head_repository = Some(head);
+    Ok(())
 }
 
 fn pull_request(
@@ -1127,8 +1527,20 @@ pub fn permission(runner: &Runner, repo: &Repo, login: &str) -> Result<Option<St
 /// The first CODEOWNERS file of `repo` (bundle rule OB11), `None` when
 /// every path answers HTTP 404. Any other failure ends the search.
 pub fn codeowners(runner: &Runner, repo: &Repo) -> Result<Option<CodeownersFile>, GhError> {
+    codeowners_on(runner, repo, "")
+}
+
+pub fn codeowners_on(
+    runner: &Runner,
+    repo: &Repo,
+    query: &str,
+) -> Result<Option<CodeownersFile>, GhError> {
     for path in CODEOWNERS_PATHS {
-        let api = format!("repos/{}/{}/contents/{path}", repo.owner(), repo.name());
+        let api = format!(
+            "repos/{}/{}/contents/{path}{query}",
+            repo.owner(),
+            repo.name()
+        );
         let source = format!("gh api {api}");
         let argv = args(&["api", &api, "-H", "Accept: application/vnd.github.raw+json"]);
         match runner.run(&source, &argv) {
