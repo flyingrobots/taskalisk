@@ -1,0 +1,94 @@
+# Same-host task reservations
+
+The Rust library reserves a task and all of its execution resources in one Git Locks 0.9.0 transaction before an executor may launch work. The adapter is `taskalisk::git_locks_reservations`. It holds the canonical task key, every declared hold and every weighted meter under one job, and fails closed when it cannot prove the exact outcome. No CLI command calls it yet: the executor lifecycle in flyingrobots/taskalisk#10 is its first caller, and the [ADR 0015 rollout gates](../../decisions/0015-task-claiming.md#rollout-gates) decide when a scope may use it.
+
+## What one reservation holds
+
+`GitLocksStore::reserve` runs one `git locks with` invocation against the configured store. That one invocation publishes the task path, the holds and the meters together, so the authority admits all of them or none. Table 1 lists the names the adapter writes.
+
+| Item | Value |
+| --- | --- |
+| Task path | `task/owner/repo#N`, the verified canonical address. It is always held, even for a task with no declared resources. |
+| Holds | Each `.holds` key as a path prefix, for example `exports/`. A hold that names the task path itself, with or without a trailing `/`, or any prefix above it is refused as `InvalidRequest`, because Git Locks would hold that prefix instead of the exact task key. |
+| Meters | One `--sem name*slots` argument per meter, from the batch lock-argument encoding (flyingrobots/taskalisk#6). |
+| Job | `taskalisk-` followed by the SHA-256 of the task path. Same-task requests therefore share one Git Locks job name. |
+| Note | `taskalisk-attempt-v1:` followed by the SHA-256 of the 16 attempt bytes. Recovery matches a stored job to its attempt by this note. |
+| Admission intent | `taskalisk-admission/<sha256 of task path>` inside the store directory, with format `taskalisk.local-reservation-intent/1`: one JSON object with `format`, `task` and `attempt`, ending in a newline. A permanent `.guard` file beside it serializes same-task submissions. |
+
+_Table 1. The names one reservation writes. Every item derives from the canonical task address or the attempt, so two processes reserving the same task contend on the same names._
+
+The adapter writes and syncs the admission intent before Git Locks starts, and clears it only after its own wrapper exits cleanly. An intent left by a crashed or unsettled attempt blocks every later attempt for that task until recovery settles it.
+
+## Configuration
+
+An operator supplies three values, and the adapter refuses anything it cannot pin. The store must already exist, because the adapter never initializes one. Table 2 lists the inputs to `GitLocksStore::open`.
+
+| Input | Requirement |
+| --- | --- |
+| Client | Absolute path to the Git Locks executable. `version` must report exactly `0.9.0`. The CI job verifies the release asset by SHA-256 `73fab03f6eb1cdd9b410412f5b18ed18f3f39dfbc81ee40f2c157aaa605da0aa`. |
+| Store | Absolute path to an existing Git directory that is its own common directory. Use one store per same-host scope (ADR 0015, D1). A second store creates a second, independent claim authority. |
+| Utilities | An absolute-only `PATH` for Git and the client. The adapter clears every other environment variable before running either. |
+
+_Table 2. Inputs to `GitLocksStore::open`. A missing store, a different client version or a relative path returns `Unavailable` or `InvalidRequest` before any write._
+
+Every adapter operation has a five-second deadline that covers its subprocesses. A store whose directory identity changes after opening is refused at the next operation.
+
+## Outcomes
+
+A reservation either returns a verified `Reservation` handle, a definitive refusal, or a `PendingReservation` that the caller must keep until cleanup is confirmed. Only the verified handle authorizes launch. Table 3 lists the results.
+
+| Result | Meaning | What the caller does |
+| --- | --- | --- |
+| `Ok(Reservation)` | Git Locks reported the complete grant, the internal hold process is running, and one current state tree contains the task path, holds and meter slots under this acquisition. | Launch, call `verify_current` before each protected effect, and `release` when done. |
+| `Rejected(InvalidRequest)` | The request cannot be represented, for example an overlapping hold. | Fix the request. Nothing was submitted. |
+| `Rejected(Unavailable)` | The client, store or deadline failed before submission. | Stop admission. Never switch stores. |
+| `Rejected(Contended)` | Git Locks refused a requested path or meter with exit 1 and a refusal correlated to this request. No grant exists and the intent is cleared. | Try later or pick other work. |
+| `Rejected(RecoveryRequired)` | An earlier attempt for this task still owns the admission intent, or another process is submitting it now. | Leave the task to its owner or to recovery. |
+| `Pending(PendingReservation)` | The outcome is not proven: a lost or malformed reply, a timeout, or a grant that failed verification. | Keep the handle, poll `poll_cleanup`, and never launch from it. |
+
+_Table 3. Reservation results. Every result other than a verified handle leaves the protected work unlaunched._
+
+`verify_current` reads the whole reservation from one immutable state tree and succeeds only if that tree is still current when the read ends. When an unrelated job commits during the read, it verifies again on the newer tree within the same deadline, so independent siblings do not invalidate each other.
+
+## Separate resource authorities
+
+The `staged` module defines the protocol for a scope whose resources live in a different authority from its task claim. It takes the task claim first, then submits the entire resource set in one request. It refuses a resource set split across more than one resource authority before any submission. It unwinds by exact acquisition, and retains an unknown submission for read-only reconciliation. The protocol runs over the `ReservationAuthority` trait. The only implementation is the test authority in `crates/taskalisk/tests/git_locks_staged.rs`, because no deployment configures a separate resource authority yet.
+
+## Limits
+
+The adapter enforces exclusion between cooperating Taskalisk processes on one host. It does not renew or fence work. Table 4 lists what it leaves to other work.
+
+| Limit | Owner |
+| --- | --- |
+| `git locks with` neither renews a lease nor stops the wrapped work at expiry. Choose a TTL that covers the work, and check `verify_current` before each effect. | Stopping a run on loss of the claim: flyingrobots/taskalisk#193 |
+| Git Locks 0.9.0 can initialize a store path that is moved after discovery. Keep store maintenance to a frozen, drained deployment. | git-stunts/locks#200 |
+| Settling an admission intent left by a crashed worker needs the host recovery path. `observe_pending_task_lease` reports the stored lease without changing anything. | flyingrobots/taskalisk#195 |
+| The integrated two-worker rollout evidence for the same-host gate. | flyingrobots/taskalisk#196 |
+
+_Table 4. Behaviour outside this adapter and the issue that owns it. Until those land, a scope stays behind the ADR 0015 rollout gates._
+
+## Verification evidence
+
+The tests in Table 5 show the acceptance cases of flyingrobots/taskalisk#192. The pinned-client tests are ignored by default; the Rust workspace CI job downloads the verified client and runs them.
+
+| Case | Tests |
+| --- | --- |
+| Competing same-task processes get one owner; ready siblings reserve independent resources | `competing_processes_admit_one_task_owner_and_independent_siblings` (pinned client, six processes); `released_git_locks_holds_the_whole_reservation_for_the_caller` (pinned client); `an_abandoned_submission_blocks_a_new_process` |
+| A contended meter grants nothing, launches nothing and leaves no task lease | `a_contended_meter_grants_nothing_and_leaves_no_task_lease` (pinned client); `released_git_locks_holds_the_whole_reservation_for_the_caller` |
+| Definitive staged rejection | `staged_refusal_unwinds_the_task_and_preserves_unrelated_grants` |
+| Committed reservation with a lost acknowledgement | `a_lost_resource_reply_preserves_the_task_until_the_exact_attempt_is_settled`; `an_uncertain_submission_retains_the_original_process_until_cleanup`; `an_active_job_response_cannot_disprove_an_unacknowledged_grant` |
+| Exact-acquisition unwind preserving unrelated grants | `staged_refusal_unwinds_the_task_and_preserves_unrelated_grants`; `a_committed_release_with_a_lost_reply_preserves_its_successor` |
+| Resource sets split across authorities are refused | `split_resource_authorities_are_refused_before_admission` |
+
+_Table 5. Acceptance cases and the tests that show them. The pinned-client tests are in `git_locks_contention.rs` and `git_locks_reservations.rs`; the staged tests are in `git_locks_staged.rs`._
+
+Run the pinned-client tests locally with a verified 0.9.0 client, as in Listing 1. They create their own scratch stores and never touch a host store.
+
+```sh
+TASKALISK_TEST_GIT_LOCKS="${TASKALISK_TEST_GIT_LOCKS:?set to a verified Git Locks 0.9.0 client}" \
+  cargo test -p taskalisk --locked --test git_locks_reservations --test git_locks_contention -- --ignored
+```
+
+_Listing 1. Running the pinned-client reservation tests. The variable must name a client whose SHA-256 matches Table 2._
+
+These tests are the evidence a dependent issue can cite for one-owner admission, independent siblings and atomic resources on one host.
