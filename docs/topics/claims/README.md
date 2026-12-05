@@ -56,11 +56,11 @@ The `staged` module defines the protocol for a scope whose resources live in a d
 
 ## Limits
 
-The adapter enforces exclusion between cooperating Taskalisk processes on one host. It does not renew or fence work. Table 4 lists what it leaves to other work.
+The adapter enforces exclusion between cooperating Taskalisk processes on one host. A reservation is taken with one TTL that covers the whole run, and the adapter neither renews nor fences work. Table 4 lists what it leaves to other work.
 
 | Limit | Owner |
 | --- | --- |
-| The adapter has no renew operation, so the ADR 0015 D6 cadence (a 60-second lease renewed every 15 seconds) is not yet met on one host. Git Locks 0.9.0 `extend --acquisition` renews the job's task path and holds while `with` holds the job, but it leaves weighted meter slots at their original expiry, and the client has no acquisition-guarded slot renewal. Until whole-reservation renewal exists, choose a TTL that covers the work, and check `verify_current` before each effect. | Undecided; raised in the review of flyingrobots/taskalisk#223 |
+| Renewal. Each reservation lives for the single TTL given to `reserve`, so choose one that covers the run, stop margin included, and call `verify_current` before each effect. ADR 0015 D6 sets a 60-second lease renewed every 15 seconds as its pilot defaults; on one host that cadence waits for guarded renewal. Git Locks 0.9.0 `extend --acquisition` renews a job's task path and holds under the acquisition guard, but leaves its weighted meter slots at their original expiry, and the client has no guarded slot renewal. | Renewal under the acquisition guard: flyingrobots/taskalisk#246 |
 | `git locks with` does not stop the wrapped work at expiry. | Stopping a run on loss of the claim: flyingrobots/taskalisk#193 |
 | Git Locks 0.9.0 can initialize a store path that is moved after discovery. Keep store maintenance to a frozen, drained deployment. | git-stunts/locks#200 |
 | Settling an admission intent left by a crashed worker needs the host recovery path. `observe_pending_task_lease` reports the stored lease without changing anything. | flyingrobots/taskalisk#195 |
