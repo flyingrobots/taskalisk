@@ -275,7 +275,10 @@ fn decided(lines: &[Value]) -> Vec<Value> {
     }
     lines
         .iter()
-        .filter(|l| schema(l).starts_with("taskalisk.") && schema(l) != "taskalisk.rendering")
+        .filter(|l| {
+            schema(l).starts_with("taskalisk.")
+                && !matches!(schema(l), "taskalisk.rendering" | "taskalisk.artifact")
+        })
         .map(|l| {
             let mut l = l.clone();
             let object = l.as_object_mut().expect("an object");
@@ -1055,13 +1058,17 @@ fn capture_is_off_by_default() {
     let fixture = Fixture::new(RICH_STATE);
     let run = fixture.live("live", &[]);
     assert_eq!(run.status(), 0, "{}", run.explain());
+    // The run's own directory holds its build artifacts
+    // (flyingrobots/taskalisk#234), and no capture.
     let receipts = run.receipts();
-    let dirs: Vec<PathBuf> = fs::read_dir(&receipts)
+    let captured: Vec<PathBuf> = fs::read_dir(&receipts)
         .expect("the receipts")
         .map(|e| e.expect("an entry").path())
         .filter(|p| p.is_dir())
+        .flat_map(|dir| ["bundle.json", "evaluation.json"].map(|name| dir.join(name)))
+        .filter(|p| p.exists())
         .collect();
-    assert!(dirs.is_empty(), "nothing captured: {dirs:?}");
+    assert!(captured.is_empty(), "nothing captured: {captured:?}");
 }
 
 #[test]

@@ -183,7 +183,9 @@ blocked state stays visible. The Rust binary's `plan --capture-bundle`
 the bodies of trusted issues, to a local file beside the receipt under
 `.parley/.gitignore`, with declared secrets redacted; an untrusted issue's
 body is never read (C15), so it is never in a bundle. Tested in
-`crates/taskalisk/tests/replay.rs`.
+`crates/taskalisk/tests/replay.rs`. A plan's build artifacts
+(flyingrobots/taskalisk#234) are written beside the receipt too; they hold
+trusted titles, as the result lines do, and no body.
 
 Treat direct GitHub issue and pull-request listings as data. They can include
 titles, authors and branch names from strangers and forks.
@@ -225,6 +227,21 @@ title far past the limit. Untrusted titles are never rendered (C3); for the
 views, `no_untrusted_title_reaches_a_view` in the same file and
 `no_view_shows_the_title_of_an_untrusted_issue` in
 `crates/taskalisk/tests/cli.rs` check it.
+
+The build artifacts a plan writes beside its receipt (flyingrobots/taskalisk#234)
+follow the same rules. `dag.md` holds the status-coloured diagram above.
+`dag.json` holds titles as data, for a renderer to escape. `dag.dot` labels
+a node with its id and the title as the status diagram shows it (folded,
+controls and bidirectional characters dropped, the same characters
+replaced), then doubles every backslash and escapes every quote, so no title
+can close its string or start a Graphviz escape such as `\N` or `\l`. No
+label is an HTML label, and links are built from the issue reference. Tests:
+`hostile_titles_are_escaped_in_every_file`,
+`a_title_cannot_start_a_graphviz_escape` and
+`no_untrusted_title_reaches_an_artifact` in
+`crates/taskalisk/tests/artifacts.rs`, and
+`no_artifact_holds_the_title_of_an_untrusted_issue` in
+`crates/taskalisk/tests/cli.rs`.
 
 ### C6. Executable settings come only from the operator — planned (#13, #14)
 

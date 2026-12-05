@@ -78,11 +78,12 @@ output: the `--human` rendering, or the lines you acted on. Your own summary
 never replaces it. Report the receipt path from your run's bootstrap line
 (`paths.receipt`), rewritten to `~` or a repository-relative path.
 
-A successful `--human` run prints neither the bootstrap nor `parley.end`, so
-it names no receipt; and the newest file in `.parley/receipts/` may be
+A successful `--human` run prints neither the bootstrap nor `parley.end`; it
+ends with `run RUN; receipt at PATH`, an absolute machine-local path to
+rewrite before you publish it. The newest file in `.parley/receipts/` may be
 another agent's run, so never pick a receipt by recency. Run without
 `--human` and keep the bootstrap line when you will cite or act on the
-result. Never rerun `create`, `edit` or `progress` to display it: a second
+result: the prose is a projection, not the lines you act on. Never rerun `create`, `edit` or `progress` to display it: a second
 run repeats the GitHub write, so show the JSON lines you acted on. For a
 read-only command (`plan`, `doctor`, `compare-plans`, `compare-repo-moves`,
 `budget-plan`) you may show the `--human` projection from a second,

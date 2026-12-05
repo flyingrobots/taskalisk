@@ -150,7 +150,7 @@ pub fn view(
                 .map(|alias| alias.input_flag),
         ),
         View::Mermaid => flowchart(&document),
-        View::StatusMermaid => status_flowchart(&document),
+        View::StatusMermaid => status_flowchart(&crate::artifacts::project(&document)),
     }))
 }
 
@@ -353,7 +353,7 @@ fn node_key(id: &str) -> String {
     out
 }
 
-fn wave_heading(name: &str) -> String {
+pub(crate) fn wave_heading(name: &str) -> String {
     if name == "Wave 0" {
         format!("{name}: Open Frontier (Zero Incomplete Parents)")
     } else {
@@ -394,9 +394,11 @@ fn flowchart(document: &Value) -> String {
     lines.join("\n")
 }
 
-/// The node's state class. Waiting prerequisites also make an unclaimed
-/// node blocked. Parked and in-flight nodes keep their own classes.
-fn class(node: &Value) -> &'static str {
+/// The node's state: its class in the status diagram and its `state` in
+/// `dag.json` ([`crate::artifacts`]). Waiting prerequisites also make an
+/// unclaimed node blocked. Parked and in-flight nodes keep their own
+/// classes. It reads the compiler's `status` and `derived_status` alone.
+pub(crate) fn state(node: &Value) -> &'static str {
     match (str_of(&node["status"]), str_of(&node["derived_status"])) {
         ("in-review", _) => "review",
         ("wip", _) => "wip",
@@ -409,55 +411,122 @@ fn class(node: &Value) -> &'static str {
 
 /// An id's place in the Python's `id_sort_key`: its repository, then its
 /// number.
-fn id_order(id: &str) -> (String, u64) {
+pub(crate) fn id_order(id: &str) -> (String, u64) {
     match id.rsplit_once('#') {
         Some((slug, n)) => (slug.to_owned(), n.parse().unwrap_or(0)),
         None => (String::new(), 0),
     }
 }
 
-/// The status-coloured flowchart: the plain one's waves and edges, each
-/// node with its class and canonical issue link, the completed prerequisites
-/// as `done` nodes with dotted edges, and the class definitions.
-fn status_flowchart(document: &Value) -> String {
-    let (mut lines, edges) = flowchart_with(document, node_key, |item, key| {
-        format!(
-            "    {key}[\"{}\"]:::{}",
-            status_label(str_of(&item["id"]), title(item)),
-            class(item)
-        )
-    });
-    let mut done: Vec<&str> = Vec::new();
-    let mut dotted = Vec::new();
-    let mut issue_links = Vec::new();
-    for (_, items) in waves(document) {
-        for item in items {
-            issue_links.extend(mermaid_issue_link(str_of(&item["id"])));
-            for parent in list(&item["completed_parents"]) {
-                let parent = str_of(parent);
-                if !done.contains(&parent) {
-                    done.push(parent);
-                }
-                dotted.push(format!(
-                    "  {} -.-> {}",
-                    node_key(parent),
-                    node_key(str_of(&item["id"]))
-                ));
-            }
-        }
+/// The colours of a state's class, as [`CLASSES`] defines them for
+/// Mermaid, for the Graphviz diagram ([`crate::artifacts::dot`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Palette {
+    /// The fill colour.
+    pub(crate) fill: &'static str,
+    /// The border colour.
+    pub(crate) stroke: &'static str,
+    /// The text colour.
+    pub(crate) text: &'static str,
+    /// The border width in pixels.
+    pub(crate) width: &'static str,
+    /// Whether the border is dashed.
+    pub(crate) dashed: bool,
+}
+
+/// The colours of `state`'s class, or `None` for a state with no class.
+pub(crate) fn palette(state: &str) -> Option<Palette> {
+    let (_, style) = CLASSES.iter().find(|(name, _)| *name == state)?;
+    let get = |key: &str| {
+        style
+            .split(',')
+            .find_map(|part| part.strip_prefix(key)?.strip_prefix(':'))
+    };
+    Some(Palette {
+        fill: get("fill")?,
+        stroke: get("stroke")?,
+        text: get("color")?,
+        width: get("stroke-width")?.trim_end_matches("px"),
+        dashed: get("stroke-dasharray").is_some(),
+    })
+}
+
+/// A title as the status diagram shows it, before Mermaid's entity
+/// escaping: folded, with the characters a Mermaid label replaces or drops
+/// (C5) replaced or dropped, and clipped at a whole word with `...`. The
+/// Graphviz diagram labels a node with it.
+pub(crate) fn shown_title(title: &str) -> String {
+    let title = label_text(title);
+    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+    match status_title_end(&title) {
+        Some(end) => format!("{}...", &title[..end]),
+        None => title,
     }
-    done.sort_by_cached_key(|id| id_order(id));
-    for id in done {
+}
+
+/// The canonical GitHub link of a validated issue reference; never a URL
+/// from display metadata.
+pub(crate) fn issue_url(id: &str) -> Option<String> {
+    let issue = IssueRef::parse(id)?;
+    Some(format!(
+        "https://github.com/{}/{}/issues/{}",
+        issue.owner(),
+        issue.repo(),
+        issue.number()
+    ))
+}
+
+/// The status-coloured flowchart of a graph (`dag.json`,
+/// [`crate::artifacts`]): its waves, each node with its state's class and
+/// canonical issue link, the completed prerequisites as `done` nodes with
+/// dotted edges, and the class definitions. It draws what the graph holds,
+/// in the graph's order, and computes nothing.
+pub(crate) fn status_flowchart(graph: &Value) -> String {
+    let nodes = list(&graph["nodes"]);
+    let by_id: BTreeMap<&str, &Value> = nodes.iter().map(|n| (str_of(&n["id"]), n)).collect();
+    let mut lines = vec!["flowchart TD".to_owned()];
+    for wave in list(&graph["waves"]) {
+        let name = str_of(&wave["label"]);
+        let sg: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
+        lines.push(format!("  subgraph {sg}[\"{}\"]", wave_heading(name)));
+        for id in list(&wave["ids"]) {
+            let id = str_of(id);
+            let node = by_id.get(id).copied().unwrap_or(&Value::Null);
+            lines.push(format!(
+                "    {}[\"{}\"]:::{}",
+                node_key(id),
+                status_label(id, title(node)),
+                str_of(&node["state"])
+            ));
+        }
+        lines.push("  end".to_owned());
+    }
+    let done = nodes.iter().filter(|n| n["state"] == "done");
+    for node in done.clone() {
+        let id = str_of(&node["id"]);
         lines.push(format!(
             "  {}[\"{}\"]:::done",
             node_key(id),
             safe_label(id, "done")
         ));
-        issue_links.extend(mermaid_issue_link(id));
     }
-    lines.extend(edges);
-    lines.extend(dotted);
-    lines.extend(issue_links);
+    let edges = |key: &str, arrow: &str| -> Vec<String> {
+        list(&graph["edges"][key])
+            .iter()
+            .map(|e| {
+                format!(
+                    "  {} {arrow} {}",
+                    node_key(str_of(&e["from"])),
+                    node_key(str_of(&e["to"]))
+                )
+            })
+            .collect()
+    };
+    lines.extend(edges("reduced", "-->"));
+    lines.extend(edges("completed", "-.->"));
+    let open = list(&graph["waves"]).iter().flat_map(|w| list(&w["ids"]));
+    let ids = open.map(str_of).chain(done.map(|n| str_of(&n["id"])));
+    lines.extend(ids.filter_map(mermaid_issue_link));
     for (name, style) in CLASSES {
         lines.push(format!("  classDef {name} {style}"));
     }
@@ -467,14 +536,7 @@ fn status_flowchart(document: &Value) -> String {
 /// Builds the link from a validated issue reference. Display metadata is
 /// never used as a Mermaid link destination.
 fn mermaid_issue_link(id: &str) -> Option<String> {
-    let issue = IssueRef::parse(id)?;
-    Some(format!(
-        "  click {} \"https://github.com/{}/{}/issues/{}\"",
-        node_key(id),
-        issue.owner(),
-        issue.repo(),
-        issue.number()
-    ))
+    Some(format!("  click {} \"{}\"", node_key(id), issue_url(id)?))
 }
 
 /// Whether the Python's `[a-z]` under `IGNORECASE` matches: the ASCII

@@ -9,9 +9,12 @@
 //! plans with the core, and writes the rendered lines under the Parley
 //! envelope ([`parley`]) with a receipt. Its `edit` command adds or removes one
 //! edge in a child issue's `.blocked_by`, checked before its one write
-//! (flyingrobots/taskalisk#1).
+//! (flyingrobots/taskalisk#1). [`artifacts`] projects an `ok` plan into the
+//! graph `dag.json` and renders `dag.md` and `dag.dot` from it, which `plan`
+//! writes beside its receipt (flyingrobots/taskalisk#234).
 
 mod aliases;
+pub mod artifacts;
 mod budget_plan;
 pub mod claim_authority;
 pub mod cli;

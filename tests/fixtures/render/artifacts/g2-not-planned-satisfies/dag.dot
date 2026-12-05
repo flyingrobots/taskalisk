@@ -1,0 +1,11 @@
+digraph "taskalisk" {
+  graph [rankdir="TB", fontname="Helvetica"];
+  node [shape="box", style="rounded,filled", fontname="Helvetica", fontsize="11"];
+  edge [color="#57606a"];
+  subgraph "cluster_wave_0" {
+    label="Wave 0: Open Frontier (Zero Incomplete Parents)";
+    "o/r#1" [label="o/r#1: (title not recorded)", class="open", fillcolor="#aceebb", color="#1a7f37", fontcolor="#0f2e17", penwidth="2", URL="https://github.com/o/r/issues/1"];
+  }
+  "o/r#2" [label="o/r#2: done", class="done", fillcolor="#f6f8fa", color="#8c959f", fontcolor="#57606a", penwidth="1", style="rounded,filled,dashed", URL="https://github.com/o/r/issues/2"];
+  "o/r#2" -> "o/r#1" [style="dotted"];
+}
