@@ -719,6 +719,96 @@ mod tests {
         assert_eq!(lease.expires_at, 60_000);
     }
 
+    /// A pending operation whose wrapper already exited with `exit`, with
+    /// nothing observed yet: the state `reserve` leaves when its deadline
+    /// passes before the lifecycle stream ends.
+    fn exited_pending(exit: i32) -> (PendingReservation, mpsc::SyncSender<Output>) {
+        let (expected, _) = expected_grant();
+        let (sender, messages) = mpsc::sync_channel(8);
+        let directory = std::env::temp_dir();
+        let store = store_identity(&directory).expect("scratch directory");
+        let pending = PendingReservation {
+            process: HeldProcess {
+                child: None,
+                input: None,
+                exit: Some(exit),
+            },
+            messages,
+            barrier: None,
+            expected,
+            found: Found::default(),
+            lifecycle_closed: false,
+            observed_refusal: false,
+            directory,
+            store,
+        };
+        (pending, sender)
+    }
+
+    fn refusal_of_the_task_path() -> String {
+        serde_json::json!({
+            "event": "refused",
+            "path": "task/example/taskalisk#12",
+            "holder": "other",
+            "job": "other-job",
+            "expires": 99,
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn a_refusal_received_after_reserve_returned_settles_cleanup() {
+        let (mut pending, sender) = exited_pending(1);
+        sender
+            .send(Output::Lifecycle(refusal_of_the_task_path()))
+            .expect("late refusal");
+        sender
+            .send(Output::LifecycleClosed)
+            .expect("finish lifecycle stream");
+        assert_eq!(pending.poll_cleanup(), Ok(()));
+    }
+
+    #[test]
+    fn a_late_refusal_with_exit_2_stays_unconfirmed() {
+        let (mut pending, sender) = exited_pending(2);
+        sender
+            .send(Output::Lifecycle(refusal_of_the_task_path()))
+            .expect("late refusal");
+        sender
+            .send(Output::LifecycleClosed)
+            .expect("finish lifecycle stream");
+        assert_eq!(pending.poll_cleanup(), Err(ReservationError::Unconfirmed));
+    }
+
+    #[test]
+    fn a_late_refusal_after_readiness_stays_unconfirmed() {
+        let (mut pending, sender) = exited_pending(1);
+        sender.send(Output::Ready).expect("readiness");
+        sender
+            .send(Output::Lifecycle(refusal_of_the_task_path()))
+            .expect("late refusal");
+        sender
+            .send(Output::LifecycleClosed)
+            .expect("finish lifecycle stream");
+        assert_eq!(pending.poll_cleanup(), Err(ReservationError::Unconfirmed));
+    }
+
+    #[test]
+    fn a_contradicted_late_refusal_stays_unconfirmed() {
+        let (mut pending, sender) = exited_pending(1);
+        let (_, grant) = expected_grant();
+        sender
+            .send(Output::Lifecycle(refusal_of_the_task_path()))
+            .expect("late refusal");
+        sender
+            .send(Output::Lifecycle(grant))
+            .expect("contradicting grant");
+        sender
+            .send(Output::LifecycleClosed)
+            .expect("finish lifecycle stream");
+        assert_eq!(pending.poll_cleanup(), Err(ReservationError::Unconfirmed));
+    }
+
     #[test]
     fn a_terminal_process_waits_for_late_receipts_before_confirming_cleanup() {
         let (expected, response) = expected_grant();

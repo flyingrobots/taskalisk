@@ -530,6 +530,17 @@ fn uncertain_store() -> (PathBuf, PathBuf) {
 /// returned guard removes the fixture's own directory when dropped.
 #[cfg(unix)]
 fn scripted_refusal_store(line: &str, status: u8) -> (tempfile::TempDir, PathBuf, PathBuf) {
+    scripted_store_with(line, status, "")
+}
+
+/// Like [`scripted_refusal_store`], running `prelude` (shell, in the store
+/// directory) before the line is printed.
+#[cfg(unix)]
+fn scripted_store_with(
+    line: &str,
+    status: u8,
+    prelude: &str,
+) -> (tempfile::TempDir, PathBuf, PathBuf) {
     use std::os::unix::fs::PermissionsExt;
 
     let scratch = tempfile::Builder::new()
@@ -553,9 +564,11 @@ fn scripted_refusal_store(line: &str, status: u8) -> (tempfile::TempDir, PathBuf
             concat!(
                 "#!/bin/sh\ncase \"$1\" in\n",
                 "version) printf '%s\\n' '{{\"name\":\"git-locks\",\"version\":\"0.9.0\"}}' ;;\n",
-                "with) printf 'invocation\\n' >> starts; /bin/cat line >&2; exit {status} ;;\nesac\n",
+                "with) printf 'invocation\\n' >> starts; {prelude}\n",
+                "  /bin/cat line >&2; exit {status} ;;\nesac\n",
             ),
-            status = status
+            status = status,
+            prelude = prelude
         ),
     )
     .expect("write scripted client");
@@ -638,6 +651,73 @@ fn an_undefined_meter_with_exit_2_stays_pending() {
         }],
         "example/taskalisk#45",
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_task_path_with_dot_components_is_refused_before_submission() {
+    // `..` and `.` parse as names, but Git Locks refuses such a path with
+    // exit 2 after the intent is written, which would need host recovery.
+    let (_scratch, directory, client) = scripted_refusal_store(r#"{"event":"unused"}"#, 1);
+    let backend = fixture_backend(&client, &directory);
+    for text in ["../repo#1", "./repo#1", "owner/..#1", "owner/.#1"] {
+        let task = IssueRef::parse(text).expect("a name of dots parses");
+        assert!(
+            wrapper_args(&task, "executor", 45, &BTreeSet::new(), &[]).is_none(),
+            "{text} must not become a Git Locks path"
+        );
+        let refused = backend.reserve(
+            &task,
+            AttemptId::from_bytes([46; 16]),
+            "executor",
+            45,
+            &BTreeSet::new(),
+            &[],
+        );
+        assert!(
+            matches!(
+                refused,
+                Err(ReserveFailure::Rejected(ReservationError::InvalidRequest))
+            ),
+            "{text}: {:?}",
+            refused.as_ref().err()
+        );
+        assert_eq!(backend.pending_attempt(&task), Ok(None));
+    }
+    assert!(!directory.join("starts").exists(), "no wrapper was started");
+    let ordinary = IssueRef::parse("o.w-n_er/re.po#1").expect("ordinary task");
+    assert!(wrapper_args(&ordinary, "executor", 45, &BTreeSet::new(), &[]).is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_refusal_whose_intent_cannot_be_cleared_keeps_its_handle() {
+    use std::os::unix::fs::PermissionsExt;
+
+    // The client makes the admission directory read-only, so removing the
+    // intent after its definitive refusal fails once.
+    let (_scratch, directory, client) = scripted_store_with(
+        r#"{"event":"refused","reason":"transaction","detail":"stale"}"#,
+        1,
+        "/bin/chmod 555 taskalisk-admission;",
+    );
+    let backend = fixture_backend(&client, &directory);
+    let task = IssueRef::parse("example/taskalisk#47").expect("canonical task");
+    let attempt = AttemptId::from_bytes([47; 16]);
+    let Err(ReserveFailure::Pending(mut pending)) =
+        backend.reserve(&task, attempt, "executor", 45, &BTreeSet::new(), &[])
+    else {
+        panic!("a refusal whose cleanup failed must keep its handle for a retry");
+    };
+    assert_eq!(backend.pending_attempt(&task), Ok(Some(attempt)));
+    assert_eq!(pending.poll_cleanup(), Err(ReservationError::Unconfirmed));
+    std::fs::set_permissions(
+        directory.join("taskalisk-admission"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .expect("restore the admission directory");
+    assert_eq!(pending.poll_cleanup(), Ok(()));
+    assert_eq!(backend.pending_attempt(&task), Ok(None));
 }
 
 #[cfg(unix)]
