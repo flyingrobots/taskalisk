@@ -194,7 +194,7 @@ impl GitHubWriteCredential {
     }
 
     pub(super) fn remaining_validity(&self) -> Duration {
-        self.expires_at.saturating_duration_since(Instant::now())
+        self.expires_at.saturating_duration_since(self.clock.now())
     }
 
     fn verify_main(
@@ -204,12 +204,12 @@ impl GitHubWriteCredential {
         deadline: Instant,
         cancelled: &dyn Fn() -> bool,
     ) -> io::Result<()> {
-        if self.expires_at <= Instant::now() {
+        if self.expires_at <= self.clock.now() {
             return Err(refused("GitHub installation credential expired"));
         }
         let deadline = deadline
             .min(self.expires_at)
-            .min(Instant::now() + RULES_READ_TIMEOUT);
+            .min(self.clock.now() + RULES_READ_TIMEOUT);
         let mut details = BTreeMap::new();
         let (mut pull_request, mut signed_commits, mut owner_review) = (false, false, false);
         for page in 1.. {
@@ -289,7 +289,7 @@ impl GitHubWriteCredential {
         if !owner_review && self.has_codeowners(repository, deadline, cancelled)? {
             return Err(refused("main must require review from its code owners"));
         }
-        if Instant::now() >= deadline {
+        if self.clock.now() >= deadline {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 "GitHub rules verification timed out",
@@ -572,14 +572,20 @@ mod tests {
         fn now(&self) -> Instant {
             self.base + Duration::from_nanos(self.advanced_nanos.load(Ordering::SeqCst))
         }
+
+        /// Longer than `SAFETY_STOP`, so the real request cap never decides
+        /// the outcome: only the fake clock's expiry can end the POST.
+        fn request_limit(&self, _remaining: Duration) -> Duration {
+            SAFETY_STOP * 2
+        }
     }
 
     /// The POST is held on a FIFO the test never releases, so only the expiry
     /// interrupt can end it. The test learns that the POST started through
-    /// another FIFO. Real time remains in two places only: the writer polls its
-    /// cancel check every 10 ms, and `HTTP_TIMEOUT` (10 s) still caps a request.
-    /// The test advances the fake clock as soon as the POST has started, so a
-    /// correct writer is interrupted at the first poll and never nears the cap.
+    /// another FIFO, advances the fake clock past expiry, then waits for the
+    /// writer to return. Real time remains in one place: the writer polls its
+    /// cancel check every 10 ms, so the interrupt lands a few milliseconds of
+    /// real time after the advance. No assertion depends on how long that takes.
     #[test]
     fn writer_posts_are_interrupted_at_credential_expiry() {
         const COMMIT: &str = "abcdef0123456789abcdef0123456789abcdef01";
@@ -599,29 +605,7 @@ mod tests {
                 assert!(status.success(), "mkfifo {name}");
             }
             let curl = fixture.path().join("fixture-curl");
-            fs::write(
-                &curl,
-                r#"#!/bin/sh
-root=${0%/*}
-request=$(/bin/cat)
-rules='[{"type":"pull_request","ruleset_id":7,"parameters":{"require_code_owner_review":true}},{"type":"required_signatures","ruleset_id":7}]'
-case "$request" in
-*'/rules/branches/main?'*) printf '%s\n200' "$rules" ;;
-*'/rulesets/7?'*)
-    printf '{"id":7,"target":"branch","enforcement":"active","bypass_actors":[],"rules":%s}\n200' "$rules" ;;
-*'/pulls/161"'*)
-    printf '%s\n200' '{"number":161,"draft":true,"state":"open","head":{"ref":"task/13-runner","sha":"abcdef0123456789abcdef0123456789abcdef01","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}},"base":{"ref":"main","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}}}' ;;
-*'/pulls"'*|*'/issues/161/comments"'*)
-    printf 'attempt\n' >> "$root/writes"
-    printf 'started\n' > "$root/started"
-    /bin/cat "$root/release" > /dev/null
-    : > "$root/finished" || exit 76
-    printf '%s\n502' '{"message":"late response"}' ;;
-*) exit 76 ;;
-esac
-"#,
-            )
-            .expect("write HTTP fixture");
+            fs::write(&curl, FIXTURE_CURL).expect("write HTTP fixture");
             fs::set_permissions(&curl, fs::Permissions::from_mode(0o700))
                 .expect("make fixture executable");
             // Detached on purpose: if the POST never starts this thread stays
@@ -645,27 +629,43 @@ esac
                 credential: &credential,
                 policy_token: "fixture_policy",
             };
-            let result = thread::scope(|scope| {
-                let posting = scope.spawn(|| {
-                    if progress {
-                        writer.post_progress(&issue, number, "task/13-runner", COMMIT)
+            let (returned_tx, returned_rx) = mpsc::channel();
+            let release = fixture.path().join("release");
+            let outcome = thread::scope(|scope| {
+                let writer = &writer;
+                let issue = &issue;
+                scope.spawn(move || {
+                    let result = if progress {
+                        writer.post_progress(issue, number, "task/13-runner", COMMIT)
                     } else {
                         writer
                             .create_draft(
-                                &issue,
+                                issue,
                                 "task/13-runner",
                                 "Runner",
                                 "Closes flyingrobots/taskalisk#13",
                             )
                             .map(|_| ())
-                    }
+                    };
+                    let _ = returned_tx.send(result);
                 });
-                started_rx
+                let posted = started_rx
                     .recv_timeout(SAFETY_STOP)
-                    .expect("the POST never started (event: fixture signalled `started`)");
-                clock.advance(LIFETIME + Duration::from_secs(1));
-                posting.join().expect("writer thread")
+                    .map_err(|_| "the POST never started");
+                if posted.is_ok() {
+                    clock.advance(LIFETIME + Duration::from_secs(1));
+                }
+                let returned = returned_rx
+                    .recv_timeout(SAFETY_STOP)
+                    .map_err(|_| "the writer never returned after the credential expired");
+                if returned.is_err() {
+                    // Let the fixture answer so the writer thread can end and
+                    // the scope can join before the test reports the failure.
+                    let _ = fs::write(&release, "go\n");
+                }
+                posted.and(returned)
             });
+            let result = outcome.unwrap_or_else(|event| panic!("event never arrived: {event}"));
             assert!(
                 matches!(result, Err(ref error) if error.kind() == io::ErrorKind::TimedOut),
                 "{result:?}"
@@ -677,4 +677,26 @@ esac
             assert!(!fixture.path().join("finished").exists());
         }
     }
+
+    /// Answers the verification reads, then holds the POST on the `release`
+    /// FIFO after announcing it on the `started` FIFO.
+    const FIXTURE_CURL: &str = r#"#!/bin/sh
+root=${0%/*}
+request=$(/bin/cat)
+rules='[{"type":"pull_request","ruleset_id":7,"parameters":{"require_code_owner_review":true}},{"type":"required_signatures","ruleset_id":7}]'
+case "$request" in
+*'/rules/branches/main?'*) printf '%s\n200' "$rules" ;;
+*'/rulesets/7?'*)
+    printf '{"id":7,"target":"branch","enforcement":"active","bypass_actors":[],"rules":%s}\n200' "$rules" ;;
+*'/pulls/161"'*)
+    printf '%s\n200' '{"number":161,"draft":true,"state":"open","head":{"ref":"task/13-runner","sha":"abcdef0123456789abcdef0123456789abcdef01","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}},"base":{"ref":"main","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}}}' ;;
+*'/pulls"'*|*'/issues/161/comments"'*)
+    printf 'attempt\n' >> "$root/writes"
+    printf 'started\n' > "$root/started"
+    /bin/cat "$root/release" > /dev/null
+    : > "$root/finished" || exit 76
+    printf '%s\n502' '{"message":"late response"}' ;;
+*) exit 76 ;;
+esac
+"#;
 }

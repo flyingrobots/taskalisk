@@ -262,6 +262,14 @@ impl GitHubReply {
 /// [`SystemClock`]; tests inject a clock they advance by hand.
 pub(super) trait Clock: Send + Sync {
     fn now(&self) -> Instant;
+
+    /// The longest a real HTTP request may run when `remaining` of the
+    /// credential's lifetime is left. Production caps it at `HTTP_TIMEOUT`.
+    /// A test whose clock does not follow real time overrides this, so the
+    /// real cap cannot end a request the fake clock has not expired.
+    fn request_limit(&self, remaining: Duration) -> Duration {
+        remaining.min(HTTP_TIMEOUT)
+    }
 }
 
 /// The real monotonic clock, the default everywhere outside tests.
@@ -285,7 +293,7 @@ pub(super) fn request_by(
 }
 
 pub(super) fn request_by_until(
-    _clock: &dyn Clock,
+    clock: &dyn Clock,
     curl: &Path,
     endpoint: &str,
     bearer: &str,
@@ -293,7 +301,7 @@ pub(super) fn request_by_until(
     deadline: Instant,
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<GitHubReply> {
-    let remaining = deadline.saturating_duration_since(Instant::now());
+    let remaining = deadline.saturating_duration_since(clock.now());
     let timed_out = || io::Error::new(io::ErrorKind::TimedOut, "GitHub request deadline expired");
     if remaining.is_zero() {
         return Err(timed_out());
@@ -303,10 +311,10 @@ pub(super) fn request_by_until(
         endpoint,
         bearer,
         payload,
-        &|| cancelled() || Instant::now() >= deadline,
-        remaining.min(HTTP_TIMEOUT),
+        &|| cancelled() || clock.now() >= deadline,
+        clock.request_limit(remaining),
     );
-    if Instant::now() >= deadline {
+    if clock.now() >= deadline {
         return Err(timed_out());
     }
     reply
