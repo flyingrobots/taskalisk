@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use std::collections::BTreeSet;
 
@@ -438,6 +439,108 @@ fn uncertain_store() -> (PathBuf, PathBuf) {
     std::fs::set_permissions(&client, std::fs::Permissions::from_mode(0o700))
         .expect("make fixture executable");
     (directory, client)
+}
+
+/// A fixture client whose `with` prints one lifecycle line on stderr and
+/// exits with `status` before any grant, as Git Locks 0.9.0 does.
+#[cfg(unix)]
+fn scripted_refusal_store(line: &str, status: u8) -> (PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = std::env::temp_dir().join(format!(
+        "taskalisk-scripted-{}-{}",
+        std::process::id(),
+        scratch_sequence()
+    ));
+    assert!(
+        fixture_git()
+            .args(["init", "--bare", "-q"])
+            .arg(&directory)
+            .status()
+            .expect("initialize fixture store")
+            .success()
+    );
+    std::fs::write(directory.join("line"), format!("{line}\n")).expect("scripted line");
+    let client = directory.join("client");
+    std::fs::write(
+        &client,
+        format!(
+            concat!(
+                "#!/bin/sh\ncase \"$1\" in\n",
+                "version) printf '%s\\n' '{{\"name\":\"git-locks\",\"version\":\"0.9.0\"}}' ;;\n",
+                "with) printf 'invocation\\n' >> starts; /bin/cat line >&2; exit {status} ;;\nesac\n",
+            ),
+            status = status
+        ),
+    )
+    .expect("write scripted client");
+    std::fs::set_permissions(&client, std::fs::Permissions::from_mode(0o700))
+        .expect("make fixture executable");
+    (directory, client)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_transaction_refusal_is_definitive() {
+    // Git Locks 0.9.0 prints this only after every retry found a stale
+    // snapshot, which Git rejects before the update is committed.
+    let (directory, client) = scripted_refusal_store(
+        r#"{"event":"refused","reason":"transaction","detail":"cannot lock ref 'refs/locks/state': is at 1 but expected 2"}"#,
+        1,
+    );
+    let backend = GitLocksStore::open(&client, &directory, std::ffi::OsStr::new("/usr/bin:/bin"))
+        .expect("open fixture client");
+    let task = IssueRef::parse("example/taskalisk#41").expect("canonical task");
+    let refused = backend.reserve(
+        &task,
+        AttemptId::from_bytes([41; 16]),
+        "executor",
+        45,
+        &BTreeSet::new(),
+        &[],
+    );
+    assert!(
+        matches!(
+            refused,
+            Err(ReserveFailure::Rejected(ReservationError::Contended))
+        ),
+        "{:?}",
+        refused.as_ref().err()
+    );
+    assert_eq!(backend.pending_attempt(&task), Ok(None));
+    assert_eq!(
+        std::fs::read_to_string(directory.join("starts")).expect("one invocation"),
+        "invocation\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_store_write_error_stays_unconfirmed() {
+    // Exit 2 can follow a failed `update-ref --stdin` commit, so the client
+    // cannot show that nothing was committed. The intent stays for recovery.
+    let (directory, client) = scripted_refusal_store(
+        r#"{"event":"error","reason":"store-write","detail":"could not publish the state root"}"#,
+        2,
+    );
+    let backend = GitLocksStore::open(&client, &directory, std::ffi::OsStr::new("/usr/bin:/bin"))
+        .expect("open fixture client");
+    let task = IssueRef::parse("example/taskalisk#42").expect("canonical task");
+    let attempt = AttemptId::from_bytes([42; 16]);
+    let Err(ReserveFailure::Pending(mut pending)) =
+        backend.reserve(&task, attempt, "executor", 45, &BTreeSet::new(), &[])
+    else {
+        panic!("a store-write error must stay unconfirmed");
+    };
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !directory.join("starts").exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    for _ in 0..3 {
+        assert_eq!(pending.poll_cleanup(), Err(ReservationError::Unconfirmed));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(backend.pending_attempt(&task), Ok(Some(attempt)));
 }
 
 #[cfg(unix)]

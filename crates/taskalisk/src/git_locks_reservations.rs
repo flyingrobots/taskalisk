@@ -24,6 +24,8 @@ pub enum ReservationError {
     Unavailable,
     /// The authority definitively refused the request without a grant.
     Contended,
+    /// The store does not define a requested meter. Nothing was granted.
+    UndefinedMeter,
     /// An earlier local attempt still owns the durable admission barrier.
     RecoveryRequired,
     /// The exact authority outcome still needs reconciliation.

@@ -583,3 +583,34 @@ fn verification_gives_up_when_the_ref_moves_on_every_read() {
     assert!(moves.len() >= 2, "the ref moved on more than one read");
     fixture.release();
 }
+
+#[test]
+#[ignore = "requires the pinned Git Locks 0.9.0 executable and access to process state"]
+fn an_undefined_meter_is_refused_without_a_grant() {
+    let bin = pinned_client();
+    let authority = scratch_store(&bin);
+    let backend = GitLocksStore::open(&bin, &authority, &utilities()).expect("open scratch store");
+    let task = IssueRef::parse("example/taskalisk#40").expect("task");
+    let request = [meter("cpu", 1), meter("gpu", 1)];
+    let refused = backend.reserve(
+        &task,
+        AttemptId::from_bytes([40; 16]),
+        "executor",
+        45,
+        &BTreeSet::new(),
+        &request,
+    );
+    assert!(
+        matches!(
+            refused,
+            Err(ReserveFailure::Rejected(ReservationError::UndefinedMeter))
+        ),
+        "a meter the store does not define is a definitive refusal: {:?}",
+        refused.as_ref().err()
+    );
+    assert_eq!(backend.pending_attempt(&task), Ok(None), "intent cleared");
+    let paths = check(&bin, &authority, &["task/example/taskalisk#40"]);
+    assert_eq!(paths[0]["state"], "free");
+    let shown = client(&bin, &authority, &["sem", "show", "cpu"]);
+    assert_eq!(shown[0]["live"], 0, "no partial meter grant");
+}
