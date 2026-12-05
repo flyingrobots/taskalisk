@@ -217,7 +217,7 @@ impl GitLocksStore {
                     && store_identity(&self.directory).ok() == Some(self.identity)
                 {
                     barrier.clear()?;
-                    return Err(ReservationError::Contended.into());
+                    return Err(found.refusal().into());
                 }
                 return Err(ReserveFailure::Pending(Box::new(PendingReservation {
                     process,

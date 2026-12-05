@@ -71,8 +71,23 @@ impl Expected {
             .map(|(name, count)| (name.as_str(), *count))
     }
 
+    /// Git Locks 0.9.0 reports an undefined requested meter while planning,
+    /// before it builds or commits a new state tree, and then exits 1.
+    fn matches_missing_meter(&self, line: &Value) -> bool {
+        line.as_object().is_some_and(|fields| fields.len() == 2)
+            && line["semaphore"]
+                .as_str()
+                .is_some_and(|name| self.meters.contains_key(name))
+    }
+
     fn matches_refusal(&self, line: &Value) -> bool {
         match line.get("reason").and_then(Value::as_str) {
+            // Printed only after every attempt met a stale snapshot, which Git
+            // rejects while preparing the ref transaction, before any commit.
+            Some("transaction") => {
+                line.as_object().is_some_and(|fields| fields.len() == 3)
+                    && line["detail"].is_string()
+            }
             Some("capacity") => {
                 line["semaphore"]
                     .as_str()
@@ -105,11 +120,21 @@ pub(super) struct Found {
     meters: BTreeMap<String, u32>,
     identity: Option<(String, u64)>,
     refused: bool,
+    undefined_meter: bool,
 }
 
 impl Found {
     pub(super) const fn definitely_refused(&self) -> bool {
         self.refused && self.identity.is_none()
+    }
+
+    /// The stated reason for a definitive refusal.
+    pub(super) const fn refusal(&self) -> ReservationError {
+        if self.undefined_meter {
+            ReservationError::UndefinedMeter
+        } else {
+            ReservationError::Contended
+        }
     }
 
     pub(super) fn observe(
@@ -122,6 +147,11 @@ impl Found {
         match line.get("event").and_then(Value::as_str) {
             Some("refused") if self.identity.is_none() && expected.matches_refusal(&line) => {
                 self.refused = true;
+                return Ok(());
+            }
+            Some("missing") if self.identity.is_none() && expected.matches_missing_meter(&line) => {
+                self.refused = true;
+                self.undefined_meter = true;
                 return Ok(());
             }
             Some("claimed" | "acquired") if !self.refused => {}
