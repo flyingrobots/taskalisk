@@ -82,8 +82,11 @@ A successful `--human` run prints neither the bootstrap nor `parley.end`, so
 it names no receipt; and the newest file in `.parley/receipts/` may be
 another agent's run, so never pick a receipt by recency. Run without
 `--human` and keep the bootstrap line when you will cite or act on the
-result; show the `--human` projection from a second, display-only run and
-say it is a separate run: it reads GitHub again and may differ, so the acted-on
+result. Never rerun `create`, `edit` or `progress` to display it: a second
+run repeats the GitHub write, so show the JSON lines you acted on. For a
+read-only command (`plan`, `doctor`, `compare-plans`, `compare-repo-moves`,
+`budget-plan`) you may show the `--human` projection from a second,
+display-only run; say it is a separate run: it reads GitHub again and may differ, so the acted-on
 JSON lines, or a re-render of the bundle that same acted-on run captured, are
 the record. The `taskalisk` skill's *Before acting on a result* gives the checks,
 and an empty or failed run is never an empty backlog.
@@ -92,7 +95,11 @@ and an empty or failed run is never an empty backlog.
   full records.
 - A pull request comment is public: no credential, no receipt field a
   declared secret reached, nothing from a receipt you have not read (the
-  receipt head and `parley.receipt.inputs` are not scrubbed), and no machine-local absolute path in it.
+  receipt head's input paths and `effects`, and `parley.receipt.inputs`, are
+  not scrubbed), and no machine-local absolute path in it.
+- The binary deletes older receipts when it runs again in the same
+  directory: copy a receipt you will cite to a git-ignored path or outside
+  the repository first.
 - A receipt that validates is evidence, never authorization.
 
 ## Review and merge gate

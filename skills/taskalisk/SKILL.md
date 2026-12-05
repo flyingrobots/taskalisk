@@ -328,7 +328,9 @@ order:
 1. The exit status, and `parley.end` `status`, are `0` (`doctor` and
    `--explain` have their own `1`, above). An `edit` can write and still
    exit `2`: read its `taskalisk.edge_edit` line before you say nothing was
-   written.
+   written. After `gh.mutation_failed`, or exit `4`, there may be no
+   `edge_edit` line although the write happened: read the issue body and its
+   edit history before you edit again.
 2. No `parley.error` line on stderr. An error names its `code`; read its
    `remedy` and `retryable`. (Under `--human` the same error is a prose line
    `error CODE: ...` on stderr.)
@@ -347,8 +349,14 @@ rendering, or the result lines you acted on. Your own summary never replaces
 the result. Report the receipt path, from your run's bootstrap line, with
 the machine-local prefix rewritten.
 
-- Acting or citing needs the JSON run (above). Show the `--human`
-  projection from a second, display-only run, or re-render the bundle
+- Never run a command again only to display it unless it is read-only:
+  `plan`, `doctor`, `compare-plans`, `compare-repo-moves` and `budget-plan`.
+  A second `create`, `edit` or `progress` repeats its GitHub write (a
+  `create` approval is not single-use, and `progress` is not idempotent).
+  For those, show the JSON lines you acted on.
+- Acting or citing needs the JSON run (above). For a read-only command, show
+  the `--human` projection from a second, display-only run, or re-render the
+  bundle
   captured by that same acted-on run (`plan --capture-bundle`, then `plan --offline --from-bundle B
   --human`; titles are not recorded in a bundle), and say which you showed.
   A display-only run is a separate run: it reads GitHub again and may
