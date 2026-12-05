@@ -1579,13 +1579,11 @@ fn a_destination_identity_change_after_planning_refuses_the_alias_edit_without_a
     assert_eq!(fixture.patches(), 0);
 }
 
-/// A claim taken before cutover names the task by its historical address.
-/// The alias lets that spelling resolve for planning, but dispatch admission
-/// accepts only the verified canonical task, even with both names in effect
-/// scope, so a stale claim's address cannot be resumed through the alias
-/// (ADR 0016, stage 3; ADR 0015 D2).
+/// The alias lets a historical issue address resolve for planning, but the
+/// destination check accepts only the verified canonical task, even with
+/// both repository names in effect scope.
 #[test]
-fn a_stale_claim_address_cannot_be_admitted_through_the_alias() {
+fn a_historical_issue_address_is_refused_by_the_destination_check() {
     let fixture = Fixture::new(&alias_destination_state());
     let path = fixture.dir.join("operator.json");
     let path_arg = path.to_str().expect("settings path");
