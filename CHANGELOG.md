@@ -598,6 +598,9 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Fixed
 
+- **`--human` escapes the bidirectional marks** (flyingrobots/taskalisk#265). U+200E (left-to-right mark), U+200F (right-to-left mark)
+  and U+061C (Arabic letter mark) in issue titles and other GitHub text are now printed as `\u200e`, `\u200f` and `\u061c`,
+  like the overrides and isolates `--human` already escaped. Contributed by @mir-ashiq.
 - **The release perf job checks every bound that exists** (flyingrobots/taskalisk#120). The job
   "Rust planning bounds (release)" required a minimum number of `perf_` tests to pass. The number
   was written into the workflow by hand: six, then eight. A new bound did not fail the job until
