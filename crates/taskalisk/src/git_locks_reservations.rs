@@ -34,6 +34,14 @@ pub enum ReservationError {
     Unconfirmed,
 }
 
+/// Whether a declared hold lies under `task/`, where Taskalisk keeps task
+/// keys. Such a hold could cover this task's key or other tasks' keys.
+fn in_task_namespace(hold: &str) -> bool {
+    let path = hold.strip_prefix("./").unwrap_or(hold);
+    let path = path.strip_suffix('/').unwrap_or(path);
+    path == "task" || path.starts_with("task/")
+}
+
 fn task_job(task_key: &str) -> String {
     format!("taskalisk-{}", sha256::hex(task_key.as_bytes()))
 }
@@ -42,7 +50,9 @@ fn task_job(task_key: &str) -> String {
 ///
 /// The task is always a path in the reservation. The backend publishes that
 /// path, the declared holds, and all weighted meters in one transaction. The
-/// caller supplies the trusted command after the final separator.
+/// caller supplies the trusted command after the final separator. It returns
+/// `None` for a request Git Locks cannot represent, and for any hold under
+/// `task/`, which is reserved for task keys.
 #[must_use]
 pub fn wrapper_args(
     task: &IssueRef,
@@ -70,13 +80,7 @@ pub fn wrapper_args(
         "--ttl".to_owned(),
         ttl_seconds.to_string(),
     ];
-    if holds.iter().any(|hold| {
-        let path = hold.strip_suffix('/').unwrap_or(hold);
-        task_key == path
-            || task_key
-                .strip_prefix(path)
-                .is_some_and(|tail| tail.starts_with('/'))
-    }) {
+    if holds.iter().any(|hold| in_task_namespace(hold)) {
         return None;
     }
     args.extend(render::lock_args(holds, meters)?);

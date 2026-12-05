@@ -20,7 +20,7 @@ use super::barrier::{self, Barrier};
 use super::grant::{Expected, Found};
 use super::observer::read_output;
 use super::snapshot::Snapshot;
-use super::{ReservationError, task_job, wrapper_args};
+use super::{ReservationError, in_task_namespace, task_job, wrapper_args};
 
 const READY: &str = "taskalisk-reserved-v1";
 const WAIT: Duration = Duration::from_secs(5);
@@ -174,6 +174,9 @@ impl GitLocksStore {
         meters: &[MeterClaim],
     ) -> Result<Reservation, ReserveFailure> {
         let deadline = Instant::now() + WAIT;
+        if holds.iter().any(|hold| in_task_namespace(hold)) {
+            return Err(ReservationError::TaskNamespaceHold.into());
+        }
         let mut args = wrapper_args(task, holder, ttl_seconds, holds, meters)
             .ok_or(ReservationError::InvalidRequest)?;
         let note = attempt_note(attempt);
