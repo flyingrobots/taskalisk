@@ -13,6 +13,7 @@
 #![cfg(unix)]
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -228,6 +229,15 @@ impl Fixture {
 
     /// `taskalisk <words> --repo <the fixture's repository>` with `args`.
     fn command(&self, words: &[&str], args: &[&str]) -> Run {
+        let mut line: Vec<OsString> = words.iter().map(OsString::from).collect();
+        line.push("--repo".into());
+        line.push(self.dir.join("repo").into_os_string());
+        line.extend(args.iter().map(OsString::from));
+        self.invoke(&line, &[])
+    }
+
+    /// `taskalisk` with exactly `argv`, and `env` set.
+    fn invoke(&self, argv: &[OsString], env: &[(&str, &str)]) -> Run {
         let cwd = self.dir.join("cwd");
         fs::create_dir_all(&cwd).expect("the working directory");
         let mut path = self.dir.join("bin").into_os_string();
@@ -249,14 +259,14 @@ impl Fixture {
         ] {
             command.env_remove(name);
         }
-        let output = command
-            .args(words)
-            .arg("--repo")
-            .arg(self.dir.join("repo"))
-            .args(args)
-            .output()
-            .expect("the binary runs");
+        command.envs(env.iter().copied());
+        let output = command.args(argv).output().expect("the binary runs");
         Run { output }
+    }
+
+    /// The repository's path, as an argument.
+    fn repo(&self) -> OsString {
+        self.dir.join("repo").into_os_string()
     }
 
     /// Fail unless every logged `gh` call is a read (the shared allow list).
@@ -847,4 +857,139 @@ fn views_help_declares_the_view_schema() {
         Some("1.0.0"),
         "{emits:?}"
     );
+}
+
+/// Options may come before the command, as `command()` allows for every
+/// other command: `taskalisk --repo DIR views render --roadmap ...` renders
+/// the same views as `views render --repo DIR --roadmap ...`.
+#[test]
+fn options_before_the_command_still_select_views_render() {
+    let fixture = Fixture::new(&backlog());
+    let usual = fixture.render(&["--roadmap", "o/r#1"]);
+    let argv: Vec<OsString> = vec![
+        "--repo".into(),
+        fixture.repo(),
+        "views".into(),
+        "render".into(),
+        "--roadmap".into(),
+        "o/r#1".into(),
+    ];
+    let leading = fixture.invoke(&argv, &[]);
+    assert_eq!(leading.status(), 0, "{}", leading.explain());
+    let texts =
+        |run: &Run| -> Vec<Value> { run.views().iter().map(|v| v["text"].clone()).collect() };
+    assert_eq!(texts(&leading), texts(&usual));
+    assert_eq!(texts(&leading).len(), 4);
+}
+
+/// A declared secret in a title is redacted before the comment is rendered
+/// and hashed, so the emitted text still matches its record, `text_sha256`
+/// and `characters`, and never holds the secret.
+#[test]
+fn a_secret_in_a_title_is_redacted_before_the_comment_is_hashed() {
+    const SECRET: &str = "ghp_viewsrendersecret0123456789";
+    let fixture = Fixture::new(&changed(|s| {
+        s["issues"]["o/r#16"]["title"] = json!(format!("Rotate {SECRET} now"));
+        s["issues"]["o/r#20"]["title"] = json!(format!("Milestone {SECRET}"));
+    }));
+    let mut argv: Vec<OsString> = vec![
+        "views".into(),
+        "render".into(),
+        "--repo".into(),
+        fixture.repo(),
+    ];
+    argv.extend(["--roadmap", "o/r#1"].map(OsString::from));
+    let run = fixture.invoke(&argv, &[("GH_TOKEN", SECRET)]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert!(!run.explain().contains(SECRET));
+    for view in run.views() {
+        let comment = text(&view);
+        let (record, rest) = comment.split_once('\n').expect("a record line");
+        assert!(
+            record.ends_with(&format!("text={} -->", hex(rest.as_bytes()))),
+            "{record}"
+        );
+        assert_eq!(view["text_sha256"], hex(rest.as_bytes()));
+        assert_eq!(view["characters"], comment.chars().count());
+    }
+    assert!(
+        text(&run.view("o/r#10"))
+            .contains("| Active | [o/r#16](https://github.com/o/r/issues/16) | Rotate")
+    );
+}
+
+/// `docs/views.md` witness: a prerequisite edge moves between two members,
+/// every other input unchanged. The milestone's digest and its graph change;
+/// its board does not, and the other views do not change.
+#[test]
+fn an_edge_moving_between_members_changes_the_digest_and_the_graph() {
+    let before = Fixture::new(&backlog());
+    let after = Fixture::new(&changed(|s| {
+        let parked = ".status: parked\n";
+        s["issues"]["o/r#21"]["body"] = json!(task("o/r#21", &["o/r#18"], ".size_hours: 2\n"));
+        s["issues"]["o/r#22"]["body"] = json!(task("o/r#22", &["o/r#19"], parked));
+    }));
+    let (b, a) = (
+        before.render(&["--roadmap", "o/r#1"]),
+        after.render(&["--roadmap", "o/r#1"]),
+    );
+    assert_eq!(a.status(), 0, "{}", a.explain());
+    let (vb, va) = (b.view("o/r#10"), a.view("o/r#10"));
+    assert_ne!(vb["digest"], va["digest"]);
+    assert_ne!(mermaid(text(&vb)), mermaid(text(&va)));
+    assert_eq!(vb["board"], va["board"]);
+    assert_eq!(vb["counts"], va["counts"]);
+    for other in ["o/r#1", "o/r#20", "o/r#30"] {
+        assert_eq!(b.view(other)["digest"], a.view(other)["digest"], "{other}");
+    }
+}
+
+/// `docs/views.md` witness: a task's estimate changes. Its milestone's view
+/// and the ROADMAP's row both change; the other milestones' do not.
+#[test]
+fn an_estimate_change_changes_the_milestone_and_the_roadmap_row() {
+    let before = Fixture::new(&backlog());
+    let after = Fixture::new(&changed(|s| {
+        s["issues"]["o/r#19"]["body"] = json!(task("o/r#19", &[], ".size_hours: 4\n"));
+    }));
+    let (b, a) = (
+        before.render(&["--roadmap", "o/r#1"]),
+        after.render(&["--roadmap", "o/r#1"]),
+    );
+    assert_eq!(a.status(), 0, "{}", a.explain());
+    assert_ne!(b.view("o/r#10")["digest"], a.view("o/r#10")["digest"]);
+    assert_eq!(a.view("o/r#10")["estimate"]["hours"], 11);
+    assert_ne!(b.view("o/r#1")["digest"], a.view("o/r#1")["digest"]);
+    assert_eq!(a.view("o/r#1")["milestones"][0]["estimate"]["hours"], 11);
+    for other in ["o/r#20", "o/r#30"] {
+        assert_eq!(b.view(other)["digest"], a.view(other)["digest"], "{other}");
+    }
+}
+
+/// `docs/views.md` witness: an open member closes as not planned. `open`
+/// falls by one and `not_planned` rises by one; `done` is unchanged.
+#[test]
+fn a_member_closing_as_not_planned_moves_one_count_and_not_done() {
+    let before = Fixture::new(&backlog());
+    let after = Fixture::new(&changed(|s| {
+        s["issues"]["o/r#16"]["state"] = json!("closed");
+        s["issues"]["o/r#16"]["state_reason"] = json!("not_planned");
+    }));
+    let (b, a) = (
+        before.render(&["--roadmap", "o/r#1"]),
+        after.render(&["--roadmap", "o/r#1"]),
+    );
+    assert_eq!(a.status(), 0, "{}", a.explain());
+    for container in ["o/r#10", "o/r#1"] {
+        let (cb, ca) = (&b.view(container)["counts"], &a.view(container)["counts"]);
+        let n = |c: &Value, k: &str| c[k].as_i64().unwrap_or_else(|| panic!("{k}: {c}"));
+        assert_eq!(n(ca, "open"), n(cb, "open") - 1, "{container}");
+        assert_eq!(
+            n(ca, "not_planned"),
+            n(cb, "not_planned") + 1,
+            "{container}"
+        );
+        assert_eq!(n(ca, "done"), n(cb, "done"), "{container}");
+        assert_eq!(n(ca, "members"), n(cb, "members"), "{container}");
+    }
 }
