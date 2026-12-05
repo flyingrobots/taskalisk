@@ -12,12 +12,13 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Map, Value, json};
+
+mod fixture_executable;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -46,15 +47,14 @@ impl Fixture {
         let dir = dir.canonicalize().expect("a canonical directory");
         for tool in ["gh", "git"] {
             let path = dir.join("bin").join(tool);
-            fs::write(
+            fixture_executable::write(
                 &path,
                 format!(
                     "#!/bin/sh\necho \"{tool} $*\" >> '{}'\nexit 1\n",
                     dir.join("reads.log").display()
                 ),
-            )
-            .expect("a script");
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("executable");
+                0o755,
+            );
         }
         fs::write(dir.join("reads.log"), "").expect("the log");
         Self { dir }

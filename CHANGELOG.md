@@ -612,6 +612,13 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Fixed
 
+- **Test fixtures no longer fail on Linux with "Text file busy"** (flyingrobots/taskalisk#289).
+  Fixtures wrote each fake `git-locks`, `gh` or `git` script with `fs::write` and ran it while other test threads
+  spawned processes. Linux refuses to run a file that any process holds open for writing, and a child forked by another
+  thread during the write held it, so opening a Git Locks fixture store failed with `Unavailable`: 85 of 500 runs of
+  `git_locks_reservations` in `rust:1.100.0-bookworm`, and every failure in an instrumented sample was `ExecutableFileBusy`.
+  A short-lived `/bin/sh` now writes every fixture executable, so the test process never opens one. 500 runs: 0 failures.
+
 - **`--human` escapes the bidirectional marks** (flyingrobots/taskalisk#265). U+200E (left-to-right mark), U+200F (right-to-left mark)
   and U+061C (Arabic letter mark) in issue titles and other GitHub text are now printed as `\u200e`, `\u200f` and `\u061c`,
   like the overrides and isolates `--human` already escaped. Contributed by @mir-ashiq.

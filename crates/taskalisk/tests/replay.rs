@@ -8,13 +8,14 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use issue_dag_bundle::{Evaluator, evaluate, load_for_ranking};
 use serde_json::{Value, json};
+
+mod fixture_executable;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -48,10 +49,7 @@ impl Fixture {
         fs::create_dir_all(dir.join("bin")).expect("a temporary directory");
         fs::create_dir_all(dir.join("noread")).expect("a temporary directory");
         let dir = dir.canonicalize().expect("a canonical directory");
-        let script = |path: PathBuf, text: String| {
-            fs::write(&path, text).expect("a script");
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("executable");
-        };
+        let script = |path: PathBuf, text: String| fixture_executable::write(&path, text, 0o755);
         script(
             dir.join("bin/gh"),
             format!(

@@ -4,6 +4,9 @@ use std::time::{Duration, Instant};
 
 use std::collections::BTreeSet;
 
+#[cfg(unix)]
+mod fixture_executable;
+
 use issue_dag_core::{IssueRef, MeterClaim};
 use taskalisk::claim_authority::{AcquisitionId, AttemptId, Lease};
 use taskalisk::git_locks_reservations::{
@@ -482,7 +485,6 @@ fn verify_snapshot_damage(
 
 #[cfg(unix)]
 fn uncertain_store() -> (PathBuf, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     let nonce = SystemTime::now()
@@ -503,7 +505,7 @@ fn uncertain_store() -> (PathBuf, PathBuf) {
             .success()
     );
     let client = directory.join("client");
-    std::fs::write(
+    fixture_executable::write(
         &client,
         concat!(
             "#!/bin/sh\ncase \"$1\" in\n",
@@ -518,10 +520,8 @@ fn uncertain_store() -> (PathBuf, PathBuf) {
             "    if [ \"$n\" -ge 30000 ]; then : > fixture-safety-stop; exit 3; fi\n",
             "    /bin/sleep 0.01; n=$((n + 1)); done ;;\nesac\n",
         ),
-    )
-    .expect("write isolated reservation client");
-    std::fs::set_permissions(&client, std::fs::Permissions::from_mode(0o700))
-        .expect("make fixture executable");
+        0o700,
+    );
     (directory, client)
 }
 
@@ -541,8 +541,6 @@ fn scripted_store_with(
     status: u8,
     prelude: &str,
 ) -> (tempfile::TempDir, PathBuf, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
-
     let scratch = tempfile::Builder::new()
         .prefix("taskalisk-scripted-")
         .tempdir()
@@ -558,7 +556,7 @@ fn scripted_store_with(
     );
     std::fs::write(directory.join("line"), format!("{line}\n")).expect("scripted line");
     let client = directory.join("client");
-    std::fs::write(
+    fixture_executable::write(
         &client,
         format!(
             concat!(
@@ -570,10 +568,8 @@ fn scripted_store_with(
             status = status,
             prelude = prelude
         ),
-    )
-    .expect("write scripted client");
-    std::fs::set_permissions(&client, std::fs::Permissions::from_mode(0o700))
-        .expect("make fixture executable");
+        0o700,
+    );
     (scratch, directory, client)
 }
 
@@ -965,8 +961,6 @@ fn verify_intervening_changes(
     empty_root: &str,
     valid_root: &str,
 ) {
-    use std::os::unix::fs::PermissionsExt;
-
     let helper = directory.join("helper");
     std::fs::create_dir(&helper).expect("scratch Git shim directory");
     let git = std::env::split_paths(&std::env::var_os("PATH").expect("test PATH"))
@@ -975,7 +969,7 @@ fn verify_intervening_changes(
         .expect("absolute trusted fixture git");
     std::fs::write(helper.join("real-git"), format!("{}\n", git.display())).expect("Git path");
     let shim = helper.join("git");
-    std::fs::write(
+    fixture_executable::write(
         &shim,
         concat!(
             "#!/bin/sh\nhelper=${0%/*}\n",
@@ -991,10 +985,8 @@ fn verify_intervening_changes(
             "      /bin/mv \"$helper/replacement\" \"$intent\" || exit 1;\n",
             "    fi ;;\nesac\nexec \"$git\" \"$@\"\n",
         ),
-    )
-    .expect("scripted interleavings around the immutable path lookup");
-    std::fs::set_permissions(shim, std::fs::Permissions::from_mode(0o700))
-        .expect("executable shim");
+        0o700,
+    );
     let path = std::env::join_paths([helper.as_path(), Path::new("/usr/bin"), Path::new("/bin")])
         .expect("trusted fixture PATH");
     let observer = GitLocksStore::open_with_clock(client, directory, &path, Clock::manual())
