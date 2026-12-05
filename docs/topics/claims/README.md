@@ -9,7 +9,7 @@ The Rust library reserves a task and all of its execution resources in one Git L
 | Item | Value |
 | --- | --- |
 | Task path | `task/owner/repo#N`, the verified canonical address. It is always held, even for a task with no declared resources. |
-| Holds | Each `.holds` key as a path prefix, for example `exports/`. A hold that names the task path itself, with or without a trailing `/`, or any prefix above it is refused as `InvalidRequest`, because Git Locks would hold that prefix instead of the exact task key. |
+| Holds | Each `.holds` key as a path prefix, for example `exports/`. A hold under `task/`, or `task` itself, is refused as `TaskNamespaceHold` before anything is written, because it could cover this task's key or the keys of unrelated tasks. |
 | Meters | One `--sem name*slots` argument per meter, from the batch lock-argument encoding (flyingrobots/taskalisk#6). |
 | Job | `taskalisk-` followed by the SHA-256 of the task path. Same-task requests therefore share one Git Locks job name. |
 | Note | `taskalisk-attempt-v1:` followed by the SHA-256 of the 16 attempt bytes. Recovery matches a stored job to its attempt by this note. |
@@ -17,7 +17,7 @@ The Rust library reserves a task and all of its execution resources in one Git L
 
 _Table 1. The names one reservation writes. Every item derives from the canonical task address or the attempt, so two processes reserving the same task contend on the same names._
 
-The adapter writes and syncs the admission intent before Git Locks starts. It clears the intent only in three cases: its own wrapper exits cleanly, the wrapper exits 1 with a refusal correlated to this request, or the attempt fails before the wrapper starts. An intent left by a crashed or unsettled attempt blocks every later attempt for that task until recovery settles it.
+The adapter writes and syncs the admission intent before Git Locks starts. It clears the intent only while the store directory still has the identity it had when opened, and only in three cases: its own wrapper exits 0 after release or settled cleanup; the wrapper exits 1 with a definitive refusal correlated to this request; or, after the intent is synced, the operation deadline passes or the client cannot be started before the wrapper runs. A failed write or sync of the intent, a store identity that changed after the intent was synced, and every other failure leave the intent in place. An intent left by a crashed or unsettled attempt blocks every later attempt for that task until recovery settles it.
 
 ## Configuration
 
@@ -40,13 +40,17 @@ A reservation either returns a verified `Reservation` handle, a definitive refus
 | Result | Meaning | What the caller does |
 | --- | --- | --- |
 | `Ok(Reservation)` | Git Locks reported the complete grant, the internal hold process is running, and one current state tree contains the task path, holds and meter slots under this acquisition. | Launch, call `verify_current` before each protected effect, and `release` when done. |
-| `Rejected(InvalidRequest)` | The request cannot be represented, for example an overlapping hold. | Fix the request. Nothing was submitted. |
-| `Rejected(Unavailable)` | The client, store or deadline failed before submission. | Stop admission. Never switch stores. |
-| `Rejected(Contended)` | Git Locks refused a requested path or meter with exit 1 and a refusal correlated to this request. No grant exists and the intent is cleared. | Try later or pick other work. |
-| `Rejected(RecoveryRequired)` | An earlier attempt for this task still owns the admission intent, or another process is submitting it now. | Leave the task to its owner or to recovery. |
-| `Pending(PendingReservation)` | The outcome is not proven: a lost or malformed reply, a timeout, or a grant that failed verification. | Keep the handle, poll `poll_cleanup`, and never launch from it. |
+| `Rejected(InvalidRequest)` | The request cannot be represented, for example an empty holder or a zero TTL. | Fix the request. Nothing was submitted. |
+| `Rejected(TaskNamespaceHold)` | A declared hold lies under `task/`. | Rename the hold. Nothing was written or submitted. |
+| `Rejected(Unavailable)` | The client, store or deadline failed before submission. If the store identity changed after the intent was synced, the intent stays. | Stop admission. Never switch stores. |
+| `Rejected(Contended)` | Git Locks exited 1 after refusing a requested path or meter with a refusal correlated to this request, or after a `transaction` refusal. In Git Locks 0.9.0 the client prints that refusal only after Git rejected every attempt's stale expected value, before commit. No grant exists and the intent is cleared. | Try later or pick other work. |
+| `Rejected(UndefinedMeter)` | Git Locks exited 1 after reporting `{"event":"missing","semaphore":...}` for a requested meter. It reports this while planning, before it builds or commits a state tree. No grant exists and the intent is cleared. | Define the meter in the store or fix the request. |
+| `Rejected(RecoveryRequired)` | An earlier attempt for this task still owns the admission intent, another process is submitting it now, or the intent could not be written and synced completely. | Leave the task to its owner or to recovery. |
+| `Pending(PendingReservation)` | The outcome is not proven: a lost or malformed reply, a timeout, a grant that failed verification, or an exit 2 store error. Git Locks 0.9.0 also exits 2 when `update-ref` fails while committing, so exit 2 cannot show that nothing was committed. | Keep the handle and never launch from it. If `poll_cleanup` cannot settle it, the intent stays until host recovery (flyingrobots/taskalisk#195). |
 
 _Table 3. Reservation results. Every result other than a verified handle leaves the protected work unlaunched._
+
+`a_hold_under_the_task_namespace_is_refused_before_submission` shows the `TaskNamespaceHold` refusal, and the tests in Table 5 show the refusal and pending cases.
 
 `verify_current` reads the whole reservation from one immutable state tree and succeeds only if that tree is still current when the read ends. When an unrelated job commits during the read, it verifies again on the newer tree within the same deadline, so independent siblings do not invalidate each other.
 
@@ -75,7 +79,7 @@ The tests in Table 5 show the acceptance cases of flyingrobots/taskalisk#192. Th
 | Case | Tests |
 | --- | --- |
 | Competing same-task processes get one owner; ready siblings reserve independent resources | `competing_processes_admit_one_task_owner_and_independent_siblings` (pinned client, six processes); `released_git_locks_holds_the_whole_reservation_for_the_caller` (pinned client); `an_abandoned_submission_blocks_a_new_process`; `verification_follows_a_moved_ref_that_still_holds_the_grant`, `verification_refuses_a_moved_ref_without_the_grant` and `verification_gives_up_when_the_ref_moves_on_every_read` (pinned client; another commit during verification) |
-| A contended meter grants nothing, launches nothing and leaves no task lease | `a_contended_meter_grants_nothing_and_leaves_no_task_lease` (pinned client); `released_git_locks_holds_the_whole_reservation_for_the_caller` |
+| A contended meter grants nothing, launches nothing and leaves no task lease | `a_contended_meter_grants_nothing_and_leaves_no_task_lease` (pinned client); `released_git_locks_holds_the_whole_reservation_for_the_caller`; `an_undefined_meter_is_refused_without_a_grant` (pinned client); `a_transaction_refusal_is_definitive`; `a_store_write_error_stays_unconfirmed` (exit 2 stays pending) |
 | Definitive staged rejection | `staged_refusal_unwinds_the_task_and_preserves_unrelated_grants` |
 | Committed reservation with a lost acknowledgement | `a_lost_resource_reply_preserves_the_task_until_the_exact_attempt_is_settled` (its staged fixture commits the grant and then reports `Unknown`, through `commit_then_lose_ack`); `recovery_observation_verifies_the_exact_tree_and_intent` (a committed job record for an unacknowledged attempt is identified by its exact lease) |
 | Exact-acquisition unwind preserving unrelated grants | `staged_refusal_unwinds_the_task_and_preserves_unrelated_grants`; `a_committed_release_with_a_lost_reply_preserves_its_successor` |
