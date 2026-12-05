@@ -1,10 +1,12 @@
-//! The `taskalisk` command line and its commands, `plan` and `edit`.
+//! The `taskalisk` command line and its commands, `plan`, `edit` and `parked`.
 //!
 //! `plan` reads a live backlog through the `gh` and `git` adapters, plans
 //! it with `issue-dag-core`, and writes the rendered lines under the Parley
 //! envelope with a receipt (flyingrobots/taskalisk#31). `edit` adds or removes
 //! one edge, checked before its one write, and then plans (its `edit` module,
-//! flyingrobots/taskalisk#1).
+//! flyingrobots/taskalisk#1). `parked` plans as `plan` does and lists the
+//! deliberately held tasks of the compile (its `parked` module,
+//! flyingrobots/taskalisk#228).
 //!
 //! It accepts the legacy plan-mode flags where the core supports
 //! them: `--repo`, `--root`, `--sem-capacity`, `--trust`, `--trust-owner`,
@@ -43,6 +45,7 @@ use issue_dag_gh::{GhError, GhForge, Shown, repository_of};
 use issue_dag_git::{GitError, GitRepository};
 use serde_json::{Value, json};
 
+use crate::artifacts;
 use crate::parley::{self, Run, Start, StartupFailure, schemas};
 use crate::render::{self, Display};
 use crate::replay::{self, Source};
@@ -72,14 +75,14 @@ pub(crate) const GITHUB_FINDING_READS: [&str; 3] = [
     "github:pull-requests",
     "github:collaborator-permissions",
 ];
-const READS: [&str; 5] = [
+pub(crate) const READS: [&str; 5] = [
     GITHUB_FINDING_READS[0],
     GITHUB_FINDING_READS[1],
     GITHUB_FINDING_READS[2],
     "github:CODEOWNERS (--trust-codeowners)",
     "<repo> git branches",
 ];
-const COMMANDS: [&str; 4] = ["plan", "edit", "verify", "inventory"];
+const COMMANDS: [&str; 5] = ["plan", "edit", "parked", "verify", "inventory"];
 /// The Python's flags that take a value.
 const VALUE_FLAGS: [&str; 15] = [
     "--profile",
@@ -184,6 +187,24 @@ const DESCRIBED: [(&str, &str); 14] = [
     (
         "parley.startup.failed",
         include_str!("../schemas/parley.startup.failed.schema.json"),
+    ),
+];
+
+/// The schemas of a plan's build artifacts (flyingrobots/taskalisk#234):
+/// the `taskalisk.artifact` line, and the two JSON files it names, which
+/// carry `_schema` as a line does.
+const ARTIFACT_SCHEMAS: [(&str, &str); 3] = [
+    (
+        "taskalisk.artifact",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.artifact.schema.json"),
+    ),
+    (
+        "taskalisk.dag",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.dag.schema.json"),
+    ),
+    (
+        "taskalisk.artifact_manifest",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.artifact_manifest.schema.json"),
     ),
 ];
 
@@ -314,6 +335,7 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
     parsed.command = match name.as_deref() {
         Some("plan") | None => "plan",
         Some("edit") => "edit",
+        Some("parked") => crate::parked::COMMAND,
         Some(other) => {
             return Err(unsupported(&format!("the {other} command")));
         }
@@ -488,6 +510,15 @@ fn edge_arguments(parsed: &mut Arguments, edges: &[(bool, String)]) -> Result<()
 /// parameters a recorded bundle already holds (flyingrobots/taskalisk#59).
 /// An edit reads GitHub live, so it takes none of them.
 fn contradictions(parsed: &Arguments, rest: &[String]) -> Result<(), StartupFailure> {
+    if parsed.command == crate::parked::COMMAND
+        && let Some(flag) = crate::parked::REFUSED
+            .into_iter()
+            .find(|flag| parsed.given.contains(*flag))
+    {
+        return Err(usage(format!(
+            "{flag} belongs to plan: parked reads the live plan and writes one parked line"
+        )));
+    }
     if parsed.alias_destination.is_some()
         && (parsed.command != "plan" || parsed.alias_settings.is_none())
     {
@@ -752,6 +783,7 @@ fn list_subcommands(run: &mut Run<'_>) {
     crate::compare::describe(run, false);
     crate::repository_moves::describe(run, false);
     crate::budget_plan::describe(run, false);
+    crate::parked::describe(run, &READS, false);
     crate::create::describe(run, false);
     crate::preflight::describe(run, false);
     #[cfg(target_os = "macos")]
@@ -797,6 +829,9 @@ fn execute(
         ),
         None => match &arguments.edge {
             Some(request) => edit::edit_live(run, arguments, request, repo_dir),
+            None if arguments.command == crate::parked::COMMAND => {
+                crate::parked::live(run, arguments, repo_dir);
+            }
             None => return plan_live(run, arguments, repo_dir),
         },
     }
@@ -821,34 +856,45 @@ fn effects(arguments: &Arguments, cwd: &Path) -> Value {
         let writes = if arguments.command == "edit" {
             vec!["github:verified issue body"]
         } else if arguments.capture_bundle() {
-            vec![
+            [
                 ".parley/receipts/<run>/bundle.json",
                 ".parley/receipts/<run>/evaluation.json",
             ]
+            .into_iter()
+            .chain(artifacts::WRITES)
+            .collect()
         } else {
-            Vec::new()
+            artifacts::WRITES.to_vec()
         };
         return json!({"reads": reads, "writes": writes, "network": true, "idempotent": true});
     }
     if arguments.command == "edit" {
         return edit::effects(&READS);
     }
+    if arguments.command == crate::parked::COMMAND {
+        return crate::parked::effects(&READS);
+    }
     match &arguments.replay {
         Some((_, file)) => json!({
-            "reads": [relative(&cwd.join(file), cwd)], "writes": [], "network": false, "idempotent": true,
+            "reads": [relative(&cwd.join(file), cwd)], "writes": artifacts::WRITES, "network": false, "idempotent": true,
         }),
         None if arguments.offline() => {
             json!({"reads": [], "writes": [], "network": false, "idempotent": true})
         }
         None => {
-            let writes: &[&str] = if arguments.capture_bundle() {
-                &[
+            let mut writes: Vec<&str> = if arguments.capture_bundle() {
+                vec![
                     ".parley/receipts/<run>/bundle.json",
                     ".parley/receipts/<run>/evaluation.json",
                 ]
             } else {
-                &[]
+                Vec::new()
             };
+            // `--explain` answers with an explanation and writes no build
+            // artifact, so it declares none.
+            if arguments.explain.is_none() {
+                writes.extend(artifacts::WRITES);
+            }
             json!({"reads": READS, "writes": writes, "network": true, "idempotent": true})
         }
     }
@@ -878,7 +924,7 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
     capacities.sort();
     let mut options = json!({"emit": arguments.emit.map(View::format), "compare_relationships": false, "since_last": false, "sem_capacity": capacities});
     let live_repository_pulls = arguments.profile == PlanningProfile::CrossRepositoryPullRequests
-        && arguments.command == "plan"
+        && matches!(arguments.command, "plan" | crate::parked::COMMAND)
         && arguments.replay.is_none()
         && !arguments.offline();
     if live_repository_pulls
@@ -939,9 +985,44 @@ pub(crate) fn relative(path: &Path, base: &Path) -> String {
     }
 }
 
+/// The `taskalisk.finding` versions after 1.0.0, which `plan` declares and
+/// `parked` shares because both write the findings of `render::lines`.
+pub(crate) const FINDINGS_SINCE_1_1: [(&str, &str); 4] = [
+    (
+        "taskalisk.finding",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.finding.v1.1.0.schema.json"),
+    ),
+    (
+        "taskalisk.finding",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.finding.v1.2.0.schema.json"),
+    ),
+    (
+        "taskalisk.finding",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.finding.v1.3.0.schema.json"),
+    ),
+    (
+        "taskalisk.finding",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.finding.v1.4.0.schema.json"),
+    ),
+];
+
+/// Every `taskalisk.finding` schema `plan --help` declares.
+pub(crate) fn finding_schemas() -> Vec<(&'static str, &'static str)> {
+    DESCRIBED
+        .iter()
+        .filter(|(id, _)| *id == "taskalisk.finding")
+        .chain(FINDINGS_SINCE_1_1.iter())
+        .copied()
+        .collect()
+}
+
 /// `plan --help` or `edit --help`: the command and the schemas of its
 /// results and errors.
 fn help(run: &mut Run<'_>, command: &str) {
+    if command == crate::parked::COMMAND {
+        crate::parked::describe(run, &READS, true);
+        return;
+    }
     let mut described: Vec<(&str, &str)> = if command == "edit" {
         // `edit` refuses both view flags, so it writes no rendering.
         edit::DESCRIBED
@@ -971,6 +1052,7 @@ fn help(run: &mut Run<'_>, command: &str) {
             ),
         );
         described.push(aliases::DESTINATION_SCHEMA);
+        described.extend(ARTIFACT_SCHEMAS);
         described.extend([
             (
                 "taskalisk.frontier_node",
@@ -982,31 +1064,8 @@ fn help(run: &mut Run<'_>, command: &str) {
                 "taskalisk.node",
                 include_str!("../../../skills/taskalisk/schemas/taskalisk.node.v1.1.0.schema.json"),
             ),
-            (
-                "taskalisk.finding",
-                include_str!(
-                    "../../../skills/taskalisk/schemas/taskalisk.finding.v1.1.0.schema.json"
-                ),
-            ),
-            (
-                "taskalisk.finding",
-                include_str!(
-                    "../../../skills/taskalisk/schemas/taskalisk.finding.v1.2.0.schema.json"
-                ),
-            ),
-            (
-                "taskalisk.finding",
-                include_str!(
-                    "../../../skills/taskalisk/schemas/taskalisk.finding.v1.3.0.schema.json"
-                ),
-            ),
-            (
-                "taskalisk.finding",
-                include_str!(
-                    "../../../skills/taskalisk/schemas/taskalisk.finding.v1.4.0.schema.json"
-                ),
-            ),
         ]);
+        described.extend(FINDINGS_SINCE_1_1);
     }
     let emits: Vec<Value> = described
         .iter()
@@ -1284,7 +1343,7 @@ pub(crate) fn observed(run: &mut Run<'_>, observations: &Observations, display: 
 
 /// The error lines a rendered plan's `error_codes` call for, after its
 /// results.
-fn plan_errors(run: &mut Run<'_>, lines: &[Value]) {
+pub(crate) fn plan_errors(run: &mut Run<'_>, lines: &[Value]) {
     let findings = |code: &str| -> Vec<&Value> {
         lines
             .iter()
@@ -1364,6 +1423,24 @@ pub(crate) fn parameters(arguments: &Arguments, home: Repo) -> Parameters {
     }
 }
 
+/// The local branches of `repo_dir`, with their receipt step, or `None`
+/// after reporting why git could not list them.
+pub(crate) fn listed_branches(run: &mut Run<'_>, repo_dir: &Path) -> Option<Vec<String>> {
+    let branches = match branch_names(repo_dir) {
+        Ok(branches) => branches,
+        Err(error) => {
+            Failure::git(&error).report(run);
+            return None;
+        }
+    };
+    run.step(
+        &format!("listed {} branch(es)", branches.len()),
+        "recoverable branches are reported only for issues in the home repository",
+        None,
+    );
+    Some(branches)
+}
+
 /// Reads the backlog, plans it, and writes the result lines and errors.
 fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
     let home = match repository_of("gh", &[], repo_dir) {
@@ -1378,18 +1455,9 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
         "gh resolves it from --repo; references compare in this lowercase spelling",
         None,
     );
-    let branches = match branch_names(repo_dir) {
-        Ok(branches) => branches,
-        Err(error) => {
-            Failure::git(&error).report(run);
-            return 0;
-        }
+    let Some(branches) = listed_branches(run, repo_dir) else {
+        return 0;
     };
-    run.step(
-        &format!("listed {} branch(es)", branches.len()),
-        "recoverable branches are reported only for issues in the home repository",
-        None,
-    );
     let parameters = parameters(arguments, home.clone());
     let forge = GhForge::new(home).current_dir(repo_dir);
     let profile = arguments.profile;
@@ -1465,6 +1533,7 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
         &failures,
         &display,
         arguments.emit,
+        Artifacts::of(arguments),
     );
     0
 }
@@ -1493,20 +1562,50 @@ pub(crate) fn not_found(run: &mut Run<'_>, unavailable: &str, cause: &Cause, sou
     );
 }
 
-/// The result lines of a plan, the view `emit` asks for after them (only
-/// when the plan is `ok`, as in 1.x), and the errors its `error_codes`
-/// call for.
+/// Whether a run writes its plan's build artifacts
+/// (flyingrobots/taskalisk#234): a `plan` does, an `edit` and a
+/// `plan --explain` do not. It matches what the run's receipt declares in
+/// `effects.writes`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Artifacts {
+    /// Write them, for an `ok` plan.
+    Write,
+    /// Write none.
+    Skip,
+}
+
+impl Artifacts {
+    /// A live `plan` writes them; with `--explain` it writes none, even
+    /// when it has no explanation to give and prints the plan instead, as
+    /// its receipt declares.
+    const fn of(arguments: &Arguments) -> Self {
+        if arguments.explain.is_some() {
+            Self::Skip
+        } else {
+            Self::Write
+        }
+    }
+}
+
+/// The result lines of a plan, the build artifacts `artifacts` asks for
+/// with their lines ([`artifacts::write`], only for an `ok` plan), the view `emit` asks for after them (only when the plan is `ok`,
+/// as in 1.x, and always the last result), and the errors its
+/// `error_codes` call for.
 pub(crate) fn results(
     run: &mut Run<'_>,
     parameters: &Parameters,
     outcome: &Outcome,
     display: &Display,
     emit: Option<View>,
+    artifacts: Artifacts,
 ) {
     match render::lines(parameters, outcome, Some(display)) {
         Ok(lines) => {
             for line in &lines {
                 run.result(line.clone());
+            }
+            if artifacts == Artifacts::Write {
+                artifacts::write(run, parameters, outcome, display);
             }
             if let Some(which) = emit
                 && let Ok(Some(line)) = views::rendering(parameters, outcome, Some(display), which)
@@ -1536,6 +1635,7 @@ pub(crate) fn conclude(
     failures: &[GhError],
     display: &Display,
     emit: Option<View>,
+    artifacts: Artifacts,
 ) {
     match outcome {
         Outcome::Invalid { .. } | Outcome::Planned { .. } if !failures.is_empty() => {
@@ -1571,7 +1671,7 @@ pub(crate) fn conclude(
             }
         }
         Outcome::Invalid { .. } | Outcome::Planned { .. } => {
-            results(run, parameters, outcome, display, emit);
+            results(run, parameters, outcome, display, emit, artifacts);
         }
     }
 }
@@ -1705,6 +1805,7 @@ mod tests {
             failures,
             &Display::default(),
             None,
+            super::Artifacts::Skip,
         );
         let status = run.end();
         let _ = std::fs::remove_dir_all(&dir);

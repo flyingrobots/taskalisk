@@ -848,6 +848,7 @@ fn help_with_no_command_lists_the_supported_commands() {
             "compare-plans",
             "compare-repo-moves",
             "budget-plan",
+            "parked",
             "create",
             "execute",
             #[cfg(target_os = "macos")]
@@ -875,6 +876,9 @@ fn help_with_no_command_lists_the_supported_commands() {
     assert_eq!(comparison_versions, ["1.0.0", "1.1.0", "1.2.0"]);
     assert!(lines.iter().any(|line| line["event"] == "schema"
         && line["id"] == "taskalisk.repository_move_comparison"
+        && line["version"] == "1.0.0"));
+    assert!(lines.iter().any(|line| line["event"] == "schema"
+        && line["id"] == "taskalisk.parked"
         && line["version"] == "1.0.0"));
     assert_eq!(
         described
