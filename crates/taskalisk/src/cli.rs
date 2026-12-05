@@ -1,10 +1,12 @@
-//! The `taskalisk` command line and its commands, `plan` and `edit`.
+//! The `taskalisk` command line and its commands, `plan`, `edit` and `parked`.
 //!
 //! `plan` reads a live backlog through the `gh` and `git` adapters, plans
 //! it with `issue-dag-core`, and writes the rendered lines under the Parley
 //! envelope with a receipt (flyingrobots/taskalisk#31). `edit` adds or removes
 //! one edge, checked before its one write, and then plans (its `edit` module,
-//! flyingrobots/taskalisk#1).
+//! flyingrobots/taskalisk#1). `parked` plans as `plan` does and lists the
+//! deliberately held tasks of the compile (its `parked` module,
+//! flyingrobots/taskalisk#228).
 //!
 //! It accepts the legacy plan-mode flags where the core supports
 //! them: `--repo`, `--root`, `--sem-capacity`, `--trust`, `--trust-owner`,
@@ -72,14 +74,14 @@ pub(crate) const GITHUB_FINDING_READS: [&str; 3] = [
     "github:pull-requests",
     "github:collaborator-permissions",
 ];
-const READS: [&str; 5] = [
+pub(crate) const READS: [&str; 5] = [
     GITHUB_FINDING_READS[0],
     GITHUB_FINDING_READS[1],
     GITHUB_FINDING_READS[2],
     "github:CODEOWNERS (--trust-codeowners)",
     "<repo> git branches",
 ];
-const COMMANDS: [&str; 4] = ["plan", "edit", "verify", "inventory"];
+const COMMANDS: [&str; 5] = ["plan", "edit", "parked", "verify", "inventory"];
 /// The Python's flags that take a value.
 const VALUE_FLAGS: [&str; 15] = [
     "--profile",
@@ -314,6 +316,7 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
     parsed.command = match name.as_deref() {
         Some("plan") | None => "plan",
         Some("edit") => "edit",
+        Some("parked") => crate::parked::COMMAND,
         Some(other) => {
             return Err(unsupported(&format!("the {other} command")));
         }
@@ -488,6 +491,15 @@ fn edge_arguments(parsed: &mut Arguments, edges: &[(bool, String)]) -> Result<()
 /// parameters a recorded bundle already holds (flyingrobots/taskalisk#59).
 /// An edit reads GitHub live, so it takes none of them.
 fn contradictions(parsed: &Arguments, rest: &[String]) -> Result<(), StartupFailure> {
+    if parsed.command == crate::parked::COMMAND
+        && let Some(flag) = crate::parked::REFUSED
+            .into_iter()
+            .find(|flag| parsed.given.contains(*flag))
+    {
+        return Err(usage(format!(
+            "{flag} belongs to plan: parked reads the live plan and writes one parked line"
+        )));
+    }
     if parsed.alias_destination.is_some()
         && (parsed.command != "plan" || parsed.alias_settings.is_none())
     {
@@ -752,6 +764,7 @@ fn list_subcommands(run: &mut Run<'_>) {
     crate::compare::describe(run, false);
     crate::repository_moves::describe(run, false);
     crate::budget_plan::describe(run, false);
+    crate::parked::describe(run, &READS, false);
     crate::create::describe(run, false);
     crate::preflight::describe(run, false);
     #[cfg(target_os = "macos")]
@@ -797,6 +810,9 @@ fn execute(
         ),
         None => match &arguments.edge {
             Some(request) => edit::edit_live(run, arguments, request, repo_dir),
+            None if arguments.command == crate::parked::COMMAND => {
+                crate::parked::live(run, arguments, repo_dir);
+            }
             None => return plan_live(run, arguments, repo_dir),
         },
     }
@@ -832,6 +848,9 @@ fn effects(arguments: &Arguments, cwd: &Path) -> Value {
     }
     if arguments.command == "edit" {
         return edit::effects(&READS);
+    }
+    if arguments.command == crate::parked::COMMAND {
+        return crate::parked::effects(&READS);
     }
     match &arguments.replay {
         Some((_, file)) => json!({
@@ -878,7 +897,7 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
     capacities.sort();
     let mut options = json!({"emit": arguments.emit.map(View::format), "compare_relationships": false, "since_last": false, "sem_capacity": capacities});
     let live_repository_pulls = arguments.profile == PlanningProfile::CrossRepositoryPullRequests
-        && arguments.command == "plan"
+        && matches!(arguments.command, "plan" | crate::parked::COMMAND)
         && arguments.replay.is_none()
         && !arguments.offline();
     if live_repository_pulls
@@ -942,6 +961,10 @@ pub(crate) fn relative(path: &Path, base: &Path) -> String {
 /// `plan --help` or `edit --help`: the command and the schemas of its
 /// results and errors.
 fn help(run: &mut Run<'_>, command: &str) {
+    if command == crate::parked::COMMAND {
+        crate::parked::describe(run, &READS, true);
+        return;
+    }
     let mut described: Vec<(&str, &str)> = if command == "edit" {
         // `edit` refuses both view flags, so it writes no rendering.
         edit::DESCRIBED
@@ -1272,7 +1295,7 @@ pub(crate) fn observed(run: &mut Run<'_>, observations: &Observations, display: 
 
 /// The error lines a rendered plan's `error_codes` call for, after its
 /// results.
-fn plan_errors(run: &mut Run<'_>, lines: &[Value]) {
+pub(crate) fn plan_errors(run: &mut Run<'_>, lines: &[Value]) {
     let findings = |code: &str| -> Vec<&Value> {
         lines
             .iter()

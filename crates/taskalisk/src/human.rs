@@ -27,7 +27,7 @@ pub fn hs(value: &Value) -> String {
     out
 }
 
-fn texts(values: &Value) -> Vec<String> {
+pub fn texts(values: &Value) -> Vec<String> {
     values.as_array().into_iter().flatten().map(hs).collect()
 }
 
@@ -46,6 +46,7 @@ pub fn render(line: &Value) -> Option<String> {
     match line["event"].as_str()? {
         "plan" => Some(plan(line)),
         "preflight" => Some(preflight(line)),
+        "parked" => Some(crate::parked::prose(line)),
         "plan_comparison" => Some(comparison(line)),
         "repository_alias_destination" => Some(format!(
             "Destination policy for {} is {}.",
