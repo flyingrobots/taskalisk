@@ -148,7 +148,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.node` | 1.0.0, 1.1.0 with qualified PR identities | `node` | node in Wave 1 or later |
 | `taskalisk.wave` | 1.0.0 | `wave` | wave, with its ids in rank order |
 | `taskalisk.edge` | 1.0.0 | `edge` | edge of the reduced graph, with its evidence |
-| `taskalisk.finding` | 1.0.0, 1.1.0 with qualified PR identities, 1.2.0 for task-writing warnings | `finding` | thing a reader must see (codes below) |
+| `taskalisk.finding` | 1.0.0, 1.1.0 with qualified PR identities, 1.2.0 for task-writing warnings, 1.3.0 for a title join with its `detail` | `finding` | thing a reader must see (codes below) |
 | `taskalisk.create` | 1.0.0 | `create` | exact draft and approval digest, or the completed issue reference |
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 2.0.0 | `edge_edit` | edit (first among an edit's results) |
@@ -281,7 +281,9 @@ it can carry is a trusted issue's frontmatter line in a `frontmatter.violation`.
 Plan also reports task-writing warnings under the issue's `subject`. These
 findings use schema 1.2.0 and carry `severity: warning`. The checks look for
 missing Outcome, Scope or Acceptance headings, multiple Outcome sentences or
-items, and title conjunctions. Replay checks the retained body. Its bundle
+items, and title joins (`and`, `;`, `&` or `+`). A `taskalisk.title-joins`
+finding uses schema 1.3.0 and names the joiner and its offset in `detail`.
+Replay checks the retained body. Its bundle
 contains no title. The warnings leave dependency edges, rank, dispatch batch,
 the plan artifact hash and exit status unchanged.
 

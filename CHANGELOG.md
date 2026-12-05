@@ -12,6 +12,8 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **Symbol joins in titles** (flyingrobots/taskalisk#226). `taskalisk.title-joins` also reports a title that joins two words with a standalone `&` or `+`. A symbol inside a word, such as `R&D` or `C++`, does not count. In `plan` output the finding uses the draft schema `taskalisk.finding` 1.3.0 and names the first joiner and its offset in `detail`. The other task-writing warnings stay at 1.2.0.
+
 - **Replayable claim authority evidence** (flyingrobots/taskalisk#191). The Rust contract records exact scope, store, task and attempt identities, distinguishes unconfirmed mutations, and replays the decision offline.
 
 - **Offline replay of verified repository aliases** (flyingrobots/taskalisk#210). Alias captures retain identity, inventory binding, ordering, and provenance. Replay reproduces plans and refusals without network reads. Alias plan summaries use schema 1.4.0.
