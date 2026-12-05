@@ -492,13 +492,14 @@ fn parked_writes_no_build_artifacts() {
 
 /// The run directories beside the receipts, where artifacts are written.
 fn run_directories(receipts: &Path) -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> = fs::read_dir(receipts)
-        .map(|dir| {
+    let mut found: Vec<PathBuf> = fs::read_dir(receipts).map_or_else(
+        |_| Vec::new(),
+        |dir| {
             dir.map(|e| e.expect("an entry").path())
                 .filter(|p| p.is_dir())
                 .collect()
-        })
-        .unwrap_or_default();
+        },
+    );
     found.sort();
     found
 }
