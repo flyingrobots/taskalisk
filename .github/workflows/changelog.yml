@@ -1,0 +1,56 @@
+name: Changelog
+
+# Every pull request body carries a `## Changelog` section (CONTRIBUTING.md); this check fails one
+# that does not, and says what to add (flyingrobots/taskalisk#254).
+#
+# Security: `pull_request`, never `pull_request_target`, so a fork's run gets a read-only token and
+# no secrets. The body reaches the checker only through an environment variable, never through an
+# expression inside the shell script. The checker is the default branch's copy, so a pull request
+# cannot change the script that judges it; a change to this workflow file itself shows in review,
+# and the release script reports any merged pull request whose body has no valid section.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: changelog-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  body:
+    name: Changelog section in the pull request body
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the checker from the default branch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: checker
+          persist-credentials: false
+          sparse-checkout: scripts/release_changelog.py
+          sparse-checkout-cone-mode: false
+      # Bootstrap only: until the checker is on the default branch, the pull request that adds it is
+      # checked with its own copy. Once it is there, this step never runs.
+      - name: Check out the pull request's checker (bootstrap)
+        if: hashFiles('checker/scripts/release_changelog.py') == ''
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          path: bootstrap
+          persist-credentials: false
+          sparse-checkout: scripts/release_changelog.py
+          sparse-checkout-cone-mode: false
+      - name: Check the body
+        shell: bash
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          checker=checker/scripts/release_changelog.py
+          if [ ! -f "$checker" ]; then
+            echo "::notice::The default branch has no checker yet; using this pull request's copy."
+            checker=bootstrap/scripts/release_changelog.py
+          fi
+          python3 "$checker" check --body-env PR_BODY | tee -a "$GITHUB_STEP_SUMMARY"

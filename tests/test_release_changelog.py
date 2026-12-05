@@ -169,7 +169,9 @@ class Workflow(unittest.TestCase):
     """.github/workflows/changelog.yml: the CI check cannot be steered by the pull request it judges."""
 
     def text(self):
-        return WORKFLOW.read_text(encoding="utf-8")
+        """The workflow without its comment lines, which may name what it must not use."""
+        lines = WORKFLOW.read_text(encoding="utf-8").splitlines(keepends=True)
+        return "".join(line for line in lines if not line.lstrip().startswith("#"))
 
     def test_runs_on_pull_request_for_body_edits_and_pushes(self):
         text = self.text()
@@ -179,7 +181,7 @@ class Workflow(unittest.TestCase):
 
     def test_requests_only_contents_read(self):
         text = self.text()
-        self.assertRegex(text, r"(?m)^permissions:\n  contents: read\n\S")
+        self.assertRegex(text, r"(?m)^permissions:\n  contents: read\n(?!  )")
         self.assertEqual(len(re.findall(r"(?m)^\s*permissions:", text)), 1, "one permissions block, at the top")
 
     def test_the_body_reaches_the_script_only_through_the_environment(self):
@@ -280,6 +282,14 @@ class RenderRelease(unittest.TestCase):
         self.assertEqual(release.problems, ())
         self.assertTrue(any("#10" in n and "#11" in n for n in release.notices), release.notices)
 
+    def test_a_reverted_revert_in_one_range_is_a_problem(self):
+        original = pull(10, body("## Changelog", "- Added: the widget (flyingrobots/taskalisk#3)"))
+        revert = pull(11, body("Reverts flyingrobots/taskalisk#10", "", "## Changelog", "none"))
+        again = pull(12, body("Reverts flyingrobots/taskalisk#11", "", "## Changelog", "none"))
+        release = self.render([original, revert, again])
+        self.assertEqual(len(release.problems), 1, release.problems)
+        self.assertIn("flyingrobots/taskalisk#11 reverts flyingrobots/taskalisk#10", release.problems[0])
+
     def test_a_revert_of_an_earlier_release_keeps_its_own_entries(self):
         revert = pull(11, body("Reverts flyingrobots/taskalisk#2", "", "## Changelog",
                                "- Changed: the widget is gone again (flyingrobots/taskalisk#3)"))
@@ -303,26 +313,19 @@ def git(cwd, *args):
                           check=True).stdout
 
 
-FAKE_GH = textwrap.dedent('''\
-    #!{python}
-    """A fake `gh` for release tests: `gh api repos/OWNER/REPO/pulls/N` answers from $FAKE_PULLS_DIR/N.json."""
-    import os, pathlib, sys
-    with open(os.environ["FAKE_GH_CALLS"], "a", encoding="utf-8") as log:
-        log.write(" ".join(sys.argv[1:]) + "\\n")
-    if os.environ.get("FAKE_GH_FAIL"):
-        sys.stderr.write("gh: API rate limit exceeded (HTTP 403)\\n")
-        sys.exit(1)
-    path = sys.argv[-1]
-    prefix = "repos/{repo}/pulls/"
-    if sys.argv[1] != "api" or not path.startswith(prefix):
-        sys.stderr.write("fake gh: unexpected call\\n")
-        sys.exit(2)
-    fixture = pathlib.Path(os.environ["FAKE_PULLS_DIR"]) / (path[len(prefix):] + ".json")
-    if not fixture.is_file():
-        sys.stderr.write("gh: Not Found (HTTP 404)\\n")
-        sys.exit(1)
-    sys.stdout.write(fixture.read_text(encoding="utf-8"))
-    ''')
+FAKE_GH = textwrap.dedent("""\
+    #!/bin/sh
+    # A fake `gh` for release tests: `gh api repos/OWNER/REPO/pulls/N` answers from $FAKE_PULLS_DIR/N.json.
+    printf '%s\\n' "$*" >> "$FAKE_GH_CALLS"
+    if [ -n "$FAKE_GH_FAIL" ]; then echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1; fi
+    [ "$1" = api ] && [ "$#" -eq 2 ] || { echo "fake gh: unexpected call" >&2; exit 2; }
+    case "$2" in
+      repos/OWNER_REPO/pulls/*) number="${2#repos/OWNER_REPO/pulls/}" ;;
+      *) echo "fake gh: unexpected path" >&2; exit 2 ;;
+    esac
+    [ -f "$FAKE_PULLS_DIR/$number.json" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    cat "$FAKE_PULLS_DIR/$number.json"
+    """)
 
 
 class ReleaseCommand(unittest.TestCase):
@@ -337,7 +340,7 @@ class ReleaseCommand(unittest.TestCase):
         self.calls = tmp / "calls.log"
         self.calls.write_text("", encoding="utf-8")
         self.gh = tmp / "gh"
-        self.gh.write_text(FAKE_GH.format(python=sys.executable, repo=REPO), encoding="utf-8")
+        self.gh.write_text(FAKE_GH.replace("OWNER_REPO", REPO), encoding="utf-8")
         self.gh.chmod(0o755)
         self.build_history()
 
