@@ -801,22 +801,167 @@ fn executor_preflight(fixture: &Fixture, flags: &[&str]) -> Run {
     if !errors.is_empty() {
         assert_valid(&errors);
     }
+    assert_only_github_reads(fixture);
+    run
+}
+
+/// Fail unless every `gh` call in the fixture's log is one of the reads a dry
+/// run makes. An allow list: a call shape not listed here fails the test.
+fn assert_only_github_reads(fixture: &Fixture) {
     let reads = fs::read_to_string(fixture.dir.join("log")).unwrap_or_default();
     for call in reads.lines() {
         let invocation: Vec<String> = serde_json::from_str(call).expect("GitHub call");
         assert!(
-            invocation.iter().all(|arg| !matches!(
-                arg.as_str(),
-                "PATCH" | "POST" | "PUT" | "DELETE"
-            ) && !arg
-                .strip_prefix("query=")
-                .unwrap_or(arg)
-                .trim_start()
-                .starts_with("mutation")),
-            "dry-run GitHub write: {invocation:?}"
+            is_github_read(&invocation),
+            "dry-run GitHub call outside the read allow list: {invocation:?}"
         );
     }
-    run
+}
+
+/// The `gh` reads observed in the dry run's call log:
+/// `repo view --json F --jq F`, `pr list` with listing flags, REST `api PATH`
+/// with only `--paginate`, `--slurp` and `--jq`, and `api graphql` with `-f`
+/// and `-F` variables whose document is a query. Anything else, including a
+/// method override, a field on a REST call, `--input` or a GraphQL mutation,
+/// is not a read.
+fn is_github_read(call: &[String]) -> bool {
+    let args: Vec<&str> = call.iter().map(String::as_str).collect();
+    let flags_with_values = |rest: &[&str], valued: &[&str], bare: &[&str]| {
+        let mut rest = rest.iter();
+        while let Some(flag) = rest.next() {
+            if valued.contains(flag) {
+                if rest.next().is_none() {
+                    return false;
+                }
+            } else if !bare.contains(flag) {
+                return false;
+            }
+        }
+        true
+    };
+    match args.as_slice() {
+        ["repo", "view", rest @ ..] => flags_with_values(rest, &["--json", "--jq"], &[]),
+        ["pr", "list", rest @ ..] => flags_with_values(
+            rest,
+            &["--repo", "--state", "--limit", "--json", "--jq"],
+            &[],
+        ),
+        ["api", "graphql", rest @ ..] => {
+            let mut documents = 0;
+            let mut rest = rest.iter();
+            while let Some(flag) = rest.next() {
+                let (true, Some(field)) = (matches!(*flag, "-f" | "-F"), rest.next()) else {
+                    return false;
+                };
+                let Some((key, value)) = field.split_once('=') else {
+                    return false;
+                };
+                if value.starts_with('@') {
+                    return false;
+                }
+                if key == "query" {
+                    documents += 1;
+                    let document = value.trim_start();
+                    if !document.starts_with("query") || document.contains("mutation") {
+                        return false;
+                    }
+                }
+            }
+            documents == 1
+        }
+        ["api", rest @ ..] => {
+            let mut paths = 0;
+            let mut rest = rest.iter();
+            while let Some(arg) = rest.next() {
+                match *arg {
+                    "--paginate" | "--slurp" => {}
+                    "--jq" => {
+                        if rest.next().is_none() {
+                            return false;
+                        }
+                    }
+                    path if !path.starts_with('-') && path != "graphql" => paths += 1,
+                    _ => return false,
+                }
+            }
+            paths == 1
+        }
+        _ => false,
+    }
+}
+
+#[test]
+fn the_dry_run_read_allow_list_rejects_every_write_form() {
+    let call = |args: &[&str]| args.iter().map(|&arg| arg.to_owned()).collect::<Vec<_>>();
+    for read in [
+        call(&[
+            "repo",
+            "view",
+            "--json",
+            "nameWithOwner",
+            "--jq",
+            ".nameWithOwner",
+        ]),
+        call(&[
+            "pr", "list", "--repo", "o/r", "--state", "open", "--limit", "100", "--json", "number",
+        ]),
+        call(&[
+            "api",
+            "--paginate",
+            "--slurp",
+            "repos/o/r/commits/abc/status?per_page=100",
+        ]),
+        call(&[
+            "api",
+            "repos/o/r/collaborators/u/permission",
+            "--jq",
+            ".permission",
+        ]),
+        call(&[
+            "api",
+            "graphql",
+            "-f",
+            "owner0=o",
+            "-F",
+            "number0=5",
+            "-f",
+            "query=query Q { viewer { login } }",
+        ]),
+    ] {
+        assert!(
+            is_github_read(&read),
+            "a dry-run read was refused: {read:?}"
+        );
+    }
+    for write in [
+        call(&["api", "repos/o/r/issues/5/comments", "-f", "body=hello"]),
+        call(&["api", "repos/o/r/issues/5/comments", "-F", "body=hello"]),
+        call(&["api", "-XPOST", "repos/o/r/issues/5/comments"]),
+        call(&["api", "-X", "PATCH", "repos/o/r/issues/5"]),
+        call(&["api", "--method=POST", "repos/o/r/issues/5/comments"]),
+        call(&["api", "--method", "POST", "repos/o/r/issues/5/comments"]),
+        call(&["api", "repos/o/r/issues/5", "--input", "body.json"]),
+        call(&["api", "graphql", "-f", "query=mutation { addComment }"]),
+        call(&[
+            "api",
+            "graphql",
+            "-f",
+            "query=query Q { x } mutation M { y }",
+        ]),
+        call(&["api", "graphql", "-F", "query=@mutation.graphql"]),
+        call(&["api", "graphql", "-X", "POST", "-f", "query=query Q { x }"]),
+        call(&["api", "graphql", "--input", "request.json"]),
+        call(&["issue", "comment", "5", "--body", "hello"]),
+        call(&["issue", "edit", "5", "--body", "hello"]),
+        call(&["pr", "ready", "8"]),
+        call(&["pr", "create", "--draft"]),
+        call(&["pr", "list", "--repo", "o/r", "--web"]),
+    ] {
+        assert!(
+            !is_github_read(&write),
+            "a write passed the read allow list: {write:?}"
+        );
+    }
 }
 
 /// A preflight that passes every planning check reports candidates only where
