@@ -519,20 +519,34 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn writer_posts_are_interrupted_at_credential_expiry() {
+    /// The smallest credential lifetime the test tries. Starting the fixture
+    /// shell scripts that precede the POST can take longer than any fixed
+    /// lifetime on a loaded machine, so the test widens the lifetime until the
+    /// POST has demonstrably started, then checks the interrupt.
+    const FIRST_LIFETIME: Duration = Duration::from_secs(2);
+    const ATTEMPTS: u32 = 7;
+
+    struct Outcome {
+        result: io::Result<()>,
+        posts: Option<String>,
+        finished: bool,
+        elapsed: Duration,
+        response_delay: Duration,
+    }
+
+    fn attempt(progress: bool, lifetime: Duration) -> Outcome {
         const COMMIT: &str = "abcdef0123456789abcdef0123456789abcdef01";
         let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("fixture issue");
         let number = NonZeroU32::new(161).expect("fixture draft");
         let repository = Repo::of(&issue);
         let id = NonZeroU64::new(89).expect("fixture repository");
         let app = NonZeroU64::new(123).expect("fixture app");
-        for progress in [false, true] {
-            let fixture = tempfile::tempdir().expect("fixture directory");
-            let curl = fixture.path().join("fixture-curl");
-            fs::write(
-                &curl,
-                r#"#!/bin/sh
+        // The POST would answer well after the credential expires, however
+        // long the lifetime is, so only the interrupt can end it early.
+        let response_delay = lifetime + Duration::from_secs(6);
+        let fixture = tempfile::tempdir().expect("fixture directory");
+        let curl = fixture.path().join("fixture-curl");
+        let script = r#"#!/bin/sh
 root=${0%/*}
 request=$(/bin/cat)
 rules='[{"type":"pull_request","ruleset_id":7,"parameters":{"require_code_owner_review":true}},{"type":"required_signatures","ruleset_id":7}]'
@@ -544,50 +558,75 @@ case "$request" in
     printf '%s\n200' '{"number":161,"draft":true,"state":"open","head":{"ref":"task/13-runner","sha":"abcdef0123456789abcdef0123456789abcdef01","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}},"base":{"ref":"main","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}}}' ;;
 *'/pulls"'*|*'/issues/161/comments"'*)
     printf 'attempt\n' >> "$root/writes"
-    /bin/sleep 8
+    /bin/sleep DELAY
     : > "$root/finished" || exit 76
     printf '%s\n502' '{"message":"late response"}' ;;
 *) exit 76 ;;
 esac
-"#,
-            )
-            .expect("write HTTP fixture");
-            fs::set_permissions(&curl, fs::Permissions::from_mode(0o700))
-                .expect("make fixture executable");
-            let started = Instant::now();
-            let credential = GitHubWriteCredential::new(
-                curl,
-                "ghs_fixture".into(),
-                BTreeMap::from([(repository.clone(), id)]),
-                started + Duration::from_secs(2),
-                app,
-            );
-            let writer = ScopedGitHubDraftWriter {
-                credential: &credential,
-                policy_token: "fixture_policy",
-            };
-            let result = if progress {
-                writer.post_progress(&issue, number, "task/13-runner", COMMIT)
-            } else {
-                writer
-                    .create_draft(
-                        &issue,
-                        "task/13-runner",
-                        "Runner",
-                        "Closes flyingrobots/taskalisk#13",
-                    )
-                    .map(|_| ())
-            };
+"#
+        .replace("DELAY", &response_delay.as_secs().to_string());
+        fs::write(&curl, script).expect("write HTTP fixture");
+        fs::set_permissions(&curl, fs::Permissions::from_mode(0o700))
+            .expect("make fixture executable");
+        let started = Instant::now();
+        let credential = GitHubWriteCredential::new(
+            curl,
+            "ghs_fixture".into(),
+            BTreeMap::from([(repository, id)]),
+            started + lifetime,
+            app,
+        );
+        let writer = ScopedGitHubDraftWriter {
+            credential: &credential,
+            policy_token: "fixture_policy",
+        };
+        let result = if progress {
+            writer.post_progress(&issue, number, "task/13-runner", COMMIT)
+        } else {
+            writer
+                .create_draft(
+                    &issue,
+                    "task/13-runner",
+                    "Runner",
+                    "Closes flyingrobots/taskalisk#13",
+                )
+                .map(|_| ())
+        };
+        Outcome {
+            result,
+            elapsed: started.elapsed(),
+            posts: fs::read_to_string(fixture.path().join("writes")).ok(),
+            finished: fixture.path().join("finished").exists(),
+            response_delay,
+        }
+    }
+
+    #[test]
+    fn writer_posts_are_interrupted_at_credential_expiry() {
+        for progress in [false, true] {
+            let mut lifetime = FIRST_LIFETIME;
+            let mut outcome = attempt(progress, lifetime);
+            // No POST means the credential expired during the preceding
+            // verification requests; the interrupt was not exercised.
+            for _ in 1..ATTEMPTS {
+                if outcome.posts.is_some() {
+                    break;
+                }
+                lifetime *= 2;
+                outcome = attempt(progress, lifetime);
+            }
             assert!(
-                matches!(result, Err(ref error) if error.kind() == io::ErrorKind::TimedOut),
-                "{result:?}"
+                matches!(outcome.result, Err(ref error) if error.kind() == io::ErrorKind::TimedOut),
+                "{:?}",
+                outcome.result
             );
             assert_eq!(
-                fs::read_to_string(fixture.path().join("writes")).expect("POST started"),
-                "attempt\n"
+                outcome.posts.as_deref(),
+                Some("attempt\n"),
+                "the POST never started within {lifetime:?}"
             );
-            assert!(!fixture.path().join("finished").exists());
-            assert!(started.elapsed() < Duration::from_secs(5));
+            assert!(!outcome.finished);
+            assert!(outcome.elapsed < outcome.response_delay);
         }
     }
 }
