@@ -14,122 +14,146 @@ related:
 
 # RFC 0010 · Capability contracts and dependency witnesses
 
+**Editor's Edition — ENHANCE; approve as revised.** Adopt typed capability resolution and edge witnesses, but distinguish a promised provider from verified availability. Preserve explicit obligations even when an edge is transitively redundant. No implicit cross-repository delivery and no inference masquerading as a fact.
+
 ## Summary
 
-Today a dependency exists only because someone wrote it: a task's `.blocked_by` names an issue, and the compiled edge cites that frontmatter as its evidence. That records which issue comes first, not why. This RFC proposes that a task may also declare the capabilities it requires and the capabilities it provides, that the compiler resolve dependencies by matching those declarations, and that every compiled edge carry a witness naming its reason and, across a repository boundary, how the result is delivered. The maintainer asked on 2026-12-05 how dependencies can be found deterministically; the answer here is that evaluating declared dependencies can be fully deterministic, while discovering them from prose cannot, so the goal is to shrink what must be inferred.
-
-The honest limit stays in view throughout: compiling incomplete contracts deterministically gives a deterministic plan, not a complete one.
+An explicit `.blocked_by` tells TASKS what must precede a task, not necessarily why. Capability contracts state what a task requires and what it promises to establish. Resolving approved typed contracts can be deterministic; discovering the right contracts in arbitrary prose cannot. RFC 0011 supplies proposed requirements, #230/#231 model delivery, and #263 determines whether an obligation is actually satisfied. The resulting graph is only as complete as its declared contracts and observation scope.
 
 ## Design proposal
 
-A capability is a stable, namespaced name for something a task makes true and another task needs, such as `echo.receipts.replay`. Listing 1 shows two tasks in a future format version.
+### Capability identity and scope
+
+A capability has a stable, namespace-owned identity, a versioned semantic contract and a required delivery/satisfaction policy. Names are not inferred from file paths or issue titles. Namespaces are registered in approved repository/operator policy and bound to verified stable repository identity, with explicit delegation; arbitrary issue authors cannot claim a foreign namespace. Repository moves preserve identity only through the approved alias procedure. Versions and compatibility rules are explicit: exact identity/version match is the initial rule, with compatibility ranges only under a later typed policy. Multiple representations of the same capability must be normalized before matching, not by ad hoc string heuristics.
+
+Illustrative syntax (not valid existing issue-dag; spelling and version are owned by `flyingrobots/issue-dag`):
 
 ```yaml
-# flyingrobots/echo#123
-.requires: [echo.receipts.v3]
-.provides: [echo.receipts.replay]
+# producer example/echo#123
+.requires:
+  - capability: echo.receipts.v3
+    version: '3'
+.provides:
+  - capability: echo.receipts.replay
+    version: '1'
+    obligation: O-replay
 
-# flyingrobots/jim#456
-.requires: [echo.receipts.replay]
-.provides: [jim.history.inspector]
+# consumer example/jim#456
+.requires:
+  - capability: echo.receipts.replay
+    version: '1'
+    delivery: example/echo#150  # named release gate
 ```
 
-_Listing 1. Illustrative contracts, not valid `issue-dag/2`. The dependency of jim#456 on echo#123 follows from matching names, not from either body's prose._
+The provider declaration is a promise backed by a planned obligation. It becomes a usable fact only when the approved verification and delivery predicates are established on the applicable basis. For a same-repository producer, a verified result on the required target basis may suffice; a cross-repository producer normally needs a named verified release or explicitly approved commit/deployment/artifact delivery. Completion-only coordination is an explicit typed exception, not a way to launder availability through issue closure.
 
-Any new `.` key is a new `issue-dag` version, owned and specified by flyingrobots/issue-dag; this RFC proposes behaviour, and the key names and encoding are that repository's decision. `.blocked_by` stays: an explicit edge is still the strongest source.
+### Discovery and resolution
 
-### Discovery sources
-
-Not every source of a dependency deserves the same trust. Table 1 ranks them.
-
-| Source | Strength | Compiler action |
-| --- | --- | --- |
-| Explicit approved edge (`.blocked_by`) | Declared | Edge |
-| Typed capability contract | Resolvable under policy | Edge with a capability witness |
-| Package or lockfile metadata | Observed | Proposal, or edge when a policy admits it |
-| Requirement references (RFC 0011) | Traceable | Proposal |
-| Build or import dependency | Observed | Proposal |
-| API compatibility analysis | Conditional | Proposal with its condition |
-| Shared files or subsystem | Conflict evidence | Resource finding, never an edge |
-| Natural-language analysis | Hypothesis | Proposal only, never asserted |
-
-_Table 1. Dependency sources and what the compiler may do with each. Only declarations become edges on their own; everything else becomes a proposal that a person approves before it is written._
-
-The shared-footprint row restates doctrine 1: two tasks touching the same files may need mutual exclusion while they run, but that is a `.holds` or `.meters` matter, never precedence.
-
-### Resolution rules
-
-The compiler resolves each required capability against the tasks that provide it. Table 2 gives the outcome for each case.
-
-| Situation | Outcome |
+| Source | Compiler action |
 | --- | --- |
-| The capability is already available in the accepted baseline | No edge |
-| Exactly one admissible open provider | Edge from the provider, with a witness |
-| Several admissible providers | Apply an explicit selection policy, or report the ambiguity; never pick by issue number |
-| No provider | Finding: the requirement is unsatisfied, and the task is held |
-| The provider is in another repository | Resolve through a release or an approved pinned commit (#230, #231), never by issue closure alone |
-| Two contracts conflict | Refuse the plan with a finding naming both |
-| A cycle arises from contracts | Report the cycle and the capabilities that formed it |
+| Approved explicit `.blocked_by` | Retain a declared precedence obligation and witness |
+| Approved typed requires/provides | Resolve deterministically under namespace and provider policy |
+| Package manifest/lockfile/build graph | Mechanical observation of a relationship; propose the corresponding task dependency unless an explicit profile authorizes a fully specified translation |
+| ADR requirement references, API compatibility evidence | Traceable proposal with source span and conditions |
+| Shared files/effects/resources | Conflict or impact finding; not by itself a semantic precedence edge |
+| Natural-language inference | Hypothesis with evidence, never a binding edge on its own |
 
-_Table 2. Resolution of a required capability. Ambiguity and absence are reported, not guessed._
+Resolve within the approved discovery universe: explicit roots, trusted repository inventories and a versioned capability index/catalog. Do not search the entire forge or trust every matching claim. Record inventory coverage and failed observations. `no_provider` is justified only for the declared search scope with complete required observations; otherwise report `provider_unknown` and hold. Closed providers are included in the index when relevant; openness is not a provider-selection rule. Availability may be established by a baseline artifact without any current issue provider.
 
-### Witnesses
+| Situation | Resolution |
+| --- | --- |
+| Applicable capability already established in baseline | Requirement satisfied, no new producer precedence needed; preserve a baseline witness |
+| One admissible planned provider | Bind requirement to that provider/obligation and required delivery gate; remain unsatisfied until verified |
+| Several admissible providers | Require explicit binding or approved equivalence class plus deterministic selection rule; otherwise ambiguity and hold |
+| No admissible provider in complete inventory | `unsatisfied_requirement`; hold affected task; propose missing producer if authorized |
+| Missing/invalid inventory or evidence | `unknown`; do not infer no provider or release unavailable |
+| Cross-repository provider | Resolve through named release or explicit approved alternative delivery; a producer closed as completed is insufficient |
+| Explicit edge conflicts with capability binding | Preserve both declarations, report conflict; do not silently rewrite intent |
+| Impossible contract or cycle | Refuse invalid compiled graph with cycle/constraint witness; no dispatch from invalid plan |
 
-Every compiled edge carries a witness. For an explicit edge, the witness is today's evidence: the frontmatter that declares it. For a capability edge, it names the capability, the provider, and, across a repository boundary, the delivery (a named release or an approved commit). A new read-only command, `taskalisk explain-edge PARENT CHILD`, prints the witness. Transitive reduction may remove an edge from the drawn graph; it never removes the witness from the record.
+Namespace authority, trust admission, contract approval, provider selection and evidence acceptance are distinct. Deterministic tie-breaking is allowed only within an authorized equivalence class; never pick an arbitrary issue number or nearest repo to solve semantic ambiguity. A provider cannot rely circularly on the capability it is supposed to establish unless an independently verified baseline breaks that requirement.
 
-The compiler then answers "why does this edge exist?" from data, and an operator can challenge a witness instead of a guess.
-
-## Technical design
-
-The design adds data to the graph and one resolution pass before reduction. It changes no existing edge.
-
-### Data
-
-Each node gains its declared `requires` and `provides` sets. Each edge gains a witness with the fields in Table 3.
+### Witness and provenance model
 
 | Field | Meaning |
 | --- | --- |
-| `kind` | `declared` (from `.blocked_by`) or `capability` |
-| `requires` | The capability, for a `capability` edge |
-| `provided_by` | The issue that provides it |
-| `delivery` | `same_repository`, or a release or approved commit for a cross-repository edge |
-| `source` | The frontmatter location of each declaration used |
+| `obligation_id`, `consumer`, `kind` | Stable requirement identity and subject, `declared`, `capability`, or typed delivery |
+| `requirement`, `provider`, `provider_obligation` | Versioned contract and binding (optional provider for baseline) |
+| `delivery` | Same-repo basis, named release, explicit pinned artifact/commit or coordination exception |
+| `sources[]` | Repository/issue stable IDs, body digests, declaration paths/ranges, index and selection policy references |
+| `resolution` | Bound, ambiguous, missing, unknown or invalid; candidate list and exclusion reasons where relevant |
+| `satisfaction` | The derived verdict and applicable settlement/availability evidence or missing predicate |
 
-_Table 3. Edge witness fields. Each value comes from recorded frontmatter or a recorded observation._
+A dependency can have multiple witnesses, and multiple obligations may induce the same pair of endpoints. Retain all of them even if the drawing merges parallel edges. A baseline-satisfied requirement has a witness even though no edge is needed. Explain unresolved requirements too; no invented placeholder task may become dispatchable.
 
-### Resolution
+### Reduction and safety
 
-Resolution runs after trust and validation (doctrine 9) and before reduction. Untrusted issues provide nothing: an untrusted issue cannot satisfy a requirement by declaring a capability, just as it brings no edges today. Capability names are compared exactly; no prefix or fuzzy matching.
+Transitive reduction is a graph projection, not an acceptance rule. With typed release, explicit completion and capability predicates, two paths may share endpoints yet impose different requirements. Do not remove a binding or satisfaction check merely because a path exists. Evaluate readiness over all required obligations or over a formally demonstrated equivalent reduction. Report reduction witnesses separately. A graph renderer may simplify display but must preserve links to full constraints. Pure resource contention remains beside the intent DAG (RFC 0015).
 
-### Compatibility
+The plan may be valid with an unresolved/ambiguous requirement that holds the affected node; structurally invalid contracts, unauthorized graph inputs and cycles follow the existing fail-closed policy. Do not expose untrusted titles or text in public diagnostics. An unknown provider cannot satisfy a requirement.
 
-Bodies without contracts compile exactly as today. A capability edge that duplicates an explicit edge is reported as redundant, like any other implied edge.
+## Technical design
 
-Contracts only add edges with witnesses; every edge that exists today keeps its meaning.
+Perform trust admission and canonical input validation; resolve typed contracts against the pinned inventory and baseline; construct the complete witnessed obligation graph; validate cycles/conflicts; derive readiness under the selected satisfaction profile; then emit a reduced presentation. All resolution inputs, including inventory completeness, compatibility policy and evidence references, are captured and replayable. Recompute with the same evaluator in RFC 0013/0014, not a parallel resolver.
+
+The first slice is `taskalisk explain-edge PARENT CHILD` for existing explicit edges, including redundant ones, returning versioned Parley records of the declaration and source. Preserve existing output contracts and provide typed reason codes for nonexistent or unknown edges. Once `issue-dag` specifies a new format/profile, readers must admit it before any body declares it. Compose the new profile with repository-identity, resource, cross-repo PR and trust behavior rather than regressing them. Legacy bodies retain legacy interpretation when using the legacy profile; no claim that closure proves availability. Strict release/settlement profiles must diagnose unmediated consumption edges and hold them until migrated.
+
+## MUST / SHOULD / COULD / DON'T
+
+### MUST
+
+- Treat contracts as approved, versioned input; use exact matching initially and record all provider-resolution decisions and rejected candidates.
+- Separate the promise, provider selection, actual capability verification and delivery predicates; use #263 for settlement and #230/#231 for availability.
+- Require an explicit scope and namespace authority; distinguish incomplete inventory, missing provider and unsatisfied evidence.
+- Retain all original declarations, requirement witnesses and semantic checks regardless of transitive reduction.
+- Preserve explicit edges until an approved graph edit changes them; never turn resource overlap or prose inference into precedence automatically.
+- Validate the full graph and replay the same captured inputs deterministically; expose typed failures, not silently weakened constraints.
+
+### SHOULD
+
+- Prefer direct named provider binding when alternative implementations are semantically distinct; use versioned equivalence policies only with evidence.
+- Offer `explain-edge` and a requirement-level `why-not` (RFC 0013); show release-mediated paths in Observatory.
+- Bind required capability evidence to exact subject, contract, delivery identity and consumer constraints; avoid accidental satisfaction by unrelated releases.
+
+### COULD
+
+- Add compatible version ranges, conjunctions or alternative provider requirements under an explicitly specified contract algebra, with deterministic solving and bounded search.
+- Export a namespaced capability catalog and compatibility witnesses for ecosystem-level planning.
+
+### DON'T
+
+- Do not let a provider self-certify by `.provides`, prefer a repo implicitly, or choose a provider by sort order outside a proved equivalence class.
+- Do not confuse transitive reachability with implication of typed predicates, or package imports with task-level prerequisites without an approved translation.
+- Do not assume no edges means no dependencies, or an opaque/closed issue is evidence of consumable software.
 
 ## Verification and rollout
 
-The first implementation slice is witnesses for today's explicit edges plus `explain-edge`, with no new frontmatter: it delivers the explanation and the record shape before any format change. Contract resolution follows once flyingrobots/issue-dag specifies the keys.
-
-| Case | Expected result |
+| Fixture | Expected result |
 | --- | --- |
-| An explicit edge | `explain-edge` prints a `declared` witness naming its frontmatter line |
-| A reduced (redundant) edge | Absent from the drawing; its witness still printed |
-| One provider for a requirement | One `capability` edge with a full witness |
-| Two providers, no policy | A finding naming both; no edge chosen |
-| No provider | The requiring task held, with a finding |
-| An untrusted issue declares a provided capability | Ignored; the requirement stays unsatisfied |
-| A provider in another repository | No edge satisfied until the release witness holds (#230) |
+| Explicit edge, including one removed from display | Source witness and predicate retained and explainable |
+| Same endpoints with distinct typed predicates | Both obligations evaluated even after display reduction |
+| Verified baseline satisfies a requirement | No new edge; baseline witness and evidence retained |
+| One open provider, no settlement | Binding created, consumer held |
+| Producer closed but named package unpublished | Consumer held; release gate named |
+| Two providers without equivalence policy | Ambiguity with both identities; no arbitrary binding |
+| Empty complete index vs missing index read | Unsatisfied vs unknown, with respective scope |
+| Untrusted claim or unauthorized namespace | Cannot establish provider or availability; sanitized finding |
+| Cyclic capabilities without baseline | Refuse with source-backed cycle; no dispatch |
+| Same captured inputs across two runs | Identical semantic graph, obligation judgments and witnesses |
 
-_Table 4. Verification cases, each a fixture compiled offline. The same inputs must give the same edges and witnesses on every run._
+Rollout: (1) explicit edge witnesses and offline explanation; (2) issue-dag schema and canonical corpus; (3) namespace/index capture and contract resolution in an opt-in profile; (4) verified release/settlement integration; (5) compare plans, review legacy edge migration, deploy readers and explicitly adopt the profile. A narrow provider resolution slice must never claim settlement before #263 exists.
 
-Rollout: ship witnesses and `explain-edge` first; then specify contract keys in issue-dag; then add resolution behind a planning profile, comparing old and new plans on this repository's backlog before it becomes the default.
+## Decisions formerly open
 
-## Open decisions
+Namespaces are approved policy, exact versions first. Baseline availability uses applicable verification/delivery evidence; legacy closure is labeled a legacy assumption only and cannot attest a release. Multiple providers require explicit binding or approved equivalence. Lockfile/build observations are proposals by default. The encoding, next format number and registry backend belong to the separate issue-dag decision, not to an agent inventing keys in production.
 
-These need agreement before contract resolution is built.
+## SENSEI WISDOM™
 
-- Who may name capabilities, and how a namespace is owned, so two repositories cannot claim the same name.
-- Whether "already available in the accepted baseline" is decided by issue closure or by settlement (#263).
-- The selection policy for several providers: refuse, prefer the same repository, or require an explicit choice in the requiring task.
-- Whether lockfile and build observations may ever become edges without approval, and under which profile.
+An edge is a consequence of a requirement, not a substitute for it. A promise to supply a capability is not proof that the capability exists. Deterministic linking of incomplete contracts makes an incomplete plan reproducibly incomplete.
+
+## COOL IDEAS™
+
+- **Linker diagnostics for projects:** unresolved symbol, ambiguous producer, incompatible version and unavailable delivery, with source spans and proposed remediation.
+- **Capability passports:** portable verification records for particular releases, with exact provided contracts and artifact digests.
+- **Dependency falsifier:** challenge an alleged prerequisite or independence claim using bounded integration experiments; propose an edit only when evidence warrants it.
+- **Proof cones and semantic reduction certificates:** show which exact obligations can be safely reduced and why, not just which arrows can be hidden.
