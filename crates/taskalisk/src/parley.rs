@@ -1398,6 +1398,28 @@ mod tests {
     /// bookkeeping, which hold the clock, the run id and the temporary
     /// directory.
     fn receipt_of(name: &str, dir: &str, secrets: &[&str]) -> Vec<serde_json::Value> {
+        raw_receipt(name, dir, secrets)
+            .into_iter()
+            .map(|mut value| {
+                let map = value.as_object_mut().expect("an object");
+                map.remove("t");
+                map.remove("run");
+                if let Some(effects) = map.get_mut("effects") {
+                    effects
+                        .as_object_mut()
+                        .expect("effects")
+                        .remove("bookkeeping");
+                }
+                if map.contains_key("receipt") {
+                    map.insert("receipt".into(), json!("<receipt>"));
+                }
+                value
+            })
+            .collect()
+    }
+
+    /// The receipt [`receipt_of`] reads, every line as written.
+    fn raw_receipt(name: &str, dir: &str, secrets: &[&str]) -> Vec<serde_json::Value> {
         let cwd = parley_dir(&format!("receipt-{name}"));
         let path = format!("in/{dir}/bundle.json");
         let (mut out, mut err) = (Vec::new(), Vec::new());
@@ -1431,22 +1453,7 @@ mod tests {
         let text = std::fs::read_to_string(&receipt_path).expect("the receipt");
         let _ = std::fs::remove_dir_all(&cwd);
         text.lines()
-            .map(|line| {
-                let mut value: serde_json::Value = serde_json::from_str(line).expect("JSON");
-                let map = value.as_object_mut().expect("an object");
-                map.remove("t");
-                map.remove("run");
-                if let Some(effects) = map.get_mut("effects") {
-                    effects
-                        .as_object_mut()
-                        .expect("effects")
-                        .remove("bookkeeping");
-                }
-                if map.contains_key("receipt") {
-                    map.insert("receipt".into(), json!("<receipt>"));
-                }
-                value
-            })
+            .map(|line| serde_json::from_str(line).expect("JSON"))
             .collect()
     }
 
@@ -1564,6 +1571,45 @@ mod tests {
             )
             .as_deref()
         );
+    }
+
+    #[test]
+    fn a_writer_built_record_keeps_its_digests_and_protocol_tokens() {
+        // A declared secret that equals a bookkeeping `op` or an input's
+        // digest: the writer keeps both strings (the vendored writer's
+        // DIGEST_KEYS), since `[redacted]` in their place breaks the
+        // released schemas' enum and pattern.
+        let digest = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
+        let lines = raw_receipt("keep", "keep", &["create", digest]);
+        let ops: Vec<_> = lines[0]["effects"]["bookkeeping"]
+            .as_array()
+            .expect("bookkeeping")
+            .iter()
+            .map(|entry| entry["op"].clone())
+            .collect();
+        assert_eq!(ops, vec![json!("create"), json!("create"), json!("delete")]);
+        let inputs = lines
+            .iter()
+            .find(|l| l["event"] == "receipt.inputs")
+            .expect("an inputs line");
+        assert_eq!(inputs["inputs"][0]["sha256"], digest);
+        assert!(
+            lines.iter().all(|l| l["event"] != "redaction"),
+            "a kept string was reported as redacted: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_secret_that_contains_another_is_replaced_whole() {
+        // GH_TOKEN=abc and GITHUB_TOKEN=abcdef, in the order the binary
+        // reads the variables. The vendored writer's `replace_secrets`
+        // replaces the longest value first, so no tail of the longer one
+        // is left behind.
+        let secrets = ["abc".to_owned(), "abcdef".to_owned()];
+        let mut value = json!({"path": "in/abcdef/abc.json"});
+        let mut found = Vec::new();
+        scrub(&mut value, &secrets, "", &mut found);
+        assert_eq!(value, json!({"path": "in/[redacted]/[redacted].json"}));
     }
 
     #[test]

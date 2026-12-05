@@ -2493,3 +2493,28 @@ fn doctor_with_a_token_in_a_missing_bundle_path_reaches_no_receipt_line() {
     }
     validate(&doctor.receipt());
 }
+
+#[test]
+fn a_token_that_contains_another_leaves_no_tail_in_a_receipt() {
+    // GH_TOKEN is a prefix of GITHUB_TOKEN; the binary reads GH_TOKEN
+    // first. Replacing the shorter value first would leave `0123`.
+    let short = &TOKEN[..6];
+    let fixture = Fixture::new(PLAN_STATE);
+    let missing = fixture.dir.join(format!("absent/{TOKEN}.json"));
+    let doctor = fixture.run(
+        "noread",
+        "doctor-nested",
+        &["doctor", "--bundle", missing.to_str().expect("UTF-8")],
+        &[("GH_TOKEN", short), ("GITHUB_TOKEN", TOKEN)],
+    );
+    assert_ne!(doctor.status(), 3, "{}", doctor.explain());
+    let files = receipt_files(&doctor);
+    assert!(!files.is_empty(), "no receipt was written");
+    for (file, text) in files {
+        assert!(
+            !text.contains(short) && !text.contains("[redacted]0123"),
+            "{} holds part of the longer token: {text}",
+            file.display()
+        );
+    }
+}
