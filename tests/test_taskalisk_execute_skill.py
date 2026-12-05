@@ -73,7 +73,13 @@ class TaskaliskExecuteSkillTest(unittest.TestCase):
         s = section(text(), "Review and merge gate")
         self.assertIn("10 minutes", s)
         self.assertRegex(s, r"log(ged)? (it |the timeout )?explicitly")
-        self.assertRegex(s, r"never poll forever")
+        self.assertRegex(s, r"Never poll CI or pull-request state")
+
+    def test_no_ci_polling_handoff(self):
+        s = section(text(), "Review and merge gate")
+        for phrase in ["gh pr checks --watch", "gh run watch", "required checks locally before each push",
+                       "handoff comment", "listens for the completion event", "gh event listen"]:
+            self.assertIn(phrase, s)
 
     def test_merge_gate_and_decision_issues(self):
         s = section(text(), "Review and merge gate")
