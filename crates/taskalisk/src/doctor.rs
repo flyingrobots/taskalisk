@@ -4,7 +4,7 @@
 //! sources. Live diagnostics resolve the home repository with `gh`, unless
 //! the caller supplies `--repo`. Any failed live read ends with status 2.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::Path;
 
@@ -21,16 +21,17 @@ use crate::parley::{self, Run, Start, StartupFailure, schemas};
 use crate::{human, not_found, replay};
 
 mod relationships;
+mod repository_moves;
 
 /// How many receipts of this tool to keep, as `plan` keeps them.
 const RETENTION: usize = 50;
 
-const INTENT: &str = "Report findings grouped by issue from live GitHub or a recorded observation bundle (read-only). Use --profile for a published live planning profile or --relationships for live native-link drift.";
+const INTENT: &str = "Report findings grouped by issue from live GitHub or a recorded observation bundle (read-only). Use --profile for a published live planning profile or --relationships for live native-link drift. Use --repository-moves with --repo to capture or compare repository identities and an optional --bundle for issue locations.";
 const GITHUB_INPUT: &str = "github:issues";
 const RELATIONSHIPS_INPUT: &str = "github:relationships";
 
 /// The message schemas `doctor --help` describes.
-const DESCRIBED: [(&str, &str); 7] = [
+const DESCRIBED: [(&str, &str); 8] = [
     (
         "taskalisk.doctor",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.schema.json"),
@@ -50,6 +51,10 @@ const DESCRIBED: [(&str, &str); 7] = [
     (
         "taskalisk.doctor.issue",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.issue.v1.3.0.schema.json"),
+    ),
+    (
+        repository_moves::RESULT.0,
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.repositories.schema.json"),
     ),
     (
         "parley.error",
@@ -76,6 +81,8 @@ struct Arguments {
     repo: Option<Repo>,
     profile: Option<PlanningProfile>,
     roots: Vec<String>,
+    repository_baseline: Option<String>,
+    trusted_repositories: BTreeSet<Repo>,
     strict: bool,
     mode: DiagnosticMode,
     human: bool,
@@ -87,6 +94,7 @@ enum DiagnosticMode {
     #[default]
     Standard,
     Relationships,
+    RepositoryMoves,
 }
 
 fn usage(problem: impl Into<String>) -> StartupFailure {
@@ -107,7 +115,15 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             _ => (args[i].as_str(), None),
         };
         i += 1;
-        if matches!(flag, "--bundle" | "--repo" | "--root" | "--profile") {
+        if matches!(
+            flag,
+            "--bundle"
+                | "--repo"
+                | "--root"
+                | "--profile"
+                | "--trust-repo"
+                | repository_moves::BASELINE_FLAG
+        ) {
             let value = if let Some(value) = inline {
                 value.to_owned()
             } else {
@@ -137,6 +153,14 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
                             .ok_or_else(|| usage(format!("unsupported doctor profile {value}")))?,
                     );
                 }
+                repository_moves::BASELINE_FLAG if parsed.repository_baseline.is_none() => {
+                    parsed.repository_baseline = Some(value);
+                }
+                "--trust-repo" => {
+                    let repo = Repo::parse(&value)
+                        .ok_or_else(|| usage("--trust-repo expects owner/name"))?;
+                    parsed.trusted_repositories.insert(repo);
+                }
                 "--root" => {
                     let root = IssueRef::parse(&value)
                         .ok_or_else(|| usage("--root expects owner/repo#N"))?;
@@ -146,11 +170,21 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             }
             continue;
         }
-        if flag == "--relationships" {
+        if matches!(flag, "--relationships" | "--repository-moves") {
             if inline.is_some() {
-                return Err(usage("--relationships takes no value"));
+                return Err(usage(format!("{flag} takes no value")));
             }
-            parsed.mode = DiagnosticMode::Relationships;
+            let mode = if flag == "--relationships" {
+                DiagnosticMode::Relationships
+            } else {
+                DiagnosticMode::RepositoryMoves
+            };
+            if parsed.mode != DiagnosticMode::Standard && parsed.mode != mode {
+                return Err(usage(
+                    "--relationships and --repository-moves are separate live diagnostics",
+                ));
+            }
+            parsed.mode = mode;
             continue;
         }
         let switch = match flag {
@@ -160,7 +194,7 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             "--help" | "-h" => &mut parsed.help,
             other if other.starts_with('-') => {
                 return Err(usage(format!(
-                    "unrecognized argument {other}. Doctor takes --bundle FILE, --repo OWNER/NAME, --root OWNER/REPO#N, --profile PROFILE, --relationships, --strict, --json, --human and --help, each spelled in full"
+                    "unrecognized argument {other}. Doctor takes --bundle FILE, --repo OWNER/NAME, --root OWNER/REPO#N, --profile PROFILE, --relationships, --repository-moves, --repository-baseline FILE, --trust-repo OWNER/NAME, --strict, --json, --human and --help, each spelled in full"
                 )));
             }
             other => return Err(usage(format!("unrecognized argument {other}"))),
@@ -170,12 +204,18 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
         }
         *switch = true;
     }
+    validate_options(&parsed, json)?;
+    Ok(parsed)
+}
+
+fn validate_options(parsed: &Arguments, json: bool) -> Result<(), StartupFailure> {
     if json && parsed.human {
         return Err(usage(
             "--json and --human contradict each other: JSON lines are the default, --human prints prose",
         ));
     }
     if parsed.bundle.is_some()
+        && parsed.mode != DiagnosticMode::RepositoryMoves
         && (parsed.repo.is_some()
             || !parsed.roots.is_empty()
             || parsed.mode == DiagnosticMode::Relationships)
@@ -184,10 +224,25 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             "--repo, --root and --relationships select live GitHub observations and cannot be combined with --bundle",
         ));
     }
+    if parsed.mode == DiagnosticMode::RepositoryMoves {
+        if (!parsed.help && parsed.repo.is_none())
+            || parsed.strict
+            || !parsed.roots.is_empty()
+            || parsed.profile.is_some()
+        {
+            return Err(usage(
+                "--repository-moves requires --repo OWNER/NAME. It reads issue locations from an optional --bundle and cannot use --root, --profile or --strict",
+            ));
+        }
+    } else if parsed.repository_baseline.is_some() || !parsed.trusted_repositories.is_empty() {
+        return Err(usage(
+            "--repository-baseline and --trust-repo belong to --repository-moves",
+        ));
+    }
     if parsed.bundle.is_some() && parsed.profile.is_some() {
         return Err(usage("--bundle uses the recorded planning profile"));
     }
-    Ok(parsed)
+    Ok(())
 }
 
 /// Runs `doctor` with the arguments after the command and returns the exit
@@ -209,7 +264,71 @@ pub fn main(
     };
     let file = arguments.bundle.as_ref().map(|f| cwd.join(f));
     let shown = file.as_ref().map(|f| cli::relative(f, cwd));
-    let (mut resolved, mut inputs) = match (&shown, arguments.help) {
+    let (resolved, inputs, effects) = command_inputs(&arguments, cwd, shown.as_deref());
+    let start = Start {
+        tool: TOOL,
+        v: VERSION,
+        command: "doctor",
+        cwd,
+        argv: [TOOL, "doctor"]
+            .into_iter()
+            .map(str::to_owned)
+            .chain(args.iter().cloned())
+            .collect(),
+        resolved,
+        inputs,
+        effects,
+        secrets: secrets.to_vec(),
+        secret_names,
+        human: arguments.human.then_some(prose as parley::Human),
+        retention: RETENTION,
+    };
+    let mut run = match Run::start_with_input(
+        start,
+        stdout,
+        stderr,
+        file.as_deref()
+            .filter(|_| !arguments.help && arguments.mode != DiagnosticMode::RepositoryMoves),
+    ) {
+        Ok(run) => run,
+        Err(failure) => {
+            return parley::startup_failed(TOOL, VERSION, &failure, human_asked, secrets, stderr);
+        }
+    };
+    if arguments.help {
+        help(&mut run);
+        return run.end();
+    }
+    let status = match (arguments.mode, arguments.repo.as_ref(), file.as_deref()) {
+        (DiagnosticMode::RepositoryMoves, Some(home), bundle) => {
+            let baseline = arguments
+                .repository_baseline
+                .as_ref()
+                .map(|path| cwd.join(path));
+            repository_moves::diagnose(
+                &mut run,
+                home,
+                &arguments.trusted_repositories,
+                cwd,
+                bundle,
+                baseline.as_deref(),
+            )
+        }
+        (_, _, Some(file)) => diagnose(&mut run, file, arguments.strict),
+        (_, _, None) => diagnose_live(&mut run, cwd, &arguments),
+    };
+    run.end_with(status)
+}
+
+fn command_inputs(
+    arguments: &Arguments,
+    cwd: &Path,
+    shown: Option<&str>,
+) -> (Value, Vec<Value>, Value) {
+    if arguments.mode == DiagnosticMode::RepositoryMoves && !arguments.help {
+        return repository_move_inputs(arguments, cwd, shown);
+    }
+    let (mut resolved, mut inputs) = match (shown, arguments.help) {
         (Some(shown), false) => (
             json!({
                 "command": "doctor",
@@ -235,52 +354,53 @@ pub fn main(
         resolved["options"]["relationships"] = json!(true);
         inputs.push(json!({"path": RELATIONSHIPS_INPUT, "role": "observations"}));
     }
+    let effects = effects(
+        shown,
+        !arguments.help && shown.is_none(),
+        arguments.repo.is_none(),
+        arguments.mode == DiagnosticMode::Relationships && !arguments.help,
+        &[],
+    );
     if let Some(profile) = arguments.profile.filter(|_| !arguments.help) {
         resolved["options"]["planning_profile"] = json!(profile.id());
     }
-    let start = Start {
-        tool: TOOL,
-        v: VERSION,
-        command: "doctor",
-        cwd,
-        argv: [TOOL, "doctor"]
-            .into_iter()
-            .map(str::to_owned)
-            .chain(args.iter().cloned())
-            .collect(),
+    (resolved, inputs, effects)
+}
+
+fn repository_move_inputs(
+    arguments: &Arguments,
+    cwd: &Path,
+    bundle: Option<&str>,
+) -> (Value, Vec<Value>, Value) {
+    let baseline = arguments
+        .repository_baseline
+        .as_ref()
+        .map(|path| cli::relative(&cwd.join(path), cwd));
+    let mut inputs = vec![json!({"path": repository_moves::INPUT, "role": "observations"})];
+    let mut reads = vec![repository_moves::INPUT];
+    for (path, role) in [
+        (bundle, "captured issue observations"),
+        (baseline.as_deref(), "repository identity baseline"),
+    ] {
+        if let Some(path) = path {
+            inputs.push(json!({"path": path, "role": role}));
+            reads.push(path);
+        }
+    }
+    let resolved = json!({"command": "doctor", "question": {
+        "source": repository_moves::INPUT,
+        "repository": arguments.repo.as_ref().map(ToString::to_string),
+        "bundle": bundle,
+    }, "options": {
+        "repository_moves": true,
+        "trusted_repositories": arguments.trusted_repositories.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        "repository_baseline": baseline,
+    }});
+    (
         resolved,
         inputs,
-        effects: effects(
-            shown.as_deref(),
-            !arguments.help && file.is_none(),
-            arguments.repo.is_none(),
-            arguments.mode == DiagnosticMode::Relationships && !arguments.help,
-        ),
-        secrets: secrets.to_vec(),
-        secret_names,
-        human: arguments.human.then_some(prose as parley::Human),
-        retention: RETENTION,
-    };
-    let mut run = match Run::start_with_input(
-        start,
-        stdout,
-        stderr,
-        file.as_deref().filter(|_| !arguments.help),
-    ) {
-        Ok(run) => run,
-        Err(failure) => {
-            return parley::startup_failed(TOOL, VERSION, &failure, human_asked, secrets, stderr);
-        }
-    };
-    if arguments.help {
-        help(&mut run);
-        return run.end();
-    }
-    let status = match file {
-        Some(file) => diagnose(&mut run, &file, arguments.strict),
-        None => diagnose_live(&mut run, cwd, &arguments),
-    };
-    run.end_with(status)
+        json!({"reads": reads, "writes": [], "network": true, "idempotent": true}),
+    )
 }
 
 /// Doctor reports observations and writes only its local receipt.
@@ -289,6 +409,7 @@ fn effects(
     live: bool,
     implicit_repository: bool,
     relationships: bool,
+    additional_reads: &[&str],
 ) -> Value {
     let mut reads = Vec::new();
     if live {
@@ -302,6 +423,7 @@ fn effects(
         reads.push("github:blocked-by relationships and sub-issues (with --relationships)");
     }
     reads.extend(bundle);
+    reads.extend_from_slice(additional_reads);
     json!({"reads": reads, "writes": [], "network": live, "idempotent": true})
 }
 
@@ -314,7 +436,7 @@ fn help(run: &mut Run<'_>) {
 /// command and the schemas of its results. The errors' schemas are
 /// `plan`'s too, and that help has described them.
 pub fn list(run: &mut Run<'_>) {
-    describe(run, &DESCRIBED[..5]);
+    describe(run, &DESCRIBED[..6]);
 }
 
 /// The command, then each of `described`.
@@ -323,7 +445,16 @@ fn describe(run: &mut Run<'_>, described: &[(&str, &str)]) {
         .iter()
         .map(|(id, text)| json!({"id": id, "version": cli::schema_version(text)}))
         .collect();
-    let mut effects = effects(Some("<bundle> (with --bundle)"), true, true, true);
+    let mut effects = effects(
+        Some("<bundle> (with --bundle)"),
+        true,
+        true,
+        true,
+        &[
+            "github:repository identities (with --repository-moves)",
+            "<file> (with --repository-baseline)",
+        ],
+    );
     effects["bookkeeping"] = run.bookkeeping();
     run.describe(
         json!({"event": "command", "name": "doctor", "intent": INTENT, "effects": effects,
@@ -359,17 +490,22 @@ fn diagnose(run: &mut Run<'_>, file: &Path, strict: bool) -> u8 {
     )
 }
 
-fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
-    let home = if let Some(home) = &arguments.repo {
-        home.clone()
-    } else {
-        match repository_of("gh", &[], cwd) {
-            Ok(home) => home,
-            Err(error) => {
-                cli::Failure::gh(&error).report(run);
-                return 2;
-            }
+fn live_home(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> Option<Repo> {
+    if let Some(home) = &arguments.repo {
+        return Some(home.clone());
+    }
+    match repository_of("gh", &[], cwd) {
+        Ok(home) => Some(home),
+        Err(error) => {
+            cli::Failure::gh(&error).report(run);
+            None
         }
+    }
+}
+
+fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
+    let Some(home) = live_home(run, cwd, arguments) else {
+        return 2;
     };
     let mut parameters = cli::parameters(&cli::Arguments::default(), home.clone());
     parameters.roots.clone_from(&arguments.roots);
@@ -815,6 +951,7 @@ fn prose(line: &Value) -> Option<String> {
             }
             Some(out)
         }
+        "doctor.repositories" => Some(repository_moves::prose(line)),
         "doctor.issue" => {
             let mut out = vec![
                 String::new(),

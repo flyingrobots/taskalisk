@@ -7,6 +7,10 @@ stderr is one JSON object that conforms to the [Parley protocol](https://github.
 The decision behind this page is [0002](../../decisions/0002-parley-output-contract.md); the
 tests are indexed in the [test plan](test-plan.md).
 
+For the operator procedure and a worked name-reuse example, see [Validate retirement of a repository alias](retiring-repository-aliases.md).
+
+[Task claim evidence](task-claim-evidence.md) describes the Rust authority boundary and retained receipts.
+
 ## Commands
 
 | Command | Reads | Writes beyond its receipt |
@@ -17,7 +21,9 @@ tests are indexed in the [test plan](test-plan.md).
 | `create ... --approve DIGEST` | the same draft and the GitHub writer's access | a new issue and its self ID |
 | `doctor` | GitHub observations for the home repository or `--repo OWNER/NAME` | nothing |
 | `doctor --bundle FILE` | a saved observation bundle | nothing |
+| `doctor --repository-moves --repo OWNER/NAME` | GitHub repository identities, an optional graph capture, and an optional baseline | nothing |
 | `compare-plans --from-bundle FILE --before PROFILE --after PROFILE` | one saved observation bundle | nothing |
+| [`compare-repo-moves --baseline FILE --candidate FILE`](repository-move-comparison.md) | two retained alias captures or evaluation records and optional execution scope | nothing |
 | `budget-plan --from-bundle FILE --catalog FILE [--order ISSUE,ISSUE]` | one saved observation bundle and one budget catalog | nothing |
 | `execute --dry-run --config-dir DIR` | a live plan, current main check runs, git-locks inventory and operator settings | nothing |
 
@@ -43,6 +49,8 @@ Put `settings.toml` in the operator directory. It must contain at least one `[[a
 Read the exact issue body you intend to approve. Calculate the SHA-256 over that text after changing CRLF and CR line endings to LF. Pass `--approve OWNER/REPO#N --approved-body OWNER/REPO#N=SHA256` to compare the reviewed body with GitHub. The digest argument can also be supplied by itself when checking an existing approval. A missing digest leaves the issue excluded. A mismatch requires a new approval. Use `--ack-unmodeled OWNER/REPO#N` for an open home issue deliberately kept outside the graph.
 
 The `taskalisk.preflight` result carries the normal plan's artifact hash, its planning profile, the observed main commit, the candidate tasks, and the reason for each exclusion. A trusted draft with a live task lease is in flight. A trusted draft whose lease has expired or is absent is stalled. Fork pull requests are excluded from both decisions. The dry run performs no GitHub writes and launches no agents. It reports `sandbox_verified: false` because the runner establishes filesystem, network, credential, and tool restrictions before a launch.
+
+On macOS, an agent in a progress-enabled runner session uses `taskalisk progress COMMIT` to report the full current head SHA of its approved draft. The broker chooses the draft from the grant and checks its current state. A confirmed comment produces a receipt step and exits 0. A definitive refusal or an unconfirmed write exits 2 with a distinct error code. Check the draft before repeating an unconfirmed write.
 
 ### Batch lock arguments
 
@@ -151,7 +159,7 @@ The table gives each one's version. A version is a draft until a release names i
 
 | `_schema.id` | Version | `event` | One line per |
 | --- | --- | --- | --- |
-| `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted), 1.2.0 (`issue-dag-planning/3`), 1.3.0 (`issue-dag-planning/4`) | `plan` | plan (always first among a plan's results) |
+| `taskalisk.plan` | 1.0.0 (default), 1.1.0 (weighted), 1.2.0 (`issue-dag-planning/3`), 1.3.0 (`issue-dag-planning/4`), 1.4.0 (verified repository alias replay) | `plan` | plan (always first among a plan's results) |
 | `taskalisk.frontier_node` | 1.0.0, 1.1.0 with qualified PR identities | `frontier_node` | Wave 0 node, rank 1 first |
 | `taskalisk.batch` | 1.0.0, 1.1.0 with lock arguments | `batch` | plan that compiled |
 | `taskalisk.node` | 1.0.0, 1.1.0 with qualified PR identities | `node` | node in Wave 1 or later |
@@ -341,7 +349,8 @@ cannot be combined with offline replay or either view flag.
 | `bundle.unreadable`, `bundle.invalid` | the `--from-bundle` file cannot be read or is over 64 MiB, or is not a supported observation bundle (`detail.at`, `detail.problem`) | false |
 | `bundle.incomplete` | the bundle lacks a slot the run reads (bundle rule OB5); `detail.missing` is its path | false |
 | `observation.unavailable` | a replayed bundle records a slot the run needs as unavailable (OB4); `detail.unavailable` is the recorded reason | false |
-| `evaluation.unreadable`, `evaluation.invalid`, `evaluation.unavailable`, `evaluation.differs` | the `--from-record` file cannot be read, is not a `taskalisk-evaluation/1` record, does not retain a bundle this binary can plan, or plans to another result than it records | false |
+| `evaluation.unreadable`, `evaluation.invalid`, `evaluation.unavailable`, `evaluation.differs` | the `--from-record` file cannot be read, is not a supported Taskalisk evaluation record, does not retain a bundle this binary can plan, or plans to another result than it records | false |
+| `repository_alias.refused` | Retained alias evidence could not verify repository interpretation. The detail names the refusal and the relevant repository or identity. | false |
 | `plan.reads_disabled` | `--offline` with no `--from-bundle` or `--from-record` | false |
 | `graph.cycle`, `graph.unresolved_prerequisites` | the graph could not be ranked | false |
 
@@ -689,3 +698,38 @@ The Rust workspace checks live-mode CLI behavior against the fake GitHub,
 the pinned issue-dag corpus and saved Python reference output. The CLI
 tests check emitted lines with the independent Parley validator in
 `tests/vendor/parley/`. Historical protocol captures are in `tests/fixtures/doctor/`.
+
+### Repository move diagnostics
+
+Use `doctor --repository-moves` to record GitHub repository IDs before a rename or transfer and compare the same names afterward. Provide a trusted `plan --capture-bundle` observation bundle to locate affected issue fields.
+
+```sh
+taskalisk doctor --repo flyingrobots/taskalisk --repository-moves --bundle bundle.json > repository-baseline.jsonl
+taskalisk doctor --repo flyingrobots/taskalisk --repository-moves --bundle bundle.json --repository-baseline repository-baseline.jsonl
+```
+
+_Listing. Capture and compare repository identities. Use the bundle from a plan run before the move and keep the original baseline._
+
+Supply the historical home repository explicitly during comparison. The home owner defines the initial metadata read scope. Repeat `--trust-repo OWNER/NAME` to check specific repositories, including repositories outside the home owner. The diagnostic reads only live repository metadata. It gets issue locations from the captured graph, including reached and trusted closed prerequisites and container members. The captured graph carries no authority to broaden the live metadata scope.
+
+The `taskalisk.doctor.repositories` result reports `unchanged`, `verified_move`, `missing_baseline`, `old_name_reused`, `ambiguous_absence`, `unavailable`, or `out_of_scope` for each name. `verified_move` means the new observed address has the numeric ID recorded at the historical name. A comparison with no baseline ID for a name reports `missing_baseline` even if the live address still matches. GitHub can use the same HTTP 404 response for missing and inaccessible repositories, so a 404 remains ambiguous.
+
+A successful report exits 0 even when individual identities are unresolved. `discovery_complete` means the recorded plan reached its roots and references within the capture’s read scope. It excludes locations beyond that scope. The `discovery` field distinguishes an evaluated capture from a missing capture or one with incomplete issue observations. Partial captures retain locations from bodies whose recorded author and editors can be admitted. Linked PR observations have no bearing on issue location coverage. A malformed baseline or bundle exits 2 before making GitHub requests. Save a trusted pre-move JSON Lines baseline. The `--human` view displays affected fields for reading. The report changes no issue bodies, planning identities, or execution authority.
+
+### Verified repository aliases preview
+
+The internal core API `plan_with_repository_aliases` evaluates the `taskalisk/verified-repository-aliases-preview/1` profile. It inherits V4 planning semantics, including home-only open pull request inventory. [ADR 0016](../../adr/0016-transparent-repository-moves.md)
+
+1. Provide direct alias approvals, trusted historical repository IDs, separate destination approvals, and fresh bindings for both requested names within the current read scope. Specify the current repository names and IDs enrolled for stable ordering, along with their verified baseline names. Alias approvals enroll their canonical destinations automatically. Only intentionally unenrolled repositories use their current names for order ties.
+2. Configure both home inventories of the supplied `RepositoryAliasForge` for the verified canonical home. Expose the forge’s configured home through `home_binding`, including its direct observed repository ID when the home is enrolled. Before reading either inventory, the planner checks the resolved home’s scope and compares its name and enrolled ID against that binding.
+3. Handle `AliasRefusal` before examining `AliasedPlan.outcome`. An outer `Ok` can still contain a rejected, incomplete, or invalid outcome. Use `AliasedPlan.ranking` and `AliasedPlan.batch` as the preview outputs when available.
+
+The planner resolves the home, roots, and frontmatter references to canonical addresses, collapses mixed spellings, and retains authored field values and source line spans. Reused names, changed destinations, ambiguous evidence, conflicting declarations, and unverified ordering enrollment stop evaluation. Existing profiles retain their evaluation rules. Live execution admission is tracked separately. [Execution admission issue #211](https://github.com/flyingrobots/taskalisk/issues/211)
+
+### Replay verified repository aliases
+
+Use `taskalisk plan --from-bundle FILE` for a `taskalisk-repository-alias-observations/1` capture, or `taskalisk plan --from-record FILE` for the corresponding `taskalisk-repository-alias-evaluation/1` record. Both commands use the shared alias planner with the retained forge and make no GitHub or Git reads. A successful replay emits `taskalisk.plan` 1.4.0 with planning profile `taskalisk/verified-repository-aliases-preview/1` and its enrolled rank and batch. Existing bundle and record versions continue to use their recorded profiles.
+
+The bundle retains the original parameters and canonical issue observations alongside `alias_evidence`. That object records the configured home inventory name and ID, explicit approvals, historical IDs, fresh bindings, destination approvals, current ordering enrollment, and baseline ordering names. A binding can be bound, definitively absent, or unavailable. An omitted binding is missing evidence. To write the artifacts in Rust, serialize the value returned by `AliasCapture::envelope` as the observation bundle. Pass that JSON and the producing `Evaluator` to `issue_dag_bundle::evaluate`, then save the resulting record with `EvaluationRecord::to_json`. The [alias replay fixture](../../../tests/fixtures/live/alias-replay.json) can be replayed directly with `taskalisk plan --from-bundle tests/fixtures/live/alias-replay.json`. The [capture round-trip test](../../../crates/issue-dag-bundle/tests/repository_alias_replay.rs) exercises that same fixture through the Rust writer and evaluator. The default live `plan --capture-bundle` retains the profile it actually ran.
+
+The evaluation record retains the bundle, the exact result including each task’s retained resource claims, and authored reference provenance with byte ranges in the original issue bodies. `--from-record` compares the recomputed result before emitting any plan. Captured refusals replay as refusals, required missing forge observations stop the run, and unsupported profile identities produce an explicit error. Replay compares evidence and decisions offline. Current destination authority is established separately at execution.

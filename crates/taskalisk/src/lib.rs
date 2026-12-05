@@ -12,6 +12,7 @@
 //! (flyingrobots/taskalisk#1).
 
 mod budget_plan;
+pub mod claim_authority;
 pub mod cli;
 mod compare;
 mod create;
@@ -22,8 +23,11 @@ mod human;
 mod not_found;
 pub mod parley;
 mod preflight;
+#[cfg(target_os = "macos")]
+mod progress;
 pub mod render;
 mod replay;
+mod repository_moves;
 pub mod runner;
 mod sha256;
 mod task_body;

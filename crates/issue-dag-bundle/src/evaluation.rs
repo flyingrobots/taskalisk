@@ -40,11 +40,14 @@ use core::fmt;
 use std::collections::BTreeMap;
 
 use issue_dag_core::{
-    FormatVersion, Missing, Observations, Observed, Outcome, Parameters, PlanningProfile,
-    RecordedForge, plan_with_profile,
+    AliasRefusal, FormatVersion, Missing, Observations, Observed, Outcome, Parameters,
+    PlanningProfile, RecordedForge, plan_with_profile,
 };
 use serde_json::{Value, json};
 
+use crate::repository_aliases::{
+    ALIAS_BUNDLE_VERSION, ALIAS_RECORD_VERSION, AliasCapture, alias_refusal, plan_result,
+};
 use crate::result::outcome_for_ranking;
 use crate::{BundleError, Read, exact, fail, list, load_for_ranking, slot, strict, text};
 
@@ -90,8 +93,12 @@ impl EvaluationRecord {
     pub fn read(record_text: &str) -> Read<Self> {
         let value = strict::parse(record_text, "record")?;
         let r = exact(&value, "record", &MEMBERS, &[])?;
-        if r["record"].as_str() != Some(RECORD_VERSION) {
-            return fail("record", format!("must be {RECORD_VERSION:?}"));
+        let alias_record = r["record"] == ALIAS_RECORD_VERSION;
+        if r["record"] != RECORD_VERSION && !alias_record {
+            return fail(
+                "record",
+                format!("must be {RECORD_VERSION:?} or {ALIAS_RECORD_VERSION:?}"),
+            );
         }
         let formats = list(&r["formats"], "formats")?;
         if formats.is_empty() {
@@ -127,6 +134,17 @@ impl EvaluationRecord {
                 .map_or_else(|| fail(at, "not an object"), |_| Ok(()))
         })?;
         let mut members = RESULT_MEMBERS.to_vec();
+        if alias_record {
+            members.extend([
+                "canonical_home",
+                "node_attributes",
+                "roots",
+                "references",
+                "rank",
+                "refusal",
+                "reason",
+            ]);
+        }
         if r["profile"] == PlanningProfile::WeightedCriticalPath.id() {
             members.extend([
                 "weighted_critical_path",
@@ -267,6 +285,10 @@ pub fn evaluate(
     evaluator: &Evaluator,
 ) -> Result<EvaluationRecord, EvaluationError> {
     let retained = strict::parse(bundle_text, "bundle").map_err(EvaluationError::Bundle)?;
+    if retained["bundle"] == ALIAS_BUNDLE_VERSION {
+        let capture = AliasCapture::from_value(&retained).map_err(EvaluationError::Bundle)?;
+        return evaluate_aliases(&capture, &retained, evaluator);
+    }
     let (bundle, profile) = load_for_ranking(bundle_text).map_err(EvaluationError::Bundle)?;
     let outcome = plan_with_profile(
         &bundle.parameters,
@@ -281,6 +303,51 @@ pub fn evaluate(
         profile,
         Observed::Value((retained, not_observed(&bundle.observations))),
     ))
+}
+
+fn evaluate_aliases(
+    capture: &AliasCapture,
+    retained: &Value,
+    evaluator: &Evaluator,
+) -> Result<EvaluationRecord, EvaluationError> {
+    let result = alias_result(capture)?;
+    let profile = retained["profile"].clone();
+    let formats = formats_through(&retained["format"]);
+    Ok(EvaluationRecord {
+        value: json!({
+            "record": ALIAS_RECORD_VERSION,
+            "formats": formats,
+            "profile": profile,
+            "evaluator": {"name": evaluator.name, "version": evaluator.version},
+            "discovery": discovery(&capture.bundle.parameters),
+            "not_observed": {"value": alias_not_observed(capture)},
+            "observations": {"value": retained},
+            "result": result,
+        }),
+    })
+}
+
+fn alias_not_observed(capture: &AliasCapture) -> Value {
+    let mut facts = not_observed(&capture.bundle.observations);
+    if let Some(facts) = facts.as_array_mut() {
+        for (name, binding) in &capture.inputs.bindings {
+            if *binding == issue_dag_core::RepositoryBinding::Unavailable {
+                facts.push(json!({
+                    "at": format!("alias_evidence.bindings[{:?}]", name.to_string()),
+                    "unavailable": "the repository binding could not be verified",
+                }));
+            }
+        }
+    }
+    facts
+}
+
+fn alias_result(capture: &AliasCapture) -> Result<Value, EvaluationError> {
+    match capture.plan() {
+        Ok(plan) => Ok(plan_result(&plan)),
+        Err(AliasRefusal::Missing(missing)) => Err(EvaluationError::Missing(missing)),
+        Err(refusal) => Ok(json!({"outcome": "alias_refused", "refusal": alias_refusal(&refusal)})),
+    }
 }
 
 /// Records a run whose bundle was not retained, such as a live run with
@@ -503,6 +570,9 @@ pub fn replay(record_text: &str, evaluator: &Evaluator) -> Read<Replay> {
     {
         return fail("profile", "is not the profile of the retained bundle");
     }
+    if record.member("record") == ALIAS_RECORD_VERSION {
+        return replay_aliases(&record, &retained, evaluator);
+    }
     let recorded_profile = record
         .member("profile")
         .as_str()
@@ -561,12 +631,47 @@ pub fn replay(record_text: &str, evaluator: &Evaluator) -> Read<Replay> {
         profile,
     ))
     .to_string();
+    Ok(compare(&record, recomputed, evaluator))
+}
+
+fn replay_aliases(
+    record: &EvaluationRecord,
+    retained: &Value,
+    evaluator: &Evaluator,
+) -> Read<Replay> {
+    let capture = match AliasCapture::from_value(retained) {
+        Ok(capture) => capture,
+        Err(e) => {
+            return Ok(Replay::Unavailable(format!(
+                "the retained alias observations are not a supported bundle: {e}"
+            )));
+        }
+    };
+    if *record.member("discovery") != discovery(&capture.bundle.parameters) {
+        return fail(
+            "discovery",
+            "is not the discovery scope of the retained alias bundle",
+        );
+    }
+    if *record.member("not_observed") != json!({"value": alias_not_observed(&capture)}) {
+        return fail(
+            "not_observed",
+            "is not the unavailable slots of the retained alias bundle",
+        );
+    }
+    match alias_result(&capture) {
+        Ok(result) => Ok(compare(record, result.to_string(), evaluator)),
+        Err(e) => Ok(Replay::Unavailable(e.to_string())),
+    }
+}
+
+fn compare(record: &EvaluationRecord, recomputed: String, evaluator: &Evaluator) -> Replay {
     let recorded = record.result().to_string();
     let evaluators = Evaluators {
         recorded: record.evaluator(),
         replaying: evaluator.clone(),
     };
-    Ok(if recorded == recomputed {
+    if recorded == recomputed {
         Replay::Reproduced {
             result: recomputed,
             evaluators,
@@ -577,5 +682,5 @@ pub fn replay(record_text: &str, evaluator: &Evaluator) -> Read<Replay> {
             recomputed,
             evaluators,
         }
-    })
+    }
 }

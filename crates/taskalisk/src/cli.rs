@@ -555,9 +555,6 @@ fn capacities(items: &[String]) -> Option<BTreeMap<String, u64>> {
     Some(out)
 }
 
-type Standalone =
-    fn(&[String], &Path, &[String], Vec<String>, &mut dyn Write, &mut dyn Write) -> u8;
-
 /// Runs the command line and returns the exit status.
 pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut dyn Write) -> u8 {
     let raw: Vec<String> = args
@@ -580,15 +577,7 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
         let failure = usage("an argument is not UTF-8");
         return parley::startup_failed(TOOL, VERSION, &failure, human_asked, &secrets, stderr);
     }
-    let standalone_command: Option<Standalone> = match raw.first().map(String::as_str) {
-        Some("create") => Some(crate::create::main),
-        Some("doctor") => Some(crate::doctor::main),
-        Some("compare-plans") => Some(crate::compare::main),
-        Some("budget-plan") => Some(crate::budget_plan::main),
-        Some("execute") => Some(crate::preflight::main),
-        _ => None,
-    };
-    if let Some(command) = standalone_command {
+    if let Some(command) = raw.first().and_then(|name| direct_subcommand(name)) {
         return command(&raw[1..], cwd, &secrets, secret_names, stdout, stderr);
     }
     let arguments = match parse(&raw) {
@@ -661,12 +650,32 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
     run.end_with(status)
 }
 
+type DirectSubcommand =
+    fn(&[String], &Path, &[String], Vec<String>, &mut dyn Write, &mut dyn Write) -> u8;
+
+fn direct_subcommand(name: &str) -> Option<DirectSubcommand> {
+    Some(match name {
+        "create" => crate::create::main,
+        "doctor" => crate::doctor::main,
+        "compare-plans" => crate::compare::main,
+        crate::repository_moves::COMMAND => crate::repository_moves::main,
+        "budget-plan" => crate::budget_plan::main,
+        "execute" => crate::preflight::main,
+        #[cfg(target_os = "macos")]
+        "progress" => crate::progress::main,
+        _ => return None,
+    })
+}
+
 fn list_subcommands(run: &mut Run<'_>) {
     crate::doctor::list(run);
     crate::compare::describe(run, false);
+    crate::repository_moves::describe(run, false);
     crate::budget_plan::describe(run, false);
     crate::create::describe(run, false);
     crate::preflight::describe(run, false);
+    #[cfg(target_os = "macos")]
+    crate::progress::describe(run);
 }
 
 /// The command of a started run that is not `--help`: a replay of the
@@ -831,6 +840,13 @@ fn help(run: &mut Run<'_>, command: &str) {
         );
     }
     if command == "plan" {
+        described.insert(
+            5,
+            (
+                "taskalisk.plan",
+                include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.4.0.schema.json"),
+            ),
+        );
         described.extend([
             (
                 "taskalisk.frontier_node",

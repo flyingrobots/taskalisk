@@ -251,6 +251,12 @@ build needs, and uses the scoped authority in C14. The sandbox applies an **expl
 permitted only inside such a sandbox, never on the operator's bare machine.
 Without a sandbox the executor refuses to run.
 
+The native macOS adapter requires a dedicated standalone checkout. Its Git
+metadata and object store must be inside the checkout. Before issuing a grant,
+the adapter refuses linked worktrees and Git alternates because those layouts
+expose state outside the task directory. One executor retains one runner and
+its concurrency limit across the per-task sandbox sessions.
+
 ### C9. Explicit execution approval bound to the body — planned (#9, #10), decided: staged
 
 Being a trusted node lets an issue into the graph. It does not by itself let
@@ -380,6 +386,25 @@ only for same-repository heads.
 
 - In scopes enabled under ADR 0015, the trusted publisher retains write credentials scoped to the repositories in the closure, with contents, pull-request and issue writes and no admin. Workers submit protected effects through the publisher. The executor checks the current acquisition and deadline at each protected setup or launch. The publisher serializes write admission and lease transfer per task. At publication admission it verifies current eligibility, the request's exact acquisition and its deadline. It durably records intent before sending a write and durably records the reconciled disposition before clearing the handoff barrier. [ADR 0015](decisions/0015-task-claiming.md)
 - The operator enables same-host scopes after the same-host gate passes. After the two-host staging gate passes, the operator can migrate one real scope into the multi-host pilot. The pilot's recovery and measurement evidence gates wider rollout. Scopes still using the previous authority model give agents a token with contents, pull-request and issue writes on the repositories in the closure, with no admin authority.
+- A native run using the existing authority model obtains its installation
+  credential through the operator's `[github_broker]` settings. The host
+  verifies repository IDs and main rules before starting the agent. Git and
+  the GitHub CLI use the credential through an authenticated loopback HTTPS
+  proxy for `github.com` and `api.github.com`. Configure an agent timeout
+  below the one-hour installation credential lifetime, with room for setup
+  and launch. The standard 90-minute timeout exceeds that lifetime. At
+  session end the host requests revocation and reports a failure to confirm it.
+- The opt-in native installation test checks the authenticated repository
+  inventory inside Seatbelt and requires Taskalisk to be its only entry. Use
+  a complete `settings.toml` with at least one valid `[[agent]]` entry,
+  `[github_broker]` and `[seatbelt]`. The test uses a fixed GitHub CLI command
+  in place of the configured agent list. Include the configured GitHub
+  executable in the Seatbelt tool list.
+  Supply the directory as `TASKALISK_TEST_LIVE_CONFIG_DIR` and a separate host
+  ruleset reader as `TASKALISK_TEST_LIVE_POLICY_TOKEN`. Run
+  `cargo test -p taskalisk --locked --test runner_live_installation -- --ignored`
+  on macOS. The test mints temporary installation credentials and requires
+  confirmed revocation of the agent credential at session end.
 - Every repository in the scope protects `main` with a ruleset: pull request
   required, no direct push, signed commits required, code-owner review where
   CODEOWNERS exists.

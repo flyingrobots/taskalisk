@@ -1,0 +1,149 @@
+{
+  "bundle": "taskalisk-repository-alias-observations/1",
+  "format": "issue-dag/4",
+  "profile": "taskalisk/verified-repository-aliases-preview/1",
+  "parameters": {
+    "home": "moved/zeta",
+    "roots": [
+      "moved/zeta#1",
+      "middle/work#1"
+    ],
+    "read_scope": {
+      "owners": [
+        "legacy"
+      ],
+      "repositories": [
+        "middle/work",
+        "moved/zeta"
+      ]
+    },
+    "trust": {
+      "policy": "taskalisk/threat-model",
+      "logins": [],
+      "codeowners": false
+    },
+    "capacities": {}
+  },
+  "observations": {
+    "home_open_pull_requests": {
+      "value": []
+    },
+    "issues": {
+      "moved/zeta#1": {
+        "value": {
+          "address": "moved/zeta#1",
+          "pull_request": false,
+          "state": "open",
+          "state_reason": null,
+          "author": {
+            "login": "moved",
+            "type": "User"
+          },
+          "author_association": "OWNER",
+          "body": {
+            "value": {
+              "text": "```yaml\n.dag: issue-dag/2\n.id: moved/zeta#1\n.kind: task\n.type: feature\n.blocked_by: []\n.holds: [shared]\n```\n",
+              "editors": [
+                {
+                  "login": "moved",
+                  "type": "User"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "middle/work#1": {
+        "value": {
+          "address": "middle/work#1",
+          "pull_request": false,
+          "state": "open",
+          "state_reason": null,
+          "author": {
+            "login": "middle",
+            "type": "User"
+          },
+          "author_association": "OWNER",
+          "body": {
+            "value": {
+              "text": "```yaml\n.dag: issue-dag/2\n.id: middle/work#1\n.kind: task\n.type: feature\n.blocked_by: []\n.holds: [shared]\n```\n",
+              "editors": [
+                {
+                  "login": "middle",
+                  "type": "User"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "legacy/alpha#1": {
+        "value": {
+          "address": "legacy/alpha#1",
+          "pull_request": false,
+          "state": "open",
+          "state_reason": null,
+          "author": {
+            "login": "legacy",
+            "type": "User"
+          },
+          "author_association": "OWNER",
+          "body": {
+            "value": {
+              "text": "```yaml\n.dag: issue-dag/2\n.id: Legacy/Alpha#1\n.kind: task\n.type: feature\n.blocked_by: []\n.holds: [shared]\n```\n",
+              "editors": [
+                {
+                  "login": "legacy",
+                  "type": "User"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "alias_evidence": {
+    "home_inventory": {
+      "repository": "moved/zeta",
+      "id": 23
+    },
+    "approvals": [],
+    "historical_ids": {
+      "legacy/alpha": 23,
+      "middle/work": 123,
+      "aaa/replacement": 99
+    },
+    "bindings": {
+      "legacy/alpha": {
+        "bound": {
+          "canonical": "legacy/alpha",
+          "id": 99
+        }
+      },
+      "moved/zeta": {
+        "bound": {
+          "canonical": "moved/zeta",
+          "id": 23
+        }
+      },
+      "middle/work": {
+        "bound": {
+          "canonical": "middle/work",
+          "id": 123
+        }
+      }
+    },
+    "approved_destinations": [],
+    "enrolled_repositories": {
+      "middle/work": 123,
+      "moved/zeta": 23,
+      "legacy/alpha": 99
+    },
+    "ordering": {
+      "23": "legacy/alpha",
+      "123": "middle/work",
+      "99": "aaa/replacement"
+    }
+  }
+}

@@ -43,7 +43,7 @@ use issue_dag_core::{
     Batch, DENSITY_BAND, Discovered, Distrust, Distrusted, Edge, Finding, Graph, Identity,
     IssueRef, MeterClaim, NodeStatus, NotAdmitted, Outcome, Parameters, PlanningProfile,
     PullNotAdmitted, Ranking, Repo, Severity, Skip, Terms, UntrustedIssue, UntrustedPullRequest,
-    edge_density, meter_needs, rank_with_profile, select,
+    VERIFIED_REPOSITORY_ALIASES_PROFILE, edge_density, meter_needs, rank_with_profile, select,
 };
 use serde_json::{Map, Value, json};
 
@@ -64,6 +64,8 @@ const UNTRUSTED_TITLE: &str = "(untrusted issue)";
 pub struct Display {
     /// Planning profile used for the ranks displayed in this run.
     pub profile: PlanningProfile,
+    /// The alias preview's authoritative ranking, or its unranked outcome.
+    pub alias_preview: Option<AliasPreview>,
     /// The title of each issue, as GitHub returns it.
     pub titles: BTreeMap<IssueRef, String>,
     /// The URL of each issue.
@@ -84,6 +86,15 @@ pub struct Display {
     pub codeowners_teams_not_expanded: BTreeMap<String, Vec<String>>,
     /// Task-writing warnings from observed bodies and, when available, titles.
     pub body_findings: Vec<Finding>,
+}
+
+/// Rendering evidence produced by the alias planning profile.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AliasPreview {
+    /// The planner's enrolled ranking and batch, when the graph is valid.
+    pub ranked: Option<Box<(Ranking, Batch)>>,
+    /// The replay command flag that accepts the original input file.
+    pub input_flag: &'static str,
 }
 
 /// Why a run has no result lines.
@@ -172,8 +183,22 @@ fn built(
     };
     let report = Report::of(findings, unknown);
     let shown = Shown { display };
-    let compiled = match graph {
-        Some(graph) => {
+    let alias_preview = display.and_then(|display| display.alias_preview.as_ref());
+    let compiled = match (graph, alias_preview) {
+        (
+            Some(graph),
+            Some(AliasPreview {
+                ranked: Some(ranked),
+                ..
+            }),
+        ) => Some(Compiled::of(
+            graph,
+            ranked.0.clone(),
+            ranked.1.clone(),
+            None,
+            &shown,
+        )),
+        (Some(graph), None) => {
             let profile = display.map_or(PlanningProfile::V2, |display| display.profile);
             let ranking = rank_with_profile(graph, profile).ok_or(NotRendered::Unranked)?;
             let dispatch_profile = profile.dispatch_ranking_profile();
@@ -195,7 +220,7 @@ fn built(
                 &shown,
             ))
         }
-        None => None,
+        _ => None,
     };
     // Decision D13: what discovery read, whether or not the graph is
     // reported.
@@ -412,6 +437,12 @@ fn plan_line(
     let mut error_codes = Vec::new();
     let outcome = if compiled.is_some() {
         "compiled"
+    } else if display.is_some_and(|display| display.alias_preview.is_some())
+        && !report.violations.is_empty()
+        && report.cyclic.is_empty()
+        && report.unknown.is_empty()
+    {
+        "invalid"
     } else if report.cyclic.is_empty() {
         error_codes.push("graph.unresolved_prerequisites");
         "unresolved"
@@ -439,13 +470,18 @@ fn plan_line(
         fields.insert("batch".into(), json!(texts(&c.batch.selected)));
     }
     let profile = display.map_or(PlanningProfile::V2, |display| display.profile);
-    let version = match profile {
-        PlanningProfile::WeightedCriticalPath => "1.1.0",
-        PlanningProfile::V3 => "1.2.0",
-        PlanningProfile::V4 => "1.3.0",
-        _ => return message("plan", fields),
+    let (version, identity) = if display.is_some_and(|display| display.alias_preview.is_some()) {
+        ("1.4.0", VERIFIED_REPOSITORY_ALIASES_PROFILE)
+    } else {
+        let version = match profile {
+            PlanningProfile::WeightedCriticalPath => "1.1.0",
+            PlanningProfile::V3 => "1.2.0",
+            PlanningProfile::V4 => "1.3.0",
+            _ => return message("plan", fields),
+        };
+        (version, profile.id())
     };
-    fields.insert("planning_profile".into(), json!(profile.id()));
+    fields.insert("planning_profile".into(), json!(identity));
     if matches!(profile, PlanningProfile::V3 | PlanningProfile::V4) {
         fields["source"]["schema"] = json!(profile.latest_format().as_str());
         fields["source"]["formats"] = json!(profile.latest_format().admitted());
@@ -1010,6 +1046,14 @@ fn document(
             ));
         }
         return doc;
+    }
+    if plan["outcome"] == "invalid" {
+        return json!({
+            "ok": false,
+            "error": "Invalid frontmatter",
+            "source": source,
+            "frontmatter": frontmatter,
+        });
     }
     if report.cyclic.is_empty() {
         let unknown: Vec<Value> = report

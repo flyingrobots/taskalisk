@@ -1,0 +1,764 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:taskalisk:schema:repository-move-comparison:1.0.0",
+  "title": "Taskalisk repository move comparison",
+  "description": "An offline comparison of the evaluated graphs and independently supplied execution scope.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "_schema",
+    "baseline",
+    "candidate",
+    "graph",
+    "destination_preflight"
+  ],
+  "properties": {
+    "event": {
+      "const": "repository_move_comparison"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1
+    },
+    "_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "const": "taskalisk.repository_move_comparison"
+        },
+        "version": {
+          "const": "1.0.0"
+        }
+      }
+    },
+    "baseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capture_sha256",
+        "input_sha256",
+        "canonical_home",
+        "profile",
+        "alias_approvals"
+      ],
+      "properties": {
+        "capture_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "input_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "canonical_home": {
+          "type": "string",
+          "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+        },
+        "profile": {
+          "const": "taskalisk/verified-repository-aliases-preview/1"
+        },
+        "alias_approvals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "historical",
+              "canonical",
+              "id"
+            ],
+            "properties": {
+              "historical": {
+                "type": "string",
+                "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+              },
+              "canonical": {
+                "type": "string",
+                "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+              },
+              "id": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capture_sha256",
+        "input_sha256",
+        "canonical_home",
+        "profile",
+        "alias_approvals"
+      ],
+      "properties": {
+        "capture_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "input_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "canonical_home": {
+          "type": "string",
+          "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+        },
+        "profile": {
+          "const": "taskalisk/verified-repository-aliases-preview/1"
+        },
+        "alias_approvals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "historical",
+              "canonical",
+              "id"
+            ],
+            "properties": {
+              "historical": {
+                "type": "string",
+                "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+              },
+              "canonical": {
+                "type": "string",
+                "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+              },
+              "id": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "graph": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verdict",
+        "compared_fields",
+        "changed_fields",
+        "baseline_sha256",
+        "candidate_sha256",
+        "baseline_cycle_findings",
+        "candidate_cycle_findings",
+        "baseline_projection",
+        "baseline_diagnostics",
+        "candidate_projection",
+        "candidate_diagnostics"
+      ],
+      "properties": {
+        "verdict": {
+          "enum": [
+            "equivalent",
+            "different",
+            "unverifiable"
+          ]
+        },
+        "compared_fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "changed_fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "baseline_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "candidate_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "baseline_cycle_findings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "candidate_cycle_findings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "baseline_projection": {
+          "enum": [
+            "complete",
+            "partial"
+          ]
+        },
+        "baseline_diagnostics": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "unknown_prerequisites",
+            "findings",
+            "declared_relationships",
+            "discovered_issues"
+          ],
+          "properties": {
+            "unknown_prerequisites": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "findings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "subject",
+                  "concerns"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "concerns": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "declared_relationships": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "subject",
+                  "reference"
+                ],
+                "properties": {
+                  "field": {
+                    "type": "string"
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "reference": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "discovered_issues": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "unavailable_observation": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "reason",
+                "cause"
+              ],
+              "properties": {
+                "reason": {
+                  "type": "string"
+                },
+                "cause": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "reference"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "reference": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "candidate_projection": {
+          "enum": [
+            "complete",
+            "partial"
+          ]
+        },
+        "candidate_diagnostics": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "unknown_prerequisites",
+            "findings",
+            "declared_relationships",
+            "discovered_issues"
+          ],
+          "properties": {
+            "unknown_prerequisites": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "from",
+                  "to"
+                ],
+                "properties": {
+                  "from": {
+                    "type": "string"
+                  },
+                  "to": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "findings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "subject",
+                  "concerns"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string"
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "concerns": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "declared_relationships": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "field",
+                  "subject",
+                  "reference"
+                ],
+                "properties": {
+                  "field": {
+                    "type": "string"
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "reference": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "discovered_issues": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "unavailable_observation": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "reason",
+                "cause"
+              ],
+              "properties": {
+                "reason": {
+                  "type": "string"
+                },
+                "cause": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "reference"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "reference": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "baseline_projection": {
+                "const": "partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "const": "unverifiable"
+              },
+              "baseline_diagnostics": {
+                "type": "object"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "baseline_diagnostics": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "candidate_projection": {
+                "const": "partial"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "const": "unverifiable"
+              },
+              "candidate_diagnostics": {
+                "type": "object"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "candidate_diagnostics": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "baseline_projection": {
+                "const": "complete"
+              },
+              "candidate_projection": {
+                "const": "complete"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "enum": [
+                  "equivalent",
+                  "different"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "verdict": {
+                "const": "equivalent"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "changed_fields": {
+                "type": "array",
+                "maxItems": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "verdict": {
+                "const": "different"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "changed_fields": {
+                "type": "array",
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "destination_preflight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verdict",
+        "reason"
+      ],
+      "properties": {
+        "verdict": {
+          "enum": [
+            "unverified",
+            "refused"
+          ]
+        },
+        "reason": {
+          "enum": [
+            "preflight_not_observed",
+            "remaining_live_preflight_not_observed",
+            "outside_execution_scope",
+            "execution_scope_unreadable",
+            "execution_scope_invalid"
+          ]
+        },
+        "scope_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "repositories": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "reason": {
+                "const": "execution_scope_invalid"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "const": "unverified"
+              }
+            },
+            "required": [
+              "scope_sha256"
+            ],
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "repositories"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "reason": {
+                "const": "execution_scope_unreadable"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "const": "unverified"
+              }
+            },
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "scope_sha256"
+                  ]
+                }
+              },
+              {
+                "not": {
+                  "required": [
+                    "repositories"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "reason": {
+                "const": "preflight_not_observed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "const": "unverified"
+              }
+            },
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "scope_sha256"
+                  ]
+                }
+              },
+              {
+                "not": {
+                  "required": [
+                    "repositories"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "reason": {
+                "const": "remaining_live_preflight_not_observed"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "const": "unverified"
+              }
+            },
+            "required": [
+              "scope_sha256"
+            ],
+            "allOf": [
+              {
+                "not": {
+                  "required": [
+                    "repositories"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "reason": {
+                "const": "outside_execution_scope"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "verdict": {
+                "const": "refused"
+              },
+              "repositories": {
+                "type": "array",
+                "minItems": 1
+              }
+            },
+            "required": [
+              "scope_sha256",
+              "repositories"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
