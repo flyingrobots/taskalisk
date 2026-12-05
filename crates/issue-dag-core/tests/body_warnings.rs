@@ -177,6 +177,7 @@ fn codes_are_stable_strings_in_text_order() {
         all,
         [
             "taskalisk.acceptance-missing",
+            "taskalisk.outcome-empty",
             "taskalisk.outcome-items",
             "taskalisk.outcome-missing",
             "taskalisk.outcome-sentences",
