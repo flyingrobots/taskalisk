@@ -3,9 +3,42 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use issue_dag_core::{
-    Finding, FormatVersion, IssueRef, IssueState, Observations, Observed, Outcome, UntrustedIssue,
-    body_warnings_through,
+    BodyWarning, Finding, FormatVersion, IssueRef, IssueState, Observations, Observed, Outcome,
+    UntrustedIssue, body_warnings_through, title_join,
 };
+use serde_json::{Value, json};
+
+use crate::render::{message_at, object};
+
+/// The finding schema of a task-writing warning.
+const WARNING_VERSION: &str = "1.2.0";
+/// The finding schema of a title join, which declares its `detail`
+/// (flyingrobots/taskalisk#226).
+const TITLE_JOIN_VERSION: &str = "1.3.0";
+
+/// A task-writing warning as a plan's `finding` line. A title join names
+/// its joiner and offset in `detail`, read from the title it was found in;
+/// no line carries title or body text.
+pub fn line(warning: &Finding, titles: &BTreeMap<IssueRef, String>) -> Value {
+    let mut fields = object(json!({
+        "code": warning.code().as_str(),
+        "subject": warning.subject.to_string(),
+        "severity": "warning",
+        "message": warning.message,
+    }));
+    let join = (warning.code().as_str() == BodyWarning::TitleJoins.code())
+        .then(|| titles.get(&warning.subject))
+        .flatten()
+        .and_then(|title| title_join(title));
+    let version = join.map_or(WARNING_VERSION, |join| {
+        fields.insert(
+            "detail".into(),
+            json!({"joiner": join.joiner.as_str(), "offset": join.offset}),
+        );
+        TITLE_JOIN_VERSION
+    });
+    message_at("finding", version, fields)
+}
 
 pub fn for_plan(
     observations: &Observations,

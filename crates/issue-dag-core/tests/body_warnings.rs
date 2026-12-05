@@ -8,7 +8,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use issue_dag_core::{
-    BODY_WARNINGS, BodyWarning, Finding, IssueRef, Severity, body_warnings, findings,
+    BODY_WARNINGS, BodyWarning, Finding, IssueRef, Joiner, Severity, TitleJoin, body_warnings,
+    findings, title_join,
 };
 
 /// Marker text placed in every fixture's prose and title.
@@ -230,6 +231,86 @@ fn a_title_joined_by_a_semicolon_or_an_and_in_any_case_warns() {
             "{title}"
         );
     }
+}
+
+#[test]
+fn a_title_joined_by_a_standalone_ampersand_or_plus_warns() {
+    // `&amp;` renders as a standalone `&`: a title is read as inline Markdown.
+    for title in ["Add ZQXMARK & B", "Add ZQXMARK + B", "Add ZQXMARK &amp; B"] {
+        assert_eq!(
+            codes(&judge(&good(), Some(title))),
+            ["taskalisk.title-joins"],
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn a_symbol_in_a_word_at_an_end_in_code_or_among_symbols_does_not_join() {
+    for title in [
+        "R&D ZQXMARK budget",
+        "C++ ZQXMARK build",
+        "Parse a+b ZQXMARK",
+        "Support ZQXMARK +",
+        "& ZQXMARK support",
+        "Parse `a & b` ZQXMARK",
+        "Parse `a + b` ZQXMARK",
+        "& + &",
+        "+ + +",
+    ] {
+        assert_eq!(
+            codes(&judge(&good(), Some(title))),
+            [] as [&str; 0],
+            "{title}"
+        );
+    }
+}
+
+/// Oracle: the offsets are counted by hand in the titles as written.
+#[test]
+fn the_join_names_each_joiner_and_where_it_starts() {
+    let join = |joiner, offset| Some(TitleJoin { joiner, offset });
+    for (title, want) in [
+        ("Parse A and write B", join(Joiner::And, 8)),
+        ("Parse A AND write B", join(Joiner::And, 8)),
+        ("Parse A; write B", join(Joiner::Semicolon, 7)),
+        ("Add A & B", join(Joiner::Ampersand, 6)),
+        ("Add A + B", join(Joiner::Plus, 6)),
+        ("Add A &amp; B", join(Joiner::Ampersand, 6)),
+        ("Fix `x` + B", join(Joiner::Plus, 8)),
+        ("Añadir A & B", join(Joiner::Ampersand, 9)),
+        ("A + B and C; D", join(Joiner::Plus, 2)),
+        ("Handle ZQXMARK bands", None),
+    ] {
+        assert_eq!(title_join(title), want, "{title}");
+    }
+    let names: Vec<&str> = [
+        Joiner::And,
+        Joiner::Semicolon,
+        Joiner::Ampersand,
+        Joiner::Plus,
+    ]
+    .iter()
+    .map(|j| j.as_str())
+    .collect();
+    assert_eq!(names, ["and", ";", "&", "+"]);
+}
+
+#[test]
+fn the_title_joins_message_names_every_joiner() {
+    let found = judge(&good(), Some("Add A and B"));
+    let message = found.first().expect("a finding").message;
+    for joiner in ["\"and\"", "`;`", "`&`", "`+`"] {
+        assert!(message.contains(joiner), "{joiner} in {message}");
+    }
+}
+
+#[test]
+fn a_container_with_a_symbol_joined_title_draws_nothing() {
+    let container =
+        "```yaml\n.dag: issue-dag/2\n.id: o/r#1\n.kind: container\n.children: [o/r#2]\n```\n";
+    assert_eq!(judge(container, Some("A & B")), []);
+    assert_eq!(judge(container, Some("A + B")), []);
 }
 
 #[test]

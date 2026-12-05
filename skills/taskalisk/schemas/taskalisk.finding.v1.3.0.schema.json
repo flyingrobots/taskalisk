@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.finding/1.3.0",
+  "title": "Taskalisk task-writing warning",
+  "description": "An advisory plan finding about the structure of a trusted task body or title. From 1.3.0 a taskalisk.title-joins finding names, in detail, the joiner it found and where it starts; detail never holds title text.",
+  "type": "object",
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "code",
+    "subject",
+    "severity",
+    "message",
+    "_schema"
+  ],
+  "properties": {
+    "event": {
+      "const": "finding"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "POSIX time in milliseconds (Parley spec 1.3)."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The run's single counter (Parley spec 1.3)."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The execution this line belongs to (Parley spec 2.1)."
+    },
+    "code": {
+      "enum": [
+        "taskalisk.acceptance-missing",
+        "taskalisk.outcome-items",
+        "taskalisk.outcome-missing",
+        "taskalisk.outcome-sentences",
+        "taskalisk.scope-missing",
+        "taskalisk.title-joins"
+      ],
+      "description": "Stable code for the task-writing check that reported this warning."
+    },
+    "subject": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The canonical issue reference of the task."
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1
+    },
+    "detail": {
+      "type": "object",
+      "description": "What the check found, for taskalisk.title-joins only: joiner, the first joiner in the title (and, ;, & or +), and offset, where it starts in the title as given, in Unicode scalar values from 0: an entity at its start, an escape at its backslash.",
+      "additionalProperties": false,
+      "required": [
+        "joiner",
+        "offset"
+      ],
+      "properties": {
+        "joiner": {
+          "enum": [
+            "and",
+            ";",
+            "&",
+            "+"
+          ]
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "taskalisk.finding"
+        },
+        "version": {
+          "const": "1.3.0",
+          "description": "Full validation is against the schema for this exact id and version (Parley spec 4.5)."
+        }
+      }
+    },
+    "severity": {
+      "const": "warning"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "taskalisk.title-joins"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "detail"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "detail"
+          ]
+        }
+      }
+    }
+  ]
+}
