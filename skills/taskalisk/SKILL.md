@@ -27,15 +27,21 @@ and an authenticated `gh`.
 Every live run compiles from issue bodies inside the trusted scope. Labels,
 milestones, body sections, and GitHub's native issue relationships create
 no edges. The receipt goes under `.parley/receipts/` in the working directory.
-No receipt line holds the value of a set `GH_TOKEN`, `GITHUB_TOKEN`,
-`GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN`: each is replaced with
-`[redacted]` in the head's `argv`, `resolved`, `inputs` and `effects`, in
-`parley.receipt.inputs`, and in every result, step and error. The head's
-`redacted` object names the replaced `argv` indexes, `resolved` pointers
-and `inputs` indexes; each replaced effect has a `parley.redaction` line.
-An input's `sha256` is its content's digest and does not change; `inv`
-covers the redacted paths. Replay reads the path you give it, never the
-recorded one.
+The writer replaces the value of a set `GH_TOKEN`, `GITHUB_TOKEN`,
+`GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN` with `[redacted]` in every
+string value of every line it writes, the receipt head's `argv`, `resolved`,
+`inputs` and `effects` and all of `parley.receipt.inputs` included, the
+longest value first. Two things are not scrubbed. Object keys are never
+scrubbed. In the receipt head and `parley.receipt.inputs`, a string under
+`sha256`, `inv`, `tool`, `v`, `name`, `id`, `version`, `code`, `op` or
+`error` is kept as written. A token can therefore remain only as an object
+key, or where it matches part of a digest or one of those fixed values.
+Read a receipt before you quote any part of it publicly. The head's
+`redacted` object names the replaced `argv` indexes, `resolved` pointers and
+`inputs` indexes; each replaced effect has a `parley.redaction` line. An
+input's `sha256` is its content's digest and does not change; `inv` covers
+the redacted paths. Replay reads the path you give it, never the recorded
+one.
 Use `plan --capture-bundle` to retain the observations for an offline replay.
 
 **Security.** The repositories are public, so anyone can open an issue with
