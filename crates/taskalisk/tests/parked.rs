@@ -661,6 +661,71 @@ fn an_invalid_plan_lists_nothing_and_reports_its_errors() {
     );
 }
 
+/// The `taskalisk.finding` lines of a run's stdout, without the fields that
+/// name the run (its id, sequence number and time).
+fn findings(run: &Run) -> Vec<Value> {
+    run.stdout()
+        .into_iter()
+        .filter(|l| l["_schema"]["id"] == "taskalisk.finding")
+        .map(|mut l| {
+            for key in ["run", "seq", "t"] {
+                l.as_object_mut().expect("an object").remove(key);
+            }
+            l
+        })
+        .collect()
+}
+
+/// `backlog()` with `o/r#15`, which waits on `o/r#99`, an issue that does not
+/// exist.
+fn unknown_prerequisite_backlog() -> Value {
+    let mut state = backlog();
+    state["issues"]["o/r#15"] = issue(15, &task("o/r#15", &["o/r#99"], ""));
+    state
+}
+
+/// A plan that does not compile shows `parked` the findings `plan` shows
+/// (flyingrobots/taskalisk#228, review of #249): the errors name finding
+/// lines, so a backlog is repairable without a second command.
+#[test]
+fn an_invalid_plan_emits_the_findings_plan_emits() {
+    for (state, args, code) in [
+        (backlog(), &[][..], "frontmatter.violation"),
+        (
+            unknown_prerequisite_backlog(),
+            &PROFILE_V3[..],
+            "prerequisite.unknown",
+        ),
+    ] {
+        let fixture = Fixture::new(&state);
+        let plan = fixture.command("plan", args);
+        assert_eq!(plan.status(), 2, "{}", plan.explain());
+        let expected = findings(&plan);
+        assert!(
+            expected.iter().any(|f| f["code"] == code),
+            "plan shows {code}: {}",
+            plan.explain()
+        );
+        let run = fixture.parked(args);
+        assert_eq!(run.status(), 2, "{}", run.explain());
+        assert_eq!(findings(&run), expected, "{}", run.explain());
+        assert_valid(&run.stdout());
+        let human = fixture.parked(&[args, &["--human"]].concat());
+        assert_eq!(human.status(), 2, "{}", human.explain());
+        for finding in expected.iter().filter(|f| f["code"] == code) {
+            let subject = finding["subject"].as_str().expect("a subject");
+            assert!(
+                human
+                    .text()
+                    .lines()
+                    .any(|l| l.contains(code) && l.contains(subject)),
+                "{}",
+                human.explain()
+            );
+        }
+    }
+}
+
 /// The flags that change what a plan writes, or where it reads from, belong
 /// to `plan`: `parked` refuses them before any GitHub read.
 #[test]
