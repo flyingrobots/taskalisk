@@ -1336,6 +1336,183 @@ mod tests {
         (ended, serde_json::from_str(end).expect("JSON"))
     }
 
+    /// The fake token the receipt tests declare. Never a real credential.
+    const FAKE_TOKEN: &str = "fake-value-123";
+
+    /// The receipt of a run that declares one input, under `in/<dir>/`,
+    /// which it also reads, and supplies it; `secrets` are the declared
+    /// values that are set. Each line loses `t` and `run`, and the head its
+    /// bookkeeping, which hold the clock, the run id and the temporary
+    /// directory.
+    fn receipt_of(name: &str, dir: &str, secrets: &[&str]) -> Vec<serde_json::Value> {
+        let cwd = parley_dir(&format!("receipt-{name}"));
+        let path = format!("in/{dir}/bundle.json");
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let start = super::Start {
+            tool: "taskalisk",
+            v: "0",
+            command: "plan",
+            cwd: &cwd,
+            argv: vec![
+                "taskalisk".into(),
+                "plan".into(),
+                "--from-bundle".into(),
+                path.clone(),
+            ],
+            resolved: json!({"command": "plan", "question": {"bundle": "bundle.json"}}),
+            inputs: vec![json!({"path": path, "role": "observations"})],
+            effects: json!({"reads": [path], "writes": [], "network": false, "idempotent": true}),
+            secrets: secrets.iter().map(|s| (*s).to_owned()).collect(),
+            secret_names: if secrets.is_empty() {
+                Vec::new()
+            } else {
+                vec!["GH_TOKEN".to_owned()]
+            },
+            human: None,
+            retention: 50,
+        };
+        let mut run = super::Run::start(start, &mut out, &mut err).expect("a run");
+        run.input("{}");
+        let receipt_path = run.receipt_path().to_owned();
+        assert_eq!(run.end(), 0);
+        let text = std::fs::read_to_string(&receipt_path).expect("the receipt");
+        let _ = std::fs::remove_dir_all(&cwd);
+        text.lines()
+            .map(|line| {
+                let mut value: serde_json::Value = serde_json::from_str(line).expect("JSON");
+                let map = value.as_object_mut().expect("an object");
+                map.remove("t");
+                map.remove("run");
+                if let Some(effects) = map.get_mut("effects") {
+                    effects
+                        .as_object_mut()
+                        .expect("effects")
+                        .remove("bookkeeping");
+                }
+                if map.contains_key("receipt") {
+                    map.insert("receipt".into(), json!("<receipt>"));
+                }
+                value
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_run_with_no_declared_secret_writes_the_receipt_it_wrote_before() {
+        // Oracle: change detection. These lines are what `receipt_of`
+        // wrote on main at 326b889, before the head and inputs were
+        // scrubbed; a run with no declared secret must not move.
+        let digest = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
+        let path = "in/plain/bundle.json";
+        let inv = super::inv(
+            "taskalisk",
+            "0",
+            "plan",
+            &json!({"command": "plan", "question": {"bundle": "bundle.json"}}),
+            &[json!({"path": path, "role": "observations", "sha256": digest})],
+        )
+        .expect("an inv");
+        assert_eq!(
+            receipt_of("plain", "plain", &[]),
+            vec![
+                json!({"event": "receipt.head", "seq": 1, "tool": "taskalisk", "v": "0",
+                    "argv": ["taskalisk", "plan", "--from-bundle", path],
+                    "resolved": {"command": "plan", "question": {"bundle": "bundle.json"}},
+                    "inputs": [{"path": path, "role": "observations"}],
+                    "effects": {"reads": [path], "writes": [], "network": false, "idempotent": true},
+                    "_schema": {"id": "parley.receipt.head", "version": "2.0.0"}}),
+                json!({"event": "receipt.inputs", "seq": 2, "inv": inv,
+                    "inputs": [{"path": path, "role": "observations", "sha256": digest}],
+                    "_schema": {"id": "parley.receipt.inputs", "version": "1.0.0"}}),
+                json!({"event": "end", "seq": 3, "status": 0, "receipt": "<receipt>",
+                    "redacted": false, "_schema": {"id": "parley.end", "version": "1.0.0"}}),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_declared_secret_in_an_input_path_reaches_no_receipt_line() {
+        let lines = receipt_of("leak", FAKE_TOKEN, &[FAKE_TOKEN]);
+        // Every line, and every string in it, is searched; the head, the
+        // inputs line and the end are the witnesses that must be there.
+        for event in ["receipt.head", "receipt.inputs", "end"] {
+            assert!(
+                lines.iter().any(|l| l["event"] == event),
+                "no {event} line: {lines:?}"
+            );
+        }
+        for line in &lines {
+            assert!(
+                !line.to_string().contains(FAKE_TOKEN),
+                "a receipt line holds the declared secret: {line}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_head_names_each_input_it_scrubbed() {
+        let lines = receipt_of("named", FAKE_TOKEN, &[FAKE_TOKEN]);
+        let head = &lines[0];
+        // parley.receipt.head 2.0.0: `redacted.inputs` lists the indexes of
+        // the inputs whose path carried a replaced value, as the vendored
+        // writer's `_start` builds it.
+        assert_eq!(
+            head["redacted"],
+            json!({"argv": [3], "env": ["GH_TOKEN"], "inputs": [0]}),
+            "{head}"
+        );
+        assert_eq!(head["inputs"][0]["path"], "in/[redacted]/bundle.json");
+    }
+
+    #[test]
+    fn a_scrubbed_effect_of_the_head_gets_its_redaction_record() {
+        let lines = receipt_of("effects", FAKE_TOKEN, &[FAKE_TOKEN]);
+        let head = &lines[0];
+        assert_eq!(
+            head["effects"]["reads"],
+            json!(["in/[redacted]/bundle.json"])
+        );
+        // Spec 5.3, as the vendored writer's `_emit` does it: one
+        // `redaction` record per pointer the head's own scrub changed.
+        let redactions: Vec<_> = lines
+            .iter()
+            .filter(|l| l["event"] == "redaction")
+            .map(|l| (l["in"].clone(), l["at"].clone()))
+            .collect();
+        assert_eq!(
+            redactions,
+            vec![(head["seq"].clone(), json!("/effects/reads/0"))]
+        );
+    }
+
+    #[test]
+    fn the_inputs_line_keeps_the_digest_and_derives_inv_from_what_it_shows() {
+        let lines = receipt_of("inv", FAKE_TOKEN, &[FAKE_TOKEN]);
+        let inputs = lines
+            .iter()
+            .find(|l| l["event"] == "receipt.inputs")
+            .expect("an inputs line");
+        assert_eq!(
+            inputs["inputs"],
+            json!([{"path": "in/[redacted]/bundle.json", "role": "observations",
+                "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"}])
+        );
+        // Spec 2.2 as the vendored writer derives it: `inv` covers the
+        // redacted descriptors, so a reader can recompute it from the line.
+        let shown = inputs["inputs"].as_array().expect("inputs").clone();
+        assert_eq!(
+            inputs["inv"].as_str(),
+            inv(
+                "taskalisk",
+                "0",
+                "plan",
+                &json!({"command": "plan", "question": {"bundle": "bundle.json"}}),
+                &shown
+            )
+            .as_deref()
+        );
+    }
+
     #[test]
     fn a_run_may_end_with_its_own_status_but_never_3_or_0_after_an_error() {
         for status in [0, 1, 5] {
