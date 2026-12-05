@@ -170,6 +170,20 @@ fn preflight(line: &Value) -> String {
             hs(&item["reason"])
         ));
     }
+    for item in line["rejected_pull_requests"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        lines.push(format!(
+            "Rejected pull request {}#{}",
+            hs(&item["repository"]),
+            hs(&item["number"])
+        ));
+    }
+    if line["ignored_repository_settings"] == true {
+        lines.push("Ignored repository settings in .taskalisk/settings.toml".to_owned());
+    }
     lines.join("\n")
 }
 
