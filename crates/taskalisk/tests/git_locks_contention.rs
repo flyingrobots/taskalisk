@@ -344,3 +344,242 @@ fn a_contended_meter_grants_nothing_and_leaves_no_task_lease() {
         .release()
         .expect("release retry");
 }
+
+/// Fixture Git commands in the scratch store, with a private index so the
+/// store's own index is never touched.
+fn store_git(authority: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .env_clear()
+        .env("PATH", utilities())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_INDEX_FILE", authority.with_file_name("fixture-index"))
+        .current_dir(authority)
+        .args(["--git-dir=.", "--work-tree=."])
+        .args(args)
+        .output()
+        .expect("invoke fixture git");
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .expect("git text")
+        .trim()
+        .to_owned()
+}
+
+/// The current state tree with one entry added or one removed.
+fn edited_tree(authority: &Path, base: &str, add: Option<&str>, remove: Option<&str>) -> String {
+    store_git(authority, &["read-tree", base]);
+    if let Some(name) = add {
+        let blob = store_git(authority, &["hash-object", "-w", "--stdin"]);
+        store_git(
+            authority,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("100644,{blob},{name}"),
+            ],
+        );
+    }
+    if let Some(name) = remove {
+        store_git(authority, &["update-index", "--force-remove", name]);
+    }
+    store_git(authority, &["write-tree"])
+}
+
+/// A Git shim that moves `refs/locks/state` when verification looks up a
+/// path index entry. `move-to` names one tree and is used once;
+/// `alternate` names two trees and moves between them on every lookup.
+fn ref_moving_git(authority: &Path) -> (PathBuf, std::ffi::OsString) {
+    use std::os::unix::fs::PermissionsExt;
+
+    let helper = authority.with_file_name("git-shim");
+    std::fs::create_dir(&helper).expect("shim directory");
+    let real = std::env::split_paths(&utilities())
+        .map(|path| path.join("git"))
+        .find(|path| path.is_absolute() && path.is_file())
+        .expect("absolute fixture git");
+    std::fs::write(helper.join("real-git"), format!("{}\n", real.display())).expect("git path");
+    let shim = helper.join("git");
+    std::fs::write(
+        &shim,
+        concat!(
+            "#!/bin/sh\nhelper=${0%/*}\n",
+            "IFS= read -r git < \"$helper/real-git\"\n",
+            "case \"$*\" in\n",
+            "  *rev-parse*:paths/*)\n",
+            "    if [ -f \"$helper/move-to\" ]; then\n",
+            "      IFS= read -r root < \"$helper/move-to\"\n",
+            "      /bin/mv \"$helper/move-to\" \"$helper/moved\" || exit 1\n",
+            "      \"$git\" --git-dir=. update-ref refs/locks/state \"$root\" || exit 1\n",
+            "    elif [ -f \"$helper/alternate\" ]; then\n",
+            "      { IFS= read -r first; IFS= read -r second; } < \"$helper/alternate\"\n",
+            "      printf 'x' >> \"$helper/moves\"\n",
+            "      root=$first\n",
+            "      [ \"$(\"$git\" --git-dir=. rev-parse refs/locks/state)\" = \"$first\" ] && root=$second\n",
+            "      \"$git\" --git-dir=. update-ref refs/locks/state \"$root\" || exit 1\n",
+            "    fi ;;\nesac\nexec \"$git\" \"$@\"\n",
+        ),
+    )
+    .expect("write Git shim");
+    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o700))
+        .expect("executable shim");
+    let path = std::env::join_paths(
+        std::iter::once(helper.clone()).chain(std::env::split_paths(&utilities())),
+    )
+    .expect("shim PATH");
+    (helper, path)
+}
+
+struct MovingRef {
+    bin: PathBuf,
+    authority: PathBuf,
+    helper: PathBuf,
+    backend: GitLocksStore,
+    reservation: taskalisk::git_locks_reservations::Reservation,
+    job: String,
+    granted: String,
+}
+
+fn granted_behind_a_moving_ref() -> MovingRef {
+    let bin = pinned_client();
+    let authority = scratch_store(&bin);
+    let (helper, path) = ref_moving_git(&authority);
+    let backend = GitLocksStore::open(&bin, &authority, &path).expect("open scratch store");
+    let task = IssueRef::parse("example/taskalisk#30").expect("task");
+    let meters = [meter("cpu", 2)];
+    let reservation = backend
+        .reserve(
+            &task,
+            AttemptId::from_bytes([30; 16]),
+            "verifier",
+            45,
+            &BTreeSet::new(),
+            &meters,
+        )
+        .expect("unarmed shim leaves admission unchanged");
+    let job = taskalisk::git_locks_reservations::wrapper_args(
+        &task,
+        "verifier",
+        45,
+        &BTreeSet::new(),
+        &meters,
+    )
+    .expect("job name")[2]
+        .clone();
+    let granted = store_git(&authority, &["rev-parse", "refs/locks/state"]);
+    MovingRef {
+        bin,
+        authority,
+        helper,
+        backend,
+        reservation,
+        job,
+        granted,
+    }
+}
+
+impl MovingRef {
+    /// Restores the granted tree, then releases through the wrapper.
+    fn release(mut self) {
+        for trigger in ["move-to", "alternate"] {
+            let _ = std::fs::remove_file(self.helper.join(trigger));
+        }
+        let current = store_git(&self.authority, &["rev-parse", "refs/locks/state"]);
+        store_git(
+            &self.authority,
+            &["update-ref", "refs/locks/state", &self.granted, &current],
+        );
+        self.reservation.release().expect("guarded release");
+        let left = check(&self.bin, &self.authority, &["task/example/taskalisk#30"]);
+        assert_eq!(left[0]["state"], "free");
+    }
+}
+
+#[test]
+#[ignore = "requires the pinned Git Locks 0.9.0 executable and access to process state"]
+fn verification_follows_a_moved_ref_that_still_holds_the_grant() {
+    let mut fixture = granted_behind_a_moving_ref();
+    let kept = edited_tree(
+        &fixture.authority,
+        &fixture.granted,
+        Some("fixture/unrelated"),
+        None,
+    );
+    std::fs::write(fixture.helper.join("move-to"), format!("{kept}\n")).expect("arm one move");
+    assert_eq!(
+        fixture.backend.verify_current(&mut fixture.reservation),
+        Ok(()),
+        "an unrelated commit during the read cannot unconfirm a held grant"
+    );
+    assert!(
+        fixture.helper.join("moved").exists(),
+        "the shim moved the ref"
+    );
+    assert_eq!(
+        store_git(&fixture.authority, &["rev-parse", "refs/locks/state"]),
+        kept
+    );
+    fixture.release();
+}
+
+#[test]
+#[ignore = "requires the pinned Git Locks 0.9.0 executable and access to process state"]
+fn verification_refuses_a_moved_ref_without_the_grant() {
+    let mut fixture = granted_behind_a_moving_ref();
+    let job_entry = format!("jobs/{}", fixture.job);
+    let without = edited_tree(&fixture.authority, &fixture.granted, None, Some(&job_entry));
+    std::fs::write(fixture.helper.join("move-to"), format!("{without}\n")).expect("arm one move");
+    assert_eq!(
+        fixture.backend.verify_current(&mut fixture.reservation),
+        Err(ReservationError::Unconfirmed),
+        "the newer tree no longer holds this acquisition"
+    );
+    assert!(
+        fixture.helper.join("moved").exists(),
+        "the shim moved the ref"
+    );
+    fixture.release();
+}
+
+#[test]
+#[ignore = "requires the pinned Git Locks 0.9.0 executable and access to process state"]
+fn verification_gives_up_when_the_ref_moves_on_every_read() {
+    let mut fixture = granted_behind_a_moving_ref();
+    let first = edited_tree(
+        &fixture.authority,
+        &fixture.granted,
+        Some("fixture/a"),
+        None,
+    );
+    let second = edited_tree(
+        &fixture.authority,
+        &fixture.granted,
+        Some("fixture/b"),
+        None,
+    );
+    std::fs::write(
+        fixture.helper.join("alternate"),
+        format!("{first}\n{second}\n"),
+    )
+    .expect("arm a move on every read");
+    let started = Instant::now();
+    assert_eq!(
+        fixture.backend.verify_current(&mut fixture.reservation),
+        Err(ReservationError::Unconfirmed),
+        "a tree that never stays current cannot confirm the grant"
+    );
+    // The adapter's operation deadline is five seconds; allow scheduling slack.
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "verification outlived its deadline: {:?}",
+        started.elapsed()
+    );
+    let moves = std::fs::read(fixture.helper.join("moves")).expect("move log");
+    assert!(moves.len() >= 2, "the ref moved on more than one read");
+    fixture.release();
+}
