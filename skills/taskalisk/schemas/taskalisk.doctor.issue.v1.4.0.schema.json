@@ -112,7 +112,8 @@
               "taskalisk.untrusted-author",
               "taskalisk.untrusted-editor",
               "taskalisk.untrusted-pull-request",
-              "taskalisk.relationship-drift"
+              "taskalisk.relationship-drift",
+              "taskalisk.parked-without-work"
             ],
             "description": "The catalogue CODES, in its order (a test holds the two equal)."
           },
