@@ -168,18 +168,24 @@ names the plan's `artifact_hash` and `planning_profile`. Each entry in
 - `declared_status`: `parked`, `blocked`, or null for a task held only by
   `.deferred`.
 - `reason`: the `.deferred` text exactly as decoded, or null, because
-  `.status` carries no reason. `--human` prints each C0 or C1 control
-  character, U+2028, U+2029, and each bidirectional embedding, override or
+  `.status` carries no reason. `--human` prints each C0 control character
+  (U+0000 to U+001F), DEL (U+007F), each C1 control character (U+0080 to
+  U+009F), U+2028, U+2029, and each bidirectional embedding, override or
   isolate (U+202A to U+202E, U+2066 to U+2069) in it as `\uXXXX`. It prints
   all other text as is, markup included (C5).
 - `held_by`: `declaration` when every prerequisite is complete, or
   `prerequisites` when `open_prerequisites` also hold the task. It says why
   the task is listed, not that dispatch skips it. A ready `.status: parked`
-  task stays dispatchable and gains +500 in the default ranking. Only an
-  effective `blocked` status keeps a ready task out of the batch:
-  `.status: blocked` while no trusted pull request links the task (under
-  `issue-dag-planning/3` and `/4`, even when one does), or `.deferred` under
-  those profiles.
+  task stays dispatchable. With no trusted linked pull request it gains +500
+  (`score.terms.parked`) under the profiles that keep declared bonuses (all
+  but `issue-dag-planning/3` and `/4`). With one, its status is `wip` or
+  `in-review` and it gains the in-flight weight instead. Only an effective
+  `blocked` status keeps a ready task out of the batch. That status comes from
+  `.status: blocked` while no trusted pull request links the task. Under
+  `issue-dag-planning/3`, `issue-dag-planning/4` and the
+  `taskalisk/unconditional-hold-preview/1` comparison profile, it comes from
+  `.status: blocked` even when a trusted pull request links the task. Under
+  the two `issue-dag-planning` profiles, `.deferred` also sets it.
 - `recoverable_branches`: the branch names of the home checkout, local
   (`refs/heads`) and remote-tracking (`refs/remotes`), that contain the
   issue number with no digit on either side, so `task-228` does not count

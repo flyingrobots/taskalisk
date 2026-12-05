@@ -561,7 +561,7 @@ or a tracked file (doctrine 7).
    number with no digit beside it) and linked pull requests, and `held_by`:
    `declaration`, or `prerequisites` while open prerequisites also hold it.
    `held_by` says why the task is listed, not that dispatch skips it: a
-   ready `.status: parked` task is still dispatched. A task that only waits on prerequisites is not
+   ready `.status: parked` task stays dispatchable. A task that only waits on prerequisites is not
    listed. A parked home task with no branch and no linked pull request draws
    `taskalisk.parked-without-work`. Parked means started and stopped, so
    propose removing `.status: parked` or deferring the task instead. The
