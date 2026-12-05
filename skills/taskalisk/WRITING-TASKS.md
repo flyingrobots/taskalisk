@@ -24,7 +24,7 @@ A task that fails any check is split, and each piece takes the test again.
 
 Each of these means the test will probably fail:
 
-- The title joins two things: "A and B", "A; B".
+- The title joins two things: "A and B", "A; B", "A & B", "A + B".
 - The outcome names two commands, two behaviours or two artifacts.
 - The acceptance checks test behaviours that could pass or fail apart.
 - A measurement or a decision rides along with code. Give it its own task,

@@ -20,3 +20,5 @@ The Rust `replay` function recomputes and checks the receipt using the retained 
 The receipt reports `observed_at` in milliseconds on the authority’s clock. It records the original observation time, including after reconciliation. It supplies no common epoch across authorities. `expires_at` reports the deadline of the granted acquisition after a grant or renewal, or the observed lease deadline when the receipt refers to an existing acquisition. A released acquisition can therefore still have a recorded deadline.
 
 Offline replay verifies a historical explanation. Launch requires fresh eligibility, the current task and resource grants, and the executor’s live admission checks. [ADR 0015](../../decisions/0015-task-claiming.md)
+
+On one host, the task and resource grants come from one Git Locks reservation. [Same-host task reservations](../claims/README.md) describes that adapter and links the evidence for the same-host rollout gate's one-owner, sibling and atomic-resource cases.

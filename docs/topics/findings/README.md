@@ -763,13 +763,26 @@ pull request contains.
 
 **Severity:** warning. **Rule:** [Signs of a bundle](../../../skills/taskalisk/WRITING-TASKS.md#signs-of-a-bundle), of Taskalisk's convention.
 
-The issue's title, read as inline Markdown outside code spans, holds a `;` or
-the word `and`, in any ASCII case, between two other words: it probably joins
-two outcomes. The check runs only when the caller passes the title; the
+The issue's title, read as inline Markdown outside code spans, holds a `;`,
+the word `and` in any ASCII case between two other words, or a standalone `&`
+or `+` between two words that each hold a letter or digit: it probably joins
+two outcomes. A symbol is standalone when the title as it renders has
+whitespace on both sides of it. A symbol inside a word (`R&D`, `C++`, `a+b`),
+touching a code span or the text of inline markup (`**A**& B`), first or last
+in the title, or beside another symbol does not join. `&amp;` renders as `&`,
+so it joins. The check runs only when the caller passes the title; the
 observation bundle records none.
 
-To fix: if the title names two outcomes, split the task. If `and` is part of
-one name, rephrase the title or put the name in a code span.
+In `plan` output the finding uses schema `taskalisk.finding` 1.3.0 and names
+the first joiner in `detail`: `joiner` is `and`, `;`, `&` or `+`, and `offset`
+is where it starts in the title, in Unicode scalar values from 0. An entity
+such as `&amp;` starts at its `&`, and an escape such as `\&` at its
+backslash. The title `Add A & B` gives `{"joiner": "&", "offset": 6}`, and
+`Add A \& B` gives the same. The detail never copies title text, so a title
+of `A AND B` gives the joiner `and`.
+
+To fix: if the title names two outcomes, split the task. If `and`, `&` or `+`
+is part of one name, rephrase the title or put the name in a code span.
 
 ### `taskalisk.estimate-missing`
 

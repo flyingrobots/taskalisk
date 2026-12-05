@@ -12,6 +12,8 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **Symbol joins in titles** (flyingrobots/taskalisk#226). `taskalisk.title-joins` also reports a title that joins two words with a standalone `&` or `+`. A symbol inside a word, such as `R&D` or `C++`, or touching a code span or inline markup, such as `**A**& B`, does not count. In `plan` output the finding uses the draft schema `taskalisk.finding` 1.3.0 and names the first joiner and its offset in `detail`. The other task-writing warnings stay at 1.2.0.
+
 - **`--human` executor preflight names rejected pull requests and ignored settings** (flyingrobots/taskalisk#251). `taskalisk execute --dry-run --human` now prints a `Rejected pull request OWNER/REPO#N` line for each pull request the planner did not admit, and an `Ignored repository settings` line when the checkout holds `.taskalisk/settings.toml`. The JSON result is unchanged.
 
 - **Deliberately held tasks** (flyingrobots/taskalisk#228). `taskalisk parked` compiles the same live plan as `taskalisk plan` and lists each open, trusted task held by `.status: parked`, `.status: blocked` or an `issue-dag/3` `.deferred` reason. Each task shows the reason exactly as decoded, its recoverable branches and linked pull requests, and whether open prerequisites also hold it. A parked home task with no branch and no linked pull request draws the new `taskalisk.parked-without-work` warning, which `taskalisk.doctor.issue` 1.3.0 also lists with the catalogue. The command makes no GitHub write. Results use the new `taskalisk.parked` 1.0.0 schema.
@@ -23,6 +25,8 @@ schema version under `Unreleased` is a draft and may change in place.
 - **Live destination checks for verified repository aliases** (flyingrobots/taskalisk#211). `plan --alias-settings FILE` plans from fresh GitHub identity under operator settings, and `edit --alias-settings FILE` applies one checked dependency edit at the verified destination. `plan --check-alias-destination ISSUE` rechecks repository identity, actor, effect scope and `main` branch rules between planning and use, and emits `taskalisk.repository_alias_destination` 1.0.0 with `launch_authorized: false`. A changed or unavailable identity or policy refuses with no write. Worker launch and resume remain unavailable through an alias.
 
 - **Executor dry run** (flyingrobots/taskalisk#9). `taskalisk execute --dry-run --config-dir DIR` compiles the live plan, checks that main is green, reads the task lease inventory and reports the tasks it would start with the configured agent, plus the reason for each exclusion. It selects only trusted issues whose current body matches the digest the operator approved with `--approved-body OWNER/REPO#N=SHA256` (line endings normalised to LF); `--approve` without a digest selects nothing. It never adopts a pull request the planner did not admit, such as one from a fork. It refuses unless the operator settings configure the production sandbox and its GitHub App broker. It performs no GitHub writes and starts no agents. Results use the new `taskalisk.preflight` 1.0.0 schema.
+
+- **Same-host task reservations** (flyingrobots/taskalisk#192). The Rust library reserves the canonical task key, its holds and its weighted meters in one Git Locks 0.9.0 transaction, keeps a durable per-task admission intent, and refuses resource sets split across authorities and holds under `task/`. An undefined meter or a Git Locks `transaction` refusal with exit 1 is a definitive refusal; with any other exit status, or after an exit 2 store error, the attempt stays unconfirmed. Verification of a held grant tolerates unrelated commits to the same store. CI runs the reservation tests against the SHA-256-verified 0.9.0 release. No CLI command uses the adapter yet. [Same-host task reservations](docs/topics/claims/README.md)
 
 - **Replayable claim authority evidence** (flyingrobots/taskalisk#191). The Rust contract records exact scope, store, task and attempt identities, distinguishes unconfirmed mutations, and replays the decision offline.
 
@@ -603,6 +607,10 @@ schema version under `Unreleased` is a draft and may change in place.
   #57) and of the command line and renderers (#31, #58).
 
 ### Fixed
+
+- **`--human` escapes the bidirectional marks** (flyingrobots/taskalisk#265). U+200E (left-to-right mark), U+200F (right-to-left mark)
+  and U+061C (Arabic letter mark) in issue titles and other GitHub text are now printed as `\u200e`, `\u200f` and `\u061c`,
+  like the overrides and isolates `--human` already escaped. Contributed by @mir-ashiq.
 
 - **`taskalisk parked` shows why a plan does not compile** (flyingrobots/taskalisk#228). On a backlog with invalid frontmatter or an unknown prerequisite it emitted only the summary errors, so `graph.unresolved_prerequisites` counted references it never named and `frontmatter.invalid` pointed at `frontmatter.violation` findings it never printed. It now emits the findings of the compiled graph (`render::lines`: for example `frontmatter.violation`, `prerequisite.unknown`, `issue.untrusted`, `container.excluded`, `graph.cyclic_node`), in JSON and `--human`, before the errors, but not the task-body lint warnings (`taskalisk.*-missing` and similar) that `plan` adds. `parked --help` declares every `taskalisk.finding` version `plan --help` does. The exit status stays 2 and the command still lists nothing.
 

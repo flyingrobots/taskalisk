@@ -69,6 +69,18 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
+      - name: Run the Git Locks reservation fixtures with the pinned client
+        env:
+          GIT_LOCKS_URL: https://github.com/git-stunts/locks/releases/download/v0.9.0/git-locks
+          GIT_LOCKS_SHA256: 73fab03f6eb1cdd9b410412f5b18ed18f3f39dfbc81ee40f2c157aaa605da0aa
+        run: |
+          client="$RUNNER_TEMP/git-locks-0.9.0/git-locks"
+          mkdir -p "${client%/*}"
+          curl -fsSL --retry 3 -o "$client" "$GIT_LOCKS_URL"
+          printf '%s  %s\n' "$GIT_LOCKS_SHA256" "$client" | sha256sum -c -
+          chmod +x "$client"
+          TASKALISK_TEST_GIT_LOCKS="$client" cargo test -p taskalisk --locked \
+            --test git_locks_reservations --test git_locks_contention -- --ignored
 
   rust-native:
     name: Rust native runner (macOS)
