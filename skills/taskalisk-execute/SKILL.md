@@ -78,11 +78,12 @@ output: the `--human` rendering, or the lines you acted on. Your own summary
 never replaces it. Report the receipt path from your run's bootstrap line
 (`paths.receipt`), rewritten to `~` or a repository-relative path.
 
-A successful `--human` run prints neither the bootstrap nor `parley.end`, so
-it names no receipt; and the newest file in `.parley/receipts/` may be
+A successful `--human` run prints neither the bootstrap nor `parley.end`; it
+ends with `run RUN; receipt at PATH`, an absolute machine-local path to
+rewrite before you publish it. The newest file in `.parley/receipts/` may be
 another agent's run, so never pick a receipt by recency. Run without
 `--human` and keep the bootstrap line when you will cite or act on the
-result. Never rerun `create`, `edit` or `progress` to display it: a second
+result: the prose is a projection, not the lines you act on. Never rerun `create`, `edit` or `progress` to display it: a second
 run repeats the GitHub write, so show the JSON lines you acted on. For a
 read-only command (`plan`, `doctor`, `compare-plans`, `compare-repo-moves`,
 `budget-plan`) you may show the `--human` projection from a second,
@@ -94,9 +95,12 @@ and an empty or failed run is never an empty backlog.
 - For a large result show the `--human` projection; the receipt keeps the
   full records.
 - A pull request comment is public: no credential, no receipt field a
-  declared secret reached, nothing from a receipt you have not read (the
-  receipt head's input paths and `effects`, and `parley.receipt.inputs`, are
-  not scrubbed), and no machine-local absolute path in it.
+  declared secret reached, nothing from a receipt you have not read (object
+  keys, the pointers that name them, and the head's and
+  `parley.receipt.inputs`' kept fields (`sha256`, `inv`, `tool`, `v`,
+  `name`, `id`, `version`, `code`, `op`, `error`) are not scrubbed, and receipts from builds before
+  flyingrobots/taskalisk#244 left input paths and `effects` unscrubbed), and
+  no machine-local absolute path in it.
 - The binary deletes older receipts when it runs again in the same
   directory: copy a receipt you will cite to a git-ignored path or outside
   the repository first.

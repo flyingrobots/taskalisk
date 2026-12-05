@@ -155,31 +155,58 @@ pub fn inv(
     Some(sha256::hex(text.as_bytes()))
 }
 
+/// The string fields a writer-built record (the receipt head and
+/// `receipt.inputs`) keeps unscrubbed, at any depth: digests, the public
+/// identity the record carries, a bookkeeping entry's `op` and an input's
+/// `error` code, whose values the released schemas constrain. The vendored
+/// Python writer's `DIGEST_KEYS`.
+const WRITER_KEEP: &[&str] = &[
+    "sha256", "inv", "tool", "v", "name", "id", "version", "code", "op", "error",
+];
+
 /// Replaces each secret value in every string of `value`, and records the
 /// JSON Pointer of each string it changed.
 pub fn scrub(value: &mut Value, secrets: &[String], pointer: &str, found: &mut Vec<String>) {
+    scrub_keeping(value, secrets, pointer, found, &[]);
+}
+
+/// [`scrub`], leaving alone a string held directly under a key in `keep`.
+fn scrub_keeping(
+    value: &mut Value,
+    secrets: &[String],
+    pointer: &str,
+    found: &mut Vec<String>,
+    keep: &[&str],
+) {
     match value {
         Value::String(text) => {
-            let mut changed = false;
-            for secret in secrets {
+            if !secrets.iter().any(|secret| text.contains(secret.as_str())) {
+                return;
+            }
+            // Longest value first, as the vendored writer's
+            // `replace_secrets` does, so a secret that contains another is
+            // replaced whole and leaves no tail.
+            let mut ordered: Vec<&String> = secrets.iter().collect();
+            ordered.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+            for secret in ordered {
                 if text.contains(secret.as_str()) {
                     *text = text.replace(secret.as_str(), REDACTED);
-                    changed = true;
                 }
             }
-            if changed {
-                found.push(pointer.to_owned());
-            }
+            found.push(pointer.to_owned());
         }
         Value::Array(items) => {
             for (i, item) in items.iter_mut().enumerate() {
-                scrub(item, secrets, &format!("{pointer}/{i}"), found);
+                scrub_keeping(item, secrets, &format!("{pointer}/{i}"), found, keep);
             }
         }
         Value::Object(map) => {
             for (key, item) in map.iter_mut() {
+                if item.is_string() && keep.contains(&key.as_str()) {
+                    continue;
+                }
                 let escaped = key.replace('~', "~0").replace('/', "~1");
-                scrub(item, secrets, &format!("{pointer}/{escaped}"), found);
+                scrub_keeping(item, secrets, &format!("{pointer}/{escaped}"), found, keep);
             }
         }
         _ => {}
@@ -362,13 +389,26 @@ impl<'w> Run<'w> {
         let mut resolved = start.resolved;
         let mut resolved_found = Vec::new();
         scrub(&mut resolved, &start.secrets, "", &mut resolved_found);
+        // The descriptors are kept redacted, as `resolved` is: the head and
+        // `receipt.inputs` show them, and `inv` covers them (spec 2.2, the
+        // vendored writer's derivation). Nothing looks an input up by its
+        // recorded path: replay and retention use the path they were given.
+        let mut inputs = start.inputs;
+        let mut input_indexes = Vec::new();
+        for (index, input) in inputs.iter_mut().enumerate() {
+            let mut found = Vec::new();
+            scrub(input, &start.secrets, "", &mut found);
+            if !found.is_empty() {
+                input_indexes.push(index);
+            }
+        }
         let receipt_path = receipt_dir.join(format!("{id}.jsonl"));
         let receipt = OpenOptions::new()
             .append(true)
             .create_new(true)
             .open(&receipt_path)
             .map_err(|e| unwritable(&e))?;
-        let supplied = vec![None; start.inputs.len()];
+        let supplied = vec![None; inputs.len()];
         let mut run = Self {
             tool: start.tool.to_owned(),
             v: start.v.to_owned(),
@@ -376,7 +416,7 @@ impl<'w> Run<'w> {
             id,
             seq: 0,
             resolved,
-            inputs: start.inputs,
+            inputs,
             stdout,
             stderr,
             receipt,
@@ -407,6 +447,7 @@ impl<'w> Run<'w> {
             start.effects,
             &start.secret_names,
             &resolved_found,
+            &input_indexes,
         );
         run.retain(start.tool, start.retention, input_paths);
         Ok(run)
@@ -424,9 +465,11 @@ impl<'w> Run<'w> {
         &self.receipt_path
     }
 
-    /// The receipt head: the argument vector (secrets redacted), the
-    /// resolved question, the declared inputs and the effects, with the
-    /// bookkeeping.
+    /// The receipt head: the argument vector, the resolved question, the
+    /// declared inputs and the effects, with the bookkeeping, every one
+    /// redacted. `redacted` names the argv indexes, the pointers into
+    /// `resolved` and the input indexes that carried a secret; a replaced
+    /// effect gets its `redaction` record (spec 5.3).
     fn head(
         &mut self,
         inv: Option<&str>,
@@ -434,6 +477,7 @@ impl<'w> Run<'w> {
         effects: Value,
         secret_names: &[String],
         resolved_found: &[String],
+        input_indexes: &[usize],
     ) {
         let mut effects = effects;
         effects["bookkeeping"] = self.bookkeeping.clone();
@@ -461,6 +505,9 @@ impl<'w> Run<'w> {
             // Pointers into the already-scrubbed `resolved`, as the Python
             // writer records them.
             redacted.insert("resolved".into(), json!(resolved_found));
+        }
+        if !input_indexes.is_empty() {
+            redacted.insert("inputs".into(), json!(input_indexes));
         }
         if !secret_names.is_empty() {
             redacted.insert("env".into(), json!(secret_names));
@@ -616,6 +663,13 @@ impl<'w> Run<'w> {
         self.error_reported = true;
     }
 
+    /// Records that an output sink failed: the run ends with status 4,
+    /// even after a reported error (spec 3.4). The caller reports what
+    /// failed first.
+    pub(crate) const fn sink_failed(&mut self) {
+        self.sink_failed = true;
+    }
+
     /// Replaces every declared secret's value in every string of `value`,
     /// as each line is scrubbed, and returns the JSON Pointer of each
     /// string it changed.
@@ -739,7 +793,11 @@ impl<'w> Run<'w> {
             "_schema": schema_ref(schemas::END),
         });
         let prose = match self.human {
-            Some(_) if status == 0 => String::new(),
+            Some(_) if status == 0 => format!(
+                "run {}; receipt at {}\n",
+                self.id,
+                self.receipt_path.display()
+            ),
             Some(_) => format!(
                 "end: status {status}{}; receipt at {}\n",
                 if self.redacted_any {
@@ -757,21 +815,31 @@ impl<'w> Run<'w> {
     }
 
     /// Writes one record: the envelope added, every string scrubbed of the
-    /// declared secrets, each copy to its sink.
+    /// declared secrets, each copy to its sink. A `writer`-built record (the
+    /// head and `receipt.inputs`) keeps the strings under [`WRITER_KEEP`]
+    /// and the head's `redacted`, whose indexes and pointers name places
+    /// already scrubbed, as the vendored writer's `_scrub_payload` does.
     fn emit(&mut self, to: To, line: Value, schema: (&str, &str), writer: bool) {
         let Value::Object(mut fields) = line else {
             return;
         };
         fields.remove("_schema");
         let event = fields.remove("event").unwrap_or(Value::Null);
+        let verbatim = if writer {
+            fields.remove("redacted")
+        } else {
+            None
+        };
         let mut payload = Value::Object(fields);
         let mut found = Vec::new();
-        if !writer {
-            scrub(&mut payload, &self.secrets, "", &mut found);
-        }
+        let keep = if writer { WRITER_KEEP } else { &[] };
+        scrub_keeping(&mut payload, &self.secrets, "", &mut found, keep);
         let Value::Object(mut record) = payload else {
             return;
         };
+        if let Some(redacted) = verbatim {
+            record.insert("redacted".into(), redacted);
+        }
         let seq = if event == json!("run") {
             0
         } else {
@@ -1334,6 +1402,229 @@ mod tests {
         let text = String::from_utf8(out).expect("UTF-8");
         let end = text.lines().last().expect("an end line");
         (ended, serde_json::from_str(end).expect("JSON"))
+    }
+
+    /// The fake token the receipt tests declare. Never a real credential.
+    const FAKE_TOKEN: &str = "fake-value-123";
+
+    /// The receipt of a run that declares one input, under `in/<dir>/`,
+    /// which it also reads, and supplies it; `secrets` are the declared
+    /// values that are set. Each line loses `t` and `run`, and the head its
+    /// bookkeeping, which hold the clock, the run id and the temporary
+    /// directory.
+    fn receipt_of(name: &str, dir: &str, secrets: &[&str]) -> Vec<serde_json::Value> {
+        raw_receipt(name, dir, secrets)
+            .into_iter()
+            .map(|mut value| {
+                let map = value.as_object_mut().expect("an object");
+                map.remove("t");
+                map.remove("run");
+                if let Some(effects) = map.get_mut("effects") {
+                    effects
+                        .as_object_mut()
+                        .expect("effects")
+                        .remove("bookkeeping");
+                }
+                if map.contains_key("receipt") {
+                    map.insert("receipt".into(), json!("<receipt>"));
+                }
+                value
+            })
+            .collect()
+    }
+
+    /// The receipt [`receipt_of`] reads, every line as written.
+    fn raw_receipt(name: &str, dir: &str, secrets: &[&str]) -> Vec<serde_json::Value> {
+        let cwd = parley_dir(&format!("receipt-{name}"));
+        let path = format!("in/{dir}/bundle.json");
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let start = super::Start {
+            tool: "taskalisk",
+            v: "0",
+            command: "plan",
+            cwd: &cwd,
+            argv: vec![
+                "taskalisk".into(),
+                "plan".into(),
+                "--from-bundle".into(),
+                path.clone(),
+            ],
+            resolved: json!({"command": "plan", "question": {"bundle": "bundle.json"}}),
+            inputs: vec![json!({"path": path, "role": "observations"})],
+            effects: json!({"reads": [path], "writes": [], "network": false, "idempotent": true}),
+            secrets: secrets.iter().map(|s| (*s).to_owned()).collect(),
+            secret_names: if secrets.is_empty() {
+                Vec::new()
+            } else {
+                vec!["GH_TOKEN".to_owned()]
+            },
+            human: None,
+            retention: 50,
+        };
+        let mut run = super::Run::start(start, &mut out, &mut err).expect("a run");
+        run.input("{}");
+        let receipt_path = run.receipt_path().to_owned();
+        assert_eq!(run.end(), 0);
+        let text = std::fs::read_to_string(&receipt_path).expect("the receipt");
+        let _ = std::fs::remove_dir_all(&cwd);
+        text.lines()
+            .map(|line| serde_json::from_str(line).expect("JSON"))
+            .collect()
+    }
+
+    #[test]
+    fn a_run_with_no_declared_secret_writes_the_receipt_it_wrote_before() {
+        // Oracle: change detection. These lines are what `receipt_of`
+        // wrote on main at 326b889, before the head and inputs were
+        // scrubbed; a run with no declared secret must not move.
+        let digest = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
+        let path = "in/plain/bundle.json";
+        let inv = super::inv(
+            "taskalisk",
+            "0",
+            "plan",
+            &json!({"command": "plan", "question": {"bundle": "bundle.json"}}),
+            &[json!({"path": path, "role": "observations", "sha256": digest})],
+        )
+        .expect("an inv");
+        assert_eq!(
+            receipt_of("plain", "plain", &[]),
+            vec![
+                json!({"event": "receipt.head", "seq": 1, "tool": "taskalisk", "v": "0",
+                    "argv": ["taskalisk", "plan", "--from-bundle", path],
+                    "resolved": {"command": "plan", "question": {"bundle": "bundle.json"}},
+                    "inputs": [{"path": path, "role": "observations"}],
+                    "effects": {"reads": [path], "writes": [], "network": false, "idempotent": true},
+                    "_schema": {"id": "parley.receipt.head", "version": "2.0.0"}}),
+                json!({"event": "receipt.inputs", "seq": 2, "inv": inv,
+                    "inputs": [{"path": path, "role": "observations", "sha256": digest}],
+                    "_schema": {"id": "parley.receipt.inputs", "version": "1.0.0"}}),
+                json!({"event": "end", "seq": 3, "status": 0, "receipt": "<receipt>",
+                    "redacted": false, "_schema": {"id": "parley.end", "version": "1.0.0"}}),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_declared_secret_in_an_input_path_reaches_no_receipt_line() {
+        let lines = receipt_of("leak", FAKE_TOKEN, &[FAKE_TOKEN]);
+        // Every line, and every string in it, is searched; the head, the
+        // inputs line and the end are the witnesses that must be there.
+        for event in ["receipt.head", "receipt.inputs", "end"] {
+            assert!(
+                lines.iter().any(|l| l["event"] == event),
+                "no {event} line: {lines:?}"
+            );
+        }
+        for line in &lines {
+            assert!(
+                !line.to_string().contains(FAKE_TOKEN),
+                "a receipt line holds the declared secret: {line}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_head_names_each_input_it_scrubbed() {
+        let lines = receipt_of("named", FAKE_TOKEN, &[FAKE_TOKEN]);
+        let head = &lines[0];
+        // parley.receipt.head 2.0.0: `redacted.inputs` lists the indexes of
+        // the inputs whose path carried a replaced value, as the vendored
+        // writer's `_start` builds it.
+        assert_eq!(
+            head["redacted"],
+            json!({"argv": [3], "env": ["GH_TOKEN"], "inputs": [0]}),
+            "{head}"
+        );
+        assert_eq!(head["inputs"][0]["path"], "in/[redacted]/bundle.json");
+    }
+
+    #[test]
+    fn a_scrubbed_effect_of_the_head_gets_its_redaction_record() {
+        let lines = receipt_of("effects", FAKE_TOKEN, &[FAKE_TOKEN]);
+        let head = &lines[0];
+        assert_eq!(
+            head["effects"]["reads"],
+            json!(["in/[redacted]/bundle.json"])
+        );
+        // Spec 5.3, as the vendored writer's `_emit` does it: one
+        // `redaction` record per pointer the head's own scrub changed.
+        let redactions: Vec<_> = lines
+            .iter()
+            .filter(|l| l["event"] == "redaction")
+            .map(|l| (l["in"].clone(), l["at"].clone()))
+            .collect();
+        assert_eq!(
+            redactions,
+            vec![(head["seq"].clone(), json!("/effects/reads/0"))]
+        );
+    }
+
+    #[test]
+    fn the_inputs_line_keeps_the_digest_and_derives_inv_from_what_it_shows() {
+        let lines = receipt_of("inv", FAKE_TOKEN, &[FAKE_TOKEN]);
+        let inputs = lines
+            .iter()
+            .find(|l| l["event"] == "receipt.inputs")
+            .expect("an inputs line");
+        assert_eq!(
+            inputs["inputs"],
+            json!([{"path": "in/[redacted]/bundle.json", "role": "observations",
+                "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"}])
+        );
+        // Spec 2.2 as the vendored writer derives it: `inv` covers the
+        // redacted descriptors, so a reader can recompute it from the line.
+        let shown = inputs["inputs"].as_array().expect("inputs").clone();
+        assert_eq!(
+            inputs["inv"].as_str(),
+            inv(
+                "taskalisk",
+                "0",
+                "plan",
+                &json!({"command": "plan", "question": {"bundle": "bundle.json"}}),
+                &shown
+            )
+            .as_deref()
+        );
+    }
+
+    #[test]
+    fn a_writer_built_record_keeps_its_digests_and_protocol_tokens() {
+        // A declared secret that equals a bookkeeping `op` or an input's
+        // digest: the writer keeps both strings (the vendored writer's
+        // DIGEST_KEYS), since `[redacted]` in their place breaks the
+        // released schemas' enum and pattern.
+        let digest = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
+        let lines = raw_receipt("keep", "keep", &["create", digest]);
+        let ops: Vec<_> = lines[0]["effects"]["bookkeeping"]
+            .as_array()
+            .expect("bookkeeping")
+            .iter()
+            .map(|entry| entry["op"].clone())
+            .collect();
+        assert_eq!(ops, vec![json!("create"), json!("create"), json!("delete")]);
+        let inputs = lines
+            .iter()
+            .find(|l| l["event"] == "receipt.inputs")
+            .expect("an inputs line");
+        assert_eq!(inputs["inputs"][0]["sha256"], digest);
+        assert!(
+            lines.iter().all(|l| l["event"] != "redaction"),
+            "a kept string was reported as redacted: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_secret_that_contains_another_is_replaced_whole() {
+        // GH_TOKEN=abc and GITHUB_TOKEN=abcdef, in the order the binary
+        // reads the variables. The vendored writer's `replace_secrets`
+        // replaces the longest value first, so no tail of the longer one
+        // is left behind.
+        let secrets = ["abc".to_owned(), "abcdef".to_owned()];
+        let mut value = json!({"path": "in/abcdef/abc.json"});
+        let mut found = Vec::new();
+        scrub(&mut value, &secrets, "", &mut found);
+        assert_eq!(value, json!({"path": "in/[redacted]/[redacted].json"}));
     }
 
     #[test]

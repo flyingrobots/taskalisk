@@ -66,7 +66,7 @@ pub fn hs(value: &Value) -> String {
     out
 }
 
-fn texts(values: &Value) -> Vec<String> {
+pub fn texts(values: &Value) -> Vec<String> {
     values.as_array().into_iter().flatten().map(hs).collect()
 }
 
@@ -78,6 +78,12 @@ fn repository_move_comparison(line: &Value) -> String {
     )
 }
 
+/// One build artifact of a plan (flyingrobots/taskalisk#234): its kind and
+/// where it was written.
+fn artifact(line: &Value) -> String {
+    format!("artifact {}: {}", hs(&line["kind"]), hs(&line["path"]))
+}
+
 /// One line as prose: `None` for the writer's default, `Some("")` for
 /// nothing.
 #[must_use]
@@ -85,6 +91,7 @@ pub fn render(line: &Value) -> Option<String> {
     match line["event"].as_str()? {
         "plan" => Some(plan(line)),
         "preflight" => Some(preflight(line)),
+        "parked" => Some(crate::parked::prose(line)),
         "plan_comparison" => Some(comparison(line)),
         "repository_alias_destination" => Some(format!(
             "Destination policy for {} is {}.",
@@ -102,41 +109,9 @@ pub fn render(line: &Value) -> Option<String> {
             hs(&line["status"]),
             hs(&line["title"])
         )),
-        "batch" => {
-            let members: Vec<String> = line["members"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|b| hs(&b["id"]))
-                .collect();
-            let mut out = vec![
-                String::new(),
-                format!(
-                    "batch: {}",
-                    if members.is_empty() {
-                        "(empty)".to_owned()
-                    } else {
-                        members.join(", ")
-                    }
-                ),
-            ];
-            for skip in line["skipped"].as_array().into_iter().flatten() {
-                out.push(format!(
-                    "  skipped {}: {}",
-                    hs(&skip["id"]),
-                    hs(&skip["reason"])
-                ));
-            }
-            let unknown = texts(&line["semaphores_with_unknown_capacity_treated_as_1"]);
-            if !unknown.is_empty() {
-                out.push(format!(
-                    "  unknown capacity, treated as 1: {}",
-                    unknown.join(", ")
-                ));
-            }
-            Some(out.join("\n"))
-        }
+        "batch" => Some(batch(line)),
         "node" | "wave" | "edge" => Some(String::new()),
+        "artifact" => Some(artifact(line)),
         // The view as written, each of its lines made safe, then the
         // legend to paste with a status-coloured diagram.
         "rendering" => {
@@ -185,6 +160,43 @@ pub fn render(line: &Value) -> Option<String> {
         )),
         _ => None,
     }
+}
+
+/// The batch: its members, then each skipped node and the semaphores of
+/// unknown capacity.
+fn batch(line: &Value) -> String {
+    let members: Vec<String> = line["members"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|b| hs(&b["id"]))
+        .collect();
+    let mut out = vec![
+        String::new(),
+        format!(
+            "batch: {}",
+            if members.is_empty() {
+                "(empty)".to_owned()
+            } else {
+                members.join(", ")
+            }
+        ),
+    ];
+    for skip in line["skipped"].as_array().into_iter().flatten() {
+        out.push(format!(
+            "  skipped {}: {}",
+            hs(&skip["id"]),
+            hs(&skip["reason"])
+        ));
+    }
+    let unknown = texts(&line["semaphores_with_unknown_capacity_treated_as_1"]);
+    if !unknown.is_empty() {
+        out.push(format!(
+            "  unknown capacity, treated as 1: {}",
+            unknown.join(", ")
+        ));
+    }
+    out.join("\n")
 }
 
 fn preflight(line: &Value) -> String {

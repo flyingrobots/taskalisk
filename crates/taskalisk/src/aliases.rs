@@ -103,7 +103,21 @@ pub fn execute(
         PlanningProfile::V4.latest_format(),
     );
     cli::observed(run, plan.observed(), &display);
-    cli::conclude(run, &parameters, &evaluated.outcome, &[], &display, emit);
+    // A live alias edit writes no build artifact; a live alias plan does.
+    let artifacts = if request.is_some() {
+        cli::Artifacts::Skip
+    } else {
+        cli::Artifacts::Write
+    };
+    cli::conclude(
+        run,
+        &parameters,
+        &evaluated.outcome,
+        &[],
+        &display,
+        emit,
+        artifacts,
+    );
     if let Some(target) = destination {
         check_destination(run, &forge, &settings, &plan, path, target);
     }
