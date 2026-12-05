@@ -740,6 +740,7 @@ fn direct_subcommand(name: &str) -> Option<DirectSubcommand> {
         "compare-plans" => crate::compare::main,
         crate::repository_moves::COMMAND => crate::repository_moves::main,
         "budget-plan" => crate::budget_plan::main,
+        "execute" => crate::preflight::main,
         #[cfg(target_os = "macos")]
         "progress" => crate::progress::main,
         _ => return None,
@@ -752,6 +753,7 @@ fn list_subcommands(run: &mut Run<'_>) {
     crate::repository_moves::describe(run, false);
     crate::budget_plan::describe(run, false);
     crate::create::describe(run, false);
+    crate::preflight::describe(run, false);
     #[cfg(target_os = "macos")]
     crate::progress::describe(run);
 }
@@ -1137,10 +1139,7 @@ pub(crate) fn home_as_tilde(text: &str) -> String {
 /// The local and remote-tracking branch names of the repository `--repo`
 /// is in, sorted and distinct.
 pub(crate) fn branch_names(dir: &Path) -> Result<Vec<String>, GitError> {
-    let repository = match GitRepository::open(dir) {
-        Err(GitError::NotTopLevel { top_level, .. }) => GitRepository::open(top_level),
-        other => other,
-    }?;
+    let repository = open_worktree(dir)?;
     let names: BTreeSet<String> = repository
         .read_branches()?
         .into_iter()
@@ -1148,6 +1147,14 @@ pub(crate) fn branch_names(dir: &Path) -> Result<Vec<String>, GitError> {
         .filter(|name| !name.ends_with("/HEAD"))
         .collect();
     Ok(names.into_iter().collect())
+}
+
+/// Resolve the same Git worktree from its root or any of its subdirectories.
+pub(crate) fn open_worktree(dir: &Path) -> Result<GitRepository, GitError> {
+    match GitRepository::open(dir) {
+        Err(GitError::NotTopLevel { top_level, .. }) => GitRepository::open(top_level),
+        other => other,
+    }
 }
 
 /// Whether `name` holds `number` with no digit on either side, as 1.x

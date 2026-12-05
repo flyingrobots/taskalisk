@@ -45,6 +45,7 @@ fn repository_move_comparison(line: &Value) -> String {
 pub fn render(line: &Value) -> Option<String> {
     match line["event"].as_str()? {
         "plan" => Some(plan(line)),
+        "preflight" => Some(preflight(line)),
         "plan_comparison" => Some(comparison(line)),
         "repository_alias_destination" => Some(format!(
             "Destination policy for {} is {}.",
@@ -145,6 +146,31 @@ pub fn render(line: &Value) -> Option<String> {
         )),
         _ => None,
     }
+}
+
+fn preflight(line: &Value) -> String {
+    let mut lines = vec![format!(
+        "Plan {} on main {}",
+        hs(&line["artifact_hash"]),
+        hs(&line["main_sha"])
+    )];
+    lines.push("Dry run. Sandbox readiness is unverified.".to_owned());
+    let selected = line["selected"].as_array().into_iter().flatten();
+    for item in selected {
+        lines.push(format!(
+            "Candidate {} with configured agent {}",
+            hs(&item["issue"]),
+            hs(&item["agent"])
+        ));
+    }
+    for item in line["excluded"].as_array().into_iter().flatten() {
+        lines.push(format!(
+            "Excluded {} ({})",
+            hs(&item["issue"]),
+            hs(&item["reason"])
+        ));
+    }
+    lines.join("\n")
 }
 
 fn budget_plan(line: &Value) -> String {

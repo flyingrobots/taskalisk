@@ -147,6 +147,11 @@ def graphql(state, args):
         else:
             i += 1
     query = variables.get("query", "")
+    if query.startswith("query TaskaliskMainProtection("):
+        print(json.dumps({"data": {"repository": {"ref": {
+            "branchProtectionRule": state.get("main_classic_protection")
+        }}}}))
+        return
     if query.startswith("query TaskaliskIssueMetadata("):
         graphql_issue_metadata(state, query, variables)
         return
@@ -350,6 +355,37 @@ def main(argv):
     path = args[0]
     if path in state.get("fail_paths", {}):
         fail(state["fail_paths"][path])
+    if "main_ci" in state and path == f"repos/{state['home']}/branches/main":
+        print(json.dumps({"commit": {"sha": "a" * 40}}))
+        return
+    if "main_ci" in state and path == f"repos/{state['home']}/rules/branches/main?per_page=100":
+        print(json.dumps([state.get("main_rules", [])]))
+        return
+    check_path = f"repos/{state['home']}/commits/{'a' * 40}/check-runs?per_page=100&filter=latest"
+    if "main_ci" in state and path == check_path:
+        check = state["main_ci"]
+        checks = [] if check == "empty" else [{
+            "head_sha": "a" * 40, "id": 1,
+            "name": state.get("main_check_name", "fixture"),
+            "app": {"id": state.get("main_check_app", 42)},
+            "status": "in_progress" if check == "in_progress" else "completed",
+            "conclusion": None if check == "in_progress" else check,
+        }]
+        print(json.dumps([{"total_count": len(checks), "check_runs": checks}]))
+        return
+    if "main_ci" in state and path == f"repos/{state['home']}/commits/{'a' * 40}/status?per_page=100":
+        if "--paginate" not in argv or "--slurp" not in argv:
+            fail("fake gh: expected paginated and slurped commit statuses")
+        reported = state.get("commit_status")
+        if "commit_status_pages" in state:
+            print(json.dumps(state["commit_status_pages"]))
+            return
+        print(json.dumps([{
+            "sha": "a" * 40, "state": reported or "pending",
+            "total_count": 1 if reported else 0,
+            "statuses": [{"state": reported, "context": "fixture"}] if reported else [],
+        }]))
+        return
     m = re.fullmatch(r"users/([^/]+)", path)
     if m:
         # An account: any owner the state names, or one it lists in "accounts".
