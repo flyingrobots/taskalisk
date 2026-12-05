@@ -12,6 +12,8 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **The skills document the Parley output** (flyingrobots/taskalisk#229). `taskalisk` maps the run's lines, schemas and receipt, lists what to check before acting, and tells an agent to show the user the output. `taskalisk-execute` carries the same rule. A test fails when a declared result schema is missing from the skill.
+
 - **Replayable claim authority evidence** (flyingrobots/taskalisk#191). The Rust contract records exact scope, store, task and attempt identities, distinguishes unconfirmed mutations, and replays the decision offline.
 
 - **Offline replay of verified repository aliases** (flyingrobots/taskalisk#210). Alias captures retain identity, inventory binding, ordering, and provenance. Replay reproduces plans and refusals without network reads. Alias plan summaries use schema 1.4.0.
