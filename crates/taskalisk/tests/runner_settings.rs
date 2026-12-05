@@ -267,3 +267,21 @@ fn placeholders_preserve_literal_arguments_and_expand_only_the_template() {
         .to_vec()),
     );
 }
+
+#[test]
+fn trust_entries_that_are_empty_blank_or_control_characters_are_refused() {
+    for entry in ["", " ", "a b", "a\\tb", "a\\u0007b", "a\\nb"] {
+        let fixture = SettingsFixture::new();
+        SettingsFixture::write(
+            &fixture.operator(),
+            &format!(
+                "trust = [\"ok\", \"{entry}\"]\n[[agent]]\nname = \"a\"\nargv = [\"agent\"]\n"
+            ),
+        );
+        assert_eq!(
+            load_operator_settings(&fixture.operator(), &fixture.worktree()),
+            Err(SettingsError::Invalid),
+            "trust entry {entry:?}"
+        );
+    }
+}

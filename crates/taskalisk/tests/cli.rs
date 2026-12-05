@@ -939,6 +939,11 @@ fn the_dry_run_read_allow_list_rejects_every_write_form() {
         call(&["api", "-XPOST", "repos/o/r/issues/5/comments"]),
         call(&["api", "-X", "PATCH", "repos/o/r/issues/5"]),
         call(&["api", "--method=POST", "repos/o/r/issues/5/comments"]),
+        call(&["api", "--method=post", "repos/o/r/issues/5/comments"]),
+        call(&["api", "--field", "body=hello", "repos/o/r/issues/5/comments"]),
+        call(&["api", "--raw-field", "body=hello", "repos/o/r/issues/5/comments"]),
+        call(&["api", "-fbody=x", "repos/o/r/issues/5/comments"]),
+        call(&["api", "graphql", "-f", "query=# a comment\nquery Q { x }"]),
         call(&["api", "--method", "POST", "repos/o/r/issues/5/comments"]),
         call(&["api", "repos/o/r/issues/5", "--input", "body.json"]),
         call(&["api", "graphql", "-f", "query=mutation { addComment }"]),
@@ -1297,6 +1302,40 @@ fn executor_dry_run_uses_the_operator_trust_allowlist() {
     )
     .expect("operator trust configuration");
     let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert_eq!(
+        of(&run.stdout(), "taskalisk.preflight")[0]["selected"][0]["issue"],
+        EXECUTOR_ISSUE
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn executor_dry_run_uses_the_trust_flag() {
+    let fixture = executor_fixture(
+        |state| {
+            let issue = &mut state["issues"][EXECUTOR_ISSUE];
+            issue["author"] = json!("trusted-outsider");
+            issue["association"] = json!("NONE");
+            issue["editors"] = json!(["trusted-outsider", "trusted-editor"]);
+        },
+        None,
+    );
+    executor_exclusion(
+        &executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]),
+        "untrusted",
+    );
+    let run = executor_preflight(
+        &fixture,
+        &[
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+            "--trust",
+            "trusted-outsider",
+            "--trust",
+            "trusted-editor",
+        ],
+    );
     assert_eq!(run.status(), 0, "{}", run.explain());
     assert_eq!(
         of(&run.stdout(), "taskalisk.preflight")[0]["selected"][0]["issue"],
