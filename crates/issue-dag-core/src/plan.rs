@@ -54,6 +54,41 @@ impl NodeStatus {
     }
 }
 
+/// A closed issue's close reason, as the compiler reads GitHub's
+/// `state_reason`: `completed`, `not_planned`, or anything else (another
+/// reason, or none recorded), which is unrecognised.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CloseReason {
+    /// `completed`.
+    Completed,
+    /// `not_planned`.
+    NotPlanned,
+    /// Any other reason, or none.
+    Unrecognised,
+}
+
+impl CloseReason {
+    /// The reason of a closed issue whose `state_reason` is `state_reason`.
+    #[must_use]
+    pub fn of(state_reason: Option<&str>) -> Self {
+        match state_reason {
+            Some("completed") => Self::Completed,
+            Some("not_planned") => Self::NotPlanned,
+            _ => Self::Unrecognised,
+        }
+    }
+
+    /// The reason as a report writes it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Completed => "completed",
+            Self::NotPlanned => "not_planned",
+            Self::Unrecognised => "unrecognised",
+        }
+    }
+}
+
 /// A node of the graph (rule G1).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Node {
@@ -149,6 +184,9 @@ pub struct Graph {
     pub containers: BTreeMap<IssueRef, Vec<IssueRef>>,
     /// The containers whose issue is closed, as the closure observed it.
     pub closed_containers: BTreeSet<IssueRef>,
+    /// The close reason of each complete node, as [`CloseReason::of`]
+    /// reads its issue.
+    pub close_reasons: BTreeMap<IssueRef, CloseReason>,
     /// The unmodeled issues (rule D7).
     pub unmodeled: BTreeSet<IssueRef>,
     /// Every issue that is not admitted (rules D6, W1).
@@ -1003,6 +1041,7 @@ impl<'c> Assembly<'c> {
         issue: &'c Issue,
         untrusted: bool,
     ) {
+        self.close_reason(reference, issue);
         self.graph.nodes.insert(
             reference.clone(),
             Node {
@@ -1014,6 +1053,16 @@ impl<'c> Assembly<'c> {
             },
         );
         self.issues.insert(reference.clone(), issue);
+    }
+
+    /// Records the close reason of a closed node's issue.
+    fn close_reason(&mut self, reference: &IssueRef, issue: &Issue) {
+        if issue.state == IssueState::Closed {
+            self.graph.close_reasons.insert(
+                reference.clone(),
+                CloseReason::of(issue.state_reason.as_deref()),
+            );
+        }
     }
 
     fn document(&mut self, reference: &IssueRef, document: &'c Document, latest: FormatVersion) {
@@ -1040,6 +1089,7 @@ impl<'c> Assembly<'c> {
             }
             return;
         }
+        self.close_reason(reference, &document.issue);
         self.graph.nodes.insert(
             reference.clone(),
             Node {
@@ -1114,17 +1164,16 @@ impl<'c> Assembly<'c> {
             self.graph.edges.insert(edge);
             return;
         }
-        let close_reason = self
-            .issues
-            .get(prerequisite)
-            .and_then(|issue| issue.state_reason.as_deref());
+        let close_reason = self.graph.close_reasons.get(prerequisite).copied();
         if profile == PlanningProfile::CompletedPrerequisitesPreview
-            && close_reason != Some("completed")
+            && close_reason != Some(CloseReason::Completed)
         {
             self.graph.closed_unsatisfied.insert(edge);
             return;
         }
-        if close_reason == Some("not_planned") && self.graph.not_planned.insert(edge.clone()) {
+        if close_reason == Some(CloseReason::NotPlanned)
+            && self.graph.not_planned.insert(edge.clone())
+        {
             self.graph.not_planned_order.push(edge.clone());
         }
         self.graph.satisfied.insert(edge);
@@ -1960,6 +2009,53 @@ mod tests {
         assert_eq!(
             (two.task_type, two.size_hours),
             (Some(TaskType::Bug), Some(3))
+        );
+    }
+
+    /// Each complete node carries its close reason as [`CloseReason::of`]
+    /// reads it (flyingrobots/taskalisk#277): `completed`, `not_planned`,
+    /// and anything else, or none, unrecognised. An open node has none.
+    #[test]
+    fn a_complete_node_carries_its_normalised_close_reason() {
+        let container = "```yaml\n.dag: issue-dag/2\n.id: o/r#9\n.kind: container\n.children: [o/r#1, o/r#2, o/r#3, o/r#4, o/r#5]\n```\n";
+        let mut observations = tasks(vec![
+            (9, container.to_owned()),
+            (1, task(1, &[])),
+            (2, task(2, &[])),
+            (3, task(3, &[])),
+            (4, "Plain body.".to_owned()),
+            (5, task(5, &[])),
+        ]);
+        for (n, reason) in [
+            (1, Some("completed")),
+            (2, Some("not_planned")),
+            (3, Some("duplicate")),
+            (4, None),
+        ] {
+            if let Some(Observed::Value(issue)) =
+                observations.issues.get_mut(&reference(&format!("o/r#{n}")))
+            {
+                issue.state = IssueState::Closed;
+                issue.state_reason = reason.map(str::to_owned);
+            }
+        }
+        let outcome = plan(&parameters(&["o/r#9"]), &RecordedForge::new(&observations));
+        let Ok(Outcome::Planned { graph, .. }) = outcome else {
+            panic!("expected a plan, got {outcome:?}");
+        };
+        let reasons: Vec<(String, &str)> = graph
+            .close_reasons
+            .iter()
+            .map(|(id, reason)| (id.to_string(), reason.as_str()))
+            .collect();
+        assert_eq!(
+            reasons,
+            [
+                ("o/r#1".to_owned(), "completed"),
+                ("o/r#2".to_owned(), "not_planned"),
+                ("o/r#3".to_owned(), "unrecognised"),
+                ("o/r#4".to_owned(), "unrecognised"),
+            ]
         );
     }
 
