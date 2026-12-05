@@ -367,14 +367,16 @@ class RenderRelease(unittest.TestCase):
         self.assertIn("the widget is gone again", self.render([revert]).text)
 
     def test_lines_keep_merge_order_newest_first_and_body_order_within(self):
-        # Merge order, not number order: #19 merged after #20 here. The maintainer's design (flyingrobots/taskalisk#254):
+        # Merge order, not number order: #19 merged after #21 here. The maintainer's design (flyingrobots/taskalisk#254):
         # chronological, newest at the top, each line keeping its tag.
         newest = pull(19, body("## Changelog", "- Fixed: a (o/r#1)", "- Added: a2 (o/r#1)"))
-        older = pull(20, body("## Changelog", "- Fixed: b (o/r#1)"))
+        older = pull(21, body("## Changelog", "- Fixed: b (o/r#1)"))
         lines = [line for line in self.render([newest, older]).text.splitlines() if line.startswith("- ")]
         self.assertEqual(lines, ["- Fixed: a (o/r#1). Pull request flyingrobots/taskalisk#19.",
                                  "- Added: a2 (o/r#1). Pull request flyingrobots/taskalisk#19.",
-                                 "- Fixed: b (o/r#1). Pull request flyingrobots/taskalisk#20."])
+                                 "- Fixed: b (o/r#1). Pull request flyingrobots/taskalisk#21."])
+        self.assertEqual([line for line in self.render([older, newest]).text.splitlines() if line.startswith("- ")],
+                         lines[2:] + lines[:2])
         self.assertNotIn("###", self.render([newest, older]).text)
 
     def test_a_pull_request_from_before_the_check_is_listed_by_title_with_the_note(self):

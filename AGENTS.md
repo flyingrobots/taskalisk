@@ -48,7 +48,7 @@ target/release/taskalisk plan --repo .
 
 ## Changelog
 
-Write a change's changelog entry in its pull request body, in a `## Changelog` section: one line per user-visible change, `- Added: `, `- Changed: ` or `- Fixed: ` followed by the change and its issue as `owner/repo#N`, or the single line `none`. Never edit `CHANGELOG.md` in an ordinary pull request; the release pull request writes it with `scripts/release_changelog.py`. `CONTRIBUTING.md` gives the full grammar, and the Changelog check fails a body without a valid section.
+Write a change's changelog entry in its pull request body, in a `## Changelog` section: one line per user-visible change, `- Added: `, `- Changed: ` or `- Fixed: ` followed by the change and its issue as `owner/repo#N`, or the single line `none`. Never edit `CHANGELOG.md` in an ordinary pull request; the release workflow writes it at release time. `CONTRIBUTING.md` gives the full grammar, and the Changelog check fails a body without a valid section.
 
 ## Tests
 

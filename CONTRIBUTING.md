@@ -18,7 +18,7 @@ Thank you for helping. Taskalisk plans its own work, so contributions follow the
 
 ## Changelog entries
 
-Each pull request body has a `## Changelog` section, and the pull request template starts one. The Changelog check fails a pull request whose body has no valid section and says what to add; it reruns when you edit the body. At release time `scripts/release_changelog.py` copies the entries of the merged pull requests into `CHANGELOG.md`, in the release pull request. Nobody edits `CHANGELOG.md` in an ordinary pull request, so two open pull requests never conflict there.
+Each pull request body has a `## Changelog` section, and the pull request template starts one. Nothing acts on it until a release. The Changelog check only reads it: it fails a pull request whose body has no valid section and says what to add, so a malformed section is caught at review time rather than at release time, and it reruns when you edit the body. Nobody edits `CHANGELOG.md` in an ordinary pull request, so two open pull requests never conflict there.
 
 The section holds either the single line `none`, for a change with nothing to tell users, or one line per user-visible change:
 
@@ -29,7 +29,7 @@ The section holds either the single line `none`, for a change with nothing to te
 - Fixed: `taskalisk plan` keeps a title that contains a tab (flyingrobots/taskalisk#291).
 ```
 
-_Listing 1. A `## Changelog` section with two entries. Each becomes one line of the release section, under its tag._
+_Listing 1. A `## Changelog` section with two entries. Each becomes one line of the release section, with its tag._
 
 The rules, exactly:
 
@@ -41,11 +41,13 @@ The rules, exactly:
 | Reference | Each entry's text cites at least one issue as `owner/repo#N`, such as `flyingrobots/taskalisk#254`. A bare `#N` does not count. |
 | `none` | The section's only line. It cannot be combined with entries. |
 
-_Table 1. The `## Changelog` grammar that the check and the release script share. A body that breaks any rule fails the check with a message naming the line._
+_Table 1. The `## Changelog` grammar that the check and the release workflow share. A body that breaks any rule fails the check with a message naming the line._
 
-The release script credits an author who is not a repository collaborator with "Contributed by @login". A pull request reverted by another in the same release (GitHub's `Reverts owner/repo#N` line, outside code blocks and comments) drops out with its revert.
+## Releases
 
-To prepare a release, on a release branch run `python3 scripts/release_changelog.py release --version X.Y.Z`. It prints the section for the pull requests merged since the latest `v*` tag. Entries written by hand under `## Unreleased` come first, at the top of their subsection; then the entries of each pull request merged with the Changelog check (`.github/workflows/changelog.yml`) in its tree. A pull request merged before the check existed is not read: its entry is the hand-written one. Add `--write` to insert the section into `CHANGELOG.md` above the last release and to empty `## Unreleased` but for its note, then open the release pull request, where review checks the final text. The script reads each pull request once with `gh api`, never commits or pushes, and exits 1 naming any merged pull request whose body has no valid section: correct that body (it can be edited after the merge) and run it again. `--help` lists the options.
+A maintainer cuts a release by starting the Release changelog workflow (`.github/workflows/release.yml`) with the version, `X.Y.Z`. It finds the pull requests merged into `main` since the latest `v*` tag, from the first-parent merge commits, and reads each body once over the REST API. It writes their entries into a new `## X.Y.Z - DATE` section of `CHANGELOG.md`, in merge order, newest first: one line per entry, `- TAG: text Pull request owner/repo#N.`, and "Contributed by @login." for an author who is not a repository collaborator. A pull request reverted by another in the same release (GitHub's `Reverts owner/repo#N` line, outside code blocks and comments) drops out with its revert. The workflow commits the file to `release/vX.Y.Z` and opens the release pull request; it never pushes to `main`. Review checks the final text there, the release merges through the merge gate, and the maintainer tags the merge commit `vX.Y.Z`.
+
+A merged pull request without a valid section stops the workflow, which names it: correct that body (it can be edited after the merge) and run the workflow again. Pull requests merged before the Changelog check existed (before flyingrobots/taskalisk#254) are listed by number and title instead, and the entries written by hand under `## Unreleased` for that period are folded into the same release. To see the section without writing anything, run `python3 scripts/release_changelog.py release --version X.Y.Z`; `--help` lists the options.
 
 ## If you contribute from a fork
 

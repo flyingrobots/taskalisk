@@ -6,7 +6,7 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ## Unreleased
 
-From flyingrobots/taskalisk#254 on, new entries are written in each pull request body's `## Changelog` section, not here (`CONTRIBUTING.md`, Changelog entries). The release pull request collects them with `scripts/release_changelog.py`. The entries below were written before that change; `release --write` moves them into the next release section.
+From flyingrobots/taskalisk#254 on, new entries are written in each pull request body's `## Changelog` section, not here (`CONTRIBUTING.md`, Changelog entries). Nothing edits this file between releases: the release workflow writes the next release section from those sections. The entries below were written before that change, and the first generated release folds them in.
 
 - **The skill now uses the Rust CLI** (flyingrobots/taskalisk#32). Build from
   source. Git history retains the former compiler. The Rust tests use the

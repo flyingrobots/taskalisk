@@ -9,7 +9,7 @@ Closes owner/repo#N
 ## Changelog
 
 <!--
-Required: the Changelog check fails without it. Do not edit CHANGELOG.md; the release script copies these lines into it.
+Required: the Changelog check fails without it. Do not edit CHANGELOG.md; nothing reads this section until the release workflow copies it there.
 Write one line per user-visible change, each starting with "- Added: ", "- Changed: " or "- Fixed: " and citing its issue as owner/repo#N:
 
 - Added: `taskalisk widgets` lists the widgets of a plan (flyingrobots/taskalisk#290).
