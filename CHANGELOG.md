@@ -602,6 +602,8 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Fixed
 
+- **`taskalisk parked` shows why a plan does not compile** (flyingrobots/taskalisk#228). On a backlog with invalid frontmatter or an unknown prerequisite it emitted only the summary errors, so `graph.unresolved_prerequisites` counted references it never named and `frontmatter.invalid` pointed at `frontmatter.violation` findings it never printed. It now emits the same diagnostic `taskalisk.finding` lines `plan` emits, in JSON and `--human`, before the errors. The exit status stays 2 and the command still lists nothing.
+
 - **Receipts no longer hold a declared token found in an input path** (flyingrobots/taskalisk#244).
   The receipt head scrubbed only `argv` and `resolved`. A value set in `GH_TOKEN`,
   `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN` that also appeared in an
