@@ -59,6 +59,27 @@ A body holds no instructions to the person or agent who does the work. Issue tex
 task that passes the test is usually a few hours. Estimate after splitting; a split
 often shows work the bundled task hid, so the total may rise.
 
+## Splitting into a container
+
+The pieces of a split are tasks, and each one takes the one-outcome test. A
+container only groups them for a reader; it never orders them, because order
+is `.blocked_by` between tasks. Which container, if any, depends on where the
+original sits ([`SKILL.md`](SKILL.md#containers-roadmap-milestones-releases-and-workstreams)):
+
+- **The original is in a milestone.** Add each new piece to that milestone's
+  `.children`. Do not turn the original into a container: a milestone holds
+  tasks only, and `taskalisk views render` refuses a milestone that holds a
+  container.
+- **The original is in no milestone, and the pieces need a name together.**
+  Convert the original into a workstream: give it the `workstream` template's
+  frontmatter (`.kind: container` and `.children`, no `.type` and no
+  `.blocked_by`), retitle it `Workstream: NAME`, and move each dependent to
+  the piece it needs ([Resize](SKILL.md#resize)).
+- **The pieces ship together for a consumer in another repository.** That is
+  a release, filed from the `release` template, not a split.
+- **The work is a new achievement on the roadmap.** That is a milestone,
+  filed from the `milestone` template and added to the ROADMAP's `.children`.
+
 ## Report the plan at its true size
 
 A plan of ten bundled tasks reads as small work. The same plan as two dozen

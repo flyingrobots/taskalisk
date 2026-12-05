@@ -95,6 +95,86 @@ When filing through `gh` rather than the web form, start from the template's
 body below its `---` header, set `.id` to the number GitHub assigned once it
 exists, and pass the body with `--body-file`.
 
+The same folder holds one template for each kind of container: `roadmap`,
+`milestone`, `release` and `workstream` (next section).
+
+## Containers: ROADMAP, milestones, releases and workstreams
+
+A container groups issues through `.children`. It has no `.blocked_by` and no
+`.type`, no `.blocked_by` may name it, and it never blocks: blocking edges run
+between tasks. There are four kinds of container. The format has no key that
+says which kind an issue is, and you must not add one (an unknown `.` key
+fails the run): the template it was filed from and its title carry the kind.
+
+| Kind | Purpose | Children | Template | Title |
+| --- | --- | --- | --- | --- |
+| ROADMAP | The root of the roadmap. | Milestones only | `roadmap.md` | `ROADMAP` |
+| Milestone | One achievement on the roadmap, a child of the ROADMAP. | Tasks only | `milestone.md` | `Milestone: NAME` |
+| Release | The issues that ship together. It is the real dependency between issues in different repositories, and it names the cross-repository dependencies that scheduled it under "Scheduled by". It is not a milestone and not a workstream, and it may be placed in a milestone. | The issues that ship in it | `release.md` | `Release: NAME` |
+| Workstream | An informal collection of tasks. It has no roadmap role and is not a milestone. | Tasks | `workstream.md` | `Workstream: NAME` |
+
+The roadmap's shape is set by `docs/views.md` (Roles and scope) and
+decision 0013:
+
+- The ROADMAP's children are milestones, and a milestone's children are
+  tasks. A ROADMAP that holds a task, or a milestone that holds a container,
+  makes `taskalisk views render` refuse the whole run (`view.topology`,
+  `milestone.mixed_children`). Never list a release or a workstream in the
+  ROADMAP: any container there is read as a milestone.
+- **One milestone per task.** Within one roadmap, a task belongs to at most
+  one milestone (`milestone.multi_membership`). A task may also be a child of
+  a workstream or a release; those are not milestones.
+- In v1, the ROADMAP, its milestones and their tasks are in the home
+  repository (`view.cross_repo`). A task's prerequisite in another
+  repository stays an ordinary edge.
+
+**Releases, until flyingrobots/taskalisk#230 is decided.** A container cannot
+be a prerequisite, so no `.blocked_by` names a release yet. A task that
+depends on work in another repository lists the producing task in its own
+`.blocked_by`, and the producer's release names that edge under "Scheduled
+by". How a verified release satisfies such an edge is flyingrobots/taskalisk#230;
+how the compiler applies it is flyingrobots/taskalisk#231; the Release
+template's final frontmatter is flyingrobots/taskalisk#232. A release placed
+in a milestone of the selected ROADMAP is a container in a milestone, so
+`views render` refuses that roadmap while v1's rule stands; say so when you
+propose the placement.
+
+**Filing.** Every step below is a write and follows *Propose, then apply*.
+
+1. File a container from its template with `taskalisk create` (*Creating a
+   task* under *Workflow*; it is not only for tasks). Fill `.children` with the members
+   you already know, or leave it `[]`.
+2. A new milestone joins the roadmap through the ROADMAP's `.children`: show
+   the ROADMAP's full new frontmatter block with the milestone appended.
+3. **Filing a new task includes adding it to its milestone.** Propose the
+   task's title and body together with the milestone's full new frontmatter
+   block, the task appended to `.children`. Once GitHub assigns the number,
+   show the milestone edit with the resolved reference before applying it if
+   the exact text was not available at approval. A task that belongs to no
+   milestone yet is reported as such, not silently left out.
+4. Moving a task between milestones is two body edits, one removing it and
+   one adding it; apply both, so the task is never in two.
+
+**Closing.** Close a milestone as `completed` when its work ships: every
+child is closed and its Outcome holds, with anything named under "Done when".
+Propose the close (*Propose, then apply*); nothing closes a milestone
+automatically. Close it as `not_planned` when the achievement is abandoned,
+and move or close its open tasks first. Close a release when the evidence
+under its "Done when" holds, and a workstream when nobody uses the grouping.
+
+**Preview.** Before and after a membership change, render the views:
+
+```bash
+taskalisk views render --repo . --roadmap OWNER/REPO#N --human
+```
+
+`--roadmap` names the ROADMAP issue and is given exactly once (otherwise
+`roadmap.none` or `roadmap.multiple`). The command compiles the same plan as
+`taskalisk plan` and takes its discovery, trust and `--profile` flags; without
+`--human` each comment is one `taskalisk.view` line (command 6 under *The
+commands*). It writes nothing to GitHub. A refusal names the rule above that
+the shape breaks.
+
 ---
 
 ## Core Doctrine
@@ -709,7 +789,7 @@ For each proposed split, map every original requirement and acceptance check to 
 
 The home compile follows prerequisites and children. For incoming references, also inspect the issue bodies in each trusted repository that can depend on the original, using a compile from that repository or explicit roots as needed. Record what you inspected and which references would move. Leave the split pending if the reverse dependency check is incomplete. Both narrowing the original and converting it can break an unseen dependent.
 
-Keep the original issue as the first piece when it keeps the original prerequisites and every existing dependent needs only that piece. Add the other pieces to the original's container when it has one. Otherwise, propose converting the original to a container and moving each dependent to the pieces it needs. A container groups tasks through `.children` and cannot be used as a prerequisite.
+Keep the original issue as the first piece when it keeps the original prerequisites and every existing dependent needs only that piece. Add the other pieces to the original's milestone when it has one, and to any workstream that lists it. Otherwise, propose converting the original to a workstream and moving each dependent to the pieces it needs; never convert a task that a milestone lists, because a milestone holds tasks only ([Splitting into a container](WRITING-TASKS.md#splitting-into-a-container)). A container groups tasks through `.children` and cannot be used as a prerequisite.
 
 Show the exact new issue titles and bodies, edits, and edge commands with their reasons under *Propose, then apply*. Stop for the user's approval. When GitHub assigns a new issue number, show the edits that use the resolved reference before applying them if the exact text was unavailable at approval. The insertion of the new issue's own `.id` is covered when approved under *Creating a task*. Report any unapproved proposal as pending.
 
