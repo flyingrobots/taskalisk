@@ -94,9 +94,11 @@ and an empty or failed run is never an empty backlog.
 - For a large result show the `--human` projection; the receipt keeps the
   full records.
 - A pull request comment is public: no credential, no receipt field a
-  declared secret reached, nothing from a receipt you have not read (the
-  receipt head's input paths and `effects`, and `parley.receipt.inputs`, are
-  not scrubbed), and no machine-local absolute path in it.
+  declared secret reached, nothing from a receipt you have not read (object
+  keys and the head's and `parley.receipt.inputs`' digest and identity fields
+  are not scrubbed, and receipts from builds before
+  flyingrobots/taskalisk#244 left input paths and `effects` unscrubbed), and
+  no machine-local absolute path in it.
 - The binary deletes older receipts when it runs again in the same
   directory: copy a receipt you will cite to a git-ignored path or outside
   the repository first.

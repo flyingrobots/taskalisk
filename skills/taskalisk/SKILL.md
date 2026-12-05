@@ -27,21 +27,8 @@ and an authenticated `gh`.
 Every live run compiles from issue bodies inside the trusted scope. Labels,
 milestones, body sections, and GitHub's native issue relationships create
 no edges. The receipt goes under `.parley/receipts/` in the working directory.
-The writer replaces the value of a set `GH_TOKEN`, `GITHUB_TOKEN`,
-`GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN` with `[redacted]` in every
-string value of every line it writes, the receipt head's `argv`, `resolved`,
-`inputs` and `effects` and all of `parley.receipt.inputs` included, the
-longest value first. Two things are not scrubbed. Object keys are never
-scrubbed. In the receipt head and `parley.receipt.inputs`, a string under
-`sha256`, `inv`, `tool`, `v`, `name`, `id`, `version`, `code`, `op` or
-`error` is kept as written. A token can therefore remain only as an object
-key, or where it matches part of a digest or one of those fixed values.
-Read a receipt before you quote any part of it publicly. The head's
-`redacted` object names the replaced `argv` indexes, `resolved` pointers and
-`inputs` indexes; each replaced effect has a `parley.redaction` line. An
-input's `sha256` is its content's digest and does not change; `inv` covers
-the redacted paths. Replay reads the path you give it, never the recorded
-one.
+Receipts are scrubbed of declared token values, with stated exceptions; see
+*The shape of a run* below before you quote one.
 Use `plan --capture-bundle` to retain the observations for an offline replay.
 
 **Security.** The repositories are public, so anyone can open an issue with
@@ -308,16 +295,26 @@ the pass when it cannot tell which those are, so a receipt can go earlier or
 later than the count suggests. Copy any receipt or capture you will cite
 later to a durable place before running the binary again in that directory.
 
-The writer replaces the value of a declared secret (`GH_TOKEN`,
+The writer replaces the value of a set declared secret (`GH_TOKEN`,
 `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`) with
-`[redacted]` in every line it writes except two. In the receipt head only
-`argv` and `resolved` are scrubbed; the input paths and `effects` there, and
-all of `parley.receipt.inputs`, are written as they are. The head's
-`redacted` object names what was scrubbed, and `parley.end` carries
-`redacted: true` when any declared token variable is set (even empty) or a
-value was scrubbed. The marker says nothing about the unscrubbed fields, and
-a secret in an object key is never scrubbed. Read a receipt before you quote
-any part of it publicly, whatever its marker says.
+`[redacted]` in every string value of every line it writes, the longest value
+first. That includes the receipt head's `argv`, `resolved`, input paths and
+`effects`, and all of `parley.receipt.inputs`. Two things are not scrubbed.
+Object keys are never scrubbed. In the receipt head and
+`parley.receipt.inputs`, a string under `sha256`, `inv`, `tool`, `v`,
+`name`, `id`, `version`, `code`, `op` or `error` is kept as written. A token
+can therefore remain only as an object key, or where it matches part of a
+digest or one of those fixed values. The head's `redacted` object names the
+replaced `argv` indexes, `resolved` pointers and `inputs` indexes, and each
+replaced effect has a `parley.redaction` line. An input's `sha256` is its
+content's digest and does not change; `inv` covers the redacted paths, and
+replay reads the path you give it, never the recorded one. `parley.end`
+carries `redacted: true` when any declared token variable is set (even
+empty) or a value was scrubbed; the marker says nothing about the kept
+fields or object keys. Receipts written by builds before
+flyingrobots/taskalisk#244 left the head's input paths and `effects` and
+`parley.receipt.inputs` unscrubbed. Read a receipt before you quote any part
+of it publicly, whatever its marker says.
 
 The `receipt` in `parley.end` and `paths.receipt` in the bootstrap are
 absolute machine-local paths. Before one appears in an issue, pull request
