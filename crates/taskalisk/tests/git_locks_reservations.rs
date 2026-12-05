@@ -238,12 +238,23 @@ fn scratch_git(authority: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).expect("git text")
 }
 
+/// Distinguishes scratch directories made in the same clock tick. Parallel
+/// tests share one process ID, and some clocks report only microseconds.
+fn scratch_sequence() -> u32 {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 fn native_store(bin: &Path) -> PathBuf {
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("working clock")
         .as_nanos();
-    let temp = std::env::temp_dir().join(format!("taskalisk-locks-{}-{nonce}", std::process::id()));
+    let temp = std::env::temp_dir().join(format!(
+        "taskalisk-locks-{}-{nonce}-{}",
+        std::process::id(),
+        scratch_sequence()
+    ));
     let authority = temp.join("authority");
     assert!(
         fixture_git()
@@ -395,8 +406,11 @@ fn uncertain_store() -> (PathBuf, PathBuf) {
         .duration_since(UNIX_EPOCH)
         .expect("working clock")
         .as_nanos();
-    let directory =
-        std::env::temp_dir().join(format!("taskalisk-pending-{}-{nonce}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!(
+        "taskalisk-pending-{}-{nonce}-{}",
+        std::process::id(),
+        scratch_sequence()
+    ));
     assert!(
         fixture_git()
             .args(["init", "--bare", "-q"])
