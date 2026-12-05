@@ -31,6 +31,9 @@
 //!   `taskalisk.outcome-sentences`. So `e.g. a block` and `v1.2` do not end
 //!   a sentence, and two paragraphs (separated by a blank line, a code block
 //!   or anything else that ends a `CommonMark` paragraph) are two sentences.
+//!   An Outcome section with no sentence at all, so no letter or digit
+//!   outside code and HTML, is `taskalisk.outcome-empty`
+//!   (flyingrobots/taskalisk#227).
 //! - **The title**, when given, is read as inline Markdown and joins two
 //!   things when, outside code spans, it holds a `;`, the word `and` (any
 //!   ASCII case) between two other words, or a standalone `&` or `+` between
@@ -99,6 +102,9 @@ body_warnings! {
     /// No `## Acceptance` heading.
     AcceptanceMissing => "taskalisk.acceptance-missing",
         "the body has no `## Acceptance` heading (exact text, level 2)",
+    /// The Outcome section holds no sentence.
+    OutcomeEmpty => "taskalisk.outcome-empty",
+        "the Outcome section holds no sentence: it has no letter or digit outside code and HTML",
     /// The Outcome section has more than one list item.
     OutcomeItems => "taskalisk.outcome-items",
         "the Outcome section has more than one list item: the task may carry more than one outcome",
@@ -156,6 +162,11 @@ pub fn body_warnings_through(
     match reading.outcome {
         None => found.push(BodyWarning::OutcomeMissing),
         Some(shape) => {
+            // A paragraph or item counts no sentence exactly when it has no
+            // letter or digit, so no sentence anywhere is an empty section.
+            if shape.prose_sentences == 0 && shape.most_item_sentences == 0 {
+                found.push(BodyWarning::OutcomeEmpty);
+            }
             if shape.items > 1 {
                 found.push(BodyWarning::OutcomeItems);
             }

@@ -71,6 +71,11 @@ fn fixtures() -> Vec<Fixture> {
             (good(), title),
         ),
         fx(
+            BodyWarning::OutcomeEmpty,
+            (task(Some(""), Some(SCOPE), Some(ACCEPTANCE)), title),
+            (good(), title),
+        ),
+        fx(
             BodyWarning::OutcomeItems,
             (
                 task(

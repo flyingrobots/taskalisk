@@ -64,6 +64,12 @@ fn every_emitted_finding_has_a_catalogued_code_and_its_severity() {
     emitted.extend(findings(&task(".size_hours: 9\n"), &subject()));
     emitted.extend(findings(&task(".status: nope\n"), &subject()));
     emitted.extend(body_warnings(&task(""), &subject(), Some("A and B")));
+    // An Outcome heading with nothing under it (flyingrobots/taskalisk#227).
+    emitted.extend(body_warnings(
+        &format!("{}\n## Outcome\n", task("")),
+        &subject(),
+        None,
+    ));
     emitted.extend(
         LABELS
             .iter()

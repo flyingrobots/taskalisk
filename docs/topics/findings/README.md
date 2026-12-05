@@ -714,6 +714,21 @@ code block, a block quote or a list.
 To fix: add the section from the task's canonical template, with exact and
 observable results as a checklist.
 
+### `taskalisk.outcome-empty`
+
+**Severity:** warning. **Rule:** [The one-outcome test](../../../skills/taskalisk/WRITING-TASKS.md#the-one-outcome-test), of Taskalisk's convention.
+
+The Outcome section, from its first `## Outcome` heading to the next heading
+of level 1 or 2, has no letter or digit outside code and HTML. That covers a
+heading followed directly by the next heading, whitespace, punctuation, an
+empty list item, and a section that holds only a code block, a code span or an
+HTML comment. A task with no `## Outcome` heading draws
+`taskalisk.outcome-missing` instead. In `plan` output the finding uses schema
+`taskalisk.finding` 1.4.0; in `doctor` output its issue's line uses
+`taskalisk.doctor.issue` 1.4.0.
+
+To fix: state the outcome as one sentence under the heading.
+
 ### `taskalisk.outcome-items`
 
 **Severity:** warning. **Rule:** [The one-outcome test](../../../skills/taskalisk/WRITING-TASKS.md#the-one-outcome-test), of Taskalisk's convention.

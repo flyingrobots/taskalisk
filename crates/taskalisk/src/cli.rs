@@ -874,6 +874,12 @@ fn help(run: &mut Run<'_>, command: &str) {
                     "../../../skills/taskalisk/schemas/taskalisk.finding.v1.3.0.schema.json"
                 ),
             ),
+            (
+                "taskalisk.finding",
+                include_str!(
+                    "../../../skills/taskalisk/schemas/taskalisk.finding.v1.4.0.schema.json"
+                ),
+            ),
         ]);
     }
     let emits: Vec<Value> = described
