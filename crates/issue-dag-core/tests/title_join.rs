@@ -47,6 +47,8 @@ fn an_escaped_joiner_is_reported_at_its_backslash() {
         ("A \\+ B", join(Joiner::Plus, 2)),
         ("A \\; B", join(Joiner::Semicolon, 2)),
         ("A\\\\ \\& B", join(Joiner::Ampersand, 4)),
+        // `\\;` is an escaped backslash, then a `;` written where it is.
+        ("A\\\\; B", join(Joiner::Semicolon, 3)),
         // `\\&` renders `\&`: the `&` touches the backslash.
         ("A \\\\& B", None),
     ] {
