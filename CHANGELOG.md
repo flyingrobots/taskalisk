@@ -6,6 +6,8 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ## Unreleased
 
+- **taskalisk-execute forbids CI polling.** Agents run the required checks locally before pushing. A coordinated agent that is only waiting on CI or the review bot posts a handoff and exits, and the coordinator listens for the completion event. An agent working alone may wait with one `gh event listen` and a timeout.
+
 - **The skill now uses the Rust CLI** (flyingrobots/taskalisk#32). Build from
   source. Git history retains the former compiler. The Rust tests use the
   same conformance corpus and saved compatibility results.

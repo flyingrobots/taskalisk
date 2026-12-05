@@ -3,7 +3,7 @@ name: taskalisk-execute
 description: >-
   Execute Taskalisk frontier tasks through coordinator-assigned pull requests:
   draft PR first, RED to GREEN against the issue's Test Plan, a fresh-context
-  Baker Street review, a bounded wait for bot review, and a strict merge gate
+  Baker Street review, a bounded bot-review window without CI polling, and a strict merge gate
   with human merge for decision issues. Use after the taskalisk skill has
   compiled a frontier, when an agent is assigned an issue or coordinates
   several.
@@ -114,10 +114,24 @@ author's conclusions. Never review your own work in the context that wrote it.
 Undraft only when the verdict is `READY`, the acceptance criteria hold and CI
 is green.
 
-After undrafting, wait for the repository's review bot for a bounded time,
-10 minutes by default. If nothing arrives, log the timeout explicitly in a pull
-request comment and continue; never poll forever. Fix each valid finding with a
-test, reply, and resolve the thread only after the fix.
+Never poll CI or pull-request state: no `gh pr checks --watch`, no
+`gh run watch`, and no loops that re-query check status. Run the repository's
+required checks locally before each push, so the push is expected to pass the
+first time.
+
+When a coordinator assigned the issue and you are only waiting on CI or the
+review bot, don't wait. Post a handoff comment on the issue with the pull
+request, head SHA, what you are waiting for and the next step, then report and
+exit. The coordinator listens for the completion event and resumes you, or
+starts a fresh agent from the handoff. An agent working alone may instead wait
+with one `gh event listen` and a timeout, and read the result once, after the
+event.
+
+After undrafting, the review bot gets a bounded window, 10 minutes by default,
+measured by the coordinator or by a single timed event listener. If nothing
+arrives, log the timeout explicitly in a pull request comment and continue.
+Fix each valid finding with a test, reply, and resolve the thread only after
+the fix.
 
 Merge only when all of these hold: green CI, Baker Street `READY`, zero
 unresolved review threads, and no open review request. Record the three results
