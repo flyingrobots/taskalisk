@@ -598,6 +598,48 @@ fn a_transaction_refusal_is_definitive() {
     );
 }
 
+/// A refusal line that would be definitive with exit 1 must not settle the
+/// attempt with any other exit status.
+#[cfg(unix)]
+fn assert_pending_on_exit_2(line: &str, meters: &[MeterClaim], task: &str) {
+    let (_scratch, directory, client) = scripted_refusal_store(line, 2);
+    let backend = fixture_backend(&client, &directory);
+    let task = IssueRef::parse(task).expect("canonical task");
+    let attempt = AttemptId::from_bytes([43; 16]);
+    let Err(ReserveFailure::Pending(mut pending)) =
+        backend.reserve(&task, attempt, "executor", 45, &BTreeSet::new(), meters)
+    else {
+        panic!("{line} with exit 2 must stay unconfirmed");
+    };
+    for _ in 0..3 {
+        assert_eq!(pending.poll_cleanup(), Err(ReservationError::Unconfirmed));
+    }
+    assert_eq!(backend.pending_attempt(&task), Ok(Some(attempt)));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_transaction_refusal_with_exit_2_stays_pending() {
+    assert_pending_on_exit_2(
+        r#"{"event":"refused","reason":"transaction","detail":"cannot lock ref 'refs/locks/state': is at 1 but expected 2"}"#,
+        &[],
+        "example/taskalisk#44",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn an_undefined_meter_with_exit_2_stays_pending() {
+    assert_pending_on_exit_2(
+        r#"{"event":"missing","semaphore":"gpu"}"#,
+        &[MeterClaim {
+            name: "gpu".to_owned(),
+            slots: 1,
+        }],
+        "example/taskalisk#45",
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_store_write_error_stays_unconfirmed() {
