@@ -25,6 +25,7 @@ mod edit;
 mod explain;
 mod human;
 mod not_found;
+mod parked;
 pub mod parley;
 mod preflight;
 #[cfg(target_os = "macos")]

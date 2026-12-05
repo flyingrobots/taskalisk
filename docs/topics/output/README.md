@@ -17,6 +17,7 @@ For the operator procedure and a worked name-reuse example, see [Validate retire
 | --- | --- | --- |
 | `plan` | GitHub issues, edit history, pull requests, permissions, CODEOWNERS and local branches, or a saved bundle or evaluation record | the plan's build artifacts when the plan is `ok` (see *Build artifacts*); a bundle and record when capture is requested |
 | `edit` | the live inputs to `plan` | one child issue's `.blocked_by` |
+| [`parked`](#deliberately-held-tasks) | the live inputs to `plan` | nothing |
 | `create --repo OWNER/REPO --title TITLE --body-file FILE` | a local task draft | nothing |
 | `create ... --approve DIGEST` | the same draft and the GitHub writer's access | a new issue and its self ID |
 | `doctor` | GitHub observations for the home repository or `--repo OWNER/NAME` | nothing |
@@ -148,6 +149,58 @@ with `plan --from-record` or `plan --from-bundle`. A published
 `issue-dag-planning/2`. Use either envelope with `doctor --bundle` or
 `compare-plans`. `taskalisk plan --help` lists all supported plan schema versions.
 
+### Deliberately held tasks
+
+Run `taskalisk parked --repo . --human` to list every task the backlog holds
+on purpose. The command compiles the same plan as `taskalisk plan` with the
+same discovery, trust and `--profile` flags, and it makes no GitHub write.
+Add `--profile issue-dag-planning/3` to read `.deferred` reasons. A plan view,
+replay, capture or alias flag is a usage error (exit 3).
+
+It lists each open, trusted task that declares `.status: parked` or
+`.status: blocked`, or carries an `issue-dag/3` `.deferred` reason. A task
+that only waits on open prerequisites is not listed, an untrusted issue is
+never listed (threat model C3), and a closed issue is complete whatever its
+frontmatter says. The result is one `taskalisk.parked` line (1.0.0). It
+names the plan's `artifact_hash` and `planning_profile`. Each entry in
+`tasks` has these fields:
+
+- `declared_status`: `parked`, `blocked`, or null for a task held only by
+  `.deferred`.
+- `reason`: the `.deferred` text exactly as decoded, or null, because
+  `.status` carries no reason. `--human` prints each C0 control character
+  (U+0000 to U+001F), DEL (U+007F), each C1 control character (U+0080 to
+  U+009F), U+2028, U+2029, and each bidirectional embedding, override or
+  isolate (U+202A to U+202E, U+2066 to U+2069) in it as `\uXXXX`. It prints
+  all other text as is, markup included (C5).
+- `held_by`: `declaration` when every prerequisite is complete, or
+  `prerequisites` when `open_prerequisites` also hold the task. It says why
+  the task is listed, not that dispatch skips it. A ready `.status: parked`
+  task stays dispatchable. With no trusted linked pull request it gains +500
+  (`score.terms.parked`) under the profiles that keep declared bonuses (all
+  but `issue-dag-planning/3` and `/4`). With one, its status is `wip` or
+  `in-review` and it gains the in-flight weight instead. Only an effective
+  `blocked` status keeps a ready task out of the batch. That status comes from
+  `.status: blocked` while no trusted pull request links the task. Under
+  `issue-dag-planning/3`, `issue-dag-planning/4` and the
+  `taskalisk/unconditional-hold-preview/1` comparison profile, it comes from
+  `.status: blocked` even when a trusted pull request links the task. Under
+  the two `issue-dag-planning` profiles, `.deferred` also sets it.
+- `recoverable_branches`: the branch names of the home checkout, local
+  (`refs/heads`) and remote-tracking (`refs/remotes`), that contain the
+  issue number with no digit on either side, so `task-228` does not count
+  for issue 2. It is null for a task in another repository, whose branches
+  are not read.
+- `linked_pull_requests`: the admitted open pull requests that close the
+  task.
+
+The format defines parked work as started and stopped. A home task that
+declares `.status: parked` with no recoverable branch and no linked pull
+request draws the [`taskalisk.parked-without-work`](../findings/README.md#taskaliskparked-without-work)
+warning in `warnings`. The warning leaves the plan, its ranking and the exit
+status unchanged. A plan that is not valid lists nothing: the command reports
+the plan's errors and exits 2.
+
 ## Create a task issue
 
 Run `taskalisk create --repo OWNER/REPO --title TITLE --body-file FILE --human`
@@ -190,6 +243,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
 | `taskalisk.repository_alias_destination` | 1.0.0 | `repository_alias_destination` | live `plan --alias-settings FILE --check-alias-destination ISSUE` run, after the plan's results (see *Check live destination policy*) |
 | `taskalisk.preflight` | 1.0.0 | `preflight` | `execute --dry-run` run: its candidates and exclusions (see *Executor preflight*) |
+| `taskalisk.parked` | 1.0.0 | `parked` | `parked` run: its held tasks and warnings (see *Deliberately held tasks*) |
 
 Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning` lines on stderr;
 discovery is `parley.command` and `parley.schema`; a usage error is `parley.startup.failed`.

@@ -276,6 +276,7 @@ Result lines by command (a schema with several versions is one id: match
 | `compare-repo-moves` | `taskalisk.repository_move_comparison`: baseline, candidate, graph and destination preflight |
 | `budget-plan` | `taskalisk.budget_plan`: a cumulative merge budget plan (`recommended`, `requested_order`, `batch`) |
 | `execute --dry-run` | `taskalisk.preflight`: the tasks it would start with the configured agent and the reason for each exclusion; it writes nothing to GitHub and refuses (`preflight.*` errors) unless the operator settings configure the sandbox and its broker |
+| `parked` | `taskalisk.parked`: each deliberately held task (`declared_status`, `reason`, `held_by`, `open_prerequisites`, `recoverable_branches`, `linked_pull_requests`) and the `warnings`; it writes nothing to GitHub |
 | `progress` (macOS) | the receipt step `parley.receipt.step` that records a confirmed progress comment |
 
 The receipt is the run's record, kept after the run. It is
@@ -558,6 +559,27 @@ or a tracked file (doctrine 7).
    be replayed with `plan --offline --from-record`. To fail on warnings in the
    saved observations, run `taskalisk doctor --bundle "$bundle" --strict`.
    Keep a copy of any capture you need beyond the 50 most recent runs.
+
+5. **List deliberately held tasks (read-only).**
+   ```bash
+   taskalisk parked --repo . --human
+   taskalisk parked --repo . --profile issue-dag-planning/3
+   ```
+   Compiles the same plan as `taskalisk plan` and lists each open, trusted
+   task held by `.status: parked`, `.status: blocked` or an `issue-dag/3`
+   `.deferred` reason (use the version-three profile to read it). The result
+   is one `taskalisk.parked` line, schema
+   `schemas/taskalisk.parked.schema.json`. Each task carries the `.deferred`
+   `reason` exactly as decoded, its recoverable branches (local and
+   remote-tracking branch names of the home checkout that contain the issue
+   number with no digit beside it) and linked pull requests, and `held_by`:
+   `declaration`, or `prerequisites` while open prerequisites also hold it.
+   `held_by` says why the task is listed, not that dispatch skips it: a
+   ready `.status: parked` task stays dispatchable. A task that only waits on prerequisites is not
+   listed. A parked home task with no branch and no linked pull request draws
+   `taskalisk.parked-without-work`. Parked means started and stopped, so
+   propose removing `.status: parked` or deferring the task instead. The
+   command makes no GitHub write.
 
 Priority for frontier nodes:
 $$\text{PriorityScore}(u) = 1000 \cdot \text{InFlight}(u) + 500 \cdot \text{Parked}(u) + 100 \cdot |\text{Descendants}(u)| + 10 \cdot \text{CriticalPathDepth}(u) + d_{\text{out}}(u)$$
