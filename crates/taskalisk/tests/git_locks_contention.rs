@@ -600,22 +600,30 @@ fn verification_gives_up_when_the_ref_moves_on_every_read() {
     let moves_log = fixture.helper.join("moves");
     let clock = fixture.clock.clone();
     let finished = std::sync::Arc::new(AtomicBool::new(false));
+    let clock_moved = std::sync::Arc::new(AtomicBool::new(false));
     let verification_done = std::sync::Arc::clone(&finished);
-    let advancer = std::thread::spawn(move || {
-        let moved = wait_for_moves(&moves_log, 3, &verification_done);
-        clock.advance(Duration::from_secs(6));
-        moved
+    let deadline_passed = std::sync::Arc::clone(&clock_moved);
+    let helper = std::thread::spawn(move || {
+        // Never move the clock once verification has returned.
+        if wait_for_moves(&moves_log, 3, &verification_done) {
+            clock.advance(Duration::from_secs(6));
+            deadline_passed.store(true, Ordering::SeqCst);
+        }
     });
     let verified = fixture.backend.verify_current(&mut fixture.reservation);
+    // Read before signalling completion: true only if the clock passed the
+    // deadline before verification returned.
+    let returned_after_deadline = clock_moved.load(Ordering::SeqCst);
     finished.store(true, Ordering::SeqCst);
+    helper.join().expect("clock advancer");
     assert_eq!(
         verified,
         Err(ReservationError::Unconfirmed),
         "a tree that never stays current cannot confirm the grant"
     );
     assert!(
-        advancer.join().expect("clock advancer"),
-        "verification returned before the deadline passed"
+        returned_after_deadline,
+        "verification returned before the clock passed its deadline"
     );
     let moves = std::fs::read(fixture.helper.join("moves")).expect("move log");
     assert!(moves.len() >= 3, "the ref moved on every read");

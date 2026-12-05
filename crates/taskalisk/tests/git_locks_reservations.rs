@@ -737,7 +737,9 @@ fn a_store_write_error_stays_unconfirmed() {
     else {
         panic!("a store-write error must stay unconfirmed");
     };
-    // Every poll is Unconfirmed, before and after the client exits 2.
+    // These polls may run before the client has exited; the test does not
+    // wait for exit. The exit-status rule itself is pinned by
+    // a_late_refusal_with_exit_2_stays_unconfirmed in process.rs.
     for _ in 0..3 {
         assert_eq!(pending.poll_cleanup(), Err(ReservationError::Unconfirmed));
     }
