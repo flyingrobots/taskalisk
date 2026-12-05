@@ -12,6 +12,8 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **ROADMAP and milestone view comments** (flyingrobots/taskalisk#277). `taskalisk views render --roadmap OWNER/REPO#N` compiles the same live plan as `taskalisk plan` and renders the generated comment of the named ROADMAP and of each of its milestones, as `docs/views.md` specifies: the first-line record with its view digest and text hash, the counts, the table board and the status-coloured Mermaid dependency graph. A ROADMAP that is not root, milestones, tasks renders nothing and reports why. Untrusted titles never appear. A comment over its budget degrades or is refused. The command makes no GitHub write. Results use the new `taskalisk.view` 1.0.0 schema. The compiler now records each closed node's close reason (`issue_dag_core::CloseReason`).
+
 - **Empty Outcome warning** (flyingrobots/taskalisk#227). The new `taskalisk.outcome-empty` warns when a task's `## Outcome` section has no letter or digit outside code and HTML. A missing heading still draws only `taskalisk.outcome-missing`. The finding uses the draft schemas `taskalisk.finding` 1.4.0 in `plan` and `taskalisk.doctor.issue` 1.4.0 in `doctor`, on the lines that carry it.
 
 - **Symbol joins in titles** (flyingrobots/taskalisk#226). `taskalisk.title-joins` also reports a title that joins two words with a standalone `&` or `+`. A symbol inside a word, such as `R&D` or `C++`, or touching a code span or inline markup, such as `**A**& B`, does not count. In `plan` output the finding uses the draft schema `taskalisk.finding` 1.3.0 and names the first joiner and its offset in `detail`. The other task-writing warnings stay at 1.2.0.

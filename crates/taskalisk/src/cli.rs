@@ -82,7 +82,9 @@ pub(crate) const READS: [&str; 5] = [
     "github:CODEOWNERS (--trust-codeowners)",
     "<repo> git branches",
 ];
-const COMMANDS: [&str; 5] = ["plan", "edit", "parked", "verify", "inventory"];
+const COMMANDS: [&str; 6] = ["plan", "edit", "parked", "views", "verify", "inventory"];
+/// The flags only `views render` takes, each with a value.
+const VIEW_VALUE_FLAGS: [&str; 1] = ["--roadmap"];
 /// The Python's flags that take a value.
 const VALUE_FLAGS: [&str; 15] = [
     "--profile",
@@ -231,6 +233,8 @@ pub(crate) struct Arguments {
     writer: WriterFlags,
     repo: Option<String>,
     pub(crate) roots: Vec<String>,
+    /// `views render`: each `--roadmap` given.
+    pub(crate) roadmaps: Vec<String>,
     capacities: Vec<String>,
     pub(crate) trust: Vec<String>,
     trust_owners: Vec<String>,
@@ -298,7 +302,9 @@ fn command(args: &[String]) -> (Option<String>, Vec<String>, bool) {
     while i < args.len() {
         let (flag, value) = split(&args[i]);
         if flag.starts_with('-') {
-            let takes_value = VALUE_FLAGS.contains(&flag) || OWN_VALUE_FLAGS.contains(&flag);
+            let takes_value = VALUE_FLAGS.contains(&flag)
+                || OWN_VALUE_FLAGS.contains(&flag)
+                || VIEW_VALUE_FLAGS.contains(&flag);
             i += if takes_value && value.is_none() { 2 } else { 1 };
             continue;
         }
@@ -324,8 +330,42 @@ fn command(args: &[String]) -> (Option<String>, Vec<String>, bool) {
     (Some(inferred.to_owned()), args.to_vec(), true)
 }
 
+/// `views` names its one subcommand, `render`, as the first positional
+/// argument of the rest, which may follow options as the command itself
+/// may (`taskalisk --repo DIR views render ...`); only `--help` may stand
+/// in for it.
+fn views_subcommand(rest: &mut Vec<String>) -> Result<&'static str, StartupFailure> {
+    if let Some(i) = first_positional(rest)
+        && rest[i] == crate::views_command::SUBCOMMAND
+    {
+        rest.remove(i);
+    } else if !rest.iter().any(|a| matches!(a.as_str(), "--help" | "-h")) {
+        return Err(usage(
+            "views takes the subcommand render: taskalisk views render --roadmap OWNER/REPO#N",
+        ));
+    }
+    Ok(crate::views_command::COMMAND)
+}
+
+/// The index of the first argument that is neither a flag nor a flag's
+/// value, read as [`command`] reads them.
+fn first_positional(args: &[String]) -> Option<usize> {
+    let mut i = 0;
+    while i < args.len() {
+        let (flag, value) = split(&args[i]);
+        if !flag.starts_with('-') {
+            return Some(i);
+        }
+        let takes_value = VALUE_FLAGS.contains(&flag)
+            || OWN_VALUE_FLAGS.contains(&flag)
+            || VIEW_VALUE_FLAGS.contains(&flag);
+        i += if takes_value && value.is_none() { 2 } else { 1 };
+    }
+    None
+}
+
 fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
-    let (name, rest, inferred) = command(raw);
+    let (name, mut rest, inferred) = command(raw);
     let mut parsed = Arguments {
         inferred,
         unnamed: name.is_none(),
@@ -336,6 +376,7 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
         Some("plan") | None => "plan",
         Some("edit") => "edit",
         Some("parked") => crate::parked::COMMAND,
+        Some("views") => views_subcommand(&mut rest)?,
         Some(other) => {
             return Err(unsupported(&format!("the {other} command")));
         }
@@ -343,7 +384,10 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
     if parsed.command == "edit" {
         parsed.profile = PlanningProfile::V2;
     }
+    let subcommand = (parsed.command == crate::views_command::COMMAND)
+        .then(|| crate::views_command::SUBCOMMAND.to_owned());
     parsed.argv = std::iter::once(parsed.command.to_owned())
+        .chain(subcommand)
         .chain(rest.iter().cloned())
         .collect();
     let mut edges = Vec::new();
@@ -376,7 +420,10 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
         if switch(&mut parsed, flag, inline)? {
             continue;
         }
-        if !VALUE_FLAGS.contains(&flag) && !OWN_VALUE_FLAGS.contains(&flag) {
+        if !VALUE_FLAGS.contains(&flag)
+            && !OWN_VALUE_FLAGS.contains(&flag)
+            && !VIEW_VALUE_FLAGS.contains(&flag)
+        {
             return Err(usage(if flag.starts_with('-') {
                 format!("unrecognized argument {flag}; every flag is spelled in full")
             } else {
@@ -442,6 +489,14 @@ fn value_flag(
         }
         "--repo" => parsed.repo = Some(value),
         "--root" => parsed.roots.push(value),
+        "--roadmap" => {
+            if IssueRef::parse(&value).is_none() {
+                return Err(usage(format!(
+                    "--roadmap {value:?} is not a reference (use owner/repo#N)"
+                )));
+            }
+            parsed.roadmaps.push(value);
+        }
         "--explain" => {
             parsed.explain = Some(
                 IssueRef::parse(&value).ok_or_else(|| usage("--explain expects OWNER/REPO#N"))?,
@@ -506,10 +561,28 @@ fn edge_arguments(parsed: &mut Arguments, edges: &[(bool, String)]) -> Result<()
     Ok(())
 }
 
+/// The flags `views render` refuses, and `--roadmap` on another command.
+fn view_contradictions(parsed: &Arguments) -> Result<(), StartupFailure> {
+    if parsed.command == crate::views_command::COMMAND
+        && let Some(flag) = crate::views_command::REFUSED
+            .into_iter()
+            .find(|flag| parsed.given.contains(*flag))
+    {
+        return Err(usage(format!(
+            "{flag} belongs to plan: views render reads the live plan and writes one view line per comment"
+        )));
+    }
+    if parsed.command != crate::views_command::COMMAND && !parsed.roadmaps.is_empty() {
+        return Err(usage("--roadmap belongs to views render"));
+    }
+    Ok(())
+}
+
 /// The capture and replay flags that contradict each other or the run
 /// parameters a recorded bundle already holds (flyingrobots/taskalisk#59).
 /// An edit reads GitHub live, so it takes none of them.
 fn contradictions(parsed: &Arguments, rest: &[String]) -> Result<(), StartupFailure> {
+    view_contradictions(parsed)?;
     if parsed.command == crate::parked::COMMAND
         && let Some(flag) = crate::parked::REFUSED
             .into_iter()
@@ -784,6 +857,7 @@ fn list_subcommands(run: &mut Run<'_>) {
     crate::repository_moves::describe(run, false);
     crate::budget_plan::describe(run, false);
     crate::parked::describe(run, &READS, false);
+    crate::views_command::describe(run, &READS, false);
     crate::create::describe(run, false);
     crate::preflight::describe(run, false);
     #[cfg(target_os = "macos")]
@@ -832,6 +906,9 @@ fn execute(
             None if arguments.command == crate::parked::COMMAND => {
                 crate::parked::live(run, arguments, repo_dir);
             }
+            None if arguments.command == crate::views_command::COMMAND => {
+                crate::views_command::live(run, arguments, repo_dir);
+            }
             None => return plan_live(run, arguments, repo_dir),
         },
     }
@@ -873,6 +950,9 @@ fn effects(arguments: &Arguments, cwd: &Path) -> Value {
     }
     if arguments.command == crate::parked::COMMAND {
         return crate::parked::effects(&READS);
+    }
+    if arguments.command == crate::views_command::COMMAND {
+        return crate::views_command::effects(&READS);
     }
     match &arguments.replay {
         Some((_, file)) => json!({
@@ -923,8 +1003,14 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
     let mut capacities = arguments.capacities.clone();
     capacities.sort();
     let mut options = json!({"emit": arguments.emit.map(View::format), "compare_relationships": false, "since_last": false, "sem_capacity": capacities});
+    if arguments.command == crate::views_command::COMMAND {
+        options["roadmap"] = json!(arguments.roadmaps);
+    }
     let live_repository_pulls = arguments.profile == PlanningProfile::CrossRepositoryPullRequests
-        && matches!(arguments.command, "plan" | crate::parked::COMMAND)
+        && matches!(
+            arguments.command,
+            "plan" | crate::parked::COMMAND | crate::views_command::COMMAND
+        )
         && arguments.replay.is_none()
         && !arguments.offline();
     if live_repository_pulls
@@ -1021,6 +1107,10 @@ pub(crate) fn finding_schemas() -> Vec<(&'static str, &'static str)> {
 fn help(run: &mut Run<'_>, command: &str) {
     if command == crate::parked::COMMAND {
         crate::parked::describe(run, &READS, true);
+        return;
+    }
+    if command == crate::views_command::COMMAND {
+        crate::views_command::describe(run, &READS, true);
         return;
     }
     let mut described: Vec<(&str, &str)> = if command == "edit" {

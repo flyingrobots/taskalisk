@@ -18,6 +18,7 @@ For the operator procedure and a worked name-reuse example, see [Validate retire
 | `plan` | GitHub issues, edit history, pull requests, permissions, CODEOWNERS and local branches, or a saved bundle or evaluation record | the plan's build artifacts when the plan is `ok` (see *Build artifacts*); a bundle and record when capture is requested |
 | `edit` | the live inputs to `plan` | one child issue's `.blocked_by` |
 | [`parked`](#deliberately-held-tasks) | the live inputs to `plan` | nothing |
+| [`views render --roadmap OWNER/REPO#N`](#generated-view-comments) | the live inputs to `plan` | nothing |
 | `create --repo OWNER/REPO --title TITLE --body-file FILE` | a local task draft | nothing |
 | `create ... --approve DIGEST` | the same draft and the GitHub writer's access | a new issue and its self ID |
 | `doctor` | GitHub observations for the home repository or `--repo OWNER/NAME` | nothing |
@@ -206,6 +207,51 @@ then reports the plan's errors and exits 2. It does not emit the task-body
 lint warnings (`taskalisk.*-missing` and similar) that `plan` adds.
 `parked --help` declares every `taskalisk.finding` version `plan --help` does.
 
+## Generated view comments
+
+Run `taskalisk views render --repo . --roadmap OWNER/REPO#N --human` to print
+the generated comment of the named ROADMAP and of each of its milestones,
+as [views.md](../../views.md) specifies. The command compiles the same plan as
+`taskalisk plan` with the same discovery, trust and `--profile` flags, and it
+makes no GitHub write. A plan view, replay, capture or alias flag is a usage
+error (exit 3), and so is `--roadmap` on any other command.
+
+The result is one `taskalisk.view` line (1.0.0) per comment: the ROADMAP's
+first, then each milestone's in the ROADMAP's written order. Each line names
+the plan's `artifact_hash` and `planning_profile`, and has these fields:
+
+- `container` and `kind` (`roadmap` or `milestone`).
+- `renderer`, `profile`, `digest` and `text_sha256`: the values of the
+  comment's first-line record. `digest` is the view digest, over the view's
+  inputs only; `text_sha256` covers every byte after the record's line.
+- `text`: the comment, record first. `--human` prints it, each control or
+  bidirectional character escaped as `\uXXXX`.
+- `characters`, `degraded` and `full_text`: the comment's length in Unicode
+  scalar values, the sections dropped to stay within the 60,000-character
+  budget (`graph`, then `board`, then `counts`), and the undegraded text when
+  any was dropped.
+- `counts` and `estimate`: the partition of the view's members by board
+  column (`members = done + not_planned + open`) and the open estimate.
+- `board` for a milestone: each member and its column, by column then
+  written order. `milestones` for the ROADMAP: each milestone's state, counts
+  and estimate. The other is null.
+
+A ROADMAP whose shape is not root, milestones, tasks, or that cannot be
+classified, renders nothing. The run reports each refusal as an error with
+the code of [views.md](../../views.md#failures) (`roadmap.none`,
+`roadmap.multiple`, `view.topology`, `milestone.mixed_children`,
+`milestone.multi_membership`, `view.cross_repo`, `view.unclassified`), with
+the issue it concerns in `detail`, and exits 2. A comment still over budget
+after degradation is refused alone (`view.size`); the other views are
+printed, and the run exits 2. A plan that is not `ok` renders nothing and
+reports its findings and errors, as `parked` does.
+
+A declared secret's value (a token variable that `gh help environment`
+names) is redacted from the titles before any comment is rendered and
+hashed, so each comment matches its own record. A comment whose rendered
+text still spells a secret's value is refused alone (`view.secret`) and is
+not printed.
+
 ## Create a task issue
 
 Run `taskalisk create --repo OWNER/REPO --title TITLE --body-file FILE --human`
@@ -249,6 +295,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.repository_alias_destination` | 1.0.0 | `repository_alias_destination` | live `plan --alias-settings FILE --check-alias-destination ISSUE` run, after the plan's results (see *Check live destination policy*) |
 | `taskalisk.preflight` | 1.0.0 | `preflight` | `execute --dry-run` run: its candidates and exclusions (see *Executor preflight*) |
 | `taskalisk.parked` | 1.0.0 | `parked` | `parked` run: its held tasks and warnings (see *Deliberately held tasks*) |
+| `taskalisk.view` | 1.0.0 | `view` | generated comment of a `views render` run (see *Generated view comments*) |
 
 Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning` lines on stderr;
 discovery is `parley.command` and `parley.schema`; a usage error is `parley.startup.failed`.
