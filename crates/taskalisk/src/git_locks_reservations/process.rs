@@ -711,7 +711,7 @@ mod tests {
             &receiver,
             &mut found,
             &mut false,
-            &Clock::system().deadline(WAIT),
+            &Clock::manual().deadline(WAIT),
         );
         assert!(matches!(result, Err(false)));
         let (handle, lease) = found.evidence().expect("retain exact acquisition");

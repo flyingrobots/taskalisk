@@ -77,9 +77,8 @@ fn overlapping_hold_cannot_replace_the_exact_task_key() {
 fn a_hold_under_the_task_namespace_is_refused_before_submission() {
     // `task/other-owner` would cover every task key of that owner and make
     // unrelated tasks contend with each other.
-    let (directory, client) = scripted_refusal_store(r#"{"event":"unused"}"#, 1);
-    let backend = GitLocksStore::open(&client, &directory, std::ffi::OsStr::new("/usr/bin:/bin"))
-        .expect("open fixture client");
+    let (_scratch, directory, client) = scripted_refusal_store(r#"{"event":"unused"}"#, 1);
+    let backend = fixture_backend(&client, &directory);
     let task = IssueRef::parse("example/taskalisk#12").expect("issue");
     for hold in [
         "task/other-owner",
@@ -294,6 +293,18 @@ fn scratch_git(authority: &Path, args: &[&str]) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     String::from_utf8(output.stdout).expect("git text")
+}
+
+/// Opens a fixture store on a manual clock, so no adapter deadline can pass
+/// on a slow host.
+fn fixture_backend(client: &Path, directory: &Path) -> GitLocksStore {
+    GitLocksStore::open_with_clock(
+        client,
+        directory,
+        std::ffi::OsStr::new("/usr/bin:/bin"),
+        Clock::manual(),
+    )
+    .expect("open fixture client")
 }
 
 /// Stops a hung test. A wait on a test-controlled event uses it only to fail
@@ -515,16 +526,17 @@ fn uncertain_store() -> (PathBuf, PathBuf) {
 }
 
 /// A fixture client whose `with` prints one lifecycle line on stderr and
-/// exits with `status` before any grant, as Git Locks 0.9.0 does.
+/// exits with `status` before any grant, as Git Locks 0.9.0 does. The
+/// returned guard removes the fixture's own directory when dropped.
 #[cfg(unix)]
-fn scripted_refusal_store(line: &str, status: u8) -> (PathBuf, PathBuf) {
+fn scripted_refusal_store(line: &str, status: u8) -> (tempfile::TempDir, PathBuf, PathBuf) {
     use std::os::unix::fs::PermissionsExt;
 
-    let directory = std::env::temp_dir().join(format!(
-        "taskalisk-scripted-{}-{}",
-        std::process::id(),
-        scratch_sequence()
-    ));
+    let scratch = tempfile::Builder::new()
+        .prefix("taskalisk-scripted-")
+        .tempdir()
+        .expect("unique scratch directory");
+    let directory = scratch.path().to_path_buf();
     assert!(
         fixture_git()
             .args(["init", "--bare", "-q"])
@@ -549,7 +561,7 @@ fn scripted_refusal_store(line: &str, status: u8) -> (PathBuf, PathBuf) {
     .expect("write scripted client");
     std::fs::set_permissions(&client, std::fs::Permissions::from_mode(0o700))
         .expect("make fixture executable");
-    (directory, client)
+    (scratch, directory, client)
 }
 
 #[cfg(unix)]
@@ -557,12 +569,11 @@ fn scripted_refusal_store(line: &str, status: u8) -> (PathBuf, PathBuf) {
 fn a_transaction_refusal_is_definitive() {
     // Git Locks 0.9.0 prints this only after every retry found a stale
     // snapshot, which Git rejects before the update is committed.
-    let (directory, client) = scripted_refusal_store(
+    let (_scratch, directory, client) = scripted_refusal_store(
         r#"{"event":"refused","reason":"transaction","detail":"cannot lock ref 'refs/locks/state': is at 1 but expected 2"}"#,
         1,
     );
-    let backend = GitLocksStore::open(&client, &directory, std::ffi::OsStr::new("/usr/bin:/bin"))
-        .expect("open fixture client");
+    let backend = fixture_backend(&client, &directory);
     let task = IssueRef::parse("example/taskalisk#41").expect("canonical task");
     let refused = backend.reserve(
         &task,
@@ -592,17 +603,11 @@ fn a_transaction_refusal_is_definitive() {
 fn a_store_write_error_stays_unconfirmed() {
     // Exit 2 can follow a failed `update-ref --stdin` commit, so the client
     // cannot show that nothing was committed. The intent stays for recovery.
-    let (directory, client) = scripted_refusal_store(
+    let (_scratch, directory, client) = scripted_refusal_store(
         r#"{"event":"error","reason":"store-write","detail":"could not publish the state root"}"#,
         2,
     );
-    let backend = GitLocksStore::open_with_clock(
-        &client,
-        &directory,
-        std::ffi::OsStr::new("/usr/bin:/bin"),
-        Clock::manual(),
-    )
-    .expect("open fixture client");
+    let backend = fixture_backend(&client, &directory);
     let task = IssueRef::parse("example/taskalisk#42").expect("canonical task");
     let attempt = AttemptId::from_bytes([42; 16]);
     let Err(ReserveFailure::Pending(mut pending)) =
@@ -622,13 +627,7 @@ fn a_store_write_error_stays_unconfirmed() {
 fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
     let (directory, client) = uncertain_store();
     // A manual clock: no adapter deadline passes, however slow the host.
-    let backend = GitLocksStore::open_with_clock(
-        &client,
-        &directory,
-        std::ffi::OsStr::new("/usr/bin:/bin"),
-        Clock::manual(),
-    )
-    .expect("open fixture client");
+    let backend = fixture_backend(&client, &directory);
     let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
     let Err(ReserveFailure::Pending(mut pending)) = backend.reserve(
         &task,
@@ -666,8 +665,7 @@ fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
 fn recovery_observation_verifies_the_exact_tree_and_intent() {
     const STATE: &str = "refs/locks/state";
     let (directory, client) = uncertain_store();
-    let backend = GitLocksStore::open(&client, &directory, std::ffi::OsStr::new("/usr/bin:/bin"))
-        .expect("open fixture client");
+    let backend = fixture_backend(&client, &directory);
     let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
     let attempt = AttemptId::from_bytes([6; 16]);
     let Err(ReserveFailure::Pending(_pending)) =
@@ -810,7 +808,8 @@ fn verify_intervening_changes(
         .expect("executable shim");
     let path = std::env::join_paths([helper.as_path(), Path::new("/usr/bin"), Path::new("/bin")])
         .expect("trusted fixture PATH");
-    let observer = GitLocksStore::open(client, directory, &path).expect("open observer");
+    let observer = GitLocksStore::open_with_clock(client, directory, &path, Clock::manual())
+        .expect("open observer");
     let marker = scratch_intent(directory);
     let previous = std::fs::read(&marker).expect("original marker");
     let invocations = std::fs::read(directory.join("starts")).expect("one wrapper invocation");
@@ -873,8 +872,7 @@ fn verify_intervening_changes(
 fn an_active_job_response_cannot_disprove_an_unacknowledged_grant() {
     let (directory, client) = uncertain_store();
     std::fs::write(directory.join("report-active"), b"1").expect("select uncertain response");
-    let backend = GitLocksStore::open(&client, &directory, std::ffi::OsStr::new("/usr/bin:/bin"))
-        .expect("open fixture client");
+    let backend = fixture_backend(&client, &directory);
     let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
     let attempt = AttemptId::from_bytes([6; 16]);
     let Err(ReserveFailure::Pending(mut pending)) =
