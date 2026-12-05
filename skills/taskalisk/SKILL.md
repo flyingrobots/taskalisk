@@ -27,6 +27,15 @@ and an authenticated `gh`.
 Every live run compiles from issue bodies inside the trusted scope. Labels,
 milestones, body sections, and GitHub's native issue relationships create
 no edges. The receipt goes under `.parley/receipts/` in the working directory.
+No receipt line holds the value of a set `GH_TOKEN`, `GITHUB_TOKEN`,
+`GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN`: each is replaced with
+`[redacted]` in the head's `argv`, `resolved`, `inputs` and `effects`, in
+`parley.receipt.inputs`, and in every result, step and error. The head's
+`redacted` object names the replaced `argv` indexes, `resolved` pointers
+and `inputs` indexes; each replaced effect has a `parley.redaction` line.
+An input's `sha256` is its content's digest and does not change; `inv`
+covers the redacted paths. Replay reads the path you give it, never the
+recorded one.
 Use `plan --capture-bundle` to retain the observations for an offline replay.
 
 **Security.** The repositories are public, so anyone can open an issue with

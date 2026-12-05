@@ -596,6 +596,16 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Fixed
 
+- **Receipts no longer hold a declared token found in an input path** (flyingrobots/taskalisk#244).
+  The receipt head scrubbed only `argv` and `resolved`, so a token set in `GH_TOKEN` or one of the
+  other three declared variables, and also present in a `--bundle`, `--from-bundle` or
+  `--from-record` path, reached the head's `inputs` and `effects` and the `parley.receipt.inputs`
+  line unchanged. Those fields are now scrubbed as the vendored Parley writer scrubs them: digests,
+  identities and protocol tokens are kept, the head's `redacted.inputs` lists the input indexes
+  that were replaced, and each replaced effect gets a `parley.redaction` line. Input digests do
+  not change; `inv` now covers the redacted paths, as the writer derives it. A run with no
+  declared token set writes the same receipt as before.
+
 - **The release perf job checks every bound that exists** (flyingrobots/taskalisk#120). The job
   "Rust planning bounds (release)" required a minimum number of `perf_` tests to pass. The number
   was written into the workflow by hand: six, then eight. A new bound did not fail the job until
