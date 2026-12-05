@@ -956,14 +956,15 @@ any tracker edit before applying it. Planning continues to use frontmatter.
 
 A `taskalisk parked` warning for an open task that declares `.status: parked`
 but shows no started work. The format defines parked as started and
-stopped, yet the command found no local branch in the home repository that
-names the issue and no admitted pull request that closes it. A parked task
+stopped, yet the command found no branch of the home checkout, local or
+remote-tracking, whose name contains the issue number with no digit on either
+side, and no admitted pull request that closes it. A parked task
 scores +500 in the default ranking, so an idea parked without ever being
 started can outrank real work. The warning applies only to a task in the
 home repository, because branch discovery reads that checkout alone.
 
-For example, `o/r#2` declares `.status: parked`, no branch name contains the
-number 2, and no pull request closes it: `taskalisk parked` lists `o/r#2`
+For example, `o/r#2` declares `.status: parked`, the only branch is
+`task-228`, which does not count for issue 2, and no pull request closes it: `taskalisk parked` lists `o/r#2`
 and reports `taskalisk.parked-without-work` with subject `o/r#2`.
 
 To fix: if the work was never started, propose removing `.status: parked`

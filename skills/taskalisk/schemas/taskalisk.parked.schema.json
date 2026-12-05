@@ -132,7 +132,7 @@
               "array",
               "null"
             ],
-            "description": "The local branches of the home repository whose names contain the issue number; null for a task outside the home repository, whose branches are not read.",
+            "description": "The branch names of the home checkout, local (refs/heads) and remote-tracking (refs/remotes), that contain the issue number with no digit on either side; null for a task outside the home repository, whose branches are not read.",
             "items": {
               "type": "string"
             }

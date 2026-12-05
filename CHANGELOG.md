@@ -12,7 +12,7 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
-- **Deliberately held tasks** (flyingrobots/taskalisk#228). `taskalisk parked` compiles the same live plan as `taskalisk plan` and lists each open, trusted task held by `.status: parked`, `.status: blocked` or an `issue-dag/3` `.deferred` reason. Each task shows the reason exactly as written, its recoverable branches and linked pull requests, and whether open prerequisites also hold it. A parked home task with no branch and no linked pull request draws the new `taskalisk.parked-without-work` warning, which `taskalisk.doctor.issue` 1.3.0 also lists with the catalogue. The command makes no GitHub write. Results use the new `taskalisk.parked` 1.0.0 schema.
+- **Deliberately held tasks** (flyingrobots/taskalisk#228). `taskalisk parked` compiles the same live plan as `taskalisk plan` and lists each open, trusted task held by `.status: parked`, `.status: blocked` or an `issue-dag/3` `.deferred` reason. Each task shows the reason exactly as decoded, its recoverable branches and linked pull requests, and whether open prerequisites also hold it. A parked home task with no branch and no linked pull request draws the new `taskalisk.parked-without-work` warning, which `taskalisk.doctor.issue` 1.3.0 also lists with the catalogue. The command makes no GitHub write. Results use the new `taskalisk.parked` 1.0.0 schema.
 
 - **The skills document the Parley output** (flyingrobots/taskalisk#229). `taskalisk` maps the run's lines, schemas and receipt, lists what to check before acting, and tells an agent to show the user the output. `taskalisk-execute` carries the same rule. A test fails when a declared result schema is missing from the skill.
 

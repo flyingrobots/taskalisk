@@ -412,10 +412,10 @@ fn a_parked_task_with_no_branch_and_no_pull_request_draws_the_warning() {
     );
 }
 
-/// Acceptance 3 (C5): the deferred reason is carried exactly as written in
+/// Acceptance 3 (C5): the deferred reason is carried exactly as decoded in
 /// JSON, and prose escapes its bidirectional override.
 #[test]
-fn a_deferred_reason_is_printed_exactly_as_written_and_escaped() {
+fn a_deferred_reason_is_printed_exactly_as_decoded_and_escaped() {
     let fixture = Fixture::new(&backlog());
     let run = fixture.parked(&PROFILE_V3);
     assert_eq!(run.status(), 0, "{}", run.explain());

@@ -168,13 +168,23 @@ names the plan's `artifact_hash` and `planning_profile`. Each entry in
 - `declared_status`: `parked`, `blocked`, or null for a task held only by
   `.deferred`.
 - `reason`: the `.deferred` text exactly as decoded, or null, because
-  `.status` carries no reason. `--human` escapes control and bidirectional
-  characters in it (C5).
+  `.status` carries no reason. `--human` prints each C0 or C1 control
+  character, U+2028, U+2029, and each bidirectional embedding, override or
+  isolate (U+202A to U+202E, U+2066 to U+2069) in it as `\uXXXX`. It prints
+  all other text as is, markup included (C5).
 - `held_by`: `declaration` when every prerequisite is complete, or
-  `prerequisites` when `open_prerequisites` also hold the task.
-- `recoverable_branches`: the local branches of the home checkout whose
-  names contain the issue number, or null for a task in another repository,
-  whose branches are not read.
+  `prerequisites` when `open_prerequisites` also hold the task. It says why
+  the task is listed, not that dispatch skips it. A ready `.status: parked`
+  task stays dispatchable and gains +500 in the default ranking. Only an
+  effective `blocked` status keeps a ready task out of the batch:
+  `.status: blocked` while no trusted pull request links the task (under
+  `issue-dag-planning/3` and `/4`, even when one does), or `.deferred` under
+  those profiles.
+- `recoverable_branches`: the branch names of the home checkout, local
+  (`refs/heads`) and remote-tracking (`refs/remotes`), that contain the
+  issue number with no digit on either side, so `task-228` does not count
+  for issue 2. It is null for a task in another repository, whose branches
+  are not read.
 - `linked_pull_requests`: the admitted open pull requests that close the
   task.
 
