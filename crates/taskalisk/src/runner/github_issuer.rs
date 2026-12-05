@@ -575,3 +575,23 @@ printf '%s\n200' '{"id":7}'
         assert!(started.elapsed() < Duration::from_secs(1));
     }
 }
+
+#[cfg(test)]
+mod clock_tests {
+    use std::time::Duration;
+
+    use super::{Clock, HTTP_TIMEOUT, SystemClock};
+
+    #[test]
+    fn the_system_clock_caps_a_request_at_the_http_timeout() {
+        for seconds in [0, 1, 9, 10, 11, 3600] {
+            let remaining = Duration::from_secs(seconds);
+            assert_eq!(
+                SystemClock.request_limit(remaining),
+                remaining.min(HTTP_TIMEOUT),
+                "{remaining:?}"
+            );
+        }
+        assert_eq!(HTTP_TIMEOUT, Duration::from_secs(10));
+    }
+}

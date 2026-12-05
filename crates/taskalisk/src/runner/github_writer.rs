@@ -541,11 +541,14 @@ mod tests {
 
     use super::*;
 
-    /// Longest the test waits for an event it controls (the POST starting)
-    /// before failing with a message naming the event that never arrived, so a
+    /// One overall limit on a whole `drive` call: the POST starting, the
+    /// writer returning, and every wait in between share a single deadline of
+    /// this length, so the worst case is one `SAFETY_STOP`, not one per wait.
+    /// It exists only to fail loudly, naming the event that never arrived, so a
     /// deadlock cannot hang CI. It decides nothing on a slow machine: no
     /// assertion, retry or margin depends on it, and a passing run never gets
-    /// near it.
+    /// near it. Threads and fixture processes left behind by a failure are
+    /// abandoned, never joined.
     const SAFETY_STOP: Duration = Duration::from_secs(300);
 
     /// A clock that moves only when the test advances it.
@@ -580,92 +583,134 @@ mod tests {
         }
     }
 
-    /// The POST is held on a FIFO the test never releases, so only the expiry
-    /// interrupt can end it. The test learns that the POST started through
-    /// another FIFO, advances the fake clock past expiry, then waits for the
-    /// writer to return. Real time remains in one place: the writer polls its
-    /// cancel check every 10 ms, so the interrupt lands a few milliseconds of
-    /// real time after the advance. No assertion depends on how long that takes.
-    #[test]
-    fn writer_posts_are_interrupted_at_credential_expiry() {
+    enum Event {
+        Started,
+        Returned(io::Result<()>),
+    }
+
+    enum Driven {
+        /// The writer returned; `started` says whether the POST had started.
+        Returned {
+            result: io::Result<()>,
+            started: bool,
+        },
+        /// `SAFETY_STOP` passed without this event.
+        Stopped(&'static str),
+    }
+
+    /// Runs the writer against `script` as its HTTP client. Once the POST has
+    /// announced itself the fake clock jumps past expiry; then the call waits
+    /// for the writer to return. A writer that returns first is reported at
+    /// once with its real result. The writer runs on a detached thread that
+    /// owns everything it uses, so a hang cannot block this call.
+    fn drive(progress: bool, script: &str) -> (Driven, tempfile::TempDir) {
         const COMMIT: &str = "abcdef0123456789abcdef0123456789abcdef01";
         const LIFETIME: Duration = Duration::from_secs(3600);
         let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("fixture issue");
         let number = NonZeroU32::new(161).expect("fixture draft");
-        let repository = Repo::of(&issue);
         let id = NonZeroU64::new(89).expect("fixture repository");
         let app = NonZeroU64::new(123).expect("fixture app");
-        for progress in [false, true] {
-            let fixture = tempfile::tempdir().expect("fixture directory");
-            for name in ["started", "release"] {
-                let status = Command::new("/usr/bin/mkfifo")
-                    .arg(fixture.path().join(name))
-                    .status()
-                    .expect("run mkfifo");
-                assert!(status.success(), "mkfifo {name}");
-            }
-            let curl = fixture.path().join("fixture-curl");
-            fs::write(&curl, FIXTURE_CURL).expect("write HTTP fixture");
-            fs::set_permissions(&curl, fs::Permissions::from_mode(0o700))
-                .expect("make fixture executable");
-            // Detached on purpose: if the POST never starts this thread stays
-            // blocked on the FIFO, and the test fails at SAFETY_STOP instead.
-            let (started_tx, started_rx) = mpsc::channel();
-            let started_fifo = fixture.path().join("started");
-            thread::spawn(move || {
-                let _ = fs::read(started_fifo);
-                let _ = started_tx.send(());
-            });
-            let clock = FakeClock::new();
-            let credential = GitHubWriteCredential::new(
-                curl,
-                "ghs_fixture".into(),
-                BTreeMap::from([(repository.clone(), id)]),
-                clock.now() + LIFETIME,
-                app,
-            )
-            .with_clock(clock.clone());
+        let fixture = tempfile::tempdir().expect("fixture directory");
+        let root = fixture.path().to_path_buf();
+        for name in ["started", "release"] {
+            let status = Command::new("/usr/bin/mkfifo")
+                .arg(root.join(name))
+                .status()
+                .expect("run mkfifo");
+            assert!(status.success(), "mkfifo {name}");
+        }
+        let curl = root.join("fixture-curl");
+        fs::write(&curl, script).expect("write HTTP fixture");
+        fs::set_permissions(&curl, fs::Permissions::from_mode(0o700))
+            .expect("make fixture executable");
+        let clock = FakeClock::new();
+        let credential = GitHubWriteCredential::new(
+            curl,
+            "ghs_fixture".into(),
+            BTreeMap::from([(Repo::of(&issue), id)]),
+            clock.now() + LIFETIME,
+            app,
+        )
+        .with_clock(clock.clone());
+        let (events, inbox) = mpsc::channel();
+        // Blocks on the FIFO until the POST opens it, or forever.
+        let started_events = events.clone();
+        let started_fifo = root.join("started");
+        thread::spawn(move || {
+            let _ = fs::read(started_fifo);
+            let _ = started_events.send(Event::Started);
+        });
+        thread::spawn(move || {
             let writer = ScopedGitHubDraftWriter {
                 credential: &credential,
                 policy_token: "fixture_policy",
             };
-            let (returned_tx, returned_rx) = mpsc::channel();
-            let release = fixture.path().join("release");
-            let outcome = thread::scope(|scope| {
-                let writer = &writer;
-                let issue = &issue;
-                scope.spawn(move || {
-                    let result = if progress {
-                        writer.post_progress(issue, number, "task/13-runner", COMMIT)
-                    } else {
-                        writer
-                            .create_draft(
-                                issue,
-                                "task/13-runner",
-                                "Runner",
-                                "Closes flyingrobots/taskalisk#13",
-                            )
-                            .map(|_| ())
-                    };
-                    let _ = returned_tx.send(result);
-                });
-                let posted = started_rx
-                    .recv_timeout(SAFETY_STOP)
-                    .map_err(|_| "the POST never started");
-                if posted.is_ok() {
+            let result = if progress {
+                writer.post_progress(&issue, number, "task/13-runner", COMMIT)
+            } else {
+                writer
+                    .create_draft(
+                        &issue,
+                        "task/13-runner",
+                        "Runner",
+                        "Closes flyingrobots/taskalisk#13",
+                    )
+                    .map(|_| ())
+            };
+            let _ = events.send(Event::Returned(result));
+        });
+        let stop = Instant::now() + SAFETY_STOP;
+        let mut started = false;
+        let driven = loop {
+            let wait = stop.saturating_duration_since(Instant::now());
+            match inbox.recv_timeout(wait) {
+                Ok(Event::Started) => {
+                    started = true;
                     clock.advance(LIFETIME + Duration::from_secs(1));
                 }
-                let returned = returned_rx
-                    .recv_timeout(SAFETY_STOP)
-                    .map_err(|_| "the writer never returned after the credential expired");
-                if returned.is_err() {
-                    // Let the fixture answer so the writer thread can end and
-                    // the scope can join before the test reports the failure.
-                    let _ = fs::write(&release, "go\n");
+                Ok(Event::Returned(result)) => break Driven::Returned { result, started },
+                Err(_) if started => {
+                    break Driven::Stopped(
+                        "the writer never returned after the credential expired",
+                    );
                 }
-                posted.and(returned)
-            });
-            let result = outcome.unwrap_or_else(|event| panic!("event never arrived: {event}"));
+                Err(_) => break Driven::Stopped("the POST never started"),
+            }
+        };
+        if matches!(driven, Driven::Stopped(_)) {
+            release_fixture(&root);
+        }
+        (driven, fixture)
+    }
+
+    /// Lets a fixture stuck on the `release` FIFO finish. The open is
+    /// non-blocking, so with no reader it fails at once instead of hanging.
+    fn release_fixture(root: &Path) {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+
+        let opened = fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(rustix::fs::OFlags::NONBLOCK.bits().cast_signed())
+            .open(root.join("release"));
+        if let Ok(mut release) = opened {
+            let _ = release.write_all(b"go\n");
+        }
+    }
+
+    /// The POST is held on a FIFO the test never releases, so only the expiry
+    /// interrupt can end it. Real time remains in one place: the writer polls
+    /// its cancel check every 10 ms, so the interrupt lands a few milliseconds
+    /// of real time after the clock advances. No assertion depends on it.
+    #[test]
+    fn writer_posts_are_interrupted_at_credential_expiry() {
+        for progress in [false, true] {
+            let (driven, fixture) = drive(progress, FIXTURE_CURL);
+            let (result, started) = match driven {
+                Driven::Returned { result, started } => (result, started),
+                Driven::Stopped(event) => panic!("event never arrived: {event}"),
+            };
+            assert!(started, "the writer returned before the POST: {result:?}");
             assert!(
                 matches!(result, Err(ref error) if error.kind() == io::ErrorKind::TimedOut),
                 "{result:?}"
@@ -675,6 +720,24 @@ mod tests {
                 "attempt\n"
             );
             assert!(!fixture.path().join("finished").exists());
+        }
+    }
+
+    /// A writer that fails before the POST is reported at once with its real
+    /// error, not after `SAFETY_STOP` as a POST that never started.
+    #[test]
+    fn a_writer_failure_before_the_post_is_reported_with_its_cause() {
+        for progress in [false, true] {
+            let (driven, fixture) = drive(progress, "#!/bin/sh\n/bin/cat > /dev/null\nexit 76\n");
+            let Driven::Returned { result, started } = driven else {
+                panic!("the writer did not return after failing before the POST");
+            };
+            assert!(!started);
+            assert!(
+                matches!(result, Err(ref error) if error.kind() == io::ErrorKind::Other),
+                "{result:?}"
+            );
+            assert!(!fixture.path().join("writes").exists());
         }
     }
 
