@@ -56,7 +56,7 @@
     },
     "detail": {
       "type": "object",
-      "description": "What the check found, for taskalisk.title-joins only: joiner, the first joiner in the title (and, ;, & or +), and offset, where it starts in the title as given, in Unicode scalar values from 0.",
+      "description": "What the check found, for taskalisk.title-joins only: joiner, the first joiner in the title (and, ;, & or +), and offset, where it starts in the title as given, in Unicode scalar values from 0: an entity at its start, an escape at its backslash.",
       "additionalProperties": false,
       "required": [
         "joiner",
