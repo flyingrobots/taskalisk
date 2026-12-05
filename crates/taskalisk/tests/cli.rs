@@ -1632,6 +1632,48 @@ fn help_describes_the_plan_command_and_its_schemas() {
     assert_eq!(out.last().expect("end")["status"], 0);
 }
 
+/// The skill is an agent's map of the output: every result schema a command
+/// declares is named in `skills/taskalisk/SKILL.md` (flyingrobots/taskalisk#229).
+/// A schema with several versions is named once, by id.
+#[test]
+fn the_skill_names_every_schema_the_binary_declares() {
+    let skill = fs::read_to_string(root().join("skills/taskalisk/SKILL.md")).expect("the skill");
+    let fixture = Fixture::new(PLAN_STATE);
+    let listing = fixture.run_in("help-all", &["--help"]);
+    assert_eq!(listing.status(), 0, "{}", listing.explain());
+    let mut commands: Vec<String> = of(&listing.stdout(), "parley.command")
+        .iter()
+        .map(|l| l["name"].as_str().expect("a name").to_owned())
+        .collect();
+    for required in ["plan", "create", "doctor"] {
+        assert!(
+            commands.iter().any(|c| c == required),
+            "{required} in {commands:?}"
+        );
+    }
+    // `edit` answers `--help` but the bare listing leaves it out.
+    commands.push("edit".to_owned());
+    let mut declared = std::collections::BTreeSet::new();
+    for command in commands.iter().map(String::as_str) {
+        let run = fixture.run_in(&format!("help-{command}"), &[command, "--help"]);
+        assert_eq!(run.status(), 0, "{command}: {}", run.explain());
+        for line in of(&run.stdout(), "parley.command") {
+            for emitted in line["emits"].as_array().expect("emits") {
+                declared.insert(emitted["id"].as_str().expect("an id").to_owned());
+            }
+        }
+    }
+    assert!(declared.contains("taskalisk.doctor"), "{declared:?}");
+    let missing: Vec<&String> = declared
+        .iter()
+        .filter(|id| !skill.contains(&format!("`{id}`")))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "skills/taskalisk/SKILL.md must name each declared result schema in backticks: {missing:?}"
+    );
+}
+
 #[test]
 fn the_skill_recipe_outputs_only_a_complete_successful_frontier() {
     let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
