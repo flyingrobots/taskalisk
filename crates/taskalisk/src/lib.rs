@@ -13,6 +13,7 @@
 
 mod aliases;
 mod budget_plan;
+pub mod claim_authority;
 pub mod cli;
 mod compare;
 mod create;
@@ -22,9 +23,12 @@ mod explain;
 mod human;
 mod not_found;
 pub mod parley;
+#[cfg(target_os = "macos")]
+mod progress;
 pub mod render;
 mod replay;
 mod repository_moves;
+pub mod runner;
 mod sha256;
 mod task_body;
 pub mod views;

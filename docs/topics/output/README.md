@@ -9,6 +9,8 @@ tests are indexed in the [test plan](test-plan.md).
 
 For the operator procedure and a worked name-reuse example, see [Validate retirement of a repository alias](retiring-repository-aliases.md).
 
+[Task claim evidence](task-claim-evidence.md) describes the Rust authority boundary and retained receipts.
+
 ## Commands
 
 | Command | Reads | Writes beyond its receipt |
@@ -30,6 +32,8 @@ to see its result and error schemas. Use `doctor --relationships` for live
 relationship drift. Inventory, hand-written DAG verification, and receipt
 comparisons belonged to the previous compiler. Its released schema files
 remain available for readers of old receipts.
+
+On macOS, an agent in a progress-enabled runner session uses `taskalisk progress COMMIT` to report the full current head SHA of its approved draft. The broker chooses the draft from the grant and checks its current state. A confirmed comment produces a receipt step and exits 0. A definitive refusal or an unconfirmed write exits 2 with a distinct error code. Check the draft before repeating an unconfirmed write.
 
 ### Batch lock arguments
 
