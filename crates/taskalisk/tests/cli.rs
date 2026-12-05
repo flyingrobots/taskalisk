@@ -1463,6 +1463,49 @@ fn executor_dry_run_does_not_bind_an_approval_to_unseen_body_text() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn executor_dry_run_hashes_the_approved_body_with_lf_line_endings() {
+    use sha2::{Digest, Sha256};
+    let digest = |text: &str| -> String {
+        Sha256::digest(text.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    };
+    let mut raw = String::new();
+    let fixture = executor_fixture(
+        |state| {
+            let body = &mut state["issues"][EXECUTOR_ISSUE]["body"];
+            raw = format!(
+                "{}\nNotes:\r\nwindows line\rclassic mac line\n",
+                body.as_str().expect("body")
+            );
+            *body = json!(raw);
+        },
+        None,
+    );
+    let normalised = raw.replace("\r\n", "\n").replace('\r', "\n");
+    assert_ne!(digest(&raw), digest(&normalised));
+    let approved = format!("{EXECUTOR_ISSUE}={}", digest(&normalised));
+    let run = executor_preflight(&fixture, &["--approved-body", &approved]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let result = of(&lines, "taskalisk.preflight")[0];
+    assert_eq!(
+        result["selected"][0]["issue"],
+        EXECUTOR_ISSUE,
+        "{}",
+        run.explain()
+    );
+    assert_eq!(result["selected"][0]["body_sha256"], digest(&normalised));
+    let raw_digest = format!("{EXECUTOR_ISSUE}={}", digest(&raw));
+    executor_exclusion(
+        &executor_preflight(&fixture, &["--approved-body", &raw_digest]),
+        "needs-reapproval",
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn executor_dry_run_distinguishes_missing_and_changed_approvals() {
     let fixture = executor_fixture(|_| {}, None);
     executor_exclusion(&executor_preflight(&fixture, &[]), "approval-required");
