@@ -13,95 +13,140 @@ related:
 
 # RFC 0012 · Falsification and adversarial settlement
 
+**Editor's Edition — ENHANCE; approve as revised.** Adopt adversarial verification and truth maintenance, but reject the claim that a surviving mutant necessarily disproves the product's invariant. It may instead disprove the adequacy of the cited test. Bind challenges to approved contracts and evidence, and preserve historical settlement when current applicability changes.
+
 ## Summary
 
-A worker that builds a change should not be the only party that judges it. This RFC proposes a falsifier: a separate reviewer whose declared objective is to find a counterexample to a task's claimed result, within a stated scope, budget and evidence strength. The falsifier's findings become evidence for settlement, alongside the builder's evidence. A search that finds nothing is recorded as a bounded search, never as proof.
+A minion submits a candidate for settlement; it does not certify its own work. An independent falsifier searches for counterexamples, missing cases, weak witnesses and invalid assumptions. The settlement evaluator applies the approved Definition of Done to applicable evidence. Failure to discover a counterexample is not a universal proof.
 
-The proposal depends on the settlement decision in [flyingrobots/taskalisk#263](https://github.com/flyingrobots/taskalisk/issues/263), which decides what an acceptance contract is and how a settlement evaluator applies it. This RFC does not decide settlement. It adds the adversarial role, the states that falsification needs, and truth maintenance: what happens when later evidence contradicts an earlier settlement.
-
-The source is the maintainer's direction of 2026-12-05. Taskalisk should actively seek evidence that its assertions are wrong. A minion submits a candidate for settlement and never certifies its own work. Historical judgments stay immutable when current knowledge changes.
+This RFC depends on #263 for the acceptance contract, evidence classes and settlement evaluator. It defines adversarial evidence and the interface for truth maintenance, not a competing settlement calculus. #240 and #261 remain related planning and challenge work. Baker Street, including the Moriarty falsification pass, supplies an existing operational precedent. The desired behavior is a derived frontier, not GitHub closure as an authority on truth.
 
 ## Design proposal
 
-Three roles take part in settling a task, and no role may perform another's job on the same candidate. Table 1 lists them. The roles may be filled by people or agents; what matters is that each runs in its own context and records its own evidence.
+### Roles and independence
 
-| Role | Objective | Produces |
+| Role | Objective | Output |
 | --- | --- | --- |
-| Builder | Make the change and support its claims | A candidate (an immutable subject, such as a commit) and supporting evidence |
-| Falsifier | Find a counterexample to the claims, within a declared scope and budget | Counterexamples, unsupported claims, missing cases, or a bounded record of what was searched |
-| Settlement evaluator | Apply the approved acceptance contract to all evidence | A settlement judgment bound to the candidate and the contract version |
+| Builder | Establish the desired outcome | Immutable candidate and supporting evidence |
+| Falsifier | Challenge claims and witness adequacy within a declared scope and budget | Reproducible counterexamples, coverage challenges, inconclusive or bounded-clean searches |
+| Settlement evaluator | Apply the approved contract and evidence policy | Deterministic judgment with a derivation, or explicit unknown/conflict |
+| Adjudicator, when needed | Resolve a policy or evidence dispute within delegated authority | Signed/recorded decision or approved contract revision; never an overwritten historical judgment |
 
-_Table 1. The three roles in adversarial settlement. The falsifier is never the builder's context, and the evaluator applies policy rather than searching._
+Independence is a property of the execution and authority record, not a field asserted by an agent. Record distinct invocation and context identities, roles, candidate/contract pins, trusted launcher identity, tool/model version, authorized input set and relevant provenance. A falsifier may read the same approved requirements and candidate, and inspect the builder's evidence as a claim to challenge; it must not inherit the builder's private working context or approval authority. Use independent fresh-context review for required falsification. The same underlying model family can satisfy process separation; it is not proof of independent error distributions. A human reviewer may provide a machine-verifiable attestation under policy, which establishes that a judgment was made, not that the underlying software theorem was proved.
 
-A falsification run declares, before it starts, what it will search and how hard. Its record states that declaration and what it found. Table 2 gives the required fields.
+No builder-produced record may self-declare independent status. A deterministic evaluator is a trusted checker, not a third language model vote. Roles may share infrastructure, but builder/falsifier roles for a candidate must be distinct where independent review is required. A falsifier may not alter the accepted contract, subject or evidence store. It has only sandboxed, least-privilege verification access.
 
-| Field | Meaning |
+### Falsification contract and record
+
+Before a search, approve a scope appropriate to the obligation and its risk. Ordinary regression checks may not need a separate falsification pass; security boundaries, distributed authority, irreversible data changes and critical determinism invariants should require one by policy. A bounded search cannot lower required verification standards. The acceptance evaluator, not the builder, determines whether the declared search satisfies a required procedure.
+
+| Field | Required contents |
 | --- | --- |
-| Subject | The candidate under test, by immutable identity (for example a commit SHA) |
-| Claims | The acceptance obligations or statements being challenged |
-| Scope | What the search may examine: files, inputs, environments, revisions |
-| Method | How it searches: reading, mutation of the code or its tests, generated inputs, replay |
-| Budget | The time or effort allowed |
-| Evidence strength | What a clean result establishes, in the evidence classes of the settlement decision |
-| Findings | Each counterexample or unsupported claim, with how to reproduce it |
+| Identity | Versioned search ID, invocation and trusted role/independence evidence |
+| Subject | Repository stable identity, immutable revision/artifact digest, contract digest and environment/input basis |
+| Claims | Exact obligation IDs, proposition and expected evidence strength |
+| Scope and method | Allowed inputs, files, environment, mutation operators, seeds, toolchain, reproducibility recipe, exclusions |
+| Budget | Time/attempt/resource limits; actual usage and termination reason |
+| Observations | Inputs, commands or verifier identities from trusted policy, observed output and digest references |
+| Findings | Typed challenge, claimed consequence, counterexample or reproduction artifact, applicable scope |
+| Result | Counterexample, witness inadequacy, not reproduced, clean within bounds, inconclusive, interrupted, or unavailable |
 
-_Table 2. The record of one falsification run. A clean result is only as strong as its declared scope and method._
+Distinguish a confirmed counterexample from a suspicion. An unavailable reproduction environment is not `not_reproduced`; an exhausted or interrupted search is not a successful clean search. A clean completed search states what was searched and the limits of that conclusion. Store exact evidence and verdicts in append-only Parley records; public PR comments link to redacted projections, not private logs or authority material.
 
-Settlement needs more states than open and closed once evidence can conflict or age. This RFC uses the states proposed in the maintainer's direction, shown in Table 3. The settlement decision may rename or refine them; this RFC needs only that refuted, stale and contested exist and are distinct from unproven.
+### What a challenge proves
 
-| State | Meaning |
+| Finding | Settlement consequence |
 | --- | --- |
-| Unproven | Sufficient evidence has not been established |
-| Supported | Evidence exists, but settlement is pending |
-| Verified | The acceptance contract is satisfied for this candidate |
-| Refuted | A valid counterexample exists |
-| Stale | The evidence no longer applies to the current basis |
-| Contested | Applicable evidence conflicts and needs a judgment |
+| Reproduced violation of an approved invariant on the exact candidate | Refute that proposition within the demonstrated domain |
+| A test claimed to detect removal of a behavior still passes after a valid non-equivalent mutation | Refute the test adequacy claim; withhold the obligation's required evidence if that test was its only witness |
+| Mutant killed | The particular mutant was detected; no universal coverage or correctness claim |
+| Mutation equivalent, invalid, not built, or environment unavailable | Inconclusive or out of scope; never a surviving-mutant finding |
+| Review hypothesis or unverified allegation | Record pending challenge; apply explicit risk-based hold policy, not an automatic confirmed refutation |
+| Prior finding against a different revision | Retain historically; applicability requires revalidation or an approved equivalence witness |
+| Applicable evidence conflicts | Contested; hold dependent admissions until the trusted evaluator or adjudicator resolves the conflict |
 
-_Table 3. Settlement states that falsification relies on. A clean falsification run can move a task toward verified but cannot by itself verify it._
+Mutation runs use isolated copies and explicitly identified derivatives of the subject. They cannot publish or modify the canonical branch and their results cannot be confused with tests of the unmutated subject. A passing test on a mutant does not prove that the original implementation is wrong. A valid counterexample must include an observation, applicability check and reproduction (or a trusted verifier's equivalent witness); an agent's text alone is not a refutation.
 
-Truth maintenance governs what happens after a task settles. A later change can make a settled task's evidence stale, for example when a prerequisite's behaviour changes, or refuted, when a new counterexample is found. The historical settlement receipt is never edited; only its applicability to the current state changes. A task whose settlement becomes stale or refuted stops satisfying its dependents, so the frontier can contract. Planning must report a contraction with its cause, never silently.
+### Settlement and truth maintenance
 
-Together, the three roles, the falsification record and truth maintenance replace "an agent said it is done" with recorded, challengeable judgments.
+The settlement judgment is a historical immutable fact: a specified evaluator and policy accepted or refused a specified candidate using specified evidence. Current satisfaction is a separate derived judgment about the required basis. Do not mutate a historical `verified` receipt into `refuted` or `stale`. Append an invalidation, challenge, superseding judgment or new applicability evaluation, with cause and scope.
 
-## Technical design
+The canonical settlement model belongs to #263. This RFC requires it to distinguish these projected states:
 
-The design reuses the receipt and replay machinery Taskalisk already has, and adds records rather than mutable status. Each falsification run writes a receipt in the Parley format the compiler already uses, under the same run identity rules, so that its findings can be replayed and cited by run ID.
+| Projection | Meaning |
+| --- | --- |
+| Unproven | The required obligation has not been established |
+| Supported | Some applicable support exists, but the acceptance predicate has not passed |
+| Verified | Approved predicate holds for the exact candidate, contract and basis |
+| Refuted | Applicable, validated counterexample defeats the proposition |
+| Stale | Previously relevant evidence cannot presently be shown applicable to the required basis |
+| Contested | Applicable evidence conflicts without a resolved authoritative judgment |
+| Unknown | A required observation, verifier or applicability check is unavailable |
 
-A falsification finding is evidence with a subject. The settlement evaluator reads findings for the candidate it judges, never for an older or newer one. A finding whose reproduction no longer fails on the candidate is recorded as not reproduced, not deleted.
+These labels need not be one mutually exclusive storage enum: proof applicability, conflict and knowledge completeness are separate dimensions. The evaluator determines precedence for the displayed judgment and retains all relevant evidence; for admission, only applicable verified satisfaction counts. Do not conflate unknown with false.
 
-Truth maintenance needs two inputs: which settled obligations a change can affect, and fresh evidence for them. The first implementation should be conservative: when a prerequisite of a settled task changes after settlement, mark the dependent settlement stale until it is re-verified. Narrower invalidation from dependency and footprint evidence (incremental re-verification) is later work. Mutation testing of acceptance contracts, deliberately introducing faults to check that the contract would detect them, is also later work.
+A change may invalidate current availability or proof, not historical completion. A pinned release remains supported by its own evidence unless that evidence or release applicability is invalidated; a new unrelated commit is not automatically a refutation. First use conservative invalidation over the affected declared requirement/evidence cone when a relevant basis changes, including contract version, delivery, verifier policy or dependencies. If impact cannot be bounded soundly, hold the affected scope. Invalidation triggers a new plan evaluation (RFC 0009). A dependent already executed historically remains historical; its current relied-on capability may require re-verification or an approved remediation task. Do not reopen all historical GitHub issues automatically. Report both loss of satisfaction and resulting frontier contraction/expansion explicitly.
 
-The repository's own review practice is the working precedent. Pull requests here are reviewed under the Baker Street skill, by a fresh-context reviewer with a separate falsification pass (Moriarty) whose job is to break the author's claims. On 2026-12-04 and 2026-12-05 those reviews found statements in the skill text that the author's tests passed but the binary contradicted, and tests that still passed after the behaviour they claimed to cover was removed. Recording such reviews as falsification runs would make them inputs to settlement instead of comments.
+### Merge and publication boundary
+
+Pre-merge evidence must apply to the actual merge candidate or have a trusted equivalence/merge-queue witness. Settlement of an implementation obligation does not prove that a release is available. If policy requires main-branch or release verification, collect it after the corresponding effect and before final delivery satisfaction. The protected publisher and claim authority still govern merge/publish; a falsification or settlement receipt does not independently authorize either. Closing as `completed` is a legacy observation under old profiles only. Under settlement-aware profiles GitHub closure can be a projection of settlement, never proof.
+
+## MUST / SHOULD / COULD / DON'T
+
+### MUST
+
+- Bind every challenge to immutable subject, approved contract, exact obligation and evidence basis; verify independence through trusted execution provenance.
+- Distinguish confirmed counterexample, inadequate witness, bounded-clean, unavailable and inconclusive results; preserve conflicting evidence.
+- Keep historical settlement immutable and derive current applicability separately; hold affected admissions when required satisfaction cannot be established.
+- Respect authority boundaries, sandbox mutation/verification, retain reproducible evidence, and ensure proposed acceptance changes follow the approved intent-edit procedure.
+- Evaluate with the same settlement engine that derives readiness; never permit a reviewer or builder to bypass a required obligation via prose or issue closure.
+
+### SHOULD
+
+- Require independent falsification for high-consequence obligations under risk policy; reuse Baker Street as the initial integration rather than inventing an unrelated review system.
+- Maintain explicit dependency/evidence cones and targeted re-verification; retain conservative invalidation until narrower impact is demonstrated sound.
+- Expose proof-strength and falsification coverage in RFC 0013/0017, including unsupported claims and budgets exhausted.
+- Separate the acceptance policy from mutable candidate tests; when new regression tests are part of the task, independently validate their claimed coverage against the approved contract.
+
+### COULD
+
+- Add mutation operators, property-based generation, deterministic race replay and periodic re-challenges of long-lived invariants.
+- Use approved human adjudication for conflicting evidence or justified exceptions; record waivers as waivers, never counterfeit proofs.
+
+### DON'T
+
+- Do not equate no counterexample found, a surviving mutant, a model's agreement, or a green check with universal correctness.
+- Do not allow a worker to impersonate an independent falsifier, change acceptance criteria to pass, or substitute stale evidence silently.
+- Do not rewrite settled history, revoke unrelated immutable deliveries, or indiscriminately reopen issues when current applicability changes.
 
 ## Verification and rollout
 
-The first slice is a falsification record format and a settlement-evaluator rule that reads it, for one evidence class: a test that a mutation of the subject should make fail. Table 4 gives reproducible cases.
-
-| Case | Expected result |
+| Fixture | Required result |
 | --- | --- |
-| A test is claimed to cover a behaviour; removing the behaviour leaves the test passing | The falsifier records a finding; the obligation is refuted for that candidate |
-| The same test fails when the behaviour is removed | The finding is not raised; the record states the mutation tried |
-| A falsification record names an older commit than the candidate | The evaluator ignores it for this candidate and says so |
-| A prerequisite of a verified task changes after settlement | The dependent becomes stale and leaves the frontier's satisfied set, with the cause reported |
-| A builder's context submits a falsification record for its own candidate | The evaluator refuses it as not independent |
+| Test claimed to catch removed behavior passes on a valid non-equivalent mutant | Adequacy challenge confirmed; required witness withheld, not automatic semantic refutation |
+| Valid invariant counterexample on exact candidate | Refuted proposition with reproducible witness |
+| Mutant killed, equivalent, failed to build or timed out | Distinct bounded-clean/inconclusive outcomes; no universal proof |
+| Builder attempts to submit independent challenge | Refuse independence via trusted provenance, even if record schema validates |
+| Same model, independently launched fresh contexts | Accept independence only if policy and recorded launch evidence hold |
+| Older candidate or changed contract | Retain finding, mark non-applicable until verified against the new basis |
+| Required observation unavailable / applicable conflicting evidence | Unknown / contested; neither satisfies dependent admission |
+| Relevant dependency changes after settlement | Historical receipt unchanged; applicability stale, affected current gates held and plan revised |
+| New unrelated commit, immutable pinned release still valid | Do not invalidate release merely because repository head moved |
+| Offline replay of recorded candidate/challenge evidence | Same deterministic judgment; no rerunning LLM search or network calls |
 
-_Table 4. Verification cases for the first slice. Each case is reproducible from fixtures without GitHub access._
+First slice: versioned falsification records, trusted role binding and offline mutation/adequacy fixtures, with no changed frontier semantics until #263 ships. Second: evaluator integration and high-risk policy under opt-in settlement-aware planning, including stale/conflict handling and merge candidate basis. Third: targeted invalidation, approved remediation and periodic challenge. Mutation infrastructure is bounded to the evidence class used in the slice; broader fuzzing is separate work.
 
-Rollout follows the settlement decision. Until settlement ships, falsification records can be produced and replayed but change no frontier. Once settlement ships under an opt-in planning profile, records feed the evaluator. The default profile keeps today's behaviour until the maintainer adopts the new one.
+## Decisions formerly open
 
-## Open decisions
+Independence is verified launcher provenance and separate context, not a self-asserted flag. Risk policy selects required challenges. The evaluator resolves machine-checkable conflicts; unresolved policy disputes go to an authorized adjudicator and stay held. Staleness has no arbitrary automatic expiry: it clears only when applicability is re-established or approved intent changes. Records are authoritative evidence; PR comments are projections. Retention follows referenced evidence roots (#262/RFC 0009), not receipt rotation alone.
 
-These questions need agreement before implementation. Each can be answered separately.
+## SENSEI WISDOM™
 
-| Question | Why it matters |
-| --- | --- |
-| How is a falsifier's independence established and recorded? | A falsifier sharing the builder's context defeats the role; the record must show the separation |
-| Which obligations require a falsification run, and which may settle without one? | Requiring it everywhere is costly; requiring it nowhere leaves the current state |
-| Who resolves a contested settlement? | Conflicting evidence needs an authority, likely a person |
-| How long does a stale settlement keep its dependents waiting? | A broad staleness rule can stall large parts of the graph |
-| Where do falsification records live: receipts only, or also on the pull request? | Visibility to reviewers versus a single source of truth |
+Verification asks whether a claim is supported. Falsification asks whether it survives contact with reality. Settlement answers neither by counting votes. It applies a contract to evidence on a particular basis. Yesterday's sound judgment and today's valid counterexample can coexist without contradiction when their subjects or knowledge differ.
 
-_Table 5. Open decisions for falsification. None blocks writing the record format._
+## COOL IDEAS™
 
-The first decision to make is how independence is recorded, because the rest of the design depends on trusting that separation.
+- **Moriarty receipts:** make Baker Street challenges portable, replayable evidence rather than review comments lost in a thread.
+- **Proof mutation score:** measure which explicitly non-equivalent mutants a contract detects; report coverage gaps without claiming universal correctness.
+- **Counterexample minimization:** reduce a failing trace to the smallest reproducible witness, then propose an appropriately scoped regression task.
+- **Epistemic time travel:** reconstruct what was accepted before a counterexample appeared, then explain exactly how the new observation changes applicability.

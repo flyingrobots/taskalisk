@@ -13,85 +13,139 @@ related:
 
 # RFC 0013 · Queries: why, why-not and derivations
 
+**Editor's Edition — ENHANCE; approve as revised.** Keep the small typed Rust API and extend the existing explanation surface first. Explicitly identify which predicate is being queried, separate epistemic truth from operational refusal, and make every answer traceable to the same evaluator that derives readiness. Do not build a second planner or adopt a general query language prematurely.
+
 ## Summary
 
-People and agents ask Taskalisk questions such as "why is this task not ready?" and "what depends on this release?". Today one such question has an answer: `taskalisk plan --explain OWNER/REPO#N` explains why one issue is or is not on the frontier or in the batch, against a live plan. This RFC proposes a small typed query interface that answers more questions the same way, where every answer carries the derivation that produced it.
+Taskalisk should answer questions about the project with reproducible derivations, not opaque status labels. `taskalisk plan --explain OWNER/REPO#N` already explains frontier and batch membership on a live plan. The first slice extends this to recorded bases. Later queries expose capability witnesses (RFC 0010), settlement (#263), falsification (RFC 0012), releases (#230), forecasts (RFC 0014) and execution observations (RFC 0015).
 
-The first slice is narrow: `why-not` over a recorded observation bundle, extending what `--explain` already computes. A query language is not proposed first. A Rust query API with a command-line projection is enough to learn which queries matter.
-
-The source is the maintainer's direction of 2026-12-05. A query result should carry its derivation, not just its answer. Missing information must stay distinct from negative information: "I cannot establish that a package is available" is not "the package is unavailable".
+"Cannot establish that a package is available" is not "the package is unavailable". A query that returns `unknown` can still justify refusing an operation, because that operation requires positive evidence. The refusal is an operational judgment, not proof of the negated world-state proposition.
 
 ## Design proposal
 
-Each query names its class, its subject and the snapshot it reads, and returns an answer with a derivation. Table 1 lists the query classes from the maintainer's direction, with an example of each and whether existing data can answer it.
-
-| Class | Example | Answerable from today's data |
+| Query class | Example | Basis / dependency |
 | --- | --- | --- |
-| State | What is on the frontier? | Yes: the plan |
-| Causal | Why is this task not ready? | Partly: `--explain`, live plans only |
-| Evidential | What establishes that this task is complete? | Partly: issue closure only, until settlement (flyingrobots/taskalisk#263) |
-| Negative | Which requirements remain unproven? | No: needs settlement |
-| Temporal | What was the frontier yesterday? | Yes, if that run's bundle or record was retained |
-| Comparative | What changed between two plans? | Yes: `compare-plans` |
-| Impact | What depends on this task? | Yes: the graph's descendants |
-| Counterfactual | What becomes ready if this settles? | Yes, as a deduction over the graph |
-| Diagnostic | Why has this workstream stopped advancing? | Partly |
-| Authority | Who approved this body or this run? | Partly: approval digests and receipts |
-| Falsification | What evidence would invalidate this settlement? | No: needs RFC 0012 |
+| State | Which tasks are on the frontier? | Canonical plan, selected profile |
+| Causal | Why is this task not ready or admitted? | Existing explanations and obligation witnesses |
+| Evidential | What establishes this invariant? | Settlement and evidence ledger; legacy closure separately labeled |
+| Negative | Which obligations remain unproven? | Approved contract and complete relevant observations |
+| Temporal | What was known at a prior run? | Retained snapshot/evaluation, not current observations |
+| Comparative | What changed between two plans? | `compare-plans`, identity and profile diff |
+| Impact | What depends on a capability? | Full typed requirement graph, not only reduced drawing |
+| Counterfactual | What would become ready if a release were available? | RFC 0014 hypothetical namespace |
+| Diagnostic | Why is this workstream stalled? | Derived execution/report facts and temporal thresholds |
+| Authority | Who approved or owns this operation? | Authority records and verified acquisition scope |
+| Falsification | What would invalidate this judgment? | Contract predicates, applicability and RFC 0012 findings |
 
-_Table 1. Query classes and what they need. Several are answerable now from plans, bundles and receipts; the rest wait on settlement and falsification._
+### Typed propositions, not ambiguous questions
 
-Four operations come first. `why` explains why a proposition holds, `why-not` why it does not, `prove` lists the evidence for it, and `challenge` names the evidence that would overturn it. Each answer has three parts, shown in Table 2.
+A request names a query kind, predicate, subject, basis, profile and optional bounded traversal scope. `ready(task)` is a planning predicate. `in_batch(task)` is a particular selection result. `admitted(task, acquisition)` is an execution-authority predicate. `satisfied(requirement, basis)` is a settlement/availability predicate. `github_closed(issue)` is an observation. None implies the others by default. A `why-not` request must state whether it refers to readiness, selection, admission, availability or settlement; the first `plan --explain` slice can return readiness and batch as separately named predicates using the existing explanation record.
 
-| Part | Content |
+Proposed future CLI convenience operations:
+
+```text
+ taskalisk plan --explain OWNER/REPO#N --from-bundle FILE
+ taskalisk query why --predicate ready --subject OWNER/REPO#N --from-bundle FILE
+ taskalisk query why-not --predicate satisfied --subject O-17 --from-record FILE
+ taskalisk query prove --predicate available --subject RELEASE_REF --from-bundle FILE
+ taskalisk query challenge --predicate satisfied --subject O-17 --from-bundle FILE
+```
+
+Spelling beyond the first recorded explanation is illustrative; it must not imply an operation exists before release. `prove` enumerates applicable evidence and derivation, not universal mathematical proof. `challenge` describes known invalidation conditions or missing witness strength; actually launching a falsifier is a distinct authorized effect. Counterfactual results use the RFC 0014 result schema/namespace and cannot be fed into dispatch.
+
+### Query record
+
+| Field | Required contents |
 | --- | --- |
-| Answer | Holds, does not hold, or cannot be established |
-| Derivation | The rules applied and the facts used, each fact citing its observation or record |
-| Basis | The snapshot read: a live run ID, or a bundle or record digest |
+| Request | Predicate, stable subject identity, arguments, query schema/version and traversal bounds |
+| Basis | Evaluation/plan digest, observation and evidence references, planning/profile/policy versions and capture provenance |
+| Truth | `holds`, `does_not_hold`, `unknown`, or `contested` when applicable evidence conflicts; historical/profile-relative labels where needed |
+| Operational disposition | Where relevant, eligible/held/refused/not selected, with independent reason; otherwise N/A |
+| Derivation | Stable rule IDs/version, facts with their provenance, intermediate conclusions and links to requirement/edge witnesses |
+| Completeness | Observation coverage, missing facts, known/unknown scope, and any traversal truncation |
+| Redaction | Projection/access policy and indication of omitted sensitive evidence; no fabricated proof of redacted details |
 
-_Table 2. The shape of a query answer. The derivation lets a reader check the answer instead of trusting it._
+Derivations may form a DAG of shared proof nodes. Canonical ordering and IDs make repeated evaluations comparable. Every fact names its source or derivation rule; an unsupported assertion is not a root fact. Distinguish alternative sufficient witnesses from conjunctions of necessary obligations. A list of all ancestors is not necessarily a minimal blocker set. The initial explanation may report a witnessed set of blockers; label minimality only if demonstrated under the declared predicate/policy. For recursive traversal, detect cycles in evidence references, use memoized identities and enforce explicit size/depth limits. Truncation must not become an assertion that no other evidence exists.
 
-"Cannot be established" is a first-class answer. A fact that could not be observed, such as a failed read or an opaque issue, leads to "cannot be established" with the missing fact named. It never leads to "does not hold". This follows the compiler's existing fail-closed rule: a failed query is never treated as an empty result.
+### Handling missing and contradictory facts
 
-The interface is a query API with a CLI projection, answering a fixed set of questions with derivations, before any general query language exists.
+| Observation | Query behavior |
+| --- | --- |
+| Known unsatisfied prerequisite | Readiness does not hold, with the witnessed blocker |
+| Opaque or untrusted prerequisite | Known policy refusal/hold if rule establishes it; underlying capability truth unknown, with safe issue reference only (C3) |
+| Required observation failed | `unknown` for propositions requiring it; operational refusal if applicable |
+| One decisive false conjunct and another unknown | Readiness can be known false if the approved evaluator's semantics justify it; still disclose incomplete derivation |
+| Applicable conflicting evidence | `contested` or explicit conflict, according to #263; no silent positive selection |
+| Issue outside captured universe | Unknown/not in captured scope; do not equate with nonexistent |
+| Invalid or incomplete plan | Refuse claims requiring valid plan; allow clearly labeled diagnostic facts that can still be established |
+
+Do not build a different three/four-valued logic in the query UI. Reuse the canonical evaluator's predicate results and explicit truth tables; RFC 0012/#263 define applicable evidence states. An explanation may display an independently proven blocker even if a plan cannot be compiled, but must not manufacture a valid frontier from partial reads. No open-world negation by database absence unless a complete scope and a rule authorize that conclusion.
 
 ## Technical design
 
-The query layer reads what the compiler already produces and adds no new GitHub reads. Its inputs are a compiled plan (live, or replayed from a bundle with `plan --offline --from-bundle` or from an evaluation record with `--from-record`) and the run's receipt.
+Use existing `taskalisk.explanation` facts: `status`, `blocker_edges`, `frontier_blockers`, `hold_conflicts`, `semaphore_conflicts`, `dispatch_hold`. Extend them through versioned rule/provenance records rather than reimplementing them. `plan --explain` accepts recorded inputs through existing replay APIs (`--from-bundle` / `--from-record`, offline mode as appropriate). No network reads during replay. The same semantic inputs and profile produce the same answer and derivation; volatile output metadata and redaction context are separate.
 
-`--explain` already computes most of `why-not` for one issue. Its result, `taskalisk.explanation`, carries a `status` (such as `blocked`, `holds_conflict`, `semaphore_full`, `opaque`, `untrusted` or `unknown`) and the facts behind it: `blocker_edges`, `frontier_blockers`, `hold_conflicts`, `semaphore_conflicts` and `dispatch_hold`. Today `--explain` requires a live plan and refuses to combine with other views. The first slice lifts that restriction for recorded inputs, so an explanation is reproducible from a bundle.
+Keep an internal typed Rust query API over recorded evaluations and evidence. A live query may capture once using the authorized observation adapter, then query that pin; never silently mix live data with a historical basis. All views, including Observatory, consume the same derived facts. A query requiring unavailable historical evidence returns unknown with missing digest. Query replies use versioned Parley records and a human projection; preserve legacy explanation readers. Add typed commands only where they provide genuinely new queries. Datalog-style rules and recursive provenance are appropriate conceptual tools, but no engine dependency until the existing traversals cannot support measured needs and a candidate engine demonstrates deterministic semantics, provenance, bounds and safe access.
 
-Recursive questions, such as "everything this task transitively waits on, with the edge that causes each wait", are naturally expressed as Datalog-style rules over facts. Datalog is a fit because its results are deterministic and each derived fact can carry its provenance. The first slice does not need an engine: the graph traversals already exist in the compiler. An engine is worth considering only once several query classes need joins the compiler does not already perform.
+### Confidentiality and authority
 
-Answers are Parley result lines under a new versioned schema, like every other output. The `--human` projection prints the answer, then the derivation as a numbered list, then the basis.
+The query interface is read-only with respect to GitHub and execution. A derivation can include sensitive issue text, private repository identities, local paths, credentials or worker context; only return information authorized for its audience. Use stable qualified references without untrusted titles where C3 requires it. A redacted public proof is a projection; keep the full authorized evidence separately and mark omissions. The result has no authority to dispatch, publish, replan or execute a command, even if its schema validates. Retain pinned query bases under the archive policy (#262) when historical answers are promised.
+
+## MUST / SHOULD / COULD / DON'T
+
+### MUST
+
+- Name the exact predicate, subject, selected semantics and immutable observation/evidence basis.
+- Use the same evaluator and witnessed obligations as planning/settlement; preserve readiness vs selection vs actual admission distinctions.
+- Return unknown for unavailable required facts, retain conflicts, and distinguish a known policy hold from a disproved proposition.
+- Make derivations deterministic, versioned, bounded and source-backed; disclose incompleteness and redaction.
+- Refuse execution authority from query or hypothetical records; keep historical replay offline.
+
+### SHOULD
+
+- Ship recorded `plan --explain` first, preserve existing CLI compatibility, and expose a typed query API before adding aliases or a language.
+- Offer proof cones, blocker/exclusion reasons, temporal and comparison queries through shared evidence identities.
+- Present both the concise answer and inspectable derivation in human/Parley projections, with full declared and reduced graph distinctions.
+
+### COULD
+
+- Add a restricted Datalog-style query language after several measured needs justify joins, recursion and provenance beyond existing traversal.
+- Provide minimal intervention sets, provenance compression, and safe graph-based query filters with explicit proof of minimality where advertised.
+
+### DON'T
+
+- Do not treat absence as negation without a complete declared observation scope, report a legacy closure as verified proof, or turn an opaque issue into a factual claim.
+- Do not reconstruct planning logic in the CLI, dashboard or LLM, or let explanation queries trigger protected effects.
+- Do not publish untrusted titles, secrets, machine-local paths or raw private derivations to public comments.
 
 ## Verification and rollout
 
-The first slice is `taskalisk why-not OWNER/REPO#N --from-bundle FILE` (or `plan --explain` accepting a recorded input), producing the same explanation a live run would have produced from the same observations. Table 3 gives reproducible cases.
-
-| Case | Expected result |
+| Fixture | Expected result |
 | --- | --- |
-| A bundle captured with `plan --capture-bundle`, explained offline | The answer and derivation equal the live `--explain` result for the same run |
-| A task blocked by an open prerequisite | Does not hold; the derivation names the blocking edge and the frontmatter that declares it |
-| A task blocked by an opaque or untrusted issue | Does not hold; the derivation names the issue by reference only, never its title (threat model C3) |
-| A task whose prerequisite could not be read | Cannot be established; the missing observation is named |
-| An unknown issue | Cannot be established, with the existing `unknown` status |
+| Same captured inputs, live evaluation and offline explanation | Equal semantic predicate answer and derivation; no live reads in replay |
+| Task ready but excluded by full semaphore | Readiness holds, batch membership does not; reason references resource constraint |
+| Known open prerequisite in legacy profile | Readiness false under explicitly named legacy semantics and declaration witness |
+| Untrusted/opaque dependency or failed read | Safe policy hold distinguished from unknown semantic truth; sanitized provenance |
+| Missing historical object or subject outside scope | Unknown with missing identity/scope, not a fabricated negative |
+| Conflicting applicable proof and counterexample | Contested projection; no positive authority |
+| Transitive-reduced typed edge | Full original obligation witness still accessible |
+| Bounded traversal with further reachable nodes | Explicit truncation and continuation/limit; no assertion of exhaustive proof |
+| Counterfactual or query output supplied to admission | Refused, even if a conclusion says ready |
+| Redacted public result | No prohibited fields; redaction/completeness indicated |
 
-_Table 3. Verification cases for the first slice. Every case runs offline from fixtures._
+First slice: enable recorded `plan --explain` over the existing explanation evaluator and add fixtures. Second: typed query records and state/impact/temporal/comparative queries using retained bundles; then `why`, `why-not` and `prove` convenience surfaces if justified. Third: settlement, negative and challenge queries when #263/RFC 0012 ship; counterfactuals are RFC 0014. Do not delay the read-only slice on a query language or long-history service.
 
-After the first slice, `why` and `prove` follow from the same derivation records. `challenge` and the negative and falsification classes wait on settlement and RFC 0012.
+## Decisions formerly open
 
-## Open decisions
+Use existing `plan --explain` for the first slice. No Datalog engine yet. Retain referenced evidence according to archive policy (#262) and make missing history visible. Public answers are redacted projections under existing trust and publication policy. The typed API is the semantic surface; command naming and presentation can evolve without a second evaluator.
 
-These need agreement before the query layer grows past its first slice.
+## SENSEI WISDOM™
 
-| Question | Why it matters |
-| --- | --- |
-| A new `why-not` command, or recorded inputs for `plan --explain`? | One surface is easier to learn; a new command can grow into the other operations |
-| Is a Datalog engine adopted, written, or avoided? | Determinism and provenance versus a dependency and its maintenance |
-| How much history is retained for temporal queries? | Receipt retention keeps about the newest 50 runs per working directory (flyingrobots/taskalisk#262 proposes archiving) |
-| Which query answers may appear in public comments? | Derivations can name untrusted issues and machine-local paths |
+A useful query answers a precise question and shows its work. "Not proven" is not "false", and "not selected" is not "not ready". A scheduler that cannot explain the difference is merely producing confident-looking guesses.
 
-_Table 4. Open decisions for queries. The first slice can proceed without settling the engine question._
+## COOL IDEAS™
 
-The decision to settle first is the command surface, because the first slice depends on it.
+- **Why/why-not pair:** contrast one selected task with the strongest excluded alternative, using exactly the predicates that made the decision.
+- **Proof cone inspector:** expand a conclusion to its requirement, release, verifier and authorization witnesses, with bounded traversal and provenance links.
+- **Query subscriptions:** wake on a changed derived predicate, then re-evaluate against a fresh authoritative basis; the event is not itself permission.
+- **Minimal intervention queries:** identify sufficient sets of decisions or delivery gates to unblock a goal, distinguishing proven minimality from heuristic suggestions.

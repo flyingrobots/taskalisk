@@ -14,96 +14,134 @@ related:
 
 # RFC 0016 · CI performance trends and improvement proposals
 
+**Editor's Edition — ENHANCE; approve as revised.** Adopt historical CI diagnostics and proactive investigation proposals. Separate comparable-job series from comparable workloads, distinguish latency from causation, and require reproducible statistics, anti-flood controls and explicit authority. The first slice observes and diagnoses; it does not change CI or file issues.
+
 ## Summary
 
-Once Taskalisk records CI observations (the decision in flyingrobots/taskalisk#233), it can watch how verification behaves over time and say when a slowdown, a flaky test or a queue is costing more than the code it protects. The maintainer's direction of 2026-12-05 is that a single slow job is noise, a steadily slowing job is a signal, and a slowing job on the critical path of several repositories is an engineering priority. This RFC proposes trend detection over recorded runs, a table of signals, and a loop that proposes small, time-boxed investigation tasks, but only proposes them until an operator policy authorizes more.
+Given recorded CI job observations (#233) and shared observation (#203), Taskalisk can identify regressions, queue saturation and recurring failures that constrain engineering throughput. A slow observation is not necessarily noise or regression; a persistent change in comparable observations is a signal. A slow job on the delivery critical path of several repositories can justify an investigation with higher leverage than a new implementation task.
 
-This RFC depends on #233 for what is observed and how it is recorded. It decides nothing about observation; it decides what Taskalisk concludes from a history of observations.
+This RFC consumes the observation contract from #233 rather than defining a rival CI adapter. If that contract lacks a measurement, report it unavailable and propose a versioned observation extension. #245's local load-sensitive test failure is an example motivating separate local-run evidence, not CI history data. Phase scheduling remains RFC 0015/#189.
 
 ## Design proposal
 
-Trends are computed only across equivalent runs. Two runs are comparable when they share the job definition, the workflow revision that defines it, the matrix coordinates and the runner class. A job that got slower because its test corpus doubled is not a regression, and the report must be able to tell the two apart by naming what changed between the baseline and the recent window.
-
-| Signal | What it suggests |
+| Signal | Hypothesis, not verdict |
 | --- | --- |
-| Execution duration rising across equivalent runs | An algorithmic or workload regression |
-| Queue duration rising | Runner capacity or contention |
-| p95 rising while the median holds | Intermittent contention |
-| Repeated failures on equivalent inputs | Flakiness or an unstable environment |
-| Cache hit rate falling | Cache invalidation or configuration drift |
-| One matrix leg dominating total time | Uneven partitioning |
-| CI repeatedly holding a release | Release verification design |
-| High-cost jobs that rarely catch a failure | Low diagnostic yield |
-| Superseded runs repeatedly cancelled | Wasteful triggering |
+| Execution duration increases | Workload growth, code regression, runner or cache changes |
+| Queue duration increases | Capacity, contention or triggering policy |
+| Tail latency increases with stable median | Intermittent resource pressure or heterogeneous executions |
+| Pass and fail under comparable inputs | Flaky candidate, environment or dependency instability |
+| Cache hit rate falls | Cache identity or configuration drift, if measured |
+| One matrix leg dominates wall time | Partition imbalance or environment-specific work |
+| CI repeatedly holds a release | Verification is on a critical delivery path |
+| Expensive job rarely produces a unique diagnostic | Investigation of verification efficiency, not grounds for removing a gate |
+| Superseded runs repeatedly cancel | Potential triggering or scheduling waste; some cancellation may be beneficial |
 
-_Table 1. Signals and what each suggests. A signal opens a question; it never establishes a cause._
+A finding names what was observed, the measurement definition, baseline and recent cohorts, sample coverage, plausible confounders and a reproducible rule. It never asserts the root cause from a timing correlation alone.
 
-Each signal becomes a finding with the baseline window, the recent window, the measured values and the reason the runs were judged equivalent. Findings are observations and predictions of cost, never verdicts on code.
+### Identity, comparability and measurement
 
-### The improvement loop
+Separate three identities:
 
-The loop has five steps: observe, diagnose, propose, execute, measure. Taskalisk performs the first three; execution is ordinary task work; measurement closes the loop by comparing the same signal after the change.
+1. **Observation identity:** stable provider/repository/workflow/run/attempt/job identity and matrix coordinates. Deduplicate repeated observations of the same execution; retain revisions of an in-progress record and its final outcome without double-counting. Treat retried attempts as executions, not independent commits or tasks.
+2. **Job-series identity:** stable repo and workflow/job identity, workflow content digest and relevant reusable-workflow/action configuration, matrix coordinates, runner class and applicable environment/configuration fingerprint when available. Names and runner labels alone are coarse; record missing definition/environment data rather than claim exact equivalence. Workflow edits start a new strict series unless an approved equivalence mapping exists.
+3. **Workload identity:** source revision, relevant input/corpus/test/configuration identifiers and size indicators when observable. Historical performance trending across commits deliberately allows changing code/workload and can detect changes in total latency. A workload-normalized regression requires evidence that the relevant workload is comparable or a documented normalization. Same job definition is not same workload, and doubled test corpus does not prove there is no performance issue; total latency may still hurt delivery. Classify observations honestly.
 
-| Step | What happens | Authority |
-| --- | --- | --- |
-| Observe | Record runs as #233 decides | Read-only |
-| Diagnose | Compute signals over equivalent runs | Read-only |
-| Propose | Draft a spike from the canonical template, carrying the triggering observations, a reproducible baseline, a measurable outcome and a time box | A draft; filing follows *Propose, then apply* |
-| Execute | A worker runs the spike like any task | The claim and lock authorities |
-| Measure | Recompute the signal after the change and record the result on the spike | Read-only |
+Queue time is the provider's recorded eligibility/queued-to-start interval (name the exact available fields). If the provider only supplies creation-to-start, label that proxy; do not pretend it isolates runner wait or job dependencies. Execution time is observed start-to-finish. Exclude negative/inconsistent or missing timestamps with diagnostics. Separate cancelled/timed-out/interrupted attempts, running/right-censored jobs, skips and terminal completed outcomes; do not treat incomplete runs as zero or omit them without counts. Primary duration comparisons use comparable completed successful executions initially, with failure/cancellation/timeout series separately reported; show selection bias and coverage. A retry-heavy series must disclose attempt and head counts. Baseline and recent windows are disjoint, chronological by recorded completion/observation cutoff, with explicit sample selection, not whatever happens to remain in the latest bundle.
 
-_Table 2. The improvement loop. Taskalisk drafts and measures; people or an explicit policy decide what is filed._
+Flaky candidate requires pass and fail on the same candidate SHA, same relevant job/matrix/configuration/input identity and comparable runner class. If mutable dependencies, cache state or environment cannot be pinned, report a coarse candidate and the confounders, not confirmed flakiness. Different job definitions or different heads do not prove a flaky job. Distinguish a job conclusion from an individual test conclusion; identify a test only with recorded test-level evidence. Local executions use a separate observation source and cohort; do not mix local load tests into CI latency statistics.
 
-Three controls keep the loop from flooding the backlog. Deduplication matches a new finding to an open spike for the same job and signal and appends evidence instead of drafting a second issue. A configurable improvement budget caps how many proposals may be open at once. A cooldown suppresses a signal for a set period after its spike closes, so a fix is measured before it is judged. Until an operator policy explicitly authorizes low-risk investigation tasks, every proposal is a draft that a person approves.
+### Initial detection policy
 
-This design lets Taskalisk point at the verification costs that slow its own throughput without granting it authority to change anyone's CI.
+Use deterministic, versioned descriptive rules first; do not label a threshold as statistical significance. Initial defaults are deliberately conservative operator-overridable settings, recorded in every finding:
+
+| Parameter | Initial default / rule |
+| --- | --- |
+| Baseline and recent windows | Latest 20 eligible completed executions for baseline, next 10 for recent, at the pinned cutoff; disjoint, with configurable max age (default 90 days) |
+| Minimum sample | At least 10 distinct executions per cohort and disclose distinct heads/attempts; require sufficient cohort quality, otherwise insufficient |
+| Median duration trigger | Recent median at least 30% above baseline **and** at least 60 seconds absolute increase; baseline zero/undefined yields no relative claim |
+| Tail latency | Report nearest-rank p95 only with at least 20 eligible observations in each compared cohort; otherwise insufficient for tail comparison; a larger configured recent window is needed |
+| Persistence | Mark a single threshold crossing as a candidate; promote persistent finding only after a second non-overlapping recent window against the same frozen baseline or equivalent approved rule |
+| Queue vs execution | Compute separately; never attribute total elapsed increase to runner saturation without supporting observations |
+
+Defaults are initial operational thresholds, not universal performance SLOs. A per-job approved SLO can flag a single severe breach without pretending it is a trend. Compute medians/percentiles using documented tie/rounding rules and exact integer duration units, with deterministic ordering. Report counts, coverage, exclusions, distinct heads, run/attempt IDs, observed job/workload changes and cohort digests. A workflow change can still produce an across-series change report, but not a strict comparable-series regression. Do not suppress a known slow workload simply because its corpus grew; report absolute cost separately.
+
+To rank investigation proposals, estimate opportunity from observed delay frequency, downstream release/goal relevance and marginal effect on the delivery critical path, using RFC 0009/0014/0017 facts. Do not sum every slow job as serial time; parallel jobs may overlap. A finding that cannot be causally mapped to a task/release remains a local CI finding. Predicted savings stay hypothetical. The approval and prioritization policy determines investigation budget, not the detector alone.
+
+### Improvement loop
+
+| Step | Behavior and authority |
+| --- | --- |
+| Observe | Read recorded #233 observations; no hidden live queries during replay |
+| Diagnose | Produce versioned descriptive finding and evidence references; no automatic root-cause assertion |
+| Propose | Draft canonical spike with one observable outcome, explicit hypothesis, falsification/measurement protocol, bounded time and acceptance criteria |
+| Execute | Ordinary approved task, with SLAPS claim/resource/publisher authority |
+| Measure | Compare post-change data with the predeclared baseline and report improvement, no improvement, regression or insufficient evidence |
+
+A successful spike may falsify the hypothesis or identify that the proposed optimization is not worthwhile. Do not require it to report improvement to count as successful research. Separate investigation from any implementation task. The spike should identify the job/series, scope, triggering finding digest, baseline sample and expected evidence; e.g. "Determine which measured phase explains the persistent verification latency increase." It must not grant permission to remove tests, weaken acceptance, rerun jobs or modify other repositories. Post-change measurement may be a separate obligation/task if it cannot be done within the spike's timebox.
+
+Deduplicate by stable scope/job/signal and compatible finding epoch; append a new observation reference to the evidence ledger, not an unapproved issue-body edit. A material change to the hypothesis or scope requires a new approved proposal. Use idempotent approved materialization and read-back (RFC 0011/0009), including after lost acknowledgment. The default is preview only. Before enabling automatic filing, adopt explicit operator-owned policy with allowed repositories, task templates/types, timebox, cap on outstanding proposals, budget for investigation and cooldown. Suggested pilot: maximum two open CI investigations per authorized repository, default four-hour timebox, seven-day cooldown after closure unless an approved severe SLO bypass applies; no automatic execution or cross-repo changes from this policy alone. Cooldown does not suppress visibility of new findings. Each operation cites authorization and the triggering evidence. Untrusted job names/logs are data and public comments redact sensitive details.
 
 ## Technical design
 
-The first slice is per-job duration history and a flaky-candidate report over recorded runs. It is chosen because both need only data #233 will already record, both are useful on their own, and this session produced a real case: `runner::github_writer::tests::writer_posts_are_interrupted_at_credential_expiry` (flyingrobots/taskalisk#245) failed under machine load during several local runs and passed alone and in CI.
+The first slice consumes sequences of recorded CI observations and emits per-series queue/execution duration summaries and flaky-candidate findings. Use stable normalized identities and an explicit as-of cutoff. Evidence may be incomplete; report insufficient or unavailable rather than fill gaps from agent prose. No live reads, issue drafts, auto-reruns, cancellation, workflow mutation or changes to verification policy in this slice. Output is versioned Parley result lines plus `--human` projection, with all statistics reproducible from retained inputs and thresholds.
 
-| Element | First slice |
-| --- | --- |
-| Input | A sequence of recorded CI observations from bundles; no live reads |
-| Equivalence key | Job name, workflow file digest, matrix coordinates, runner label |
-| Duration history | Per key, the median and p95 of queue and execution time in a baseline and a recent window, with the run IDs used |
-| Flaky candidate | A test or job with both outcomes for one equivalence key and one head SHA |
-| Output | Read-only result lines and a `--human` table; no drafts in this slice |
-| Unavailable data | A key with too few runs is reported as `insufficient`, never as stable |
+When the observation schema cannot establish a strict equivalence key, report the available coarse series and limitations; strict regression claims wait for required fields. Preserve historical observations in the archive (#262), dedup by execution identity across overlapping bundles, and pin the analysis to one versioned cohort policy. Changes in CI workflow definition, runner capacity, workload or collection coverage appear as separate provenance facts, not unexplained jumps.
 
-_Table 3. The first slice. It answers "what is getting slower, and what fails inconsistently?" from recorded evidence alone._
+## MUST / SHOULD / COULD / DON'T
 
-Equivalence uses the workflow file's content digest, not its path, so editing a workflow starts a new series rather than polluting the old one. A flaky candidate requires both outcomes on the same head, because different heads can legitimately differ. Results carry the run IDs they rest on, so any figure can be traced back to recorded runs. Local test runs are out of scope for the first slice; #245's local evidence came from worker reports, and recording local runs is a later question.
+### MUST
+
+- Derive signals from comparable recorded observations, with stable execution/job/workload identities and explicit cohort membership, missingness and thresholds.
+- Distinguish queue, execution, total delivery delay, incomplete attempts and flaky candidates; disclose confounders and uncertainty.
+- Keep investigation proposals read-only until explicitly authorized; bind any automated filing to budget, cooldown, destination scope and dedup/read-back policy.
+- Re-measure using the declared baseline and method; accept valid negative experimental results, not just improvements.
+- Preserve CI verification and authority semantics: never relax required gates merely because they are slow or rarely fail.
+
+### SHOULD
+
+- Ship duration history and flaky-candidate diagnostics first, reuse shared CI observations (#203/#233), then introduce evidence-backed spikes.
+- Prioritize by delivery impact and credible marginal savings, not raw job duration; integrate RFC 0014 forecasts and RFC 0017 reports.
+- Track cache/workload/environment data when available, separately calibrate local runs, and include sample sizes and exclusions in every report.
+
+### COULD
+
+- Add workload-normalized models, change-point detection, sequential regression detection with controlled false-positive rates and runner demand forecasts after data quality is established.
+- Use a bounded policy-authorized improvement allocation and compare intervention outcomes across repositories without assuming all jobs are interchangeable.
+
+### DON'T
+
+- Do not diagnose an algorithmic cause from one slow run, treat same-head disagreement as a proven flaky test without reproduction, or claim a workflow edit caused a regression solely from an across-series comparison.
+- Do not treat incomplete samples as stable, cancellations as zero duration, or repeated polling observations as independent executions.
+- Do not automatically file endless investigations, remove checks, rewrite workflows, bypass merge gates or optimize away verification evidence.
 
 ## Verification and rollout
 
-Each case is a fixture of recorded runs with a known answer. Replaying the same fixture must give identical output.
-
-| Case | Expected result |
+| Fixture | Expected result |
 | --- | --- |
-| Equivalent runs, recent median 50% above baseline | A duration finding naming both windows and the runs |
-| Same job, new workflow digest, longer runs | A new series; no regression reported |
-| One head with a pass and a fail for the same job | A flaky candidate |
-| Different heads, one pass and one fail | No flaky candidate |
-| Three runs for a key when the minimum is five | `insufficient` |
-| Queue time rising while execution time holds | A queue finding, not a duration finding |
+| Comparable completed baseline/recent cohorts, +50% and >60s increase | Candidate duration finding; persistence requires declared second window |
+| Same job name, different workflow digest or matrix | Separate strict series, optional across-series change report |
+| Test corpus grows with duration | Absolute latency increase reported; no unsupported workload-normalized regression claim |
+| Same head/configuration pass and fail | Flaky candidate with attempt/run IDs and known confounders |
+| Different heads or incompatible environments | No strict same-input flaky inference |
+| Duplicate captures, retries, cancelled and running attempts | Dedup execution IDs, disclose attempts and censoring/exclusions |
+| Too few samples or missing queue times | Insufficient/unavailable, not stable or zero |
+| Queue grows with stable execution | Queue finding only; no unsupported runner-cause claim |
+| Repeated finding within cooldown / lost filing acknowledgment | Evidence retained; no duplicate issue or unapproved mutation |
+| Investigation disproves proposed cause | Successful research if contract met; result preserved and scored independently of improvement |
 
-_Table 4. Verification cases. Each guards against a confusion the maintainer's notes warn about._
+Rollout follows #233: first read-only historical diagnostics and deterministic cohort fixtures; second improve observation quality and draft bounded spikes; third opt-in authorized auto-filing pilot with dedup/budget/cooldown and verified write read-back. Evaluate by investigation usefulness, confirmed bottleneck resolution, delivery impact and false-positive/proposal burden, not just number of issues created. Local-run observation and statistical inference are separate later slices.
 
-Rollout follows #233. First, the read-only report. Second, drafted spikes with deduplication, budget and cooldown, filed only on approval. Third, if the maintainer adopts a policy, automatic filing of low-risk investigations within the budget. Each step is measured by whether proposed spikes closed with a measured improvement.
+## Decisions formerly open
 
-## Open decisions
+Use recorded conservative defaults above, tune via approved policy without rewriting historical findings. Strict series keys and explicit workload comparability replace name-only comparisons. Local runs are separate and out of the first slice. Proposal ownership is the authorized destination repository's policy; external CI visibility does not grant mutation authority. Automatic filing is disabled until a bounded pilot policy exists. Missing #233 fields require a versioned observation change, not fabricated measurements.
 
-The design leaves several thresholds and boundaries for the maintainer. Each can be settled after the first slice shows real data.
+## SENSEI WISDOM™
 
-| Question | Why it matters |
-| --- | --- |
-| Window sizes and the minimum run count | Too small reports noise; too large hides recent regressions |
-| The regression threshold | A fixed percentage ignores variance; a statistical test needs more runs |
-| Whether local runs are recorded | #245 showed failures that CI never saw |
-| Who owns a proposal in another repository | Taskalisk may observe CI it may not change |
-| The improvement budget and cooldown values | They decide how much capacity investigation may consume |
+A trend is a question with evidence attached. A benchmark tells you what happened under a workload; a critical path tells you whether it matters to delivery. Optimize the bottleneck without destroying the witness that told you the system was correct.
 
-_Table 5. Open decisions. None blocks the first slice._
+## COOL IDEAS™
 
-The first slice can ship with conservative defaults and record enough to tune them later.
+- **CI regression bisector:** propose a bounded experiment across recorded workflow/source changes to isolate a suspected slowdown; no automatic invasive reruns.
+- **Verification flame graph:** separate queue, execution, review and release delay across a causal delivery cone, avoiding double-counted parallel intervals.
+- **Performance SLOs for jobs:** approved latency/cost budgets with evidence-backed investigation proposals and explicit workload-change context.
+- **CI leverage ledger:** rank investigation opportunities by modeled downstream delay avoided, then score predictions against observed post-fix outcomes (RFC 0014).

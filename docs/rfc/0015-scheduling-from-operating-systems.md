@@ -18,100 +18,139 @@ related:
 
 # RFC 0015 · Scheduling policies from operating systems
 
+**Editor's Edition — ENHANCE; approve as revised.** Adopt OS-inspired scheduling at task and phase boundaries. Replace single-event waits with typed wait predicates, make wakeups hints rather than authorization, preserve claims across safe suspension, and introduce explicit backpressure and fairness policies. The first slice remains read-only.
+
 ## Summary
 
-Taskalisk ranks a frontier and proposes a conflict-free batch, but it has no policy for running that batch over hours: which work waits, which work is woken, when to stop opening pull requests, and how to keep small tasks from starving large ones. The maintainer's direction of 2026-12-05 is to borrow tested ideas from operating-system schedulers for that execution layer, while the issue DAG stays a pure statement of precedence. This RFC catalogues those ideas, maps each to Taskalisk's existing pieces, and proposes one narrow first slice: wait channels for CI and review, evaluated over recorded observations.
+Taskalisk ranks a dependency-ready frontier and proposes a batch. SLAPS (RFC 0009) must coordinate work over time: allocate workers, suspend safely, wake on relevant observations, prevent verification queues from overwhelming the pipeline and recover after failures. The issue DAG remains a statement of semantic precedence. Execution policy and resource waits live beside it.
 
-The analogy has limits that this proposal keeps in view. A coding agent cannot be preempted at an arbitrary instruction and resumed later; it can only be asked to stop at a safe point, and its claim must survive the pause. Every policy here therefore works at task and phase boundaries, never inside a running agent.
+An agent is not an OS thread: it cannot be safely preempted at an arbitrary instruction or resumed from an assumed-consistent context. A lease is not a process and expiry is not proof that the old worker cannot publish. Preserve these distinctions throughout. #189/#203 provide phase scheduling and shared CI observation; #192/#193/#246 provide resource claims, eligibility and renewal; #257/#258/#260 cover merge ordering, host admission and agent budgets.
 
 ## Design proposal
 
-Each borrowed idea gets a Taskalisk meaning, an existing anchor, and an authority boundary. None of them adds an edge to the issue DAG: resource contention, waiting and priority live beside the graph, as doctrine 1 of the skill requires.
-
-| Operating-system idea | Taskalisk meaning | Existing anchor |
+| OS concept | Taskalisk meaning | Anchor |
 | --- | --- | --- |
-| Scheduler classes | Urgent, critical path, normal, background, maintenance and human-gated work, each with its own ranking policy | Ranking in `taskalisk.frontier_node` |
-| Priority donation | An upstream task gains priority from the downstream work it blocks | `descendants` and `critical_path_depth` score terms |
-| Priority inheritance | A low-priority holder of a contended resource is raised while urgent work waits for it | `.holds`, `.meters`, Git Locks |
-| Wait channels | A suspended activity names the one event it waits for | Phase scheduling study flyingrobots/taskalisk#189 |
-| Backpressure | New work is admitted only while CI and review keep pace | Merge budgets, RFC 0005 |
-| Ageing and minimum shares | Low-priority work eventually runs | None yet |
-| Task control block | One durable record per executing task | Claim receipts, ADR 0015 |
-| Capability matching | A task class maps to a worker class; escalation needs evidence | Operator settings for agents |
-| Circuit breakers and budgets | Repeated failure or cost stops one task, pool or repository | Retry budget, flyingrobots/taskalisk#14 |
-| Wait-for graph | Who waits for whom right now, for claims and resources | Git Locks acquisitions |
-| Simulation | A candidate policy replayed against recorded history | Bundles and evaluation records |
+| Scheduler classes | Ranking and admission policy for work categories | Frontier ranking |
+| Priority donation | Downstream urgency propagates along unsatisfied semantic prerequisites | Descendant/critical-path terms |
+| Priority inheritance | Expedite a safe release of a contended resource | Git Locks authority |
+| Wait channels | Typed conditions over execution observations | #189, #203 |
+| Backpressure | Throttle new work when downstream capacity is constrained | RFC 0005, #257 |
+| Ageing and shares | Prevent eligible tasks from indefinite starvation | New policy |
+| Task control block | Durable operational record for an acquisition | ADR 0015 claim receipts |
+| Capability matching | Fit workers to required task capabilities and risk | Operator agent settings |
+| Circuit breakers | Bound retries, budget and failure impact | #14, #258, #260 |
+| Wait-for graph | Diagnose live claim/resource waits | Git Locks observations |
+| Simulation | Counterfactual policy evaluation | RFC 0014 and recorded bundles |
 
-_Table 1. Operating-system ideas and their Taskalisk meaning. Every row acts beside the DAG; none creates a precedence edge._
+None of these mechanisms creates a semantic precedence edge. An actual newly discovered prerequisite follows the approved replan procedure in RFC 0009. The priority function is deterministic over captured policy and observations; time is an explicit observation, not an implicit clock read in the evaluator.
 
-The rest of this section states the rules the ideas must keep.
+### Wait predicates and wakeups
 
-### Classes, donation and ageing
+A suspended activity declares a versioned predicate over one or more typed observation channels. The first slice supports a single CI or review condition; the extensible model can express `all`, `any` or an approved bounded composite. Do not assume all events can be reduced to one event: a phase may need both a review and CI, and either a resource becoming available or a cancellation may require attention. Distinguish **wake** (there is a reason to re-evaluate) from **predicate satisfied** (applicable facts establish the condition), and from **admitted** (current authority permits the next protected effect).
 
-A scheduler class is an operator setting, never a `.` frontmatter key, because the format carries no authority (doctrine 9). Classes change ranking among ready tasks; they never make a blocked task ready. Priority donation flows backwards along unsatisfied prerequisites: a minor upstream task that blocks a release on the critical path ranks as if it carried that release's weight. Priority inheritance is a different mechanism on held resources and belongs to the executor, not the planner. Ageing raises a waiting task's rank with time, and a minimum share per class reserves a fraction of worker slots for background and maintenance work, so twenty small documentation tasks cannot occupy every slot while a foundational task waits, and the reverse.
+| Channel kind | Identity and condition |
+| --- | --- |
+| CI | Stable repo, candidate/head or merge-queue revision, required-check policy digest; relevant run/attempt/job observations; all required checks concluded for that basis |
+| Review | Stable repo/PR identity, exact candidate revision and review policy; applicable review decision observed |
+| Release | Named release and delivery predicate from #230/#231; current applicability |
+| Resource | Configured authority and requested resource set; notification of change, not reservation grant |
+| Approval | Exact approved action/proposal digest, authority and decision identity |
 
-### Wait channels and backpressure
+The first read-only result `taskalisk.wait` records acquisition/task, plan, wait predicate, subscription key(s), observed basis, status, conclusion and explanation. `fired` means the awaited event/condition is established, not that it passed acceptance: a failed required check may wake remediation; it never authorizes merge. `waiting` means a current required operation is in progress; `not_started` requires a complete applicable inventory that shows no run; `stale` means only an obsolete revision's evidence was seen; `unknown` means required observations are unavailable or incomplete. Include explicit terminal success/failure/cancelled/skipped conclusions rather than conflating them. Respect policy for required skipped checks. If the required check set is unknown, do not report all checks concluded.
 
-Each suspended activity declares exactly one awaited event, such as a CI run attempt for a head SHA, a review decision for a head, a release becoming available (flyingrobots/taskalisk#230), a resource, or a human approval. Only activities whose channel fires are re-evaluated, and a periodic authoritative reconciliation recovers missed, duplicate or out-of-order events. Shared CI observation (flyingrobots/taskalisk#203) is the natural event source. Backpressure admits a new task only while the downstream queues (open pull requests awaiting CI, awaiting review, awaiting merge) are below configured bounds, and prefers finishing work in flight to opening more. The objective is merged, verified work, not agent utilization.
+Centralize observation through #203. Durable subscriptions retain last processed observation identity/cursor, generation, predicate and acquisition; deduplicate notifications and persist recovery state. Events may be delayed, duplicated, absent or out of order. Use bounded periodic authoritative reconciliation and freshness policy; on restart, re-observe rather than assuming the last event describes current state. Wake idempotently, re-evaluate against current authority, and avoid spawning duplicate workers. A webhook or process ID is never an authoritative grant. Provider events can be notification hints; an effect still needs verified read-back and current admission.
+
+### Safe suspension and resume
+
+At an approved phase boundary, checkpoint the worktree/branch, candidate head, accepted task contract and pending operations. Quiesce the worker and confirm it can no longer initiate protected effects before freeing its worker slot. Preserve task ownership through the claim authority; retain resources still required by the suspended phase, and release only phase-scoped reservations whose use has ceased. If quiescence, renewal or effect disposition is uncertain, hold and reconcile; do not hand off ownership or overlapping resources unsafely. Renewal, trusted publisher fencing and pending-effect barriers remain binding (RFC 0007/ADR 0015 and #193/#246).
+
+Resume rechecks plan generation, body/contract, candidate, acquisition, authority, required resources and current wait disposition before launching. A saved model context is an optional performance optimization, never authority: refresh it with authoritative changes or start a fresh context with the recorded handoff. No arbitrary instruction-level preemption, no automatic destructive cleanup, no release-on-timeout recovery. A permanent wait or changed requirement becomes an explicit escalation/replan, not a hidden dead worker.
+
+### Scheduler classes, priority and fairness
+
+Class membership and policy are authorized operator settings or a versioned approved policy file. Issue declarations may provide non-authoritative hints. Initial classes: urgent, critical-path, normal, background, maintenance, human-gated. Human-gated tasks need the corresponding approval or decision, not a larger worker. Classes change rank among eligible tasks only. Eligibility and actual admission are non-negotiable.
+
+- Priority donation propagates bounded downstream urgency backwards through currently unsatisfied witnessed prerequisites (including delivery gates). Use a deterministic capped maximum, not additive double-counting of the same downstream demand; deduplicate by goal/obligation and record donor paths. Initial policy stops at the selected goal/scope boundary and caps donation at its authorized priority class. Recompute when satisfaction or goal priorities change.
+- Resource priority inheritance is a separate execution policy, and only affects resources/workers the operator controls. Expedite the holder's safe completion or release, never steal the resource or bypass claim fencing. If the provider cannot change priority, report inversion rather than pretend to control it.
+- Ageing uses captured eligible wait time, capped rank boosts and configured minimum class shares; it never overrides authority, budgets or hard resource constraints. A share is a scheduling opportunity when feasible, not a promise that an impossible request runs. Borrow unused capacity without indefinitely denying a waiting class. Reserve progress for tasks needed to drain downstream queues.
+
+Document deterministic tie-breaks, quota accounting windows, escalation and urgency rules. Default policy remains the current ranking until a measured trial authorizes a new one. No automatic ranking elevation merely because a task calls itself urgent.
+
+### Backpressure and resource admission
+
+Track queued, active and pending-effect counts by repo/scope and by CI/review/merge phase, with observation completeness. Bound new starts using configured high/low watermarks (hysteresis), host floors (#258), actual claim/lock resources (#192), and usage budgets (#260). A planner batch is advisory. Actual admission obtains grants atomically where supported and rolls back safely across authorities; predicted capacity is not a grant. If the downstream inventory is unknown, fail closed for admissions that rely on it. Preserve cleanup, remediation, safe release and finish-in-flight capacity so a full queue can drain. Do not use backpressure to stop the work that would relieve it. Treat provider CI capacity as observed unless an authorized control actually exists; no pretend priority control of hosted queues.
+
+Optimize accepted and delivered outcomes, not the number of agents running or PRs opened. Under legacy profiles measure completed closures/merges explicitly as proxies, never verified settlement. Use actual queue/resource histories to calibrate policy rather than hand-picking attractive utilization percentages.
 
 ### Task control block and wait-for graph
 
-The task control block is the durable record of one executing task: task identity, plan revision, acquisition identity, assigned worker, current phase, reservations, worktree and branch, linked pull request and head, last witnessed progress, awaited event, remaining budget, pending external effects and recovery information. It distinguishes claimed ownership, which only the claim authority grants (ADR 0015), from observed activity such as a process ID or a recent commit. The wait-for graph is built from task control blocks and lock acquisitions; it is separate from the intent DAG and is used to detect cycles among live claims. Atomic acquisition through Git Locks (flyingrobots/taskalisk#192) remains the first defence, so deadlock detection is a diagnostic, not a recovery mechanism.
+A task control block is a durable operational projection keyed by task and acquisition, containing adopted plan/generation, contract digest, worker identity/capabilities, phase, actual reservation references, worktree/branch/PR/head, progress evidence, wait predicate/cursor, budget usage, pending-effect IDs and recovery pointers. Record transitions with source/authority references and sequence. Recover by reconciling the control block with authoritative claim, publisher and resource records; it cannot grant or renew ownership itself. Its cache may lag, but authority checks may not. Durable transitions and referenced evidence must survive receipt rotation.
 
-### Capability matching, breakers and simulation
+Build a separate wait-for graph only from authoritative waits and held resources, with acquisition identities and observation times. Model multi-resource AND/OR waits and weighted capacities accurately. A cycle in a simplified projection is a potential deadlock, not proof when alternatives, future capacity or external events exist. Diagnose confirmed or possible deadlock with a witness and missing information. Keep atomic resource acquisition as the primary defense. Never automatically revoke locks, terminate workers or release ambiguous effects based on graph heuristics.
 
-Capability matching assigns a task class to a worker class, for example mechanical documentation to a small model and security invariants to a large one, and lets a worker request escalation only with recorded evidence of difficulty. Circuit breakers stop the affected task, worker pool or repository after repeated failure, rising cost, API exhaustion or CI instability, and hold the claim rather than release it, because lease expiry does not prove an old worker has stopped its effects. Simulation replays a candidate policy against recorded history and reports completion time, cost, queue latency and starvation; it is a counterfactual and must never be confused with an exact replay of what happened.
+### Worker capabilities, breakers and simulation
 
-These rules keep every policy advisory to the planner and enforceable only through the claim and lock authorities that already exist.
+Map task classes to approved worker capability/risk classes, not just model cost or task size. A short cryptographic change may need a stronger worker than a large mechanical edit. Escalation carries observed difficulty and consumes a bounded policy budget. Independent reviewers remain separate where required (RFC 0012). Circuit breakers use recorded failure/usage thresholds per task, pool or repository and distinguish retryable observations, deterministic verification failures, unknown writes and policy refusals. Open/half-open/closed transitions are explicit; recovery probes are bounded and authorized. An unknown write is reconciled, never blindly retried. Preserve safe ownership and allow authorized cleanup while new admissions are paused.
 
-## Technical design
+Simulation is a separate hypothetical evaluation under RFC 0014, not exact replay of a different execution history. Before adopting a policy, compare it with the current policy on comparable historical inputs and an opt-in bounded pilot. Predeclare gates: no authority/claim violations, no increase in starvation beyond policy bounds, no budget violation, and measured improvement or justified non-inferiority in verified delivery throughput and tail latency. Expose tradeoffs; do not hide regressions in a composite score.
 
-The first slice is wait channels for CI and review, evaluated over recorded observations. It was chosen over scheduler classes because this session's main cost was waiting, not ranking: on 2026-12-04 and 2026-12-05 workers repeatedly sat idle watching CI, one pull request had no CI run at all because it conflicted with `main`, and reviewers were started by hand after each run finished. Wait channels also need no new authority: they read observations Taskalisk can already record.
+## MUST / SHOULD / COULD / DON'T
 
-| Element | First slice |
-| --- | --- |
-| Channel kinds | `ci:<repo>@<head>` (all required checks concluded for that head) and `review:<repo>#<pr>@<head>` (a recorded review decision for that head) |
-| Source | Recorded CI and review observations in a bundle; no live polling in this slice |
-| Result | A read-only `taskalisk.wait` line per in-flight task: its channel, the latest observation, and whether the channel has fired |
-| Distinct states | `fired`, `waiting`, `not_started` (no CI run exists for the head), `stale` (the observation is for an older head) |
-| Authority | None. The report never starts, stops or merges anything |
+### MUST
 
-_Table 2. The first slice. It turns "is anything ready to act on?" into a recorded, replayable answer without granting any authority._
+- Keep precedence, ranking, wait state, admission, execution and settlement separate; use RFC 0009's adoption and authority boundaries.
+- Bind wait predicates to exact subject, current candidate, policy and observations; separate event arrival, condition satisfaction and permission.
+- Use durable, idempotent wakeups and periodic reconciliation; preserve claim/pending-effect barriers across safe suspension and recovery.
+- Apply configured hard limits, allow downstream queues to drain, and distinguish observed capacity from actual grants.
+- Record scheduling inputs, decisions, exclusions and policy versions; use real authority for resource admission and keep historical/hypothetical records separate.
 
-Failure behaviour follows doctrine 4: an unavailable observation makes the channel `unknown`, never `fired`. A channel bound to one head never fires for another, so a green check on an older commit cannot wake a task. The slice adds one result schema and no frontmatter. Scheduler classes, donation and ageing follow as ranking terms once the slice shows which events dominate waiting time.
+### SHOULD
+
+- Ship shared read-only CI/review wait explanations before autonomous suspension; reuse #189/#203/#246 and existing claim paths.
+- Prefer finishing in-flight work, bounded priority donation, feasible ageing/fair shares, and risk-aware worker matching under explicit policy.
+- Expose wait-for witnesses, queue/phase latency, circuit state and task control blocks through RFC 0013/0017.
+- Pilot and measure policies against predeclared safety, fairness, cost and delivery gates; maintain rollback capability.
+
+### COULD
+
+- Add event-driven subscriptions for releases/resources/approvals and goal-scoped scheduling budgets once the authority and observation foundations exist.
+- Explore weighted fair queuing, adaptive watermarks, slack-aware scheduling, model-context reuse and policy simulation after profiling real workloads.
+
+### DON'T
+
+- Do not turn a transient wait or resource conflict into an issue edge; do not mistake a wake notification, process ID, forecast or lease expiry for ownership or permission.
+- Do not preempt agents at arbitrary points, steal claims or blindly retry unknown effects; do not assume third-party runner controls.
+- Do not optimize agent utilization at the expense of verified deliveries, or enable new scheduling policies solely because a toy simulation looks good.
 
 ## Verification and rollout
 
-The slice is verified against fixtures and against this repository's recorded history. Each case can be reproduced from a bundle.
-
-| Case | Expected result |
+| Fixture | Expected result |
 | --- | --- |
-| Required checks concluded for the current head | `fired` |
-| Checks concluded only for an older head | `stale` |
-| A conflicting pull request with no run for its head | `not_started`, not `waiting` |
-| A review decision recorded for the current head | The review channel `fired` |
-| An unavailable CI observation | `unknown` and a `gh.` error, never `fired` |
-| Replay of the same bundle twice | Identical lines |
+| Required current-head checks concluded with failure | CI wait fires with failure; remediation may be considered, merge remains refused |
+| Older-head green / no run in complete inventory / failed inventory | Stale / not_started / unknown, respectively |
+| Missing required check set or review policy | Unknown; no premature successful wake |
+| Duplicate or missed event, coordinator restart | One effective re-evaluation; periodic reconciliation restores truth, no duplicate launch |
+| Composite wait with one unsatisfied conjunct | Wake may occur but predicate remains unsatisfied |
+| Suspension with unconfirmed worker shutdown or pending write | Claim/barrier held, no overlapping handoff or unsafe resource release |
+| New plan/head or changed approval during suspension | Resume denied until reconciled under current basis |
+| CI queue reaches high watermark | New work throttled; authorized completion/cleanup capacity retained; resumes below low watermark |
+| Large task blocked on an unavailable resource | Ageing never bypasses admission; diagnostics explain wait |
+| Diamond dependency donation / alternative resource waits | No double-counted urgency; possible vs demonstrated deadlock distinguished |
+| Same recorded input/profile and clock observations | Identical ranking, wait and policy dispositions |
 
-_Table 3. Verification cases for wait channels. Each distinguishes a state the executor must not confuse._
+First slice: recorded CI/review wait report, no live polling or effects. Second: shared observations, durable subscriptions and phase-scoped suspension/renewal (#189/#203/#246), then controlled resume. Third: task control record and backpressure over #257/#258/#260 with bounded pilots. Fourth: classes/donation/ageing, worker matching, breakers and diagnostic wait-for graphs, each independently measured. Simulation never substitutes for a live safety witness. Existing #192/#193, trusted publisher and merge gates remain authoritative.
 
-Rollout runs in three steps. First, the read-only report. Second, an executor that suspends a worker while its channel waits and keeps its claim, which needs phase-scoped reservations from flyingrobots/taskalisk#189 and renewal from flyingrobots/taskalisk#246. Third, ranking policies (classes, donation, ageing), each tried in simulation against recorded bundles before it is enabled. Host admission (flyingrobots/taskalisk#258) and an agent-budget meter (flyingrobots/taskalisk#260) come in through the same admission path. Evidence from this session supports both: free disk fell below its floor while six builds ran in parallel, and a provider usage limit stopped every worker at once. Merge ordering (flyingrobots/taskalisk#257) is a backpressure policy and is evaluated the same way.
+## Decisions formerly open
 
-The rollout keeps each step reversible until simulation shows a policy improves merged throughput.
+Class policy is approved operator configuration; bounded goal-scoped donation uses maximum urgency, not cumulative duplicated descendant counts. Watermarks are operator-owned settings with no universal hard-coded numbers; unknown required capacity holds relevant new admissions. Saved context is optional, always revalidated. Policy adoption gates include safety, fairness, budget and verified delivery, as above. The control block is a durable projection of authority and execution records; its storage implementation must support crash reconciliation and must not become a second claim authority. The read-only first slice does not wait on those transport details.
 
-## Open decisions
+## SENSEI WISDOM™
 
-Several questions need agreement before anything past the first slice is built. They are listed so each can be settled on its own.
+The fastest scheduler is not the one that keeps every core busy. It is the one that finishes the most valuable valid work without exhausting the system that verifies it. A wakeup is a reason to look again, not permission to act.
 
-| Question | Why it matters |
-| --- | --- |
-| Where scheduler classes are declared | Frontmatter cannot carry authority; operator settings or a policy file are the candidates |
-| How far donation propagates | Unbounded donation lets one release dominate every ranking |
-| What backpressure bounds are, and who sets them | Too tight stalls work; too loose manufactures queues |
-| Whether a suspended worker keeps its model context | A cheap resume needs it; a stale context risks acting on old state |
-| Which simulation outputs gate adoption | Without a gate, simulation is a report nobody reads |
-| How the task control block is stored | It must survive a crash and stay consistent with the claim receipt |
+## COOL IDEAS™
 
-_Table 4. Open decisions. Each can be decided separately after the first slice runs._
-
-These decisions belong with the maintainer; the first slice can ship before any of them is settled.
+- **An epoll for engineering:** subscription-driven wakeups on observed predicates, with a journaled reconciliation cursor and no polling minions.
+- **Priority inversion Observatory:** show exactly which held resource or low-priority upstream release delays an urgent goal, and propose safe interventions.
+- **Minion hibernation:** checkpoint context and work, release costly compute only after verified quiescence, and wake with a minimal evidence delta.
+- **Pipeline congestion controller:** adapt admission slowly from measured CI/review queue latency, bounded by hard capacity and fairness rules; compare with static policy in a controlled pilot.

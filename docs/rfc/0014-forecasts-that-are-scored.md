@@ -13,93 +13,126 @@ related:
 
 # RFC 0014 · Forecasts that are recorded and scored
 
+**Editor's Edition — ENHANCE; approve as revised.** Establish isolated, conditional deduction first. Record forecasts immutably and score genuinely prospective claims only against compatible outcomes. Reject conflating effort estimates with elapsed delivery time, and prevent hypothetical facts from crossing any execution-authority boundary.
+
 ## Summary
 
-Maintainers want Taskalisk to say what could happen next: which tasks become ready if a release ships, when a milestone could finish, and which intervention would help most. This RFC proposes forecasts as recorded claims about the future. Each forecast keeps its inputs, assumptions and model version, and is later scored against what happened, so Taskalisk can learn where its planning assumptions are wrong.
+Taskalisk should explore possible futures, explain interventions and learn from its own prediction errors. Every forecast records what was known, what was assumed, what was predicted and the model/version that produced it. A later observation and score are separate append-only records. Forecasts never establish a prerequisite, satisfy an acceptance contract or authorize any effect.
 
-Two rules bound the proposal. A forecast never satisfies a prerequisite: a predicted release is not an available release. A forecast never grants authority to dispatch, merge or publish.
-
-The first slice is a deductive forecast over a recorded bundle: "what becomes ready if these tasks settle". The second is calibration of `.size_hours` estimates against merged work. The source is the maintainer's direction of 2026-12-05: predictions must themselves be falsifiable, and predicted facts must never satisfy execution prerequisites.
+The first slice computes conditional frontier deltas over a recorded bundle using the real planning evaluator in a hypothetical namespace. The second calibrates duration/effort estimates using compatible observed quantities. #240, #263 and #260 supply related planning, settlement and budget semantics.
 
 ## Design proposal
 
-Forecasts differ in how much they assume. Table 1 separates the classes named in the maintainer's direction. The first two are conditional deductions with no uncertainty beyond their stated conditions; the rest depend on models and carry uncertainty.
-
-| Class | Question | Kind |
+| Class | Question | Nature of result |
 | --- | --- | --- |
-| Deductive | If these obligations settle, which tasks become ready? | Conditional deduction over the graph |
-| Counterfactual | What would be ready if this release were available? | Conditional deduction over the graph |
-| Scheduling | When could this milestone finish under a given resource budget? | Model with assumptions |
-| Statistical | How long is this task likely to take? | Model with uncertainty |
-| Risk | Which task is most likely to exceed its estimate? | Model with uncertainty |
-| Economic | What will completing this milestone likely cost? | Model with uncertainty |
+| Deductive | If these obligations settle, what becomes ready? | Conditional exact deduction under a fixed model and assumptions |
+| Counterfactual | What would be ready if this release were available? | Hypothetical deduction with explicit basis and interventions |
+| Scheduling | When could a milestone finish under resource constraints? | Bound or simulated estimate under stated scheduling assumptions |
+| Statistical | How long will a task probably take? | Distribution/quantiles with uncertainty |
+| Risk | Which task may exceed its budget? | Calibratable event probability |
+| Economic | What will completion cost? | Model-based distribution or scenario, in explicit units |
 
-_Table 1. Forecast classes. Only the first two are deterministic given their conditions, so they come first._
+Deterministic deductions are not empirical forecasts merely because the future might resemble their scenario. The conditional conclusion follows from the stated inputs; its assumptions may never occur. Test deductive correctness against the canonical evaluator, and score empirical prediction only when an outcome matches the forecast's declared subject, horizon and evaluation rule.
 
-Every forecast is a record with the fields in Table 2. The record is written when the forecast is made. The outcome and score are added later in a separate record, so the original is never edited.
+### Hypothetical world isolation
+
+A forecast consumes a verified recorded observation/evaluation bundle and an explicitly typed assumption overlay. The overlay names actual graph identities and predicates (e.g. `settlement_satisfied(O-17, basis)` or `release_available(release_ref, delivery_contract)`) with no authority tokens. It is a separate hypothetical input type, not an edited real capture. For legacy profiles the overlay may assume issue closure with a conspicuous legacy label; in a settlement-aware profile closure is not satisfaction. Cross-repo delivery predicates are explicit, not inferred from assuming a producer completed.
+
+Validate assumed facts for schema, scope, consistency with the stated counterfactual, graph constraints, and policy. A scenario deliberately replacing a recorded false fact must explicitly declare the intervention and its changed basis; a contradictory set of simultaneous assumptions is refused. Do not silently assume transitive closure, validity of evidence, a release's existence, or new resource grants beyond what the canonical evaluator derives. Use the same evaluator for readiness; no mutation, live observation, settlement emission, claim or approval. Produce a hypothetical result schema/namespace with provenance of every assumption and derived change; all real observation/dispatch/settlement readers must reject it. An optional `simulate` scheduler operates over similarly isolated inputs.
+
+Report newly ready, no-longer-ready, unchanged, assumed satisfied, unknown, and remaining blockers. Preserve the difference between frontier and actual admissibility. No-assumption replay must match the recorded semantic evaluation under its recorded profile; if required inputs are missing, return explicit unknown/refusal, not an invented complete forecast. For changes in intent or policy, validate the candidate graph as a proposal and use a separate hypothetical plan identity.
+
+### Forecast record and outcome record
 
 | Field | Meaning |
 | --- | --- |
-| Basis | The snapshot used: a run ID with its bundle or record digest |
-| Conditions | For deductive and counterfactual forecasts, the facts assumed (for example "flyingrobots/taskalisk#192 settles") |
-| Assumptions | For models: rates, capacities, estimates and their sources |
-| Model | The forecasting method and its version |
-| Prediction | The forecast value or set |
-| Uncertainty | A range or distribution, or "none" for deductions |
-| Outcome | Added later: what was observed, with its basis |
-| Score | Added later: how far the prediction was from the outcome, by a declared measure |
+| `forecast_id`, `schema`, `kind` | Unique immutable forecast identity, class and record version |
+| `issued_at`, `as_of` | Recorded time of issuance and observation cutoff; prevent hindsight leakage |
+| `basis` | Evaluation digest, retained bundle and policy/profile versions |
+| `subject`, `target`, `horizon` | Stable subject and contract/goal revision, predicted observable quantity/event, units and observation deadline |
+| `conditions`, `assumptions` | Explicit overlay/interventions, rates, capacity, estimates, exclusions, sources and validity conditions |
+| `model` | Method/version, parameters, training-data cutoff, seed where needed and reproducible execution configuration |
+| `prediction`, `uncertainty` | Conditional set/bound, point, quantiles, probability or distribution; no probabilistic precision without evidence |
+| `score_spec` | Declared outcome selector, matching conditions, censoring and scoring rule/version fixed at issuance |
+| `retention_refs` | Required immutable inputs for later scoring/replay |
 
-_Table 2. The forecast record. Keeping the original and adding the outcome later makes every forecast checkable._
+The outcome record cites forecast ID, observed basis and timestamp, match/eligibility verdict, observed target, censoring/invalidating conditions and score under the originally declared rule. Do not edit the forecast. Correct a mistake with a superseding record and score separately; distinguish retraining from rewriting predictions. Keep all scored forecasts, including misses, subject to approved retention; retain referenced history beyond receipt rotation (#262). Missing historical inputs or observations are explicit unavailable cases.
 
-A later use is intervention analysis: comparing the forecast effect of adding workers, adding CI capacity, deciding a pending decision issue, cutting a release, splitting a large task, or speeding up a slow verification job. Sometimes the answer will be that more workers change nothing because the dependency chain dominates; sometimes a short human decision unblocks much of the graph. That analysis is only as good as the models behind it, which is why scoring comes before it.
+### Effort versus elapsed duration
 
-Forecasts are claims with recorded inputs and later scores, and they never act as facts or as permission.
+`.size_hours` is an estimate of work effort, not automatically wall-clock time from first commit to merge. A task may spend most of its elapsed life awaiting CI, review, release, human decisions or a resource. For effort calibration use comparable active worker/person effort observations with a declared accounting method and units (agent slot-hours/person-hours are not automatically interchangeable). Do not invent missing activity intervals; mark effort unobserved. A second model may forecast elapsed delivery time using admission-to-settlement/merge intervals, with named start/end semantics. Record queue, active execution, suspension, verification, review and publication intervals separately where observable; do not add overlapping intervals as if serial. Legacy records may provide first-commit-to-merge *cycle time* with that label, but not proof of effort. Do not label time spent in GitHub state as actual labor.
 
-## Technical design
+Preserve estimate at admission or the predeclared prediction point; later splits/re-estimates do not rewrite original forecasts. Track cancelled, superseded, still-open, scope-changed and unobserved tasks as distinct censored or ineligible outcomes. Report coverage and exclusions; evaluating only fast merged tasks creates survivorship bias. Use same task-type, estimate band and worker/resource definition when comparing groups; don't mix incompatible policy eras silently.
 
-The design builds on data Taskalisk already records and computes. Table 3 lists those pieces and how each is used.
+### Scoring and intervention analysis
 
-| Existing piece | Use in forecasting |
+| Prediction type | Initial scoring policy |
 | --- | --- |
-| The compiled graph and frontier | Deductive and counterfactual forecasts: recompute readiness with assumed facts |
-| `.size_hours` on tasks | Effort input for scheduling forecasts and the subject of calibration |
-| The `taskalisk/weighted-critical-path/1` planning profile | Estimated-hours critical path, already reported beside the hop path |
-| `budget-plan` (RFC 0005) | Measured capacity against prospective merges |
-| Receipts and observation bundles | The basis of every forecast, and the later observation of outcomes |
+| Conditional frontier set | Exact set/derivation equivalence against evaluator for same assumed basis; later-world comparison only if all declared conditions and scope match |
+| Point duration/cost | Signed error, absolute error, MAE across matched samples; show count, units and baseline |
+| Quantile/interval | Pinball loss for declared quantiles; empirical coverage plus interval width (or proper interval score at declared level) |
+| Binary risk event | Brier score, with calibration and sample count; compare with a simple base-rate predictor |
+| Scheduling lower bound | Check bound assumptions; violation is a model/measurement challenge, not an automatic estimate error |
 
-_Table 3. Existing pieces that forecasting builds on. No new GitHub observation is needed for the first slice._
+An observed world with changed scope or failed conditions does not validate or invalidate an unrelated scenario; report condition mismatch and retain record. For uncertainty-aware empirical forecasts, predeclare scoring and use held-out chronological evaluation rather than fitting and scoring the same history. Recalibration yields a new model version with comparison against simple baselines. Refuse numerical confidence when sample quality is insufficient.
 
-A deductive forecast takes a bundle and a set of assumed facts, such as "these issues are closed", and replays the plan with those facts applied. The result lists the tasks that would join the frontier, each with the assumption that admits it. The real plan is never changed: the forecast is a separate result under its own schema, clearly marked as hypothetical, so no consumer can mistake it for a plan.
+Intervention analysis compares hypothetical release availability, worker/CI capacity, pending decisions, task decomposition or verification optimization. Critical-path work estimates and resource bounds are lower bounds under declared assumptions, not a finish promise. Simulate schedules only with explicit dependencies, resource capacities, queue/phase behavior and failure/rework assumptions. For policies that change worker selection, counterfactual outcome is modeled, not recorded historical fact; do not claim exact replay. Forecasts can prioritize proposals, but never grant admission or relax verification. Budget-aware scheduling uses #260 through actual admission authorities, not forecast capacity.
 
-Calibration compares each merged task's `.size_hours` with an observed duration. The observed duration must be defined carefully, for example from the first commit on the task branch to the merge, and recorded with its definition. Calibration reports bias by task type and size band. It never rewrites an issue's estimate: the original estimate stays, for accountability.
+## MUST / SHOULD / COULD / DON'T
+
+### MUST
+
+- Record forecast identity, immutable basis, explicit conditions, model version, subject/horizon, target units and scoring specification before the outcome is known.
+- Isolate hypothetical data by type and namespace; reject it at all real observation, settlement and authority inputs.
+- Use the canonical planning/settlement predicate semantics, including release gates and unknowns; no assumption from producer closure under a verified profile.
+- Score only comparable outcomes; preserve mismatches/censoring and avoid hindsight, estimate rewriting and survivorship bias.
+- Keep effort and elapsed delivery metrics distinct; retain inputs and original predictions for audit.
+
+### SHOULD
+
+- Start with deterministic frontier deltas, then report calibration against comparable measured history with baseline, coverage and sample size.
+- Report uncertainty, model assumptions and resource bounds in intervention scenarios; version models and use chronological backtesting before adoption.
+- Explain forecasts and compare interventions via RFC 0013/0017 without promoting hypothetical conclusions to facts.
+
+### COULD
+
+- Add stochastic simulation, Monte Carlo delivery ranges, resource bottleneck analysis and calibrated goal risk, once enough observations exist.
+- Compare hypothetical scheduling policies under the same recorded workload model and propose narrowly scoped experiments before policy changes.
+
+### DON'T
+
+- Do not dispatch from a predicted frontier, promise a date from a lower bound, or claim a model predicted a future it was trained on.
+- Do not infer effort from first-commit-to-merge elapsed time or omit failed/unmerged work from calibration without stating censoring.
+- Do not silently convert a changed future into a matching outcome, or rewrite prior forecasts to improve apparent accuracy.
 
 ## Verification and rollout
 
-The first slice is a deductive forecast command over a recorded bundle. The second is a calibration report. Table 4 gives reproducible cases.
-
-| Case | Expected result |
+| Fixture | Expected result |
 | --- | --- |
-| A bundle and the assumption "issue A closes", where B is blocked only by A | The forecast lists B as newly ready, citing the assumption |
-| The same bundle and no assumptions | The forecast equals the recorded plan's frontier |
-| An assumption naming an issue outside the graph | Refused, naming the issue |
-| A forecast result fed to dispatch or to `plan` as an observation | Refused: forecasts are not observations |
-| Calibration over a fixture of merged tasks with known durations | Reports bias per type and leaves every `.size_hours` unchanged |
+| Assume A's required obligation settles, B depends only on it | B newly ready under declared conditions, with assumption witness |
+| Assume upstream implementation settles but release is still absent | Consumer remains blocked on delivery |
+| No assumptions | Same semantic frontier as recorded evaluation |
+| Unknown subject, contradictory overlay or unsupported profile | Typed refusal or unknown; no invented facts |
+| Hypothetical result passed to real plan, settlement or dispatch | Rejected at boundary |
+| Task waited 10h for CI after 2h active effort | Distinct 2h effort and elapsed/cycle-time metrics; no conflation |
+| Task cancelled or scope changed before outcome | Censored/ineligible with reason, not discarded or recorded as zero effort |
+| Synthetic duration/risk predictions with known outcomes | Reproducible scores from predeclared rules, original records unchanged |
+| New actual observations not available at forecast issuance | Cannot leak into prediction basis or training cutoff |
+| Counterfactual conditions did not occur | Condition mismatch, not scored as a matched prediction |
 
-_Table 4. Verification cases for the first two slices. All run offline from fixtures._
+First slice: read-only isolated deductive command and type-boundary tests; record conditional assumption/result with versioned Parley schema. Second: capture or identify comparable observed effort and cycle-time data, report calibration with exclusions and legacy estimate semantics. Third: statistical/risk/economic models only after calibration and retention; evaluate against simple baselines. Fourth: intervention comparisons and scheduling simulation in RFC 0015. Existing `budget-plan` (RFC 0005), weighted critical-path profile, receipts and bundles remain anchors, not independent forecast authorities.
 
-Statistical, risk and economic forecasts follow only after calibration shows how far estimates drift, because their models rest on the same inputs.
+## Decisions formerly open
 
-## Open decisions
+Define effort and elapsed delivery separately as above; do not report effort calibration without measurements. Keep forecast and score records under archive retention (#262), with outcome matching and scoring fixed at issuance. Use the initial measures in the scoring table; other methods need a versioned rule and comparable baselines. Agent budgets enter modeled capacity explicitly, and actual dispatch still requires real #260/claim admission. Exact CLI/schema encoding remains a versioned implementation decision.
 
-These need agreement before the model-based classes are built.
+## SENSEI WISDOM™
 
-| Question | Why it matters |
-| --- | --- |
-| How is a task's observed duration defined? | Calibration is meaningless without a stable definition |
-| Where are forecast records and outcome records kept? | They outlive receipt retention if they are to be scored months later |
-| Which scoring measure is used per class? | Interval forecasts and point forecasts are scored differently |
-| Does agent usage budget enter scheduling forecasts? | flyingrobots/taskalisk#260 explores budget as a batch meter |
+A forecast is a promise to be judged later, not a permission slip from the future. A deduction is exact only under its assumptions. A model that is never scored is an opinion generator with a decimal point.
 
-_Table 5. Open decisions for forecasting. The deductive first slice depends on none of them._
+## COOL IDEAS™
 
-The deductive first slice can start now, because it needs only the graph and a bundle; calibration needs the duration definition settled first.
+- **Intervention oracle:** compare a human decision, upstream release, extra worker and CI optimization by modeled marginal delivery improvement, with uncertainty and remaining bottlenecks.
+- **Forecast scorecard:** compare model versions with simple baselines over chronological windows, including misses, missing observations and censored outcomes.
+- **Critical-path slack and scenario envelopes:** show which tasks tolerate delay under stated resource assumptions and how a release forecast changes the envelope.
+- **Speculative architecture planning:** compare candidate ADR-derived DAGs before adoption; preserve rejected alternatives as hypotheses, never as executable intent.
