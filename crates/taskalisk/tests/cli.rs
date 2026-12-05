@@ -589,7 +589,7 @@ fn qualified_review_links_select_versioned_node_schemas() {
             .filter_map(|line| line["version"].as_str())
             .collect();
         let expected: &[&str] = if schema_id == "taskalisk.finding" {
-            &["1.0.0", "1.1.0", "1.2.0"]
+            &["1.0.0", "1.1.0", "1.2.0", "1.3.0"]
         } else {
             &["1.0.0", "1.1.0"]
         };
@@ -834,7 +834,14 @@ fn a_plan_warns_about_bundled_task_bodies() {
                     .is_some_and(|code| code.starts_with("taskalisk."))
         })
         .map(|line| {
-            assert_eq!(line["_schema"]["version"], "1.2.0");
+            // A title join carries its detail, declared from 1.3.0 (#226).
+            let (version, detail) = if line["code"] == "taskalisk.title-joins" {
+                ("1.3.0", json!({"joiner": "and", "offset": 6}))
+            } else {
+                ("1.2.0", Value::Null)
+            };
+            assert_eq!(line["_schema"]["version"], version, "{line}");
+            assert_eq!(line["detail"], detail, "{line}");
             assert_eq!(line["severity"], "warning");
             assert!(
                 !line["message"]
@@ -854,6 +861,30 @@ fn a_plan_warns_about_bundled_task_bodies() {
             "taskalisk.title-joins"
         ]
     );
+    assert_valid(&lines);
+}
+
+/// A title joined by a standalone `&` warns, and the line names the joiner
+/// and its offset, never the title (flyingrobots/taskalisk#226).
+#[test]
+fn a_plan_names_a_symbol_title_join_and_its_offset() {
+    let state = changed_state(RICH_STATE, |state| {
+        state["issues"]["flyingrobots/geordi#1"]["title"] = json!("Build SECRET & check it");
+    });
+    let fixture = Fixture::new(&state);
+    let run = fixture.plan(&["--sem-capacity", "gpu=1"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let joins: Vec<_> = of(&lines, "taskalisk.finding")
+        .into_iter()
+        .filter(|line| line["code"] == "taskalisk.title-joins")
+        .collect();
+    assert_eq!(joins.len(), 1, "{joins:?}");
+    let line = joins[0];
+    assert_eq!(line["subject"], "flyingrobots/geordi#1");
+    assert_eq!(line["_schema"]["version"], "1.3.0");
+    assert_eq!(line["detail"], json!({"joiner": "&", "offset": 13}));
+    assert!(!line.to_string().contains("SECRET"), "{line}");
     assert_valid(&lines);
 }
 

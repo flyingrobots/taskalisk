@@ -32,6 +32,7 @@ mod reference;
 mod repository_aliases;
 mod rewrite;
 mod shape;
+mod title_join;
 mod trust;
 mod validate;
 
@@ -79,6 +80,7 @@ pub use repository_aliases::{
 };
 pub use rewrite::{EdgeEdit, Refusal, Rewrite, rewrite_blocked_by};
 pub use shape::{Detail, SHAPE_WARNINGS, ShapeFinding, ShapeWarning, shape_warnings};
+pub use title_join::{Joiner, TitleJoin, title_join};
 pub use trust::{TRUST_WARNINGS, TrustFinding, TrustSubject, trust_findings};
 pub use validate::{Validation, decode, validate};
 
