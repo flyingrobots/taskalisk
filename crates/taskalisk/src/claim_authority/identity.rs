@@ -32,6 +32,12 @@ identifier!(
     "The identity of one operation attempt, reused for reconciliation."
 );
 
+impl AttemptId {
+    pub(crate) const fn as_bytes(&self) -> &[u8; 16] {
+        &self.0
+    }
+}
+
 identifier!(OperationId, "The identity of a logical claim operation.");
 
 /// The digest of the store's exact predecessor, retained for checked mutations.
