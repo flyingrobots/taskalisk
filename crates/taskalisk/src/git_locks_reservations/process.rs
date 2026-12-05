@@ -48,17 +48,26 @@ impl GitLocksStore {
         directory: &Path,
         utilities: &std::ffi::OsStr,
     ) -> Result<Self, ReservationError> {
-        Self::open_with_clock(executable, directory, utilities, Clock::system())
+        Self::open_on(executable, directory, utilities, Clock::system())
     }
 
-    /// Opens a store whose deadlines and lease checks use `clock`. Tests use a
-    /// manual clock; production uses [`GitLocksStore::open`].
+    /// Opens a store whose deadlines and lease checks use `clock`, such as
+    /// [`Clock::manual`]. Available only to tests.
     ///
     /// # Errors
     ///
     /// The same refusals as [`GitLocksStore::open`].
-    #[doc(hidden)]
+    #[cfg(any(test, feature = "test-clock"))]
     pub fn open_with_clock(
+        executable: &Path,
+        directory: &Path,
+        utilities: &std::ffi::OsStr,
+        clock: Clock,
+    ) -> Result<Self, ReservationError> {
+        Self::open_on(executable, directory, utilities, clock)
+    }
+
+    fn open_on(
         executable: &Path,
         directory: &Path,
         utilities: &std::ffi::OsStr,
