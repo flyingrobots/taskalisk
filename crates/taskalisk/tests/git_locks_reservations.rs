@@ -786,6 +786,71 @@ fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
 
 #[cfg(unix)]
 #[test]
+fn evidence_entries_must_be_ordinary_record_blobs() {
+    // Git Locks 0.9.0 refuses a state tree whose entries are not 100644
+    // blobs, so such a tree cannot be evidence of a lease either.
+    const STATE: &str = "refs/locks/state";
+    let (directory, client) = uncertain_store();
+    let backend = fixture_backend(&client, &directory);
+    let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
+    let attempt = AttemptId::from_bytes([6; 16]);
+    let Err(ReserveFailure::Pending(_pending)) =
+        backend.reserve(&task, attempt, "executor", 45, &BTreeSet::new(), &[])
+    else {
+        panic!("expected an unresolved submission");
+    };
+    std::fs::write(directory.join("settled"), b"let the fixture exit").expect("settle fixture");
+    let git = |args: &[&str]| scratch_git(&directory, args).trim().to_owned();
+    let args = wrapper_args(&task, "executor", 45, &BTreeSet::new(), &[]).expect("job key");
+    let job = &args[2];
+    let key = format!("task/{task}");
+    let note =
+        "taskalisk-attempt-v1:344676f277e8e49a34ac18103730d1627b621a68c87f0f0556a7640f03e4a44a";
+    std::fs::write(
+        directory.join("job"),
+        format!(
+            "schema: git-locks/1\njob: {job}\nholder: executor\nacquisition: fixture\nclaimed: 1\nexpires: 60\nfamily: 0\nnote: {note}\npaths:\n{key}\n"
+        ),
+    )
+    .expect("write scratch job record");
+    std::fs::write(directory.join("path-key"), &key).expect("write scratch path key");
+    let job_oid = git(&["hash-object", "-w", "job"]);
+    let path_oid = git(&["hash-object", "-w", "path-key"]);
+    let tree_with_job_mode = |mode: &str| {
+        git(&["read-tree", "--empty"]);
+        git(&[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("{mode},{job_oid},jobs/{job}"),
+        ]);
+        git(&[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("100644,{job_oid},paths/{path_oid}"),
+        ]);
+        git(&["write-tree"])
+    };
+    let ordinary = tree_with_job_mode("100644");
+    let executable = tree_with_job_mode("100755");
+    git(&["update-ref", STATE, &executable]);
+    assert_eq!(
+        backend.observe_pending_task_lease(&task),
+        Err(ReservationError::Unconfirmed),
+        "an executable job entry is not a Git Locks record"
+    );
+    git(&["update-ref", STATE, &ordinary, &executable]);
+    let acquisition = AcquisitionId::from_backend_handle(b"fixture").expect("fixture handle");
+    assert_eq!(
+        backend.observe_pending_task_lease(&task),
+        Ok(Some((attempt, Lease::new(acquisition, 60_000)))),
+        "the same record as an ordinary blob is valid evidence"
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn recovery_observation_verifies_the_exact_tree_and_intent() {
     const STATE: &str = "refs/locks/state";
     let (directory, client) = uncertain_store();
