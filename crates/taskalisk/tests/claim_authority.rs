@@ -495,3 +495,104 @@ fn a_lookup_that_still_reports_unknown_preserves_the_lost_reply_record() {
     assert_eq!(authority.calls, vec![current]);
     assert_eq!(authority.queried.len(), 1);
 }
+
+/// A store that keys each lease by its subject's task key, as a local
+/// claim store does (ADR 0015 D2). It answers for the requested key and
+/// resolves no repository alias.
+struct KeyedStore {
+    held: Subject,
+    lease: Lease,
+    calls: Vec<Request>,
+}
+
+impl Authority for KeyedStore {
+    fn observe(&mut self, subject: &Subject) -> Observation {
+        if self.held.same_authority_task(subject) {
+            Observation::available(
+                self.held.clone(),
+                INSTANT,
+                Some(StoreRevision::from_bytes([9; 32])),
+                Some(self.lease.clone()),
+            )
+        } else {
+            Observation::available(subject.clone(), INSTANT, None, None)
+        }
+    }
+
+    fn mutate(&mut self, transition: &Transition) -> Option<MutationReply> {
+        self.calls.push(transition.request.clone());
+        None
+    }
+
+    fn reconcile(&mut self, _: &Transition) -> Option<MutationReply> {
+        None
+    }
+}
+
+/// A local lease taken before a repository move is held under the
+/// historical task key. Renewing it under the destination address finds no
+/// lease under that key, so the renewal is superseded without a mutation.
+/// The same store reaches its mutation for the historical key, which shows
+/// the lease is present and only the key differs.
+#[test]
+fn a_local_lease_under_the_historical_key_is_not_renewed_under_the_canonical_key() {
+    let scope = ScopeId::from_bytes([1; 16]);
+    let store = StoreId::from_bytes([1; 16]);
+    let historical = IssueRef::parse("example/taskalisk#12").expect("historical address");
+    let canonical = IssueRef::parse("moved/taskalisk#12").expect("destination address");
+    let held = acquisition(5);
+    let renew = |issue: &IssueRef| {
+        Request::new(
+            Subject::local(scope, store, issue.clone()),
+            OperationId::from_bytes([6; 16]),
+            AttemptId::from_bytes([8; 16]),
+            Operation::Renew(held.clone()),
+        )
+    };
+    let mut authority = KeyedStore {
+        held: Subject::local(scope, store, historical.clone()),
+        lease: Lease::new(held.clone(), EXPIRY),
+        calls: Vec::new(),
+    };
+
+    let moved = attempt(&mut authority, &renew(&canonical), Eligibility::Eligible);
+    let json: serde_json::Value =
+        serde_json::from_str(&moved.to_json().expect("JSON")).expect("object");
+    assert_eq!(moved.receipt().outcome(), Outcome::Superseded);
+    assert_eq!(json["receipt"]["reason"], "acquisition_changed");
+    assert_eq!(authority.calls, Vec::<Request>::new());
+
+    let control = renew(&historical);
+    attempt(&mut authority, &control, Eligibility::Eligible);
+    assert_eq!(authority.calls, vec![control]);
+}
+
+/// A coordinated lease is keyed by the stable issue ID and records the
+/// address it was taken under. Renewing it under the destination address
+/// is refused as an address change, without a mutation (ADR 0015 D2).
+#[test]
+fn a_coordinated_lease_is_not_renewed_after_its_canonical_address_changed() {
+    let scope = ScopeId::from_bytes([1; 16]);
+    let store = StoreId::from_bytes([1; 16]);
+    let id = std::num::NonZeroU64::new(42).expect("issue ID");
+    let historical = IssueRef::parse("example/taskalisk#12").expect("historical address");
+    let canonical = IssueRef::parse("moved/taskalisk#12").expect("destination address");
+    let held = acquisition(5);
+    let resume = Request::new(
+        Subject::github_com(scope, store, id, canonical),
+        OperationId::from_bytes([6; 16]),
+        AttemptId::from_bytes([8; 16]),
+        Operation::Renew(held.clone()),
+    );
+    let mut authority = fake(
+        Subject::github_com(scope, store, id, historical),
+        Some(Lease::new(held.clone(), EXPIRY)),
+        Mutation::Granted(Lease::new(held, EXPIRY + 1)),
+    );
+    let live = attempt(&mut authority, &resume, Eligibility::Eligible);
+    let json: serde_json::Value =
+        serde_json::from_str(&live.to_json().expect("JSON")).expect("object");
+    assert_eq!(live.receipt().outcome(), Outcome::Ineligible);
+    assert_eq!(json["receipt"]["reason"], "canonical_address_changed");
+    assert_eq!(authority.calls, Vec::<Request>::new());
+}

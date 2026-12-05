@@ -36,7 +36,8 @@ State shape:
                                                       # with "fail": true that read fails instead
    "edit_on_get": {"issue": "owner/repo#N", "read": int, "set": {...}},
                                                       # sets these issue fields (such as "is_pr") just before that REST read of it;
-                                                      # with "remove": true the issue is gone from that read on (HTTP 404)
+                                                      # with "remove": true the issue is gone from that read on (HTTP 404);
+                                                      # with "repository_identities": {...} those repos/<owner>/<repo> answers change then
    "issues_list_fail_message": str,                   # the REST issue list fails with this text; {GH_TOKEN}, {$NAME} (any variable) and {HOME} expand
    "issues_list_drop_number": bool,                   # the REST issue list omits "number" (a malformed response)
    "issues_list_pages": [["owner/repo#N", ...], ...], # the REST issue list as these pages; --paginate writes every one
@@ -45,6 +46,7 @@ State shape:
    "accounts": [str, ...],                            # logins users/<login> finds, beside every owner the state names
    "repositories": ["owner/repo", ...],               # repositories repos/<owner>/<repo> finds, beside every one the state names
    "repository_identities": {"owner/repo": {"full_name": str, "id": int}},
+   "repository_identity_after_pr_list": {"owner/repo": {"full_name": str, "id": int}},
    "private_repositories": ["owner/repo", ...],       # exist, but the token cannot see them: every lookup in them answers 404
    "fail_paths": {"users/owner": str, ...},           # these API paths fail with this text
    "record_env": [str, ...]}                          # appends these variables' values, JSON, to $FAKE_GH_LOG.env
@@ -69,7 +71,7 @@ def issue_obj(state, key):
     slug, num = key.split("#")
     it = state["issues"][key]
     author = author_of(state, it)
-    obj = {"number": int(num), "id": it["id"], "title": it["title"], "state": it["state"],
+    obj = {"number": int(num), "id": it["id"], "node_id": it.get("node_id"), "title": it["title"], "state": it["state"],
            "state_reason": it.get("state_reason"), "labels": [{"name": n} for n in it.get("labels", [])],
            "body": it.get("body", ""), "milestone": None,
            "html_url": f"https://github.com/{slug}/issues/{num}",
@@ -108,6 +110,33 @@ def graphql(state, args):
     """The edit-history query: body and paginated body editors."""
     if state.get("fail_graphql"):
         fail("gh: GraphQL unavailable (fake)")
+    if args == ["--method", "POST", "--input", "-"]:
+        mutation = json.load(sys.stdin)
+        if not mutation["query"].startswith("mutation TaskaliskAliasEdit("):
+            fail("fake gh: unexpected GraphQL operation on stdin")
+        data = mutation["variables"]
+        issue_key, issue = next(
+            ((key, issue) for key, issue in state["issues"].items()
+             if issue.get("node_id") == data["id"]),
+            ("", {}),
+        )
+        if not issue_key:
+            fail("gh: no GraphQL issue with the requested node ID")
+        repository, number = issue_key.split("#")
+        repository_id = state["repository_identities"][repository]["id"]
+        issue["body"] = data["body"]
+        if state.get("fail_alias_refresh"):
+            state.setdefault("fail_paths", {})[f"repos/{repository}"] = "gh: unavailable after alias edit (HTTP 503)"
+        save(state)
+        if state.get("patch_lost"):
+            fail("gh: response lost after updateIssue")
+        print(json.dumps({"data": {"updateIssue": {"issue": {
+            "id": data["id"],
+            "number": int(number),
+            "body": data["body"],
+            "repository": {"nameWithOwner": repository, "fullDatabaseId": str(repository_id)},
+        }}}}))
+        return
     variables = {}
     i = 0
     while i < len(args):
@@ -118,6 +147,11 @@ def graphql(state, args):
         else:
             i += 1
     query = variables.get("query", "")
+    if query.startswith("query TaskaliskMainProtection("):
+        print(json.dumps({"data": {"repository": {"ref": {
+            "branchProtectionRule": state.get("main_classic_protection")
+        }}}}))
+        return
     if query.startswith("query TaskaliskIssueMetadata("):
         graphql_issue_metadata(state, query, variables)
         return
@@ -294,6 +328,10 @@ def main(argv):
         if "--json" in argv and isinstance(prs, list):
             fields = argv[argv.index("--json") + 1].split(",")
             prs = [{k: v for k, v in pr.items() if k in fields} for pr in prs]
+        moved = state.get("repository_identity_after_pr_list", {}).get(repo)
+        if moved is not None:
+            state.setdefault("repository_identities", {})[repo] = moved
+            save(state)
         print(json.dumps(prs)); return
     if argv[0] != "api":
         fail(f"fake gh: unsupported command {argv}")
@@ -305,7 +343,7 @@ def main(argv):
         if skip:
             skip = False
             continue
-        if a in ("--paginate", "--silent"):
+        if a in ("--paginate", "--slurp", "--silent"):
             continue
         if a == "-H":
             skip = True
@@ -317,6 +355,37 @@ def main(argv):
     path = args[0]
     if path in state.get("fail_paths", {}):
         fail(state["fail_paths"][path])
+    if "main_ci" in state and path == f"repos/{state['home']}/branches/main":
+        print(json.dumps({"commit": {"sha": "a" * 40}}))
+        return
+    if "main_ci" in state and path == f"repos/{state['home']}/rules/branches/main?per_page=100":
+        print(json.dumps([state.get("main_rules", [])]))
+        return
+    check_path = f"repos/{state['home']}/commits/{'a' * 40}/check-runs?per_page=100&filter=latest"
+    if "main_ci" in state and path == check_path:
+        check = state["main_ci"]
+        checks = [] if check == "empty" else [{
+            "head_sha": "a" * 40, "id": 1,
+            "name": state.get("main_check_name", "fixture"),
+            "app": {"id": state.get("main_check_app", 42)},
+            "status": "in_progress" if check == "in_progress" else "completed",
+            "conclusion": None if check == "in_progress" else check,
+        }]
+        print(json.dumps([{"total_count": len(checks), "check_runs": checks}]))
+        return
+    if "main_ci" in state and path == f"repos/{state['home']}/commits/{'a' * 40}/status?per_page=100":
+        if "--paginate" not in argv or "--slurp" not in argv:
+            fail("fake gh: expected paginated and slurped commit statuses")
+        reported = state.get("commit_status")
+        if "commit_status_pages" in state:
+            print(json.dumps(state["commit_status_pages"]))
+            return
+        print(json.dumps([{
+            "sha": "a" * 40, "state": reported or "pending",
+            "total_count": 1 if reported else 0,
+            "statuses": [{"state": reported, "context": "fixture"}] if reported else [],
+        }]))
+        return
     m = re.fullmatch(r"users/([^/]+)", path)
     if m:
         # An account: any owner the state names, or one it lists in "accounts".
@@ -334,6 +403,32 @@ def main(argv):
         if name is None or is_private(state, name):
             fail("gh: Not Found (HTTP 404)")
         print(name if "--jq" in args else json.dumps({"full_name": name})); return
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/rulesets/(\d+)", path)
+    if m:
+        ruleset = state.get("ruleset_details", {}).get(m.group(1).lower(), {}).get(m.group(2))
+        if ruleset is None:
+            fail("gh: Not Found (HTTP 404)")
+        print(json.dumps(ruleset))
+        return
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/rules/branches/main", path)
+    if m:
+        rules = state.get("branch_rules", {}).get(m.group(1).lower())
+        if rules is None:
+            fail("gh: Not Found (HTTP 404)")
+        advance = state.get("advance_rules_after_read", {}).pop(m.group(1).lower(), None)
+        if advance is not None:
+            state["branch_rules"][m.group(1).lower()] = advance
+            save(state)
+        print(json.dumps([rules] if "--slurp" in argv else rules))
+        return
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/pulls/(\d+)", path)
+    if m:
+        key = f"{m.group(1).lower()}#{m.group(2)}"
+        detail = state.get("pull_details", {}).get(key)
+        if detail is None:
+            fail("gh: Not Found (HTTP 404)")
+        print(json.dumps(detail))
+        return
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/issues/\d+.*", path)
     if m and is_private(state, m.group(1)):
         fail("gh: Not Found (HTTP 404)")
@@ -397,8 +492,24 @@ def main(argv):
         if state.get("collaborators_forbidden"):
             fail("gh: Must have push access to view repository collaborators (HTTP 403)")
         fail("gh: Not Found (HTTP 404)")
-    m = re.fullmatch(r"repos/([^/]+/[^/]+)/contents/(.+)", path)
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/git/ref/heads/main", path)
     if m:
+        sha = state.get("main_revision", {}).get(m.group(1).lower())
+        if sha is None:
+            fail("gh: Not Found (HTTP 404)")
+        print(json.dumps({"ref": "refs/heads/main", "object": {"type": "commit", "sha": sha}})); return
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/contents\?ref=[0-9a-f]{40}", path)
+    if m:
+        entries = state.get("contents_main", {}).get(m.group(1).lower())
+        if entries is None:
+            fail("gh: Not Found (HTTP 404)")
+        print(json.dumps(entries)); return
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/contents/([^?]+)(?:\?ref=[0-9a-f]{40})?", path)
+    if m:
+        advance = state.get("advance_main_on_codeowners_read", {}).pop(m.group(1).lower(), None)
+        if advance is not None and "?ref=" in path:
+            state["main_revision"][m.group(1).lower()] = advance
+            save(state)
         if state.get("contents_fail"):
             fail("gh: Internal Server Error (HTTP 500)")
         text = next((v for k, v in state.get("codeowners", {}).items() if k.lower() == m.group(1).lower()), {}).get(m.group(2))
@@ -442,6 +553,18 @@ def main(argv):
             gets[key] = gets.get(key, 0) + 1
             if gets[key] == change["read"]:
                 state["issues"][key].update(change.get("set", {}))
+                related = change.get("related")
+                if related:
+                    state["issues"][related["issue"]].update(related["set"])
+                operator_file = change.get("revoke_alias_effect_scope")
+                if operator_file:
+                    with open(operator_file) as settings_file:
+                        settings = json.load(settings_file)
+                    settings["effect_scope"] = {"owners": [], "repositories": []}
+                    with open(operator_file, "w") as settings_file:
+                        json.dump(settings, settings_file)
+                for name, identity in change.get("repository_identities", {}).items():
+                    state.setdefault("repository_identities", {})[name] = identity
                 if change.get("remove"):
                     del state["issues"][key]
             save(state)

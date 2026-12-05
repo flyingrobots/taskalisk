@@ -25,6 +25,7 @@ For the operator procedure and a worked name-reuse example, see [Validate retire
 | `compare-plans --from-bundle FILE --before PROFILE --after PROFILE` | one saved observation bundle | nothing |
 | [`compare-repo-moves --baseline FILE --candidate FILE`](repository-move-comparison.md) | two retained alias captures or evaluation records and optional execution scope | nothing |
 | `budget-plan --from-bundle FILE --catalog FILE [--order ISSUE,ISSUE]` | one saved observation bundle and one budget catalog | nothing |
+| `execute --dry-run --config-dir DIR` | a live plan, current main check runs, git-locks inventory and operator settings | nothing |
 
 Name the command before its flags. The legacy `--from-github`, `--add-edge`
 and `--remove-edge` forms still select a command. Use a command's `--help`
@@ -32,6 +33,35 @@ to see its result and error schemas. Use `doctor --relationships` for live
 relationship drift. Inventory, hand-written DAG verification, and receipt
 comparisons belonged to the previous compiler. Its released schema files
 remain available for readers of old receipts.
+
+### Executor preflight
+
+`taskalisk execute --dry-run --config-dir DIR` reports which tasks from the live plan pass its planning checks and which agent is configured. `--repo DIR` points at a local checkout and `--config-dir DIR` points at an operator directory outside that checkout. The command checks the GitHub main tip, its check runs and its combined commit status, reads the lease inventory, and writes a receipt.
+
+`git locks list --no-init` uses the store selected for acquisition by the
+checkout's lock configuration and the operator's environment. Preflight
+treats the explicit `store-missing` response as an empty inventory. A
+git-locks version without `--no-init`, an invalid store, or an unreadable
+inventory prevents candidate selection.
+
+Put `settings.toml` in the operator directory. It must contain at least one `[[agent]]` table with a unique `name` and an `argv` array whose first item is the agent executable. An optional top-level `trust` array lists additional trusted GitHub identities; each `--trust LOGIN` on the command line adds one more for that run. The planner admits an issue or pull request by such an identity as it admits one by a collaborator. The file must also configure the production sandbox: a `[seatbelt]` table and a `[github_broker]` table for the GitHub App that issues the agent's scoped credentials. Without both, or on a platform with no production sandbox (anything other than macOS today), the command refuses with `preflight.sandbox` and reports no candidates. The error detail's `reason` is `sandbox-not-configured`, `broker-not-configured` or `platform-unsupported`. Settings inside the checkout never supply these tables. The dry run reports the first configured agent. The runtime probe can confirm availability only when the agent runner starts inside its sandbox.
+
+Read the exact issue body you intend to approve. Calculate the SHA-256 over that text after changing CRLF and CR line endings to LF. Pass `--approved-body OWNER/REPO#N=SHA256` to compare the reviewed body with GitHub: that digest is the approval, and a matching body selects the issue. `--approve OWNER/REPO#N` approves nothing by itself; without a digest it only changes the exclusion reason from `approval-required` to `approval-digest-required`. A mismatch is excluded as `needs-reapproval` and requires a new approval. Use `--ack-unmodeled OWNER/REPO#N` for an open home issue deliberately kept outside the graph.
+
+The `taskalisk.preflight` result carries the normal plan's artifact hash, its planning profile, the observed main commit, the candidate tasks, and the reason for each exclusion. A trusted draft with a live task lease is in flight. A trusted draft whose lease has expired or is absent is stalled. `rejected_pull_requests` lists every linked pull request the planner did not admit: one whose head is not a branch of the home repository, such as a fork, and one whose author is not trusted. A rejected pull request never makes its issue in flight or stalled. `ignored_repository_settings` is true when the checkout contains `.taskalisk/settings.toml`; that file is never read. The dry run performs no GitHub writes and launches no agents. Its `sandbox` field is `configured`: the operator settings name the sandbox and its broker. The dry run creates no task checkout, so the runner verifies the sandbox against each task's own checkout at launch.
+
+Main is green only when every one of these holds for the commit at the tip of `main`. The check runs for that commit are listed completely, there is at least one, and every one completed with conclusion `success`; a skipped, neutral, cancelled, failed or unfinished run fails the check. The combined commit status has no statuses, or every status is `success`. Every check that a ruleset or classic branch protection requires on `main` has a successful run or status, from the same GitHub App when the requirement names one. The tip of `main` is unchanged when read again at the end. Any refusal below exits non-zero and reports no candidates.
+
+| Error code | When |
+| --- | --- |
+| `preflight.plan` | The checkout or its GitHub repository cannot be resolved, a GitHub read failed, or the live plan is not `ok` or has frontmatter violations. The detail carries the plan's `artifact_hash` and `error_codes` when a plan was rendered. |
+| `preflight.unmodeled` | An open home issue has no frontmatter and was not acknowledged with `--ack-unmodeled`. The detail lists the `issues`. |
+| `preflight.main` | Main is not green as described above, or its checks cannot be read. |
+| `preflight.settings` | The operator `settings.toml` is missing or unreadable, is not a regular file, has more than one hard link, resolves inside the checkout (directly or through a symbolic link), is larger than the size limit, or is invalid. This includes unknown keys, no `[[agent]]`, duplicate agent names, a bad `trust` entry and relative sandbox or broker paths. |
+| `preflight.leases` | `git locks list --no-init` failed or printed an unreadable inventory, other than the `store-missing` notice. |
+| `preflight.sandbox` | The settings lack `[seatbelt]` or `[github_broker]`, or the platform has no production sandbox. The detail's `reason` says which. |
+
+_Table 1. The executor preflight's refusals. Each one exits non-zero before any candidate is reported._
 
 On macOS, an agent in a progress-enabled runner session uses `taskalisk progress COMMIT` to report the full current head SHA of its approved draft. The broker chooses the draft from the grant and checks its current state. A confirmed comment produces a receipt step and exits 0. A definitive refusal or an unconfirmed write exits 2 with a distinct error code. Check the draft before repeating an unconfirmed write.
 
@@ -157,6 +187,8 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes, 1.2.0 with hold conflict changes | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
+| `taskalisk.repository_alias_destination` | 1.0.0 | `repository_alias_destination` | live `plan --alias-settings FILE --check-alias-destination ISSUE` run, after the plan's results (see *Check live destination policy*) |
+| `taskalisk.preflight` | 1.0.0 | `preflight` | `execute --dry-run` run: its candidates and exclusions (see *Executor preflight*) |
 
 Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning` lines on stderr;
 discovery is `parley.command` and `parley.schema`; a usage error is `parley.startup.failed`.
@@ -337,6 +369,10 @@ cannot be combined with offline replay or either view flag.
 | `observation.unavailable` | a replayed bundle records a slot the run needs as unavailable (OB4); `detail.unavailable` is the recorded reason | false |
 | `evaluation.unreadable`, `evaluation.invalid`, `evaluation.unavailable`, `evaluation.differs` | the `--from-record` file cannot be read, is not a supported Taskalisk evaluation record, does not retain a bundle this binary can plan, or plans to another result than it records | false |
 | `repository_alias.refused` | Retained alias evidence could not verify repository interpretation. The detail names the refusal and the relevant repository or identity. | false |
+| `repository_alias.settings.unreadable`, `repository_alias.settings_invalid` | the `--alias-settings` file cannot be read, or is not valid operator alias settings; nothing was read from GitHub | false |
+| `repository_alias.destination_refused` | `--check-alias-destination` could not verify current destination identity or policy for the requested issue. `detail.reason` matches the result's `reason`, and `detail.target` names the issue. GitHub was only read | false |
+| `repository_alias.settings_unreadable`, `repository_alias.effect_refused` | a live alias edit stopped before its write: the operator settings could not be reread after the final GitHub checks, or destination authority or the candidate graph could not be verified (`detail.reason`); nothing was written | false |
+| `repository_alias.refresh_failed` | a live alias edit was confirmed, but the follow-up plan failed (`detail.phase` is `after_edit`). Run a separate read-only plan; do not repeat the edit | false |
 | `plan.reads_disabled` | `--offline` with no `--from-bundle` or `--from-record` | false |
 | `graph.cycle`, `graph.unresolved_prerequisites` | the graph could not be ranked | false |
 
@@ -710,7 +746,56 @@ The internal core API `plan_with_repository_aliases` evaluates the `taskalisk/ve
 2. Configure both home inventories of the supplied `RepositoryAliasForge` for the verified canonical home. Expose the forge’s configured home through `home_binding`, including its direct observed repository ID when the home is enrolled. Before reading either inventory, the planner checks the resolved home’s scope and compares its name and enrolled ID against that binding.
 3. Handle `AliasRefusal` before examining `AliasedPlan.outcome`. An outer `Ok` can still contain a rejected, incomplete, or invalid outcome. Use `AliasedPlan.ranking` and `AliasedPlan.batch` as the preview outputs when available.
 
-The planner resolves the home, roots, and frontmatter references to canonical addresses, collapses mixed spellings, and retains authored field values and source line spans. Reused names, changed destinations, ambiguous evidence, conflicting declarations, and unverified ordering enrollment stop evaluation. Existing profiles retain their evaluation rules. Live execution admission is tracked separately. [Execution admission issue #211](https://github.com/flyingrobots/taskalisk/issues/211)
+The planner resolves the home, roots, and frontmatter references to canonical addresses, collapses mixed spellings, and retains authored field values and source line spans. Reused names, changed destinations, ambiguous evidence, conflicting declarations, and unverified ordering enrollment stop evaluation. Existing profiles retain their evaluation rules. Live edits and the read-only destination policy check are described below. Worker launch and resume remain unavailable under this profile.
+
+The GitHub adapter’s internal `GhForge::plan_verified_aliases` entry point reads fresh GitHub.com bindings for approved names within an explicit metadata scope. It binds inventory reads to the verified canonical home. If GitHub returns a different binding or cannot verify a linked PR, the adapter stops the compile. For linked PRs, the alias preview checks the listed node ID against the PR details and verifies the base and head repository identities. Legacy planning retains its existing inventory behavior.
+
+`GhForge::recheck_live_aliases` compares the original plan’s bindings against fresh GitHub metadata under the current operator’s scope and approvals. This check covers identity and planning settings. The internal `GhForge::check_alias_effect` and `recheck_alias_effect` checks also compare the authenticated actor, the actor’s current destination permission, the current canonical task, and its observed body. They require separate operator effect scope.
+
+Both issue edits and dispatch checks observe the active rules on the destination’s `main` branch, verify that the active rules match their ruleset details, and refuse unavailable or changed policy. Both checks require access to each active ruleset’s bypass list. GitHub can withhold that list from an actor who has permission to edit issues but lacks write access to the ruleset. A withheld list leaves policy unverified and Taskalisk refuses the effect. [GitHub ruleset API](https://docs.github.com/en/rest/repos/rules#get-a-repository-ruleset)
+
+The checks pin contents reads to one `main` commit. If CODEOWNERS is unavailable at its supported locations, the checks verify contents access before treating the file as absent. Dispatch additionally requires rules for signed commits and pull requests, CODEOWNERS review when applicable, and an empty bypass list for each required protection. The runtime still verifies the scoped credential and current claim before launch.
+
+The GitHub adapter can prepare and apply an edge edit using the same verified alias plan. It checks the original and proposed graphs, preserves the authored `.id`, and rechecks the proposed edit and live authority before replacing the issue body by its GitHub node ID. This preview write requires an open child and complete, valid graphs. GitHub provides no conditional issue-body update. If the final request returns an uncertain result, inspect the issue before taking another action. The adapter sends the mutation once.
+
+### Run the live alias preview
+
+Use `taskalisk plan --alias-settings FILE --capture-bundle` to read GitHub and retain the plan for replay. Use `taskalisk edit --alias-settings FILE --add-edge 'old/widgets#12->new/widgets#17'` to validate and apply an approved dependency edit. The `--remove-edge` form takes the same address syntax. Taskalisk reloads the settings file after the final GitHub checks and before applying a changed edit. If a confirmed edit is followed by a failed refresh, run a separate read-only plan. Supply the file explicitly from a trusted operator-controlled location.
+
+```json
+{
+  "settings": "taskalisk-repository-alias-settings/1",
+  "profile": "taskalisk/verified-repository-aliases-preview/1",
+  "parameters": {
+    "home": "old/widgets",
+    "roots": [],
+    "read_scope": {"owners": [], "repositories": ["new/widgets"]},
+    "trust": {"policy": "taskalisk/threat-model", "logins": [], "codeowners": false},
+    "capacities": {}
+  },
+  "metadata_scope": {"owners": [], "repositories": ["old/widgets", "new/widgets"]},
+  "effect_scope": {"owners": [], "repositories": []},
+  "alias_evidence": {
+    "approvals": [{"historical": "old/widgets", "canonical": "new/widgets", "id": 123456}],
+    "historical_ids": {"old/widgets": 123456},
+    "approved_destinations": ["new/widgets"],
+    "enrolled_repositories": {},
+    "ordering": {"123456": "old/widgets"}
+  }
+}
+```
+
+Use the numeric ID and historical name from a verified pre-move observation. Set `effect_scope.repositories` to include the canonical repository only when the operator authorizes the edit. The settings file controls roots and trust for this run. Legacy flags for roots, trust, capacities, replay and planning profile cannot override the file. Taskalisk obtains live bindings from GitHub. Use a retained bundle or evaluation record with the offline replay commands.
+
+### Check live destination policy
+
+Run `taskalisk plan --alias-settings FILE --check-alias-destination 'new/widgets#17' --capture-bundle` with the current canonical issue address. The issue must be in the proposed batch. The command verifies the repository identity, actor, execution scope and current rules on `main`, then rechecks for changes in the graph, rank, batch and destination authority. For a move comparison, use the bundle captured by this same run. A refusal exits with status 2. The plan and any completed capture remain available for comparison and replay.
+
+The `taskalisk.repository_alias_destination` result records the target and policy verdict. The command performs GitHub reads only. The executor still needs a current claim, the approved runtime and fresh admission at launch. [Result schema](../../../skills/taskalisk/schemas/taskalisk.repository_alias_destination.schema.json)
+
+### Settle claims before a repository move
+
+Pause dispatch for the affected scope before cutover. Drain or explicitly settle every claim under its existing task key. Reconcile in-flight effects before releasing ownership. The alias profile can interpret historical issue addresses and produce a proposed batch. It leaves worker launch and resume unavailable. After cutover, an alias-aware executor must verify fresh destination preflight and the exact current acquisition and deadline before any launch or publication. A stale acquisition stays stale after a name resolves. The destination check accepts only the canonical address of a task in the proposed batch, so a historical address refuses with `ineligible_target` even when both names are in effect scope. For a coordinated lease, whose task identity is the repository and issue database IDs, the claim authority refuses an operation whose observed canonical address differs from the requested one (`canonical_address_changed`). A local lease is keyed by the issue address itself (ADR 0015 D2), so a request under the other address names a different task: it is refused with the reason `scope_or_task_changed`, or finds no lease under that key and ends with the outcome `superseded`. The alias profile has no launch or resume path, so resuming a claim through an alias is unavailable, not refused by a check. The end-to-end refusal of a stale resume belongs to [flyingrobots/taskalisk#15](https://github.com/flyingrobots/taskalisk/issues/15). [ADR 0015](../../decisions/0015-task-claiming.md) · [ADR 0016](../../adr/0016-transparent-repository-moves.md)
 
 ### Replay verified repository aliases
 

@@ -37,8 +37,10 @@
 //! A write is never cached: a second forge reads the issue afresh, which is
 //! how the final reread before a write is made.
 
+mod alias_effects;
 mod error;
 mod read;
+mod repository_aliases;
 mod run;
 mod write;
 
@@ -53,9 +55,14 @@ use issue_dag_core::{
     PullRequest, Repo,
 };
 
+pub use alias_effects::{
+    AliasEffectCheck, AliasEffectError, AliasEffectKind, AliasEffectSettings, LiveAliasEditError,
+    PreparedAliasEdit,
+};
 pub use error::GhError;
 use read::Label;
 pub use read::{CODEOWNERS_PATHS, EDIT_HISTORY_QUERY};
+pub use repository_aliases::{LiveAliasError, LiveAliasPlan};
 use run::Runner;
 pub use write::WriteFailure;
 
@@ -138,6 +145,7 @@ impl Default for Limits {
 #[derive(Debug)]
 pub struct GhForge {
     home: Repo,
+    required_home_id: Option<NonZeroU64>,
     runner: Runner,
     limits: Limits,
     read: RefCell<Observations>,
@@ -202,6 +210,7 @@ impl GhForge {
     pub fn new(home: Repo) -> Self {
         Self {
             home,
+            required_home_id: None,
             runner: Runner {
                 program: OsString::from("gh"),
                 env: Vec::new(),
@@ -234,6 +243,14 @@ impl GhForge {
     /// A [`GhError`] when `gh` fails or does not answer `owner/name`.
     pub fn repository_of(&self, dir: &Path) -> Result<Repo, GhError> {
         repository_of(&self.runner.program, &self.runner.env, dir)
+    }
+
+    /// Observe the current home main commit if its checks and combined status are green.
+    ///
+    /// # Errors
+    /// Refuses failed or malformed GitHub reads, including incomplete check pages.
+    pub fn green_main(&self) -> Result<Option<String>, GhError> {
+        read::green_main(&self.runner, &self.home)
     }
 
     /// The title and URL of every issue read so far, to be shown: never an
@@ -348,23 +365,38 @@ impl Forge for GhForge {
         if let Some(slot) = cached {
             return Ok(slot);
         }
-        let listed = read::home_open_issues(&self.runner, &self.home, self.limits).map(|listed| {
-            // Each listed issue is read: its own lookup makes no query.
-            let mut read = self.read.borrow_mut();
-            let mut shown = self.shown.borrow_mut();
-            listed
-                .into_iter()
-                .map(|(reference, issue, label)| {
-                    if let std::collections::btree_map::Entry::Vacant(slot) =
-                        read.issues.entry(reference.clone())
-                    {
-                        slot.insert(Observed::Value(issue));
-                        shown.keep(&reference, label);
-                    }
-                    reference
-                })
-                .collect()
-        });
+        let listed = self
+            .bound_home_read(|| {
+                let issues = read::home_open_issues(&self.runner, &self.home, self.limits)?;
+                if self.required_home_id.is_some()
+                    && issues
+                        .iter()
+                        .any(|(listed, issue, _)| listed != &issue.address)
+                {
+                    return Err(GhError::invalid(
+                        "verified repository issue inventory",
+                        "the issue inventory includes a row outside the verified home",
+                    ));
+                }
+                Ok(issues)
+            })
+            .map(|listed| {
+                // Each listed issue is read: its own lookup makes no query.
+                let mut read = self.read.borrow_mut();
+                let mut shown = self.shown.borrow_mut();
+                listed
+                    .into_iter()
+                    .map(|(reference, issue, label)| {
+                        if let std::collections::btree_map::Entry::Vacant(slot) =
+                            read.issues.entry(reference.clone())
+                        {
+                            slot.insert(Observed::Value(issue));
+                            shown.keep(&reference, label);
+                        }
+                        reference
+                    })
+                    .collect()
+            });
         let slot = self.settle(listed);
         self.read.borrow_mut().home_open_issues = Some(slot.clone());
         Ok(slot)
@@ -373,8 +405,22 @@ impl Forge for GhForge {
     fn home_open_pull_requests(&self) -> Lookup<Vec<PullRequest>> {
         let cached = self.read.borrow().home_open_pull_requests.clone();
         let slot = cached.unwrap_or_else(|| {
-            let read =
-                read::open_pull_requests(&self.runner, &self.home, self.limits).map(|pulls| {
+            let read = self
+                .bound_home_read(|| {
+                    self.required_home_id.map_or_else(
+                        || read::open_pull_requests(&self.runner, &self.home, self.limits),
+                        |id| {
+                            read::bound_open_pull_requests(
+                                &self.runner,
+                                &self.home,
+                                self.limits,
+                                id,
+                                || self.recheck_home(id),
+                            )
+                        },
+                    )
+                })
+                .map(|pulls| {
                     let mut shown = self.shown.borrow_mut();
                     pulls
                         .into_iter()
@@ -393,6 +439,9 @@ impl Forge for GhForge {
     }
 
     fn repository_open_pull_requests(&self, repo: &Repo) -> Lookup<Vec<PullRequest>> {
+        if let Some(failure) = self.alias_read_failure() {
+            return Ok(Observed::Unavailable(failure.to_string()));
+        }
         let cached = self
             .read
             .borrow()
@@ -435,7 +484,10 @@ impl Forge for GhForge {
                 .cloned()
                 .collect()
         };
-        for chunk in pending.chunks(read::DISCOVERY_BATCH_SIZE) {
+        for chunk in pending
+            .chunks(read::DISCOVERY_BATCH_SIZE)
+            .take_while(|_| self.alias_read_failure().is_none())
+        {
             match read::issue_metadata(&self.runner, chunk) {
                 Ok(rows) => {
                     for (reference, row) in chunk.iter().zip(rows) {
@@ -476,7 +528,10 @@ impl Forge for GhForge {
                 .cloned()
                 .collect()
         };
-        for chunk in pending.chunks(read::DISCOVERY_BATCH_SIZE) {
+        for chunk in pending
+            .chunks(read::DISCOVERY_BATCH_SIZE)
+            .take_while(|_| self.alias_read_failure().is_none())
+        {
             let results = read::edit_histories(&self.runner, chunk, self.limits);
             let mut reported = Vec::new();
             for (reference, result) in chunk.iter().zip(results) {
@@ -500,6 +555,9 @@ impl Forge for GhForge {
 
     /// The REST issue alone; its body is [`Forge::body`]'s read.
     fn issue(&self, reference: &IssueRef) -> Lookup<Issue> {
+        if let Some(failure) = self.alias_read_failure() {
+            return Ok(Observed::Unavailable(failure.to_string()));
+        }
         let cached = self.read.borrow().issues.get(reference).cloned();
         let slot = cached.unwrap_or_else(|| {
             let slot = match read::issue(&self.runner, reference) {
@@ -562,6 +620,9 @@ impl Forge for GhForge {
     }
 
     fn permission(&self, repo: &Repo, login: &str) -> Lookup<Option<String>> {
+        if let Some(failure) = self.alias_read_failure() {
+            return Ok(Observed::Unavailable(failure.to_string()));
+        }
         let cached = self
             .read
             .borrow()
@@ -581,6 +642,9 @@ impl Forge for GhForge {
     }
 
     fn codeowners(&self, repo: &Repo) -> Lookup<Option<CodeownersFile>> {
+        if let Some(failure) = self.alias_read_failure() {
+            return Ok(Observed::Unavailable(failure.to_string()));
+        }
         let cached = self
             .read
             .borrow()

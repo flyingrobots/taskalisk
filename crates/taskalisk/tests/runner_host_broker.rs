@@ -893,6 +893,7 @@ fn run_confined(
             ],
             timeout,
         }],
+        trust: Vec::new(),
         max_concurrent_agents: NonZeroUsize::MIN,
         seatbelt: None,
         github_broker: None,
