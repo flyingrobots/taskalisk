@@ -188,6 +188,24 @@ const DESCRIBED: [(&str, &str); 14] = [
     ),
 ];
 
+/// The schemas of a plan's build artifacts (flyingrobots/taskalisk#234):
+/// the `taskalisk.artifact` line, and the two JSON files it names, which
+/// carry `_schema` as a line does.
+const ARTIFACT_SCHEMAS: [(&str, &str); 3] = [
+    (
+        "taskalisk.artifact",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.artifact.schema.json"),
+    ),
+    (
+        "taskalisk.dag",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.dag.schema.json"),
+    ),
+    (
+        "taskalisk.artifact_manifest",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.artifact_manifest.schema.json"),
+    ),
+];
+
 /// The writer's own flags a run was given.
 #[derive(Debug, Default)]
 struct WriterFlags {
@@ -822,12 +840,15 @@ fn effects(arguments: &Arguments, cwd: &Path) -> Value {
         let writes = if arguments.command == "edit" {
             vec!["github:verified issue body"]
         } else if arguments.capture_bundle() {
-            vec![
+            [
                 ".parley/receipts/<run>/bundle.json",
                 ".parley/receipts/<run>/evaluation.json",
             ]
+            .into_iter()
+            .chain(artifacts::WRITES)
+            .collect()
         } else {
-            Vec::new()
+            artifacts::WRITES.to_vec()
         };
         return json!({"reads": reads, "writes": writes, "network": true, "idempotent": true});
     }
@@ -836,20 +857,21 @@ fn effects(arguments: &Arguments, cwd: &Path) -> Value {
     }
     match &arguments.replay {
         Some((_, file)) => json!({
-            "reads": [relative(&cwd.join(file), cwd)], "writes": [], "network": false, "idempotent": true,
+            "reads": [relative(&cwd.join(file), cwd)], "writes": artifacts::WRITES, "network": false, "idempotent": true,
         }),
         None if arguments.offline() => {
             json!({"reads": [], "writes": [], "network": false, "idempotent": true})
         }
         None => {
-            let writes: &[&str] = if arguments.capture_bundle() {
-                &[
+            let mut writes: Vec<&str> = if arguments.capture_bundle() {
+                vec![
                     ".parley/receipts/<run>/bundle.json",
                     ".parley/receipts/<run>/evaluation.json",
                 ]
             } else {
-                &[]
+                Vec::new()
             };
+            writes.extend(artifacts::WRITES);
             json!({"reads": READS, "writes": writes, "network": true, "idempotent": true})
         }
     }
@@ -972,6 +994,7 @@ fn help(run: &mut Run<'_>, command: &str) {
             ),
         );
         described.push(aliases::DESTINATION_SCHEMA);
+        described.extend(ARTIFACT_SCHEMAS);
         described.extend([
             (
                 "taskalisk.frontier_node",
@@ -1482,9 +1505,11 @@ pub(crate) fn not_found(run: &mut Run<'_>, unavailable: &str, cause: &Cause, sou
     );
 }
 
-/// The result lines of a plan, the view `emit` asks for after them (only
-/// when the plan is `ok`, as in 1.x), and the errors its `error_codes`
-/// call for.
+/// The result lines of a plan, the build artifacts a `plan` command writes
+/// for an `ok` plan with their lines ([`artifacts::write`]; an `edit` writes
+/// none), the view `emit` asks for after them (only when the plan is `ok`,
+/// as in 1.x, and always the last result), and the errors its
+/// `error_codes` call for.
 pub(crate) fn results(
     run: &mut Run<'_>,
     parameters: &Parameters,
@@ -1497,13 +1522,13 @@ pub(crate) fn results(
             for line in &lines {
                 run.result(line.clone());
             }
+            if run.command() == "plan" {
+                artifacts::write(run, parameters, outcome, display);
+            }
             if let Some(which) = emit
                 && let Ok(Some(line)) = views::rendering(parameters, outcome, Some(display), which)
             {
                 run.result(line);
-            }
-            if run.command() == "plan" {
-                artifacts::write(run, parameters, outcome, display);
             }
             plan_errors(run, &lines);
         }

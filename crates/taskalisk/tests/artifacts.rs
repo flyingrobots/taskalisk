@@ -2,7 +2,7 @@
 //! `dag.json`, and `dag.md` and `dag.dot` rendered from it.
 //!
 //! Every fixture of the views tests is planned here too, with the display
-//! input read from the Python's lines. The rich fixture's three files are
+//! input read from the Python's lines. Five fixtures' three files are
 //! held by golden files in `tests/fixtures/render/artifacts/<case>/`
 //! (`TASKALISK_BLESS=1` rewrites them). The rest are properties over every
 //! fixture: the Mermaid text is the `--emit-mermaid` text, the graph says
@@ -148,37 +148,56 @@ fn dot_drawn(dot: &str) -> Drawn {
     Drawn { states, edges }
 }
 
+/// The fixtures whose three files are held byte for byte, and which CI
+/// parses with Graphviz and Mermaid: the rich plan, its hostile titles, an
+/// empty graph, an opaque node and a done prerequisite.
+const GOLDEN: [&str; 5] = [
+    "golden-plan-rich--every-status",
+    "golden-plan-rich--every-status--titles",
+    "d6-not-admitted-root",
+    "d7-no-frontmatter-is-opaque",
+    "g2-not-planned-satisfies",
+];
+
 #[test]
-fn the_rich_fixture_writes_its_golden_files() {
-    const CASE: &str = "golden-plan-rich--every-status";
+fn the_golden_fixtures_write_their_golden_files() {
     let bless = std::env::var_os("TASKALISK_BLESS").is_some();
-    let dir = fixtures().join("artifacts").join(CASE);
-    let got = files(CASE).expect("an ok plan");
+    let root = fixtures().join("artifacts");
     let mut failures = Vec::new();
-    for (name, text) in [
-        ("dag.json", &got.json),
-        ("dag.md", &got.markdown),
-        ("dag.dot", &got.dot),
-    ] {
-        let path = dir.join(name);
-        if bless {
-            fs::create_dir_all(&dir).expect("mkdir");
-            fs::write(&path, text).expect("write the golden file");
-        } else if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
-            failures.push(format!(
-                "{name} differs (TASKALISK_BLESS=1 rewrites it):\n{text}"
-            ));
+    for case in GOLDEN {
+        let dir = root.join(case);
+        let got = files(case).expect("an ok plan");
+        for (name, text) in [
+            ("dag.json", &got.json),
+            ("dag.md", &got.markdown),
+            ("dag.dot", &got.dot),
+        ] {
+            let path = dir.join(name);
+            if bless {
+                fs::create_dir_all(&dir).expect("mkdir");
+                fs::write(&path, text).expect("write the golden file");
+            } else if fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+                failures.push(format!(
+                    "{case}/{name} differs (TASKALISK_BLESS=1 rewrites it):\n{text}"
+                ));
+            }
         }
+        // The diagram is the one CI parses with Mermaid (decision 0014).
+        let parsed = fs::read_to_string(
+            fixtures()
+                .join("views/rust")
+                .join(format!("{case}.status.mmd")),
+        )
+        .expect("the golden status diagram");
+        assert_eq!(fenced(&got.markdown), parsed, "{case}");
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    // The diagram is the one CI parses with Mermaid (decision 0014).
-    let parsed = fs::read_to_string(
-        fixtures()
-            .join("views/rust")
-            .join(format!("{CASE}.status.mmd")),
-    )
-    .expect("the golden status diagram");
-    assert_eq!(fenced(&got.markdown), parsed);
+    let on_disk: BTreeSet<String> = fs::read_dir(&root)
+        .expect("the golden directory")
+        .map(|e| e.expect("entry").file_name().into_string().expect("UTF-8"))
+        .collect();
+    let want: BTreeSet<String> = GOLDEN.iter().map(|c| (*c).to_owned()).collect();
+    assert_eq!(on_disk, want, "a golden directory without a case, or none");
 }
 
 #[test]
@@ -212,9 +231,9 @@ fn a_plan_has_artifacts_exactly_when_it_is_ok() {
         let graph = artifacts::graph(&parameters, &outcome, None).expect("a graph or none");
         assert_eq!(graph.is_some(), plan["ok"] == true, "{case}");
         if graph.is_some() {
-            ok += 1
+            ok += 1;
         } else {
-            not_ok += 1
+            not_ok += 1;
         }
     }
     assert!(ok > 100 && not_ok > 10, "ok {ok}, not ok {not_ok}");
@@ -476,4 +495,33 @@ fn no_untrusted_title_reaches_an_artifact() {
             "{name}: no trusted title:\n{text}"
         );
     }
+}
+
+/// A backslash in a title is doubled in `dag.dot`, so it can never start a
+/// Graphviz escape (`\N` is the node's name, `\G` the graph's, `\l` a
+/// left-justified line break), and a quote can never close the string.
+#[test]
+fn a_title_cannot_start_a_graphviz_escape() {
+    const CASE: &str = "golden-plan-rich--every-status";
+    const TITLE: &str = r#"a\Nb \G "q" \\ \l end\"#;
+    let mut display = display(CASE);
+    let id = issue_dag_core::IssueRef::parse("flyingrobots/echo#5").expect("an id");
+    display.titles.insert(id, TITLE.to_owned());
+    let got = files_with(CASE, Some(&display)).expect("an ok plan");
+    let dot = dot_syntax::parse(&got.dot).unwrap_or_else(|e| panic!("{e}:\n{}", got.dot));
+    let (_, attributes) = dot
+        .nodes
+        .iter()
+        .find(|(n, _)| n == "flyingrobots/echo#5")
+        .expect("the node");
+    // Oracle: the title as the status diagram shows it (C5: `"` becomes
+    // `'`), every character kept, then each `\` doubled for DOT.
+    assert_eq!(
+        attributes["label"],
+        r"flyingrobots/echo#5: a\\Nb \\G 'q' \\\\ \\l end\\"
+    );
+    assert_eq!(
+        dot_syntax::unescape(&attributes["label"]).expect("only \\\\"),
+        r"flyingrobots/echo#5: a\Nb \G 'q' \\ \l end\"
+    );
 }

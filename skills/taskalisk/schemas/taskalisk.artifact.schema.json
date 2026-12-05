@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.artifact/1.0.0",
+  "title": "Taskalisk build artifact",
+  "description": "One file a plan that is ok wrote beside its receipt, in .parley/receipts/<run>/ (flyingrobots/taskalisk#234): dag.json, dag.md, dag.dot and manifest.json, one line each in that order, after every other result. A plan that is not ok writes none. The path is absolute and machine-local: never copy it into tracked or published text.",
+  "type": "object",
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "kind",
+    "path",
+    "bytes",
+    "sha256",
+    "_schema"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "event": {
+      "const": "artifact"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "POSIX time in milliseconds (Parley spec 1.3)."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The run's single counter (Parley spec 1.3)."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The execution this line belongs to (Parley spec 2.1)."
+    },
+    "kind": {
+      "enum": [
+        "graph",
+        "mermaid",
+        "dot",
+        "manifest"
+      ],
+      "description": "graph: dag.json (taskalisk.dag). mermaid: dag.md, the status-coloured Mermaid diagram and its legend. dot: dag.dot, the same graph for Graphviz. manifest: manifest.json (taskalisk.artifact_manifest)."
+    },
+    "path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The file's absolute path."
+    },
+    "bytes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The file's size in bytes."
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "The SHA-256 of the file's bytes, lower-case hexadecimal."
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "taskalisk.artifact"
+        },
+        "version": {
+          "const": "1.0.0",
+          "description": "Full validation is against the schema for this exact id and version (Parley spec 4.5)."
+        }
+      }
+    }
+  }
+}

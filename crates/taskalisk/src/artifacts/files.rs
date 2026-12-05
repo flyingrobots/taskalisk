@@ -1,20 +1,130 @@
 //! This module owns writing a plan's artifacts beside its receipt.
 //!
-//! Stub: the red commit of flyingrobots/taskalisk#234.
+//! [`write`] stores `dag.json`, `dag.md` and `dag.dot`, then `manifest.json`,
+//! through [`Run::store`]: into `.parley/receipts/<run>/`, each created new
+//! (`O_EXCL`), so retention deletes them with the receipt and
+//! `.parley/.gitignore` keeps them out of git. Each file written gets one
+//! `taskalisk.artifact` result line with its absolute path, its size and its
+//! SHA-256. The manifest names the files and the receipt by paths relative to
+//! itself, so it holds no machine-local path (doctrine 7).
+//!
+//! A file that cannot be written is an output failure: a `parley.error`
+//! (`artifact.unwritable`) and exit 4, never a silent skip. The files
+//! already written stay, with their lines; no later file is attempted.
+
+use std::path::{Path, PathBuf};
 
 use issue_dag_core::{Outcome, Parameters};
+use serde_json::{Map, Value, json};
 
+use super::{ARTIFACT_SCHEMA, MANIFEST_SCHEMA, dot, graph, json, markdown};
 use crate::parley::Run;
-use crate::render::Display;
+use crate::render::{Display, message_at};
+use crate::sha256;
 
-/// Writes the artifacts of an `ok` plan into the run's own directory.
-pub(crate) fn write(
-    run: &mut Run<'_>,
-    parameters: &Parameters,
-    outcome: &Outcome,
-    display: &Display,
-) {
-    let _ = (run, parameters, outcome, display);
+/// One file of the run: its kind, its name and its text.
+struct File {
+    kind: &'static str,
+    name: &'static str,
+    text: String,
+}
+
+/// Writes the artifacts of an `ok` plan into the run's own directory, and
+/// one `taskalisk.artifact` line per file; a plan that is not `ok` writes
+/// none.
+pub fn write(run: &mut Run<'_>, parameters: &Parameters, outcome: &Outcome, display: &Display) {
+    let Ok(Some(mut graph)) = graph(parameters, outcome, Some(display)) else {
+        return;
+    };
+    let redacted = run.redact(&mut graph);
+    let files = [
+        File {
+            kind: "graph",
+            name: "dag.json",
+            text: json(&graph),
+        },
+        File {
+            kind: "mermaid",
+            name: "dag.md",
+            text: markdown(&graph),
+        },
+        File {
+            kind: "dot",
+            name: "dag.dot",
+            text: dot(&graph),
+        },
+    ];
+    let mut listed = Vec::new();
+    for file in &files {
+        let Some(entry) = store(run, file) else {
+            return;
+        };
+        listed.push(entry);
+    }
+    let manifest = json!({
+        "_schema": {"id": MANIFEST_SCHEMA.0, "version": MANIFEST_SCHEMA.1},
+        "run": run.id(),
+        "artifact_hash": graph["artifact_hash"],
+        "receipt": format!("../{}.jsonl", run.id()),
+        "artifacts": listed,
+    });
+    let manifest = File {
+        kind: "manifest",
+        name: "manifest.json",
+        text: json(&manifest),
+    };
+    if store(run, &manifest).is_some() {
+        run.step(
+            "wrote the plan's build artifacts",
+            "an ok plan writes its graph (dag.json), its diagrams (dag.md, dag.dot) and their manifest beside its receipt (paths relative to .parley/receipts/), where .parley/.gitignore keeps them out of git and retention deletes them with it; a declared secret's value is redacted first, at the pointers listed (flyingrobots/taskalisk#234)",
+            Some(json!({"directory": run.id(), "redacted": redacted})),
+        );
+    }
+}
+
+/// Stores one file and writes its line; `None`, after an error that ends
+/// the run with 4, when it cannot be written.
+fn store(run: &mut Run<'_>, file: &File) -> Option<Value> {
+    let directory = run
+        .receipt_path()
+        .parent()
+        .map_or_else(PathBuf::new, Path::to_path_buf);
+    let bytes = file.text.len();
+    let digest = sha256::hex(file.text.as_bytes());
+    match run.store(file.name, &file.text) {
+        Ok(relative) => {
+            let mut fields = Map::new();
+            fields.insert("kind".into(), json!(file.kind));
+            fields.insert(
+                "path".into(),
+                json!(directory.join(relative).display().to_string()),
+            );
+            fields.insert("bytes".into(), json!(bytes));
+            fields.insert("sha256".into(), json!(digest));
+            run.result(message_at("artifact", ARTIFACT_SCHEMA.1, fields));
+            Some(json!({"kind": file.kind, "path": file.name, "bytes": bytes, "sha256": digest}))
+        }
+        Err(error) => {
+            let path = directory.join(run.id()).join(file.name);
+            run.error(
+                "artifact.unwritable",
+                &format!(
+                    "the plan's build artifact {} could not be written: {error}",
+                    file.name
+                ),
+                Some("make .parley/receipts writable and plan again; the plan's result lines are complete"),
+                Some(false),
+                Some(json!({
+                    "phase": "artifacts",
+                    "kind": file.kind,
+                    "path": path.display().to_string(),
+                    "error": error.to_string(),
+                })),
+            );
+            run.sink_failed();
+            None
+        }
+    }
 }
 
 #[cfg(all(test, unix))]

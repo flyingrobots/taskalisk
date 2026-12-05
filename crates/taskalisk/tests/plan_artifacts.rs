@@ -141,10 +141,12 @@ fn assert_valid(lines: &[Value]) {
 /// The SHA-256 of a file, as lower-case hexadecimal.
 fn sha256(path: &Path) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(fs::read(path).expect("the file"))
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for byte in Sha256::digest(fs::read(path).expect("the file")) {
+        write!(out, "{byte:02x}").expect("a String takes the digits");
+    }
+    out
 }
 
 #[test]
@@ -175,16 +177,17 @@ fn an_ok_plan_writes_three_files_a_manifest_and_one_line_each() {
         assert_eq!(artifact["bytes"], bytes, "{artifact}");
         assert_eq!(artifact["sha256"], sha256(path), "{artifact}");
     }
-    // The artifact lines come after every other result, before the end.
+    // The artifact lines follow the plan's other results, before the end.
     let first = out
         .iter()
         .position(|l| l["event"] == "artifact")
         .expect("a line");
     assert!(
-        out[first..out.len() - 1]
+        out[first..first + 4]
             .iter()
             .all(|l| l["event"] == "artifact")
     );
+    assert_eq!(out[first + 4]["event"], "end");
     let receipt_lines = lines(&fs::read(&receipt).expect("the receipt"));
     for artifact in &artifacts {
         assert!(

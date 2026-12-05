@@ -1985,12 +1985,21 @@ fn no_artifact_holds_the_title_of_an_untrusted_issue() {
 #[test]
 fn equal_inputs_give_identical_output_but_for_the_run() {
     let fixture = Fixture::new(RICH_STATE);
+    // An artifact line names the run's own directory, and the manifest
+    // names the run, so their paths and the manifest's digest are the
+    // run's (flyingrobots/taskalisk#234).
     let normal = |lines: &[Value]| -> Vec<Map<String, Value>> {
         lines
             .iter()
             .map(|line| {
                 let mut p = payload(line, &["receipt"]);
                 p.remove("paths");
+                if line["event"] == "artifact" {
+                    p.remove("path");
+                    if line["kind"] == "manifest" {
+                        p.remove("sha256");
+                    }
+                }
                 p.insert("seq".into(), line["seq"].clone());
                 p
             })
@@ -2005,7 +2014,7 @@ fn equal_inputs_give_identical_output_but_for_the_run() {
     let results = |run: &Run| -> Vec<String> {
         run.text()
             .lines()
-            .filter(|l| l.contains("\"taskalisk."))
+            .filter(|l| l.contains("\"taskalisk.") && !l.contains("\"taskalisk.artifact\""))
             .map(|l| {
                 let v: Value = serde_json::from_str(l).expect("JSON");
                 serde_json::to_string(&payload(&v, &[])).expect("JSON")
