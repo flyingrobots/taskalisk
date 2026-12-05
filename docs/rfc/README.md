@@ -20,6 +20,15 @@ RFCs describe proposed behavior and how it would be built and verified. The [doc
 | [0006. Lifecycle audit](0006-lifecycle-audit.md) | Draft | Lifecycle observations, dispatch consequences, and cleanup classification |
 | [0007. Task claiming](0007-task-claiming.md) | Decision in [ADR 0015](../decisions/0015-task-claiming.md) | Open-task admission, lease ownership, concurrent workers, and recovery |
 | [0008. Transparent repository moves](0008-transparent-repository-moves.md) | Historical proposal. Decision in [ADR 0016](../adr/0016-transparent-repository-moves.md) | Verified repository aliases, diagnostics, canonical planning, and replay |
+| [0009. Planning and execution boundary](0009-planning-and-execution-boundary.md) | Draft | Versioned plans, replanning with recorded causes, and which runtime events need a new plan |
+| [0010. Capability contracts and dependency witnesses](0010-capability-contracts-and-dependency-witnesses.md) | Draft | Dependencies derived from declared capabilities, with a witness on every compiled edge |
+| [0011. Design documents as task sources](0011-design-documents-as-task-sources.md) | Draft | Importing ADRs and RFCs as proposed tasks, with drift and requirement coverage |
+| [0012. Falsification and adversarial settlement](0012-falsification-and-adversarial-settlement.md) | Draft | Independent counterexample search and truth maintenance; depends on flyingrobots/taskalisk#263 |
+| [0013. Queries: why, why-not and derivations](0013-queries-why-and-why-not.md) | Draft | Questions about the backlog answered with their derivation |
+| [0014. Forecasts that are recorded and scored](0014-forecasts-that-are-scored.md) | Draft | Deductive and model-based forecasts, kept out of execution authority and scored later |
+| [0015. Scheduling policies from operating systems](0015-scheduling-from-operating-systems.md) | Draft | Scheduler classes, wait channels, backpressure, ageing, task control blocks and wait-for graphs |
+| [0016. CI performance trends and improvement proposals](0016-ci-performance-intelligence.md) | Draft | Regressions and flakiness from recorded runs, and bounded investigation proposals; depends on flyingrobots/taskalisk#233 |
+| [0017. Observatory reports and views](0017-observatory-reports.md) | Draft | Burn-up, workstream pulses and analytics projected from the compiled plan and history |
 
 _Table 1. Proposed changes. Completion evidence and issue sources are independent of the milestone rollout._
 
