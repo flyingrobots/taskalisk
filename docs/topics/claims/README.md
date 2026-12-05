@@ -8,7 +8,7 @@ The Rust library reserves a task and all of its execution resources in one Git L
 
 | Item | Value |
 | --- | --- |
-| Task path | `task/owner/repo#N`, the verified canonical address. It is always held, even for a task with no declared resources. |
+| Task path | `task/owner/repo#N`, the verified canonical address. It is always held, even for a task with no declared resources. A task whose owner or repository name is `.` or `..` is refused as `InvalidRequest` before anything is written. |
 | Holds | Each `.holds` key as a path prefix, for example `exports/`. A hold under `task/`, or `task` itself, is refused as `TaskNamespaceHold` before anything is written, because it could cover this task's key or the keys of unrelated tasks. |
 | Meters | One `--sem name*slots` argument per meter, from the batch lock-argument encoding (flyingrobots/taskalisk#6). |
 | Job | `taskalisk-` followed by the SHA-256 of the task path. Same-task requests therefore share one Git Locks job name. |
@@ -17,7 +17,7 @@ The Rust library reserves a task and all of its execution resources in one Git L
 
 _Table 1. The names one reservation writes. Every item derives from the canonical task address or the attempt, so two processes reserving the same task contend on the same names._
 
-The adapter writes and syncs the admission intent before Git Locks starts. It clears the intent only while the store directory still has the identity it had when opened, and only in three cases: its own wrapper exits 0 after release or settled cleanup; the wrapper exits 1 with a definitive refusal correlated to this request; or, after the intent is synced, the operation deadline passes or the client cannot be started before the wrapper runs. A failed write or sync of the intent, a store identity that changed after the intent was synced, and every other failure leave the intent in place. An intent left by a crashed or unsettled attempt blocks every later attempt for that task until recovery settles it.
+The adapter writes and syncs the admission intent before Git Locks starts. It clears the intent only while the store directory still has the identity it had when opened, and only in three cases: its own wrapper exits 0 after release or settled cleanup; the wrapper exits 1 with a definitive refusal correlated to this request, whether `reserve` or a later `poll_cleanup` observes it; or, after the intent is synced, the operation deadline passes or the client cannot be started before the wrapper runs. A failed write or sync of the intent, a store identity that changed after the intent was synced, and every other failure leave the intent in place. An intent left by a crashed or unsettled attempt blocks every later attempt for that task until recovery settles it.
 
 ## Configuration
 
@@ -40,14 +40,14 @@ A reservation either returns a verified `Reservation` handle, a definitive refus
 | Result | Meaning | What the caller does |
 | --- | --- | --- |
 | `Ok(Reservation)` | Git Locks reported the complete grant, the internal hold process is running, and one current state tree contains the task path, holds and meter slots under this acquisition. | Launch, call `verify_current` before each protected effect, and `release` when done. |
-| `Rejected(InvalidRequest)` | The request cannot be represented, for example an empty holder or a zero TTL. | Fix the request. Nothing was submitted. |
+| `Rejected(InvalidRequest)` | The request cannot be represented, for example an empty holder, a zero TTL, or a task name of `.` or `..`. | Fix the request. Nothing was submitted. |
 | `Rejected(TaskNamespaceHold)` | A declared hold lies under `task/`. | Rename the hold. Nothing was written or submitted. |
 | `Rejected(Unavailable)` | The client, store or deadline failed before submission. If the store identity changed after the intent was synced, the intent stays. | Stop admission. Never switch stores. |
 | `Rejected(Contended)` | Git Locks exited 1 after refusing a requested path or meter with a refusal correlated to this request, or after a `transaction` refusal. In Git Locks 0.9.0 the client prints that refusal only after Git rejected every attempt's stale expected value, before commit. No grant exists and the intent is cleared. | Try later or pick other work. |
 | `Rejected(UndefinedMeter)` | Git Locks exited 1 after reporting `{"event":"missing","semaphore":...}` for a requested meter. It reports this while planning, before it builds or commits a state tree. No grant exists and the intent is cleared. | Define the meter in the store or fix the request. |
-| `Rejected(Unconfirmed)` | After a definitive refusal, the adapter could not remove and sync the admission intent. Nothing was granted, but the intent may remain. | Leave the task to recovery. |
+| `Rejected(Unconfirmed)` | The operation deadline passed, or the client could not be started, after the intent was synced and before the wrapper ran, and then the adapter could not remove and sync the intent. Nothing was submitted, but the intent may remain. | Leave the task to recovery. |
 | `Rejected(RecoveryRequired)` | An earlier attempt for this task still owns the admission intent, another process is submitting it now, or the intent could not be written and synced completely. | Leave the task to its owner or to recovery. |
-| `Pending(PendingReservation)` | The outcome is not proven: a lost or malformed reply, a timeout, a grant that failed verification, an exit 2 store error, or a refusal line with any exit status other than 1. Git Locks 0.9.0 also exits 2 when `update-ref` fails while committing, so exit 2 cannot show that nothing was committed. | Keep the handle and never launch from it. If `poll_cleanup` cannot settle it, the intent stays until host recovery (flyingrobots/taskalisk#195). |
+| `Pending(PendingReservation)` | The outcome is not proven: a lost or malformed reply, a timeout, a grant that failed verification, an exit 2 store error, a refusal line with any exit status other than 1, or a definitive refusal whose intent could not be cleared. A refusal that arrives after `reserve` returns settles through `poll_cleanup` under the same rule as before it returned. Git Locks 0.9.0 also exits 2 when `update-ref` fails while committing, so exit 2 cannot show that nothing was committed. | Keep the handle and never launch from it. `poll_cleanup` retries an unfinished clear without submitting anything. If it cannot settle the operation, the intent stays until host recovery (flyingrobots/taskalisk#195). |
 
 _Table 3. Reservation results. Every result other than a verified handle leaves the protected work unlaunched._
 
