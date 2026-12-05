@@ -236,6 +236,14 @@ impl GhForge {
         repository_of(&self.runner.program, &self.runner.env, dir)
     }
 
+    /// Observe the current home main commit if its checks and combined status are green.
+    ///
+    /// # Errors
+    /// Refuses failed or malformed GitHub reads, including incomplete check pages.
+    pub fn green_main(&self) -> Result<Option<String>, GhError> {
+        read::green_main(&self.runner, &self.home)
+    }
+
     /// The title and URL of every issue read so far, to be shown: never an
     /// input to a plan. Makes no query.
     #[must_use]

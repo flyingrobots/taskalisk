@@ -22,6 +22,7 @@ mod explain;
 mod human;
 mod not_found;
 pub mod parley;
+mod preflight;
 #[cfg(target_os = "macos")]
 mod progress;
 pub mod render;
