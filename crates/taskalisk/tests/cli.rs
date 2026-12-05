@@ -2404,6 +2404,81 @@ fn human_prints_prose_and_keeps_the_receipt() {
     assert_eq!(of(&receipt, "taskalisk.plan").len(), 1);
 }
 
+/// The string fields the writer keeps unscrubbed in the receipt head and
+/// `parley.receipt.inputs` (`WRITER_KEEP` in `parley.rs`, the vendored
+/// writer's `DIGEST_KEYS`).
+const WRITER_KEEP: [&str; 10] = [
+    "sha256", "inv", "tool", "v", "name", "id", "version", "code", "op", "error",
+];
+
+/// Each string in `value` held directly under a key in [`WRITER_KEEP`], by
+/// JSON Pointer, and the count of strings walked.
+fn kept_strings(value: &Value, pointer: &str, kept: &mut Vec<String>) -> usize {
+    match value {
+        Value::String(_) => 1,
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| kept_strings(item, &format!("{pointer}/{i}"), kept))
+            .sum(),
+        Value::Object(map) => map
+            .iter()
+            .map(|(key, item)| {
+                if item.is_string() && WRITER_KEEP.contains(&key.as_str()) {
+                    kept.push(format!("{pointer}/{key}"));
+                }
+                kept_strings(item, &format!("{pointer}/{key}"), kept)
+            })
+            .sum(),
+        _ => 0,
+    }
+}
+
+#[test]
+fn no_declared_effect_holds_a_string_the_writer_keeps_unscrubbed() {
+    // The head's effects are scrubbed except under WRITER_KEEP, so a
+    // command whose effects named a path under one of those keys could
+    // carry a token into the receipt. `--help` declares every command.
+    let fixture = Fixture::new(PLAN_STATE);
+    let run = fixture.run_in("effects", &["--help"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let out = run.stdout();
+    let commands = of(&out, "parley.command");
+    let names: Vec<&str> = commands
+        .iter()
+        .map(|c| c["name"].as_str().expect("a name"))
+        .collect();
+    for name in [
+        "plan",
+        "doctor",
+        "compare-plans",
+        "compare-repo-moves",
+        "budget-plan",
+        "create",
+        "execute",
+    ] {
+        assert!(names.contains(&name), "{name} is not declared: {names:?}");
+    }
+    let mut kept = Vec::new();
+    let mut walked = 0;
+    for command in &commands {
+        let mut effects = command["effects"].clone();
+        // The writer's own bookkeeping: its `op` is a protocol token, kept
+        // on purpose, and its scopes sit beside the receipt.
+        effects
+            .as_object_mut()
+            .expect("effects")
+            .remove("bookkeeping");
+        walked += kept_strings(
+            &effects,
+            &format!("/{}", command["name"].as_str().expect("a name")),
+            &mut kept,
+        );
+    }
+    assert!(walked > 0, "no effect strings were walked");
+    assert!(kept.is_empty(), "effects under a kept key: {kept:?}");
+}
+
 #[test]
 fn help_describes_the_plan_command_and_its_schemas() {
     let fixture = Fixture::new(PLAN_STATE);

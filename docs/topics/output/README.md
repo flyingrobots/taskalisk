@@ -641,6 +641,12 @@ The CLI integration tests cover these behaviors:
   line, `resolved` included: the head records the argument indexes, the JSON Pointers into
   `resolved` and the variable names in `redacted`, and `inv` is computed over the redacted
   `resolved`, as the Python writer does. A secret inside an object key is not redacted.
+  The input descriptors are redacted too: `redacted.inputs` lists the indexes of the inputs
+  whose path or role carried a value, and `inv` is computed over the redacted descriptors. The
+  head's `effects` are scrubbed, and each replaced effect gets a `parley.redaction` line whose
+  `in` is the head's `seq`. In the head and `parley.receipt.inputs`, the strings under `sha256`,
+  `inv`, `tool`, `v`, `name`, `id`, `version`, `code`, `op` and `error` are kept as written.
+  Values are replaced longest first.
 - **A reference that resolves to nothing.** When the core records why a read found nothing
   (bundle rule OB17), the run's `parley.error` is `issue.not_found`, with `detail.rule` the
   profile rule (`D11` no such owner, `D12` no such repository, `D13` no such number),

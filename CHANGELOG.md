@@ -600,6 +600,24 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Fixed
 
+- **Receipts no longer hold a declared token found in an input path** (flyingrobots/taskalisk#244).
+  The receipt head scrubbed only `argv` and `resolved`. A value set in `GH_TOKEN`,
+  `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN` that also appeared in an
+  input path reached the head's `inputs` and `effects` and the `parley.receipt.inputs` line
+  unchanged. The paths that could carry it were those read by `doctor --bundle`,
+  `plan --from-bundle` and `--from-record`, `compare-plans --from-bundle`, `compare-repo-moves`
+  (`--baseline`, `--candidate`, `--execution-scope`), `doctor --repository-moves
+  --repository-baseline` and `plan --alias-settings`; `budget-plan` and `create` already refused
+  such a path. Those fields are now scrubbed. In the head and `parley.receipt.inputs` the strings
+  under `sha256`, `inv`, `tool`, `v`, `name`, `id`, `version`, `code`, `op` and `error` are kept
+  as written, the same fields the vendored Parley writer keeps. The head's `redacted.inputs`
+  lists the input indexes that were replaced, and each replaced effect gets a
+  `parley.redaction` line. Declared values are now replaced longest first, so a token that
+  contains another leaves no tail. Input digests do not change; `inv` now covers the redacted
+  paths. A run with no declared token set writes the same receipt as before. Receipts written by
+  earlier builds of `main` may hold a token in an input path or effect; check `.parley/receipts/`
+  from those builds.
+
 - **The release perf job checks every bound that exists** (flyingrobots/taskalisk#120). The job
   "Rust planning bounds (release)" required a minimum number of `perf_` tests to pass. The number
   was written into the workflow by hand: six, then eight. A new bound did not fail the job until
