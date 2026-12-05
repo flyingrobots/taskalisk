@@ -1,5 +1,6 @@
 """scripts/release_changelog.py: changelog entries live in pull request bodies, a CI check enforces them, and the
 release script writes the release section from them (flyingrobots/taskalisk#254)."""
+import base64
 import importlib.util
 import json
 import os
@@ -20,6 +21,7 @@ SPEC.loader.exec_module(changelog)
 
 FIXTURES = ROOT / "tests" / "fixtures" / "changelog"
 WORKFLOW = ROOT / ".github" / "workflows" / "changelog.yml"
+RELEASE_WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
 TEMPLATE = ROOT / ".github" / "pull_request_template.md"
 REPO = "flyingrobots/taskalisk"
 Entry = changelog.Entry
@@ -226,6 +228,48 @@ class Workflow(unittest.TestCase):
         self.assertEqual(text.count("persist-credentials: false"), len(uses))
 
 
+class ReleaseWorkflow(unittest.TestCase):
+    """.github/workflows/release.yml: a person starts it; it opens the release pull request and never pushes to main."""
+
+    def text(self):
+        lines = RELEASE_WORKFLOW.read_text(encoding="utf-8").splitlines(keepends=True)
+        return "".join(line for line in lines if not line.lstrip().startswith("#"))
+
+    def test_runs_only_when_started_by_hand_with_a_version(self):
+        text = self.text()
+        self.assertRegex(text, r"(?m)^on:\n  workflow_dispatch:\n    inputs:\n      version:\n")
+        self.assertNotRegex(text, r"(?m)^  (push|pull_request|pull_request_target|schedule|workflow_run):")
+
+    def test_permissions_are_none_by_default_and_exactly_what_the_job_needs(self):
+        text = self.text()
+        self.assertRegex(text, r"(?m)^permissions: \{\}$")
+        self.assertRegex(text, r"(?m)^    permissions:\n      contents: write\n      pull-requests: write\n(?!      )")
+        self.assertEqual(len(re.findall(r"(?m)^\s*permissions:", text)), 2)
+
+    def test_the_version_reaches_the_shell_only_through_the_environment_and_is_validated(self):
+        text = self.text()
+        self.assertIn("VERSION: ${{ inputs.version }}", text)
+        for script in re.findall(r"(?ms)^ +run: \|\n(.*?)(?=^ +- |\Z)", text) + re.findall(r"(?m)^ +run: (?!\|)(.*)$", text):
+            self.assertNotIn("${{", script)
+        self.assertIn('[[ "$VERSION" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]', text)
+
+    def test_it_opens_a_pull_request_and_never_pushes(self):
+        text = self.text()
+        self.assertIn('release --version "$VERSION" --open-pr', text)
+        self.assertNotIn("git push", text)
+        self.assertIn("GH_TOKEN: ${{ github.token }}", text)
+
+    def test_it_reads_the_whole_history_of_the_default_branch_without_stored_credentials(self):
+        text = self.text()
+        self.assertIn("ref: ${{ github.event.repository.default_branch }}", text)
+        self.assertIn("fetch-depth: 0", text)
+        uses = re.findall(r"(?m)^\s*(?:- )?uses: (\S+)", text)
+        self.assertTrue(uses)
+        for action in uses:
+            self.assertRegex(action, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$")
+        self.assertEqual(text.count("persist-credentials: false"), len(uses))
+
+
 class PullRequestTemplate(unittest.TestCase):
     """.github/pull_request_template.md asks for the section and does not pass the check unfilled."""
 
@@ -251,7 +295,7 @@ class Docs(unittest.TestCase):
     def test_unreleased_points_to_pull_request_bodies(self):
         text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
         unreleased = text.split("## Unreleased", 1)[1].split("\n## ", 1)[0]
-        self.assertIn("scripts/release_changelog.py", unreleased)
+        self.assertIn("release workflow", unreleased)
         self.assertIn("## Changelog", unreleased)
 
 
@@ -270,7 +314,7 @@ class RenderRelease(unittest.TestCase):
             with self.subTest(association=association):
                 release = self.render([pull(7, body("## Changelog", "- Fixed: x (flyingrobots/taskalisk#6)"),
                                             login="octo-friend", association=association)])
-                self.assertIn("- x (flyingrobots/taskalisk#6). Pull request flyingrobots/taskalisk#7. "
+                self.assertIn("- Fixed: x (flyingrobots/taskalisk#6). Pull request flyingrobots/taskalisk#7. "
                               "Contributed by @octo-friend.\n", release.text)
 
     def test_a_collaborator_is_not_credited(self):
@@ -322,13 +366,22 @@ class RenderRelease(unittest.TestCase):
                                "- Changed: the widget is gone again (flyingrobots/taskalisk#3)"))
         self.assertIn("the widget is gone again", self.render([revert]).text)
 
-    def test_order_is_by_tag_then_pull_request_then_entry(self):
-        later = pull(20, body("## Changelog", "- Fixed: b (o/r#1)", "- Added: c (o/r#1)"))
-        earlier = pull(19, body("## Changelog", "- Fixed: a (o/r#1)", "- Fixed: a2 (o/r#1)"))
-        text = self.render([later, earlier]).text
-        fixed = [line[2:4] for line in text.splitlines() if line.startswith("- ")]
-        self.assertEqual(fixed, ["c ", "a ", "a2", "b "])
-        self.assertLess(text.index("### Added"), text.index("### Fixed"))
+    def test_lines_keep_merge_order_newest_first_and_body_order_within(self):
+        # Merge order, not number order: #19 merged after #20 here. The maintainer's design (flyingrobots/taskalisk#254):
+        # chronological, newest at the top, each line keeping its tag.
+        newest = pull(19, body("## Changelog", "- Fixed: a (o/r#1)", "- Added: a2 (o/r#1)"))
+        older = pull(20, body("## Changelog", "- Fixed: b (o/r#1)"))
+        lines = [line for line in self.render([newest, older]).text.splitlines() if line.startswith("- ")]
+        self.assertEqual(lines, ["- Fixed: a (o/r#1). Pull request flyingrobots/taskalisk#19.",
+                                 "- Added: a2 (o/r#1). Pull request flyingrobots/taskalisk#19.",
+                                 "- Fixed: b (o/r#1). Pull request flyingrobots/taskalisk#20."])
+        self.assertNotIn("###", self.render([newest, older]).text)
+
+    def test_a_pull_request_from_before_the_check_is_listed_by_title_with_the_note(self):
+        legacy = changelog.LegacyPull(number=5, title="an old change")
+        text = self.render([pull(6, body("## Changelog", "none")), legacy]).text
+        self.assertIn("- flyingrobots/taskalisk#5: an old change\n", text)
+        self.assertIn(changelog.LEGACY_NOTE, text)
 
 
 def git(cwd, *args):
@@ -345,6 +398,13 @@ FAKE_GH = textwrap.dedent("""\
     # A fake `gh` for release tests: `gh api repos/OWNER/REPO/pulls/N` answers from $FAKE_PULLS_DIR/N.json.
     printf '%s\\n' "$*" >> "$FAKE_GH_CALLS"
     if [ -n "$FAKE_GH_FAIL" ]; then echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1; fi
+    # A write: `gh api -X METHOD PATH --input -`. Its JSON input is kept for the test, numbered in call order.
+    if [ "$1" = api ] && [ "$2" = -X ] && [ "$#" -eq 6 ] && [ "$5" = --input ] && [ "$6" = - ]; then
+      count=$(wc -l < "$FAKE_GH_CALLS" | tr -d ' ')
+      cat > "$FAKE_GH_CALLS.$count.json"
+      echo '{"html_url": "https://github.com/OWNER_REPO/pull/999", "number": 999}'
+      exit 0
+    fi
     [ "$1" = api ] && [ "$#" -eq 2 ] || { echo "fake gh: unexpected call" >&2; exit 2; }
     case "$2" in
       repos/OWNER_REPO/pulls/*) number="${2#repos/OWNER_REPO/pulls/}" ;;
@@ -464,6 +524,32 @@ class ReleaseCommand(unittest.TestCase):
         self.assertIn("no `## Changelog` section", result.stderr)
         self.assertNotIn("2.2.0", (self.repo / "CHANGELOG.md").read_text(encoding="utf-8"))
 
+    def test_open_pr_commits_to_a_release_branch_and_opens_the_pull_request(self):
+        head = git(self.repo, "rev-parse", "HEAD").strip()
+        result = self.release("--open-pr")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(calls[3:], [f"api -X POST repos/{REPO}/git/refs --input -",
+                                     f"api -X PUT repos/{REPO}/contents/CHANGELOG.md --input -",
+                                     f"api -X POST repos/{REPO}/pulls --input -"])
+        ref, commit, opened = (json.loads(pathlib.Path(f"{self.calls}.{n}.json").read_text(encoding="utf-8"))
+                               for n in (4, 5, 6))
+        self.assertEqual(ref, {"ref": "refs/heads/release/v2.2.0", "sha": head})
+        self.assertEqual(commit["branch"], "release/v2.2.0")
+        self.assertEqual(commit["sha"], git(self.repo, "rev-parse", "HEAD:CHANGELOG.md").strip())
+        written = (self.repo / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertEqual(base64.b64decode(commit["content"]).decode("utf-8"), written)
+        self.assertIn((FIXTURES / "release-2.2.0.md").read_text(encoding="utf-8"), written)
+        self.assertEqual((opened["head"], opened["base"], opened["title"]), ("release/v2.2.0", "main", "Release 2.2.0"))
+        self.assertEqual(changelog.parse_changelog(opened["body"]), (), "the release pull request passes the check")
+        self.assertIn("https://github.com/", result.stderr)
+
+    def test_open_pr_writes_nothing_when_a_body_is_invalid(self):
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "Merge pull request #304: skipped the check")
+        result = self.release("--open-pr")
+        self.assertEqual(result.returncode, 3, result.stderr)  # #304 has no fixture: the read fails first
+        self.assertFalse(any(" -X " in line for line in self.calls.read_text(encoding="utf-8").splitlines()))
+
     def test_an_explicit_range_limits_the_pull_requests(self):
         result = self.release("--from", "HEAD~1")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -492,7 +578,10 @@ class ReleaseCutOver(unittest.TestCase):
         git(r, "add", "CHANGELOG.md")
         git(r, "commit", "-q", "-m", "Release 1.0.0")
         git(r, "tag", "v1.0.0")
-        # Before the cut-over: no section in their bodies, and no fixture, so reading one fails the test.
+        # Before the cut-over: no section in their bodies, and no fixture, so reading one fails the test. Their
+        # titles come from the three message formats: GitHub's default merge, this repository's, and a squash.
+        git(r, "commit", "-q", "--allow-empty", "-m", "Merge pull request #400 from someone/old-branch",
+            "-m", "A default-format merge")
         git(r, "commit", "-q", "--allow-empty", "-m", "Merge pull request #401: an old change")
         git(r, "commit", "-q", "--allow-empty", "-m", "Another old change (#402)")
         # The cut-over: this merge adds the check, so it and every later pull request carry a section.
@@ -512,7 +601,7 @@ class ReleaseCutOver(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(sorted(self.calls.read_text(encoding="utf-8").splitlines()),
                          [f"api repos/{REPO}/pulls/{n}" for n in (301, 302, 303)])
-        self.assertIn("2 pull requests merged before", result.stderr)
+        self.assertIn("6 pull requests merged in v1.0.0..HEAD: 3 read, 3 merged before", result.stderr)
 
     def test_write_moves_the_hand_written_entries_into_the_release(self):
         # Oracle: change detection; CHANGELOG.after.md was written by hand from CHANGELOG.before.md, the three
