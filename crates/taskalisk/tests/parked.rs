@@ -661,6 +661,106 @@ fn an_invalid_plan_lists_nothing_and_reports_its_errors() {
     );
 }
 
+/// The diagnostic `taskalisk.finding` lines of a run's stdout (the lint
+/// warnings are `plan`'s own), without the fields that name the run (its id,
+/// sequence number and time).
+fn findings(run: &Run) -> Vec<Value> {
+    run.stdout()
+        .into_iter()
+        .filter(|l| l["_schema"]["id"] == "taskalisk.finding" && l["severity"] != "warning")
+        .map(|mut l| {
+            for key in ["run", "seq", "t"] {
+                l.as_object_mut().expect("an object").remove(key);
+            }
+            l
+        })
+        .collect()
+}
+
+/// `backlog()` with `o/r#15`, which waits on `x/y#1`, a reference outside the
+/// read scope: an unknown prerequisite.
+fn unknown_prerequisite_backlog() -> Value {
+    let mut state = backlog();
+    state["issues"]["o/r#15"] = issue(15, &task("o/r#15", &["x/y#1"], ""));
+    state
+}
+
+/// A plan that does not compile shows `parked` the findings `plan` shows
+/// (flyingrobots/taskalisk#228, review of #249): the errors name finding
+/// lines, so a backlog is repairable without a second command.
+#[test]
+fn an_invalid_plan_emits_the_findings_plan_emits() {
+    for (state, args, code) in [
+        (backlog(), &[][..], "frontmatter.violation"),
+        (
+            unknown_prerequisite_backlog(),
+            &PROFILE_V3[..],
+            "prerequisite.unknown",
+        ),
+    ] {
+        let fixture = Fixture::new(&state);
+        let plan = fixture.command("plan", args);
+        assert_eq!(plan.status(), 2, "{}", plan.explain());
+        let expected = findings(&plan);
+        assert!(
+            expected.iter().any(|f| f["code"] == code),
+            "plan shows {code}: {}",
+            plan.explain()
+        );
+        let run = fixture.parked(args);
+        assert_eq!(run.status(), 2, "{}", run.explain());
+        assert_eq!(findings(&run), expected, "{}", run.explain());
+        assert_valid(&run.stdout());
+        let human = fixture.parked(&[args, &["--human"]].concat());
+        assert_eq!(human.status(), 2, "{}", human.explain());
+        for finding in expected.iter().filter(|f| f["code"] == code) {
+            let subject = finding["subject"].as_str().expect("a subject");
+            assert!(
+                human
+                    .text()
+                    .lines()
+                    .any(|l| l.contains(code) && l.contains(subject)),
+                "{}",
+                human.explain()
+            );
+        }
+    }
+}
+
+/// `parked` writes `taskalisk.finding` lines on a plan that does not compile,
+/// so `parked --help` declares each finding version `plan --help` declares
+/// and describes its schema (review of #271).
+#[test]
+fn help_declares_every_finding_version_plan_declares() {
+    let fixture = Fixture::new(&backlog());
+    let finding_versions = |name: &str| -> Vec<String> {
+        let run = fixture.command(name, &["--help"]);
+        assert_eq!(run.status(), 0, "{}", run.explain());
+        let out = run.stdout();
+        let command = out
+            .iter()
+            .find(|l| l["event"] == "command")
+            .expect("a command line");
+        let declared: Vec<String> = command["emits"]
+            .as_array()
+            .expect("emits")
+            .iter()
+            .filter(|e| e["id"] == "taskalisk.finding")
+            .map(|e| e["version"].as_str().expect("a version").to_owned())
+            .collect();
+        let described: Vec<String> = out
+            .iter()
+            .filter(|l| l["_schema"]["id"] == "parley.schema" && l["id"] == "taskalisk.finding")
+            .map(|l| l["version"].as_str().expect("a version").to_owned())
+            .collect();
+        assert_eq!(declared, described, "{name}: emits and schemas agree");
+        declared
+    };
+    let plan = finding_versions("plan");
+    assert!(!plan.is_empty(), "plan declares finding versions");
+    assert_eq!(finding_versions("parked"), plan);
+}
+
 /// The flags that change what a plan writes, or where it reads from, belong
 /// to `plan`: `parked` refuses them before any GitHub read.
 #[test]

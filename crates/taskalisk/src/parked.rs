@@ -59,12 +59,22 @@ pub fn effects(reads: &[&str]) -> Value {
 pub fn describe(run: &mut Run<'_>, reads: &[&str], include_errors: bool) {
     let mut effect = effects(reads);
     effect["bookkeeping"] = run.bookkeeping();
-    let emits = [RESULT, schemas::ERROR, schemas::STARTUP_FAILED];
+    let findings = cli::finding_schemas();
+    let emits: Vec<Value> = [RESULT, schemas::ERROR, schemas::STARTUP_FAILED]
+        .into_iter()
+        .map(|(id, version)| (id, version.to_owned()))
+        .chain(
+            findings
+                .iter()
+                .map(|(id, text)| (*id, cli::schema_version(text))),
+        )
+        .map(|(id, version)| json!({"id": id, "version": version}))
+        .collect();
     run.describe(
         json!({
             "event": "command", "name": COMMAND, "intent": INTENT, "effects": effect,
             "secrets": SECRETS,
-            "emits": emits.map(|(id, version)| json!({"id": id, "version": version})),
+            "emits": emits,
         }),
         schemas::COMMAND,
     );
@@ -79,6 +89,15 @@ pub fn describe(run: &mut Run<'_>, reads: &[&str], include_errors: bool) {
             json!({"event": "schema", "id": id, "version": version, "schema": schema}),
             schemas::SCHEMA,
         );
+    }
+    if include_errors {
+        for (id, text) in findings {
+            let schema = serde_json::from_str::<Value>(text).unwrap_or_default();
+            run.describe(
+                json!({"event": "schema", "id": id, "version": cli::schema_version(text), "schema": schema}),
+                schemas::SCHEMA,
+            );
+        }
     }
 }
 
@@ -146,8 +165,19 @@ pub fn live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
             );
         }
     };
-    // Only a compiled plan is projected; an invalid one reports why, as
-    // `plan` does, and lists nothing (fail closed).
+    // Only a compiled plan is projected; an invalid one lists nothing (fail
+    // closed). It reports why as `plan` does: the same finding lines, which
+    // the errors below name, then the errors.
+    let failed = lines.first().is_some_and(|plan| {
+        plan["error_codes"]
+            .as_array()
+            .is_some_and(|c| !c.is_empty())
+    });
+    if failed || matches!(outcome, Outcome::Invalid { .. }) {
+        for line in lines.iter().filter(|l| l["event"] == "finding") {
+            run.result(line.clone());
+        }
+    }
     if let (Outcome::Planned { graph, .. }, Some(plan)) = (outcome, lines.first()) {
         run.result(line(graph, &display, plan, profile));
     }

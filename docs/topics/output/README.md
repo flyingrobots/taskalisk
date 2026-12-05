@@ -198,8 +198,13 @@ The format defines parked work as started and stopped. A home task that
 declares `.status: parked` with no recoverable branch and no linked pull
 request draws the [`taskalisk.parked-without-work`](../findings/README.md#taskaliskparked-without-work)
 warning in `warnings`. The warning leaves the plan, its ranking and the exit
-status unchanged. A plan that is not valid lists nothing: the command reports
-the plan's errors and exits 2.
+status unchanged. A plan that is not valid lists nothing: the command emits the
+findings of the compiled graph (`render::lines`: for example
+`frontmatter.violation`, `prerequisite.unknown`, `issue.untrusted`,
+`container.excluded` and `graph.cyclic_node`), in JSON and with `--human`,
+then reports the plan's errors and exits 2. It does not emit the task-body
+lint warnings (`taskalisk.*-missing` and similar) that `plan` adds.
+`parked --help` declares every `taskalisk.finding` version `plan --help` does.
 
 ## Create a task issue
 
