@@ -7,13 +7,13 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, MeterClaim};
 use serde_json::Value;
 use taskalisk::claim_authority::AttemptId;
-use taskalisk::git_locks_reservations::{GitLocksStore, ReservationError, ReserveFailure};
+use taskalisk::git_locks_reservations::{Clock, GitLocksStore, ReservationError, ReserveFailure};
 
 const RACE_DIR: &str = "TASKALISK_TEST_RACE_DIR";
 const RACE_WORKER: &str = "TASKALISK_TEST_RACE_WORKER";
@@ -435,11 +435,34 @@ fn ref_moving_git(authority: &Path) -> (PathBuf, std::ffi::OsString) {
     (helper, path)
 }
 
+/// Stops a hung test; it only fails loudly and never decides a result.
+const SAFETY_STOP: Duration = Duration::from_secs(300);
+
+/// Waits until the shim has moved the ref `count` times. Returns false if
+/// verification ended first, which the caller reports as a failure.
+fn wait_for_moves(log: &Path, count: usize, finished: &AtomicBool) -> bool {
+    let stop = Instant::now() + SAFETY_STOP;
+    loop {
+        if std::fs::read(log).map_or(0, |moves| moves.len()) >= count {
+            return true;
+        }
+        if finished.load(Ordering::SeqCst) {
+            return false;
+        }
+        assert!(
+            Instant::now() < stop,
+            "safety stop: the ref never moved {count} times"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
 struct MovingRef {
     bin: PathBuf,
     authority: PathBuf,
     helper: PathBuf,
     backend: GitLocksStore,
+    clock: Clock,
     reservation: taskalisk::git_locks_reservations::Reservation,
     job: String,
     granted: String,
@@ -449,7 +472,10 @@ fn granted_behind_a_moving_ref() -> MovingRef {
     let bin = pinned_client();
     let authority = scratch_store(&bin);
     let (helper, path) = ref_moving_git(&authority);
-    let backend = GitLocksStore::open(&bin, &authority, &path).expect("open scratch store");
+    // A manual clock: only the test decides when a verification deadline passes.
+    let clock = Clock::manual();
+    let backend = GitLocksStore::open_with_clock(&bin, &authority, &path, clock.clone())
+        .expect("open scratch store");
     let task = IssueRef::parse("example/taskalisk#30").expect("task");
     let meters = [meter("cpu", 2)];
     let reservation = backend
@@ -477,6 +503,7 @@ fn granted_behind_a_moving_ref() -> MovingRef {
         authority,
         helper,
         backend,
+        clock,
         reservation,
         job,
         granted,
@@ -567,20 +594,30 @@ fn verification_gives_up_when_the_ref_moves_on_every_read() {
         format!("{first}\n{second}\n"),
     )
     .expect("arm a move on every read");
-    let started = Instant::now();
+    // Once the ref has moved on three reads, a helper passes the operation
+    // deadline on the injected clock. Real time plays no part.
+    let moves_log = fixture.helper.join("moves");
+    let clock = fixture.clock.clone();
+    let finished = std::sync::Arc::new(AtomicBool::new(false));
+    let verification_done = std::sync::Arc::clone(&finished);
+    let advancer = std::thread::spawn(move || {
+        let moved = wait_for_moves(&moves_log, 3, &verification_done);
+        clock.advance(Duration::from_secs(6));
+        moved
+    });
+    let verified = fixture.backend.verify_current(&mut fixture.reservation);
+    finished.store(true, Ordering::SeqCst);
     assert_eq!(
-        fixture.backend.verify_current(&mut fixture.reservation),
+        verified,
         Err(ReservationError::Unconfirmed),
         "a tree that never stays current cannot confirm the grant"
     );
-    // The adapter's operation deadline is five seconds; allow scheduling slack.
     assert!(
-        started.elapsed() < Duration::from_secs(10),
-        "verification outlived its deadline: {:?}",
-        started.elapsed()
+        advancer.join().expect("clock advancer"),
+        "verification returned before the deadline passed"
     );
     let moves = std::fs::read(fixture.helper.join("moves")).expect("move log");
-    assert!(moves.len() >= 2, "the ref moved on more than one read");
+    assert!(moves.len() >= 3, "the ref moved on every read");
     fixture.release();
 }
 
