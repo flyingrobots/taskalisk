@@ -1,0 +1,42 @@
+flowchart TD
+    N_o_2fr_2311["o/r#11: Issue 11"]:::done
+    N_o_2fr_2312["o/r#12: (not planned) Issue 12"]:::done
+    N_o_2fr_2313["o/r#13: Issue 13"]:::review
+    N_o_2fr_2314["o/r#14: Issue 14"]:::wip
+    N_o_2fr_2315["o/r#15: Issue 15"]:::review
+    N_o_2fr_2316["o/r#16: Issue 16"]:::active
+    N_o_2fr_2317["o/r#17: Issue 17"]:::parked
+    N_o_2fr_2318["o/r#18: Issue 18"]:::blocked
+    N_o_2fr_2319["o/r#19: Fix 'quoted' (bracket) `tick` (b)x(/b) --) (!-- end (init) |pipe| @user www.example.com"]:::open
+    N_o_2fr_2321["o/r#21: Issue 21"]:::blocked
+    N_o_2fr_2322["o/r#22: Issue 22"]:::parked
+    N_o_2fr_2323["o/r#23: (untrusted issue)"]:::blocked
+    N_o_2fr_2324["o/r#24: Issue 24"]:::blocked
+    N_o_2fr_2350["o/r#50: external, open"]:::blocked
+    N_o_2fr_2351["o/r#51: external, closed"]:::done
+  N_o_2fr_2318 --> N_o_2fr_2322
+  N_o_2fr_2319 --> N_o_2fr_2321
+  N_o_2fr_2350 --> N_o_2fr_2324
+  N_o_2fr_2351 -.-> N_o_2fr_2324
+  click N_o_2fr_2311 "https://github.com/o/r/issues/11"
+  click N_o_2fr_2312 "https://github.com/o/r/issues/12"
+  click N_o_2fr_2313 "https://github.com/o/r/issues/13"
+  click N_o_2fr_2314 "https://github.com/o/r/issues/14"
+  click N_o_2fr_2315 "https://github.com/o/r/issues/15"
+  click N_o_2fr_2316 "https://github.com/o/r/issues/16"
+  click N_o_2fr_2317 "https://github.com/o/r/issues/17"
+  click N_o_2fr_2318 "https://github.com/o/r/issues/18"
+  click N_o_2fr_2319 "https://github.com/o/r/issues/19"
+  click N_o_2fr_2321 "https://github.com/o/r/issues/21"
+  click N_o_2fr_2322 "https://github.com/o/r/issues/22"
+  click N_o_2fr_2323 "https://github.com/o/r/issues/23"
+  click N_o_2fr_2324 "https://github.com/o/r/issues/24"
+  click N_o_2fr_2350 "https://github.com/o/r/issues/50"
+  click N_o_2fr_2351 "https://github.com/o/r/issues/51"
+  classDef done fill:#f6f8fa,stroke:#8c959f,stroke-width:1px,stroke-dasharray:4 3,color:#57606a
+  classDef blocked fill:#d0d7de,stroke:#6e7781,stroke-width:2px,color:#1f2328
+  classDef open fill:#aceebb,stroke:#1a7f37,stroke-width:2px,color:#0f2e17
+  classDef wip fill:#b6e3ff,stroke:#0969da,stroke-width:2px,color:#0a2540
+  classDef active fill:#a2f2ef,stroke:#1b7c83,stroke-width:2px,color:#07383c
+  classDef review fill:#e2d4ff,stroke:#8250df,stroke-width:2px,color:#2e1065
+  classDef parked fill:#fff8c5,stroke:#9a6700,stroke-width:2px,color:#3b2300

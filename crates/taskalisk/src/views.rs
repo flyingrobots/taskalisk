@@ -95,7 +95,7 @@ const STATUS_TITLE_MINIMUM: usize = 70;
 /// light and the text dark, so a node reads on GitHub's light and dark
 /// themes alike (a `classDef` does not follow the theme); the strokes are
 /// mid-tones, which show on both backgrounds.
-const CLASSES: [(&str, &str); 7] = [
+pub(crate) const CLASSES: [(&str, &str); 7] = [
     (
         "done",
         "fill:#f6f8fa,stroke:#8c959f,stroke-width:1px,stroke-dasharray:4 3,color:#57606a",
@@ -307,7 +307,7 @@ fn status_title_end(title: &str) -> Option<usize> {
     end
 }
 
-fn status_label(id: &str, title: &str) -> String {
+pub(crate) fn status_label(id: &str, title: &str) -> String {
     let title = label_text(title);
     let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let clipped = status_title_end(&title);
@@ -341,7 +341,7 @@ fn safe_id(id: &str) -> String {
 /// A node key of the status diagram, one per id: `N_` and the id with
 /// every byte but an ASCII letter or digit as `_` and two hexadecimal
 /// digits, so `a/b-c#1` and `a/b_c#1` never share one.
-fn node_key(id: &str) -> String {
+pub(crate) fn node_key(id: &str) -> String {
     let mut out = String::from("N_");
     for b in id.bytes() {
         if b.is_ascii_alphanumeric() {
@@ -535,7 +535,7 @@ pub(crate) fn status_flowchart(graph: &Value) -> String {
 
 /// Builds the link from a validated issue reference. Display metadata is
 /// never used as a Mermaid link destination.
-fn mermaid_issue_link(id: &str) -> Option<String> {
+pub(crate) fn mermaid_issue_link(id: &str) -> Option<String> {
     Some(format!("  click {} \"{}\"", node_key(id), issue_url(id)?))
 }
 
@@ -633,7 +633,7 @@ fn folded_text(text: &str) -> Vec<char> {
 /// character. As the Python's `_md_cell`, with one intended difference: a
 /// backtick is escaped too, so it is literal and no title can open, close
 /// or unbalance a code span, such as the resource key's on the same line.
-fn md_cell(text: &str) -> String {
+pub(crate) fn md_cell(text: &str) -> String {
     let chars = folded_text(&text.replace('\\', "\\\\"));
     let mut escaped: Vec<char> = Vec::with_capacity(chars.len());
     for (i, &c) in chars.iter().enumerate() {

@@ -92,6 +92,7 @@ pub fn render(line: &Value) -> Option<String> {
         "plan" => Some(plan(line)),
         "preflight" => Some(preflight(line)),
         "parked" => Some(crate::parked::prose(line)),
+        "view" => Some(crate::views_command::prose(line)),
         "plan_comparison" => Some(comparison(line)),
         "repository_alias_destination" => Some(format!(
             "Destination policy for {} is {}.",
