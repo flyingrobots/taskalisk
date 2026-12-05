@@ -2,7 +2,8 @@
 //! one, so all but the chain's edges are redundant (G5) and each needs the
 //! node it is implied through. `perf_` bounds the time in a release build
 //! (`cargo test --release -- --ignored perf_`); the default suite checks
-//! the result on a smaller graph.
+//! the result on a smaller graph. The build artifacts
+//! (flyingrobots/taskalisk#234) are held to the same bound.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
@@ -12,6 +13,7 @@ use issue_dag_core::{
     TrustParameters,
 };
 use serde_json::Value;
+use taskalisk::artifacts;
 use taskalisk::render::lines;
 
 /// The bound a 400-node dense graph renders within, in a release build.
@@ -125,4 +127,46 @@ fn perf_a_dense_graph_of_400_nodes_renders_within_the_bound() {
         (n * (n - 1) / 2 - (n - 1)) as usize
     );
     assert!(took < DENSE_BOUND, "a dense graph took {took:?}");
+}
+
+/// The build artifacts of a dense graph (flyingrobots/taskalisk#234): the
+/// graph declares every edge, and the diagrams draw only the reduced ones.
+#[test]
+fn a_dense_graph_declares_every_edge_and_draws_the_reduced_ones() {
+    let n: u32 = 30;
+    let graph = artifacts::graph(&parameters(), &dense(n), None)
+        .expect("a plan")
+        .expect("an ok plan");
+    let count = |key: &str| graph["edges"][key].as_array().map_or(0, Vec::len);
+    let all = usize::try_from(n * (n - 1) / 2).expect("a count");
+    let chain = usize::try_from(n - 1).expect("a count");
+    assert_eq!(count("declared"), all);
+    assert_eq!(count("reduced"), chain);
+    assert_eq!(count("redundant"), all - chain);
+    let dot = artifacts::dot(&graph);
+    assert_eq!(dot.matches(" -> ").count(), chain, "{dot}");
+    let markdown = artifacts::markdown(&graph);
+    assert_eq!(markdown.matches(" --> ").count(), chain, "{markdown}");
+}
+
+#[test]
+#[ignore = "wall-clock bound; run with --release --ignored"]
+fn perf_a_dense_graph_of_400_nodes_writes_its_artifacts_within_the_bound() {
+    let n = 400;
+    let outcome = dense(n);
+    let start = Instant::now();
+    let graph = artifacts::graph(&parameters(), &outcome, None)
+        .expect("a plan")
+        .expect("an ok plan");
+    let texts = [
+        artifacts::json(&graph),
+        artifacts::markdown(&graph),
+        artifacts::dot(&graph),
+    ];
+    let took = start.elapsed();
+    assert!(texts.iter().all(|t| !t.is_empty()));
+    assert!(
+        took < DENSE_BOUND,
+        "a dense graph's artifacts took {took:?}"
+    );
 }

@@ -94,15 +94,9 @@ pub fn live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
         "gh resolves it from --repo; references compare in this lowercase spelling",
         None,
     );
-    let branches = match cli::branch_names(repo_dir) {
-        Ok(branches) => branches,
-        Err(error) => return Failure::git(&error).report(run),
+    let Some(branches) = cli::listed_branches(run, repo_dir) else {
+        return;
     };
-    run.step(
-        &format!("listed {} branch(es)", branches.len()),
-        "recoverable branches are reported only for issues in the home repository",
-        None,
-    );
     let parameters = cli::parameters(arguments, home.clone());
     let forge = GhForge::new(home).current_dir(repo_dir);
     let profile = arguments.profile;
@@ -129,7 +123,16 @@ pub fn live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
     cli::record_with_profile(run, &parameters, outcome, profile);
     if !failures.is_empty() || !matches!(outcome, Outcome::Planned { .. } | Outcome::Invalid { .. })
     {
-        return cli::conclude(run, &parameters, outcome, &failures, &display, None);
+        // `parked` declares and writes no build artifacts.
+        return cli::conclude(
+            run,
+            &parameters,
+            outcome,
+            &failures,
+            &display,
+            None,
+            cli::Artifacts::Skip,
+        );
     }
     let lines = match render::lines(&parameters, outcome, Some(&display)) {
         Ok(lines) => lines,

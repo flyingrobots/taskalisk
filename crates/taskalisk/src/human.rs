@@ -39,6 +39,12 @@ fn repository_move_comparison(line: &Value) -> String {
     )
 }
 
+/// One build artifact of a plan (flyingrobots/taskalisk#234): its kind and
+/// where it was written.
+fn artifact(line: &Value) -> String {
+    format!("artifact {}: {}", hs(&line["kind"]), hs(&line["path"]))
+}
+
 /// One line as prose: `None` for the writer's default, `Some("")` for
 /// nothing.
 #[must_use]
@@ -99,6 +105,7 @@ pub fn render(line: &Value) -> Option<String> {
             Some(out.join("\n"))
         }
         "node" | "wave" | "edge" => Some(String::new()),
+        "artifact" => Some(artifact(line)),
         // The view as written, each of its lines made safe, then the
         // legend to paste with a status-coloured diagram.
         "rendering" => {

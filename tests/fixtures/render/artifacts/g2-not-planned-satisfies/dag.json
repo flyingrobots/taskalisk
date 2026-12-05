@@ -1,0 +1,70 @@
+{
+  "_schema": {
+    "id": "taskalisk.dag",
+    "version": "1.0.0"
+  },
+  "artifact_hash": "82a66f59470160444cb33b5532835a291761d1182629b4a6dc5728f1d8600cbd",
+  "critical_path": [
+    "o/r#1"
+  ],
+  "edges": {
+    "completed": [
+      {
+        "from": "o/r#2",
+        "to": "o/r#1"
+      }
+    ],
+    "declared": [
+      {
+        "from": "o/r#2",
+        "to": "o/r#1"
+      }
+    ],
+    "reduced": [],
+    "redundant": []
+  },
+  "frontier": [
+    "o/r#1"
+  ],
+  "nodes": [
+    {
+      "id": "o/r#1",
+      "milestone": null,
+      "opaque": false,
+      "rank": 1,
+      "state": "open",
+      "status": "open",
+      "title": "(title not recorded)",
+      "untrusted": false,
+      "url": "https://github.com/o/r/issues/1",
+      "wave": 0
+    },
+    {
+      "id": "o/r#2",
+      "milestone": null,
+      "opaque": null,
+      "rank": null,
+      "state": "done",
+      "status": null,
+      "title": null,
+      "untrusted": null,
+      "url": null,
+      "wave": null
+    }
+  ],
+  "source": {
+    "repository": "o/r",
+    "roots": [
+      "o/r#1"
+    ]
+  },
+  "waves": [
+    {
+      "ids": [
+        "o/r#1"
+      ],
+      "label": "Wave 0",
+      "wave": 0
+    }
+  ]
+}

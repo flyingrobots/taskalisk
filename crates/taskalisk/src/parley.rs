@@ -616,6 +616,13 @@ impl<'w> Run<'w> {
         self.error_reported = true;
     }
 
+    /// Records that an output sink failed: the run ends with status 4,
+    /// even after a reported error (spec 3.4). The caller reports what
+    /// failed first.
+    pub(crate) const fn sink_failed(&mut self) {
+        self.sink_failed = true;
+    }
+
     /// Replaces every declared secret's value in every string of `value`,
     /// as each line is scrubbed, and returns the JSON Pointer of each
     /// string it changed.
@@ -739,7 +746,11 @@ impl<'w> Run<'w> {
             "_schema": schema_ref(schemas::END),
         });
         let prose = match self.human {
-            Some(_) if status == 0 => String::new(),
+            Some(_) if status == 0 => format!(
+                "run {}; receipt at {}\n",
+                self.id,
+                self.receipt_path.display()
+            ),
             Some(_) => format!(
                 "end: status {status}{}; receipt at {}\n",
                 if self.redacted_any {

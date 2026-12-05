@@ -45,6 +45,7 @@ use issue_dag_gh::{GhError, GhForge, Shown, repository_of};
 use issue_dag_git::{GitError, GitRepository};
 use serde_json::{Value, json};
 
+use crate::artifacts;
 use crate::parley::{self, Run, Start, StartupFailure, schemas};
 use crate::render::{self, Display};
 use crate::replay::{self, Source};
@@ -186,6 +187,24 @@ const DESCRIBED: [(&str, &str); 14] = [
     (
         "parley.startup.failed",
         include_str!("../schemas/parley.startup.failed.schema.json"),
+    ),
+];
+
+/// The schemas of a plan's build artifacts (flyingrobots/taskalisk#234):
+/// the `taskalisk.artifact` line, and the two JSON files it names, which
+/// carry `_schema` as a line does.
+const ARTIFACT_SCHEMAS: [(&str, &str); 3] = [
+    (
+        "taskalisk.artifact",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.artifact.schema.json"),
+    ),
+    (
+        "taskalisk.dag",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.dag.schema.json"),
+    ),
+    (
+        "taskalisk.artifact_manifest",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.artifact_manifest.schema.json"),
     ),
 ];
 
@@ -837,12 +856,15 @@ fn effects(arguments: &Arguments, cwd: &Path) -> Value {
         let writes = if arguments.command == "edit" {
             vec!["github:verified issue body"]
         } else if arguments.capture_bundle() {
-            vec![
+            [
                 ".parley/receipts/<run>/bundle.json",
                 ".parley/receipts/<run>/evaluation.json",
             ]
+            .into_iter()
+            .chain(artifacts::WRITES)
+            .collect()
         } else {
-            Vec::new()
+            artifacts::WRITES.to_vec()
         };
         return json!({"reads": reads, "writes": writes, "network": true, "idempotent": true});
     }
@@ -854,20 +876,25 @@ fn effects(arguments: &Arguments, cwd: &Path) -> Value {
     }
     match &arguments.replay {
         Some((_, file)) => json!({
-            "reads": [relative(&cwd.join(file), cwd)], "writes": [], "network": false, "idempotent": true,
+            "reads": [relative(&cwd.join(file), cwd)], "writes": artifacts::WRITES, "network": false, "idempotent": true,
         }),
         None if arguments.offline() => {
             json!({"reads": [], "writes": [], "network": false, "idempotent": true})
         }
         None => {
-            let writes: &[&str] = if arguments.capture_bundle() {
-                &[
+            let mut writes: Vec<&str> = if arguments.capture_bundle() {
+                vec![
                     ".parley/receipts/<run>/bundle.json",
                     ".parley/receipts/<run>/evaluation.json",
                 ]
             } else {
-                &[]
+                Vec::new()
             };
+            // `--explain` answers with an explanation and writes no build
+            // artifact, so it declares none.
+            if arguments.explain.is_none() {
+                writes.extend(artifacts::WRITES);
+            }
             json!({"reads": READS, "writes": writes, "network": true, "idempotent": true})
         }
     }
@@ -994,6 +1021,7 @@ fn help(run: &mut Run<'_>, command: &str) {
             ),
         );
         described.push(aliases::DESTINATION_SCHEMA);
+        described.extend(ARTIFACT_SCHEMAS);
         described.extend([
             (
                 "taskalisk.frontier_node",
@@ -1375,6 +1403,24 @@ pub(crate) fn parameters(arguments: &Arguments, home: Repo) -> Parameters {
     }
 }
 
+/// The local branches of `repo_dir`, with their receipt step, or `None`
+/// after reporting why git could not list them.
+pub(crate) fn listed_branches(run: &mut Run<'_>, repo_dir: &Path) -> Option<Vec<String>> {
+    let branches = match branch_names(repo_dir) {
+        Ok(branches) => branches,
+        Err(error) => {
+            Failure::git(&error).report(run);
+            return None;
+        }
+    };
+    run.step(
+        &format!("listed {} branch(es)", branches.len()),
+        "recoverable branches are reported only for issues in the home repository",
+        None,
+    );
+    Some(branches)
+}
+
 /// Reads the backlog, plans it, and writes the result lines and errors.
 fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
     let home = match repository_of("gh", &[], repo_dir) {
@@ -1389,18 +1435,9 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
         "gh resolves it from --repo; references compare in this lowercase spelling",
         None,
     );
-    let branches = match branch_names(repo_dir) {
-        Ok(branches) => branches,
-        Err(error) => {
-            Failure::git(&error).report(run);
-            return 0;
-        }
+    let Some(branches) = listed_branches(run, repo_dir) else {
+        return 0;
     };
-    run.step(
-        &format!("listed {} branch(es)", branches.len()),
-        "recoverable branches are reported only for issues in the home repository",
-        None,
-    );
     let parameters = parameters(arguments, home.clone());
     let forge = GhForge::new(home).current_dir(repo_dir);
     let profile = arguments.profile;
@@ -1476,6 +1513,7 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
         &failures,
         &display,
         arguments.emit,
+        Artifacts::of(arguments),
     );
     0
 }
@@ -1504,20 +1542,50 @@ pub(crate) fn not_found(run: &mut Run<'_>, unavailable: &str, cause: &Cause, sou
     );
 }
 
-/// The result lines of a plan, the view `emit` asks for after them (only
-/// when the plan is `ok`, as in 1.x), and the errors its `error_codes`
-/// call for.
+/// Whether a run writes its plan's build artifacts
+/// (flyingrobots/taskalisk#234): a `plan` does, an `edit` and a
+/// `plan --explain` do not. It matches what the run's receipt declares in
+/// `effects.writes`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Artifacts {
+    /// Write them, for an `ok` plan.
+    Write,
+    /// Write none.
+    Skip,
+}
+
+impl Artifacts {
+    /// A live `plan` writes them; with `--explain` it writes none, even
+    /// when it has no explanation to give and prints the plan instead, as
+    /// its receipt declares.
+    const fn of(arguments: &Arguments) -> Self {
+        if arguments.explain.is_some() {
+            Self::Skip
+        } else {
+            Self::Write
+        }
+    }
+}
+
+/// The result lines of a plan, the build artifacts `artifacts` asks for
+/// with their lines ([`artifacts::write`], only for an `ok` plan), the view `emit` asks for after them (only when the plan is `ok`,
+/// as in 1.x, and always the last result), and the errors its
+/// `error_codes` call for.
 pub(crate) fn results(
     run: &mut Run<'_>,
     parameters: &Parameters,
     outcome: &Outcome,
     display: &Display,
     emit: Option<View>,
+    artifacts: Artifacts,
 ) {
     match render::lines(parameters, outcome, Some(display)) {
         Ok(lines) => {
             for line in &lines {
                 run.result(line.clone());
+            }
+            if artifacts == Artifacts::Write {
+                artifacts::write(run, parameters, outcome, display);
             }
             if let Some(which) = emit
                 && let Ok(Some(line)) = views::rendering(parameters, outcome, Some(display), which)
@@ -1547,6 +1615,7 @@ pub(crate) fn conclude(
     failures: &[GhError],
     display: &Display,
     emit: Option<View>,
+    artifacts: Artifacts,
 ) {
     match outcome {
         Outcome::Invalid { .. } | Outcome::Planned { .. } if !failures.is_empty() => {
@@ -1582,7 +1651,7 @@ pub(crate) fn conclude(
             }
         }
         Outcome::Invalid { .. } | Outcome::Planned { .. } => {
-            results(run, parameters, outcome, display, emit);
+            results(run, parameters, outcome, display, emit, artifacts);
         }
     }
 }
@@ -1716,6 +1785,7 @@ mod tests {
             failures,
             &Display::default(),
             None,
+            super::Artifacts::Skip,
         );
         let status = run.end();
         let _ = std::fs::remove_dir_all(&dir);
