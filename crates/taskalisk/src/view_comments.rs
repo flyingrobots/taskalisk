@@ -652,7 +652,7 @@ fn roadmap(input: &Input<'_>, selected: &[Selected]) -> Result<Comment, Refusal>
     let counts_text = format!(
         "{} milestone(s).\n\n{}\n\n**Open estimate:** {}",
         rows.len(),
-        counts_table(None, &[(String::new(), &total)]),
+        counts_table(&total),
         total_estimate.text()
     );
     let table = if rows.is_empty() {
@@ -716,39 +716,23 @@ fn estimate_cell(estimate: Estimate) -> String {
     }
 }
 
-/// A counts table: `label` names the first column when rows carry labels.
-fn counts_table(label: Option<&str>, rows: &[(String, &Counts)]) -> String {
-    let head = COLUMNS.map(Column::heading).join(" | ");
-    let mut lines = Vec::new();
-    let (first, rule) = label.map_or((String::new(), String::new()), |l| {
-        (format!("{l} | "), "--- | ".to_owned())
-    });
-    lines.push(format!("| {first}Members | Open | {head} |"));
-    lines.push(format!(
-        "| {rule}---: | ---: | {} |",
-        ["---:"; 8].join(" | ")
-    ));
-    for (name, counts) in rows {
-        let cells: Vec<String> = COLUMNS.iter().map(|c| counts.of(*c).to_string()).collect();
-        let first = if label.is_some() {
-            format!("{name} | ")
-        } else {
-            String::new()
-        };
-        lines.push(format!(
-            "| {first}{} | {} | {} |",
-            counts.members(),
-            counts.open(),
-            cells.join(" | ")
-        ));
-    }
-    lines.join("\n")
+/// The counts of one member set as a one-row table.
+fn counts_table(counts: &Counts) -> String {
+    let cells: Vec<String> = COLUMNS.iter().map(|c| counts.of(*c).to_string()).collect();
+    format!(
+        "| Members | Open | {} |\n| ---: | ---: | {} |\n| {} | {} | {} |",
+        COLUMNS.map(Column::heading).join(" | "),
+        ["---:"; 8].join(" | "),
+        counts.members(),
+        counts.open(),
+        cells.join(" | ")
+    )
 }
 
 fn counts_section(counts: &Counts, estimate: Estimate) -> String {
     format!(
         "{}\n\n**Open estimate:** {}",
-        counts_table(None, &[(String::new(), counts)]),
+        counts_table(counts),
         estimate.text()
     )
 }
