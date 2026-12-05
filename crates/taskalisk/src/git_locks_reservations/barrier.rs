@@ -224,12 +224,18 @@ mod tests {
     use super::*;
 
     fn scratch_store() -> PathBuf {
+        // Parallel tests share the process ID, and some clocks report only
+        // microseconds, so a sequence number separates same-tick directories.
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("working clock")
             .as_nanos();
-        let path =
-            std::env::temp_dir().join(format!("taskalisk-barrier-{}-{nonce}", std::process::id()));
+        let path = std::env::temp_dir().join(format!(
+            "taskalisk-barrier-{}-{nonce}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
         fs::create_dir(&path).expect("create scratch store");
         path
     }
