@@ -271,7 +271,10 @@ is deferred until a repository has more than one approver or sets
 `merge = true`.
 
 **Stage 1 — run-time approval, no keys.** The operator approves at run time
-with `--approve owner/repo#N` and the digest of the body they read. The [preflight reference](topics/output/README.md#executor-preflight) shows the command. The executor records
+by passing the digest of the body they read:
+`--approved-body owner/repo#N=SHA256`. That digest alone is the approval.
+`--approve owner/repo#N` without a digest approves nothing; it only reports
+the issue as needing a digest instead of needing approval. The [preflight reference](topics/output/README.md#executor-preflight) shows the command. The executor records
 `Issue:` and `Body-SHA256:` trailers on its first, empty commit of the task
 branch and mirrors them in the PR body marker. That still catches a body
 edited after approval, costs no key management, and the trust gate already
@@ -452,7 +455,7 @@ the file. It never widens the scope (C2).
 | `authorAssociation` | Baseline for C1. Only meaningful inside the scope (C2). |
 | Body edit history | Required by C1; a trusted author's body edited by anyone else is untrusted. |
 | CODEOWNERS | A reviewed allowlist of people (C18). Not a scope mechanism. |
-| Run-time `--approve` with `Issue:`/`Body-SHA256:` trailers on the first commit | Stage 1 of C9 and C10 (required for #9, #10). Catches edit-after-approval without keys. |
+| Run-time `--approved-body` digest with `Issue:`/`Body-SHA256:` trailers on the first commit | Stage 1 of C9 and C10 (required for #9, #10). Catches edit-after-approval without keys. |
 | Approval ledger: signed empty commits on a git ref | Stage 2 of C9 (deferred until more than one approver or `merge = true`). Write-gated, verified locally, append-only. |
 | Approval comment bound to body hash | A display mirror for people. Anyone can comment, so never the truth. |
 | Signed first commit with `Approval:` trailer | Stage 2 of C10. Needs no GitHub metadata. |
