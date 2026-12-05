@@ -418,10 +418,11 @@ fn ref_moving_git(authority: &Path) -> (PathBuf, std::ffi::OsString) {
             "      \"$git\" --git-dir=. update-ref refs/locks/state \"$root\" || exit 1\n",
             "    elif [ -f \"$helper/alternate\" ]; then\n",
             "      { IFS= read -r first; IFS= read -r second; } < \"$helper/alternate\"\n",
-            "      printf 'x' >> \"$helper/moves\"\n",
             "      root=$first\n",
             "      [ \"$(\"$git\" --git-dir=. rev-parse refs/locks/state)\" = \"$first\" ] && root=$second\n",
             "      \"$git\" --git-dir=. update-ref refs/locks/state \"$root\" || exit 1\n",
+            // Count a move only once update-ref has completed it.
+            "      printf 'x' >> \"$helper/moves\"\n",
             "    fi ;;\nesac\nexec \"$git\" \"$@\"\n",
         ),
     )
