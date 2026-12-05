@@ -82,6 +82,16 @@ impl Clock {
         }
     }
 
+    /// How far a manual clock has been advanced since it was created; zero
+    /// for the system clock. Lets a test compare the clock with a deadline.
+    #[cfg(any(test, feature = "test-clock"))]
+    #[must_use]
+    pub fn advanced(&self) -> Duration {
+        self.manual.as_ref().map_or(Duration::ZERO, |manual| {
+            Duration::from_millis(manual.offset_ms.load(Ordering::SeqCst))
+        })
+    }
+
     #[cfg_attr(
         not(any(test, feature = "test-clock")),
         allow(
