@@ -870,6 +870,21 @@ fn the_dry_run_read_allow_list_rejects_every_write_form() {
         call(&["api", "-XPOST", "repos/o/r/issues/5/comments"]),
         call(&["api", "-X", "PATCH", "repos/o/r/issues/5"]),
         call(&["api", "--method=POST", "repos/o/r/issues/5/comments"]),
+        call(&["api", "--method=post", "repos/o/r/issues/5/comments"]),
+        call(&[
+            "api",
+            "--field",
+            "body=hello",
+            "repos/o/r/issues/5/comments",
+        ]),
+        call(&[
+            "api",
+            "--raw-field",
+            "body=hello",
+            "repos/o/r/issues/5/comments",
+        ]),
+        call(&["api", "-fbody=x", "repos/o/r/issues/5/comments"]),
+        call(&["api", "graphql", "-f", "query=# a comment\nquery Q { x }"]),
         call(&["api", "--method", "POST", "repos/o/r/issues/5/comments"]),
         call(&["api", "repos/o/r/issues/5", "--input", "body.json"]),
         call(&["api", "graphql", "-f", "query=mutation { addComment }"]),
@@ -1237,6 +1252,40 @@ fn executor_dry_run_uses_the_operator_trust_allowlist() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn executor_dry_run_uses_the_trust_flag() {
+    let fixture = executor_fixture(
+        |state| {
+            let issue = &mut state["issues"][EXECUTOR_ISSUE];
+            issue["author"] = json!("trusted-outsider");
+            issue["association"] = json!("NONE");
+            issue["editors"] = json!(["trusted-outsider", "trusted-editor"]);
+        },
+        None,
+    );
+    executor_exclusion(
+        &executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]),
+        "untrusted",
+    );
+    let run = executor_preflight(
+        &fixture,
+        &[
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+            "--trust",
+            "trusted-outsider",
+            "--trust",
+            "trusted-editor",
+        ],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert_eq!(
+        of(&run.stdout(), "taskalisk.preflight")[0]["selected"][0]["issue"],
+        EXECUTOR_ISSUE
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn executor_dry_run_excludes_an_untrusted_author_or_editor() {
     for change in ["author", "editor"] {
         let fixture = executor_fixture(
@@ -1328,6 +1377,49 @@ fn executor_dry_run_never_adopts_a_fork_draft() {
         result["rejected_pull_requests"],
         json!([{"repository": "flyingrobots/echo", "number": 8}])
     );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn executor_dry_run_human_output_names_rejected_pull_requests_and_ignored_settings() {
+    let fixture = executor_fixture(
+        |state| {
+            let mut fork = review_pr("echo", 8, true, 5);
+            fork["isCrossRepository"] = json!(true);
+            state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+            state["prs_by_repo"]["flyingrobots/echo"] = json!([fork]);
+        },
+        None,
+    );
+    let ignored = fixture.repo().join(".taskalisk");
+    fs::create_dir(&ignored).expect("repository settings directory");
+    fs::write(ignored.join("settings.toml"), "never = 'read'\n").expect("repository settings");
+    let run = fixture.run_in(
+        "repo",
+        &[
+            "execute",
+            "--dry-run",
+            "--config-dir",
+            "../operator",
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+            "--human",
+        ],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert_only_github_reads(&fixture);
+    let text = run.text();
+    assert!(
+        text.lines()
+            .any(|line| line == "Rejected pull request flyingrobots/echo#8"),
+        "{text}"
+    );
+    assert!(
+        text.lines()
+            .any(|line| line == "Ignored repository settings in .taskalisk/settings.toml"),
+        "{text}"
+    );
+    assert!(!text.contains("{\""), "no JSON on stdout under --human");
 }
 
 #[test]
