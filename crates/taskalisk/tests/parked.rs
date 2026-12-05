@@ -24,6 +24,12 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 const REASON: &str = "Waiting on \u{202e}review <b>x</b> [link](https://example.invalid)";
 /// The title of the untrusted parked issue, which no output may show (C3).
 const UNTRUSTED_TITLE: &str = "Stranger parked title";
+/// The `.deferred` reason in the untrusted stranger's body, never read (C3).
+const UNTRUSTED_REASON: &str = "Stranger deferral text";
+/// The title of the trusted issue a stranger edited, which no output may show.
+const EDITED_TITLE: &str = "Edited parked title";
+/// The `.deferred` reason a stranger wrote into a trusted issue (C3).
+const EDITED_REASON: &str = "Edited deferral text";
 const PROFILE_V3: [&str; 2] = ["--profile", "issue-dag-planning/3"];
 
 fn root() -> PathBuf {
@@ -56,18 +62,31 @@ fn issue(id: u64, body: &str) -> Value {
 /// - 5: an ordinary open task.
 /// - 6: `.status: blocked`, also waiting on 5.
 /// - 7: `.status: parked`, with a linked draft pull request and no branch.
-/// - 8: `.status: parked`, written by an untrusted stranger.
+/// - 8: `.status: parked` and deferred, written by an untrusted stranger.
 /// - 9: `.status: parked`, closed.
+/// - 12: no declaration; it waits on 8 and 13, so both are graph nodes.
+/// - 13: `.status: parked` and deferred, written by the owner and edited by the
+///   untrusted stranger.
+/// - 14: `.status: active`, which holds nothing.
 fn backlog() -> Value {
     let parked = ".status: parked\n";
     let deferred = task("o/r#3", &[], "").replace(
         ".dag: issue-dag/2",
         &format!(".dag: issue-dag/3\n.deferred: {REASON}"),
     );
-    let mut stranger = issue(8, &task("o/r#8", &[], parked));
+    let stranger_deferred = |id: &str, reason: &str| {
+        task(id, &[], parked).replace(
+            ".dag: issue-dag/2",
+            &format!(".dag: issue-dag/3\n.deferred: {reason}"),
+        )
+    };
+    let mut stranger = issue(8, &stranger_deferred("o/r#8", UNTRUSTED_REASON));
     stranger["author"] = json!("stranger");
     stranger["association"] = json!("NONE");
     stranger["title"] = json!(UNTRUSTED_TITLE);
+    let mut edited = issue(13, &stranger_deferred("o/r#13", EDITED_REASON));
+    edited["editors"] = json!(["owner", "stranger"]);
+    edited["title"] = json!(EDITED_TITLE);
     let mut closed = issue(9, &task("o/r#9", &[], parked));
     closed["state"] = json!("closed");
     closed["state_reason"] = json!("completed");
@@ -93,6 +112,9 @@ fn backlog() -> Value {
             "o/r#7": issue(7, &task("o/r#7", &[], parked)),
             "o/r#8": stranger,
             "o/r#9": closed,
+            "o/r#12": issue(12, &task("o/r#12", &["o/r#8", "o/r#13"], "")),
+            "o/r#13": edited,
+            "o/r#14": issue(14, &task("o/r#14", &[], ".status: active\n")),
         }
     })
 }
@@ -156,6 +178,11 @@ impl Fixture {
 
     /// `taskalisk parked --repo <the fixture's repository>` with `args`.
     fn parked(&self, args: &[&str]) -> Run {
+        self.command("parked", args)
+    }
+
+    /// `taskalisk <name> --repo <the fixture's repository>` with `args`.
+    fn command(&self, name: &str, args: &[&str]) -> Run {
         let cwd = self.dir.join("cwd");
         fs::create_dir_all(&cwd).expect("the working directory");
         let mut path = self.dir.join("bin").into_os_string();
@@ -178,7 +205,7 @@ impl Fixture {
             command.env_remove(name);
         }
         let output = command
-            .arg("parked")
+            .arg(name)
             .arg("--repo")
             .arg(self.dir.join("repo"))
             .args(args)
@@ -427,20 +454,99 @@ fn no_run_writes_to_github() {
     assert_eq!(command["effects"]["writes"], json!([]), "{command}");
 }
 
-/// Edge (C3): an untrusted parked issue is not listed, and its title appears
-/// nowhere in the output.
+/// Edge (C3): an untrusted parked issue is not listed, even as a node that a
+/// trusted task waits on, and neither is a trusted issue a stranger edited.
+/// Neither title nor `.deferred` reason appears in JSON or prose.
 #[test]
 fn an_untrusted_parked_issue_is_not_listed() {
     let fixture = Fixture::new(&backlog());
     let run = fixture.parked(&PROFILE_V3);
     assert_eq!(run.status(), 0, "{}", run.explain());
-    assert!(!ids(&run.result()).contains(&"o/r#8".to_owned()));
-    assert!(!run.text().contains(UNTRUSTED_TITLE), "{}", run.explain());
+    let result = run.result();
+    for id in ["o/r#8", "o/r#13"] {
+        assert!(!ids(&result).contains(&id.to_owned()), "{id}: {result}");
+    }
+    // Both are in the graph: the trusted task 12 waits on them.
+    assert_eq!(
+        entry_of_plan(&fixture, "o/r#12")["open_parents"],
+        json!(["o/r#13", "o/r#8"])
+    );
     let human = fixture.parked(&["--profile", "issue-dag-planning/3", "--human"]);
+    assert_eq!(human.status(), 0, "{}", human.explain());
+    for text in [run.text(), human.text()] {
+        for secret in [
+            UNTRUSTED_TITLE,
+            UNTRUSTED_REASON,
+            EDITED_TITLE,
+            EDITED_REASON,
+        ] {
+            assert!(!text.contains(secret), "{secret} in:\n{text}");
+        }
+    }
+}
+
+/// The `node` line of `id` in a plan of the same backlog.
+fn entry_of_plan(fixture: &Fixture, id: &str) -> Value {
+    let run = fixture.command("plan", &PROFILE_V3);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    run.stdout()
+        .into_iter()
+        .find(|l| matches!(l["event"].as_str(), Some("node" | "frontier_node")) && l["id"] == id)
+        .unwrap_or_else(|| panic!("{id} is not a node: {}", run.explain()))
+}
+
+/// A task that declares `.status: active` is in progress, not held: it is
+/// not listed.
+#[test]
+fn an_active_task_is_not_listed() {
+    let fixture = Fixture::new(&backlog());
+    let run = fixture.parked(&PROFILE_V3);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert!(!ids(&run.result()).contains(&"o/r#14".to_owned()));
+}
+
+/// The home-repository rule: branches are read from the home checkout alone,
+/// so a trusted parked task in another repository has no branch list and
+/// draws no `taskalisk.parked-without-work` warning.
+#[test]
+fn a_parked_task_in_another_repository_has_no_branch_list_and_no_warning() {
+    let mut state = backlog();
+    state["issues"]["o/r#10"] = issue(10, &task("o/r#10", &["x/s#11"], ""));
+    state["issues"]["x/s#11"] = issue(11, &task("x/s#11", &[], ".status: parked\n"));
+    state["collaborators"]["x/s"] = json!(["owner"]);
+    let fixture = Fixture::new(&state);
+    let run = fixture.parked(&["--profile", "issue-dag-planning/3", "--trust-repo", "x/s"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let result = run.result();
+    let remote = entry(&result, "x/s#11");
+    assert_eq!(remote["declared_status"], "parked", "{remote}");
+    assert_eq!(remote["recoverable_branches"], Value::Null, "{remote}");
     assert!(
-        !human.text().contains(UNTRUSTED_TITLE),
-        "{}",
-        human.explain()
+        result["warnings"]
+            .as_array()
+            .expect("warnings")
+            .iter()
+            .all(|w| w["subject"] != "x/s#11"),
+        "{result}"
+    );
+    let human = fixture.parked(&[
+        "--profile",
+        "issue-dag-planning/3",
+        "--trust-repo",
+        "x/s",
+        "--human",
+    ]);
+    assert_eq!(human.status(), 0, "{}", human.explain());
+    let prose = human.text();
+    let lines: Vec<&str> = prose.lines().collect();
+    let at = lines
+        .iter()
+        .position(|l| l.starts_with("x/s#11 "))
+        .unwrap_or_else(|| panic!("x/s#11 in:\n{prose}"));
+    assert_eq!(
+        lines.get(at + 1),
+        Some(&"  branches: not read outside the home repository"),
+        "{prose}"
     );
 }
 

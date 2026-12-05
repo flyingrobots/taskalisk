@@ -314,8 +314,31 @@ fn task_prose(task: &Value) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::prose;
+    use super::{held, prose};
+    use crate::render::Display;
+    use issue_dag_core::{Graph, IssueRef, Node, Status};
     use serde_json::json;
+
+    /// A node the trust gate kept out, or an opaque one, is never held, even
+    /// if it were to carry a declaration (C3): the planner gives such a node
+    /// none, so only this guard is exercised here.
+    #[test]
+    fn an_untrusted_or_opaque_node_is_never_held() {
+        let (graph, display) = (Graph::default(), Display::default());
+        let id = IssueRef::parse("o/r#1").expect("a reference");
+        let declared = |opaque, untrusted| Node {
+            opaque,
+            untrusted,
+            declared_status: Some(Status::Parked),
+            deferred: Some("reason".to_owned()),
+            ..Node::default()
+        };
+        for (opaque, untrusted) in [(false, true), (true, false), (true, true)] {
+            let node = declared(opaque, untrusted);
+            assert_eq!(held(&graph, &display, &id, &node), None, "{node:?}");
+        }
+        assert!(held(&graph, &display, &id, &declared(false, false)).is_some());
+    }
 
     #[test]
     fn a_held_task_prints_each_text_made_safe() {
