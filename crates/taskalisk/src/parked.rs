@@ -146,8 +146,19 @@ pub fn live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
             );
         }
     };
-    // Only a compiled plan is projected; an invalid one reports why, as
-    // `plan` does, and lists nothing (fail closed).
+    // Only a compiled plan is projected; an invalid one lists nothing (fail
+    // closed). It reports why as `plan` does: the same finding lines, which
+    // the errors below name, then the errors.
+    let failed = lines.first().is_some_and(|plan| {
+        plan["error_codes"]
+            .as_array()
+            .is_some_and(|c| !c.is_empty())
+    });
+    if failed || matches!(outcome, Outcome::Invalid { .. }) {
+        for line in lines.iter().filter(|l| l["event"] == "finding") {
+            run.result(line.clone());
+        }
+    }
     if let (Outcome::Planned { graph, .. }, Some(plan)) = (outcome, lines.first()) {
         run.result(line(graph, &display, plan, profile));
     }

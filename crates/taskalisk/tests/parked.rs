@@ -661,12 +661,13 @@ fn an_invalid_plan_lists_nothing_and_reports_its_errors() {
     );
 }
 
-/// The `taskalisk.finding` lines of a run's stdout, without the fields that
-/// name the run (its id, sequence number and time).
+/// The diagnostic `taskalisk.finding` lines of a run's stdout (the lint
+/// warnings are `plan`'s own), without the fields that name the run (its id,
+/// sequence number and time).
 fn findings(run: &Run) -> Vec<Value> {
     run.stdout()
         .into_iter()
-        .filter(|l| l["_schema"]["id"] == "taskalisk.finding")
+        .filter(|l| l["_schema"]["id"] == "taskalisk.finding" && l["severity"] != "warning")
         .map(|mut l| {
             for key in ["run", "seq", "t"] {
                 l.as_object_mut().expect("an object").remove(key);
@@ -676,11 +677,11 @@ fn findings(run: &Run) -> Vec<Value> {
         .collect()
 }
 
-/// `backlog()` with `o/r#15`, which waits on `o/r#99`, an issue that does not
-/// exist.
+/// `backlog()` with `o/r#15`, which waits on `x/y#1`, a reference outside the
+/// read scope: an unknown prerequisite.
 fn unknown_prerequisite_backlog() -> Value {
     let mut state = backlog();
-    state["issues"]["o/r#15"] = issue(15, &task("o/r#15", &["o/r#99"], ""));
+    state["issues"]["o/r#15"] = issue(15, &task("o/r#15", &["x/y#1"], ""));
     state
 }
 
