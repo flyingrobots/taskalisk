@@ -844,7 +844,7 @@ fn assert_sandbox_refusal(run: &Run, reason: &str) {
     assert!(
         run.stderr()
             .iter()
-            .any(|line| line["code"] == "preflight.sandbox" && line["context"]["reason"] == reason),
+            .any(|line| line["code"] == "preflight.sandbox" && line["detail"]["reason"] == reason),
         "{reason}: {}",
         run.explain()
     );
