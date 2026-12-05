@@ -9,9 +9,9 @@ use std::io::Write;
 use std::path::Path;
 
 use issue_dag_core::{
-    Bundle, Cause, Detail, Discovered, Finding, FormatVersion, Graph, IssueRef, LABELS, Outcome,
-    PlanDetail, PlanningProfile, Repo, Severity, code, plan_warnings, plan_with_profile,
-    shape_warnings, trust_findings,
+    BodyWarning, Bundle, Cause, Detail, Discovered, Finding, FormatVersion, Graph, IssueRef,
+    LABELS, Outcome, PlanDetail, PlanningProfile, Repo, Severity, code, plan_warnings,
+    plan_with_profile, shape_warnings, trust_findings,
 };
 use issue_dag_gh::{GhForge, repository_of};
 use serde_json::{Value, json};
@@ -31,7 +31,7 @@ const GITHUB_INPUT: &str = "github:issues";
 const RELATIONSHIPS_INPUT: &str = "github:relationships";
 
 /// The message schemas `doctor --help` describes.
-const DESCRIBED: [(&str, &str); 8] = [
+const DESCRIBED: [(&str, &str); 9] = [
     (
         "taskalisk.doctor",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.schema.json"),
@@ -51,6 +51,10 @@ const DESCRIBED: [(&str, &str); 8] = [
     (
         "taskalisk.doctor.issue",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.issue.v1.3.0.schema.json"),
+    ),
+    (
+        "taskalisk.doctor.issue",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.issue.v1.4.0.schema.json"),
     ),
     (
         repository_moves::RESULT.0,
@@ -73,6 +77,8 @@ const ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.0.0");
 const AUDITED_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.1.0");
 const DEFERRAL_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.2.0");
 const RESOURCE_KEY_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.3.0");
+/// The first version that lists `taskalisk.outcome-empty` (#227).
+const OUTCOME_EMPTY_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.4.0");
 
 /// The doctor's arguments, checked.
 #[derive(Debug, Default)]
@@ -675,7 +681,12 @@ fn diagnose_outcome(
         "_schema": parley::schema_ref(SUMMARY),
     }));
     for (key, group) in &groups {
-        let schema = if group.iter().any(|entry| entry.code == "format.L5") {
+        let schema = if group
+            .iter()
+            .any(|entry| entry.code == BodyWarning::OutcomeEmpty.code())
+        {
+            OUTCOME_EMPTY_ISSUE
+        } else if group.iter().any(|entry| entry.code == "format.L5") {
             RESOURCE_KEY_ISSUE
         } else if group.iter().any(|entry| entry.code == "format.V13") {
             DEFERRAL_ISSUE

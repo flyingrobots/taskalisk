@@ -593,7 +593,7 @@ fn qualified_review_links_select_versioned_node_schemas() {
             .filter_map(|line| line["version"].as_str())
             .collect();
         let expected: &[&str] = if schema_id == "taskalisk.finding" {
-            &["1.0.0", "1.1.0", "1.2.0", "1.3.0"]
+            &["1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"]
         } else {
             &["1.0.0", "1.1.0"]
         };
@@ -1587,6 +1587,36 @@ fn a_plan_names_a_symbol_title_join_and_its_offset() {
     assert_eq!(line["subject"], "flyingrobots/geordi#1");
     assert_eq!(line["_schema"]["version"], "1.3.0");
     assert_eq!(line["detail"], json!({"joiner": "&", "offset": 13}));
+    assert!(!line.to_string().contains("SECRET"), "{line}");
+    assert_valid(&lines);
+}
+
+/// An empty Outcome section warns at finding schema 1.4.0, which lists the
+/// code (flyingrobots/taskalisk#227).
+#[test]
+fn a_plan_warns_about_an_empty_outcome() {
+    let state = changed_state(RICH_STATE, |state| {
+        let issue = &mut state["issues"]["flyingrobots/geordi#1"];
+        let old = issue["body"].as_str().expect("fixture body");
+        let end = old.rfind("```").expect("frontmatter end") + 3;
+        issue["body"] = json!(format!(
+            "{}\n\n## Outcome\n\n<!-- SECRET -->\n\n## Scope\n\n- A fixture.\n\n## Acceptance\n\n- [ ] It works.",
+            &old[..end]
+        ));
+    });
+    let fixture = Fixture::new(&state);
+    let run = fixture.plan(&["--sem-capacity", "gpu=1"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let empty: Vec<_> = of(&lines, "taskalisk.finding")
+        .into_iter()
+        .filter(|line| line["code"] == "taskalisk.outcome-empty")
+        .collect();
+    assert_eq!(empty.len(), 1, "{}", run.explain());
+    let line = empty[0];
+    assert_eq!(line["subject"], "flyingrobots/geordi#1");
+    assert_eq!(line["_schema"]["version"], "1.4.0");
+    assert_eq!(line["severity"], "warning");
     assert!(!line.to_string().contains("SECRET"), "{line}");
     assert_valid(&lines);
 }

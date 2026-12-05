@@ -71,6 +71,11 @@ fn fixtures() -> Vec<Fixture> {
             (good(), title),
         ),
         fx(
+            BodyWarning::OutcomeEmpty,
+            (task(Some(""), Some(SCOPE), Some(ACCEPTANCE)), title),
+            (good(), title),
+        ),
+        fx(
             BodyWarning::OutcomeItems,
             (
                 task(
@@ -177,6 +182,7 @@ fn codes_are_stable_strings_in_text_order() {
         all,
         [
             "taskalisk.acceptance-missing",
+            "taskalisk.outcome-empty",
             "taskalisk.outcome-items",
             "taskalisk.outcome-missing",
             "taskalisk.outcome-sentences",

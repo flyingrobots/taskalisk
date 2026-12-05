@@ -609,6 +609,7 @@ impl fmt::Display for Rule {
 /// | `profile.D11` | the cause of an incomplete run: owner not found | error |
 /// | `profile.D12` | the cause of an incomplete run: repository not found | error |
 /// | `taskalisk.acceptance-missing` | a task body without `## Acceptance` | warning |
+/// | `taskalisk.outcome-empty` | an Outcome with no letter or digit outside code and HTML | warning |
 /// | `taskalisk.outcome-items` | an Outcome of more than one list item | warning |
 /// | `taskalisk.outcome-missing` | a task body without `## Outcome` | warning |
 /// | `taskalisk.outcome-sentences` | an Outcome of more than one sentence | warning |

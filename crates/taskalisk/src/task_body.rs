@@ -15,6 +15,9 @@ const WARNING_VERSION: &str = "1.2.0";
 /// The finding schema of a title join, which declares its `detail`
 /// (flyingrobots/taskalisk#226).
 const TITLE_JOIN_VERSION: &str = "1.3.0";
+/// The finding schema that lists `taskalisk.outcome-empty`
+/// (flyingrobots/taskalisk#227).
+const OUTCOME_EMPTY_VERSION: &str = "1.4.0";
 
 /// A task-writing warning as a plan's `finding` line. A title join names
 /// its joiner and offset in `detail`, read from the title it was found in;
@@ -26,17 +29,22 @@ pub fn line(warning: &Finding, titles: &BTreeMap<IssueRef, String>) -> Value {
         "severity": "warning",
         "message": warning.message,
     }));
-    let join = (warning.code().as_str() == BodyWarning::TitleJoins.code())
+    let code = warning.code().as_str();
+    let join = (code == BodyWarning::TitleJoins.code())
         .then(|| titles.get(&warning.subject))
         .flatten()
         .and_then(|title| title_join(title));
-    let version = join.map_or(WARNING_VERSION, |join| {
+    let version = if code == BodyWarning::OutcomeEmpty.code() {
+        OUTCOME_EMPTY_VERSION
+    } else if let Some(join) = join {
         fields.insert(
             "detail".into(),
             json!({"joiner": join.joiner.as_str(), "offset": join.offset}),
         );
         TITLE_JOIN_VERSION
-    });
+    } else {
+        WARNING_VERSION
+    };
     message_at("finding", version, fields)
 }
 

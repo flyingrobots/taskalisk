@@ -622,6 +622,36 @@ impl Run {
     }
 }
 
+/// An empty Outcome section is a body warning, on a line of doctor issue
+/// schema 1.4.0, which lists the code (flyingrobots/taskalisk#227).
+#[test]
+fn an_empty_outcome_is_a_body_warning_at_doctor_issue_1_4_0() {
+    let fixture = Fixture::new();
+    let text = document(
+        "o/r#1",
+        ".kind: task\n.type: feature\n.blocked_by: []\n.size_hours: 2\n",
+        "\n## Outcome\n\n## Scope\n\n- The thing.\n\n## Acceptance\n\n- [ ] It works.\n",
+    );
+    let file = fixture.bundle(
+        "empty-outcome.json",
+        &bundle(&["o/r#1"], vec![issue("o/r#1", &text, &[])], &[]),
+    );
+    let run = fixture.doctor(&file, &[]);
+    assert_eq!(
+        run.family("body"),
+        ["o/r#1 taskalisk.outcome-empty"],
+        "{}",
+        run.explain()
+    );
+    let group = run
+        .groups()
+        .into_iter()
+        .find(|g| g["subject"] == "o/r#1")
+        .expect("the issue's line");
+    assert_eq!(group["_schema"]["version"], "1.4.0");
+    run.validate();
+}
+
 /// The planner stops at a transferred reference before it admits anyone
 /// (profile rule D5), so the body its slot records was never admitted.
 #[test]
@@ -864,7 +894,10 @@ fn help_with_no_command_lists_the_supported_commands() {
         .filter(|line| line["event"] == "schema" && line["id"] == "taskalisk.doctor.issue")
         .filter_map(|line| line["version"].as_str())
         .collect();
-    assert_eq!(issue_versions, ["1.0.0", "1.1.0", "1.2.0", "1.3.0"]);
+    assert_eq!(
+        issue_versions,
+        ["1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"]
+    );
     run.validate();
 }
 

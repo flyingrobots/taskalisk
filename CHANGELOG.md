@@ -12,6 +12,8 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **Empty Outcome warning** (flyingrobots/taskalisk#227). The new `taskalisk.outcome-empty` warns when a task's `## Outcome` section has no letter or digit outside code and HTML. A missing heading still draws only `taskalisk.outcome-missing`. The finding uses the draft schemas `taskalisk.finding` 1.4.0 in `plan` and `taskalisk.doctor.issue` 1.4.0 in `doctor`, on the lines that carry it.
+
 - **Symbol joins in titles** (flyingrobots/taskalisk#226). `taskalisk.title-joins` also reports a title that joins two words with a standalone `&` or `+`. A symbol inside a word, such as `R&D` or `C++`, or touching a code span or inline markup, such as `**A**& B`, does not count. In `plan` output the finding uses the draft schema `taskalisk.finding` 1.3.0 and names the first joiner and its offset in `detail`. The other task-writing warnings stay at 1.2.0.
 
 - **Deliberately held tasks** (flyingrobots/taskalisk#228). `taskalisk parked` compiles the same live plan as `taskalisk plan` and lists each open, trusted task held by `.status: parked`, `.status: blocked` or an `issue-dag/3` `.deferred` reason. Each task shows the reason exactly as decoded, its recoverable branches and linked pull requests, and whether open prerequisites also hold it. A parked home task with no branch and no linked pull request draws the new `taskalisk.parked-without-work` warning, which `taskalisk.doctor.issue` 1.3.0 also lists with the catalogue. The command makes no GitHub write. Results use the new `taskalisk.parked` 1.0.0 schema.

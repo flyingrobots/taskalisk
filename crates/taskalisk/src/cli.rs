@@ -987,7 +987,7 @@ pub(crate) fn relative(path: &Path, base: &Path) -> String {
 
 /// The `taskalisk.finding` versions after 1.0.0, which `plan` declares and
 /// `parked` shares because both write the findings of `render::lines`.
-pub(crate) const FINDINGS_SINCE_1_1: [(&str, &str); 3] = [
+pub(crate) const FINDINGS_SINCE_1_1: [(&str, &str); 4] = [
     (
         "taskalisk.finding",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.finding.v1.1.0.schema.json"),
@@ -999,6 +999,10 @@ pub(crate) const FINDINGS_SINCE_1_1: [(&str, &str); 3] = [
     (
         "taskalisk.finding",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.finding.v1.3.0.schema.json"),
+    ),
+    (
+        "taskalisk.finding",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.finding.v1.4.0.schema.json"),
     ),
 ];
 
