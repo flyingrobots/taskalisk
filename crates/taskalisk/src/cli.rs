@@ -330,17 +330,38 @@ fn command(args: &[String]) -> (Option<String>, Vec<String>, bool) {
     (Some(inferred.to_owned()), args.to_vec(), true)
 }
 
-/// `views` names its one subcommand, `render`, next; only `--help` may
-/// stand in for it.
+/// `views` names its one subcommand, `render`, as the first positional
+/// argument of the rest, which may follow options as the command itself
+/// may (`taskalisk --repo DIR views render ...`); only `--help` may stand
+/// in for it.
 fn views_subcommand(rest: &mut Vec<String>) -> Result<&'static str, StartupFailure> {
-    if rest.first().map(String::as_str) == Some(crate::views_command::SUBCOMMAND) {
-        rest.remove(0);
+    if let Some(i) = first_positional(rest)
+        && rest[i] == crate::views_command::SUBCOMMAND
+    {
+        rest.remove(i);
     } else if !rest.iter().any(|a| matches!(a.as_str(), "--help" | "-h")) {
         return Err(usage(
             "views takes the subcommand render: taskalisk views render --roadmap OWNER/REPO#N",
         ));
     }
     Ok(crate::views_command::COMMAND)
+}
+
+/// The index of the first argument that is neither a flag nor a flag's
+/// value, read as [`command`] reads them.
+fn first_positional(args: &[String]) -> Option<usize> {
+    let mut i = 0;
+    while i < args.len() {
+        let (flag, value) = split(&args[i]);
+        if !flag.starts_with('-') {
+            return Some(i);
+        }
+        let takes_value = VALUE_FLAGS.contains(&flag)
+            || OWN_VALUE_FLAGS.contains(&flag)
+            || VIEW_VALUE_FLAGS.contains(&flag);
+        i += if takes_value && value.is_none() { 2 } else { 1 };
+    }
+    None
 }
 
 fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
