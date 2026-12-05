@@ -515,12 +515,19 @@ fn no_message_carries_body_or_title_text() {
     assert!(seen >= BODY_WARNINGS.len());
 }
 
-fn templates() -> Vec<PathBuf> {
+/// The canonical templates of one `.kind`, read from their frontmatter.
+fn templates(kind: &str) -> Vec<PathBuf> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/taskalisk/templates/issue");
+    let line = format!("\n.kind: {kind}\n");
     let mut paths: Vec<PathBuf> = fs::read_dir(&dir)
         .expect("the template directory is readable")
         .map(|e| e.expect("a directory entry").path())
         .filter(|p| p.extension().is_some_and(|x| x == "md"))
+        .filter(|p| {
+            fs::read_to_string(p)
+                .expect("a template is readable")
+                .contains(&line)
+        })
         .collect();
     paths.sort();
     paths
@@ -542,7 +549,7 @@ fn fill(template: &str) -> String {
 
 #[test]
 fn a_body_from_each_canonical_template_has_no_warnings() {
-    let paths = templates();
+    let paths = templates("task");
     assert_eq!(paths.len(), 7, "{paths:?}");
     for path in paths {
         let template = fs::read_to_string(&path).expect("a template is readable");
@@ -550,6 +557,29 @@ fn a_body_from_each_canonical_template_has_no_warnings() {
         assert_eq!(findings(&body, &address()), [], "{}", path.display());
         assert_eq!(
             judge(&body, Some("Parse the carrier")),
+            [],
+            "{}",
+            path.display()
+        );
+    }
+}
+
+/// Body warnings are about tasks: a container filed from its template
+/// (flyingrobots/taskalisk#287) draws no finding at all.
+#[test]
+fn a_body_from_each_container_template_has_no_findings() {
+    let paths = templates("container");
+    assert_eq!(paths.len(), 4, "{paths:?}");
+    for path in paths {
+        let template = fs::read_to_string(&path).expect("a template is readable");
+        let body = template
+            .strip_prefix("---\n")
+            .and_then(|rest| rest.split_once("\n---\n"))
+            .map_or(template.as_str(), |(_, body)| body)
+            .replace("OWNER/REPO#NEW", ADDRESS);
+        assert_eq!(findings(&body, &address()), [], "{}", path.display());
+        assert_eq!(
+            body_warnings(&body, &address(), Some("Milestone: ship it")),
             [],
             "{}",
             path.display()

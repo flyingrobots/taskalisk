@@ -7,6 +7,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 TEMPLATES = ROOT / "skills" / "taskalisk" / "templates" / "issue"
 # The seven task types the frontmatter model defines (docs/frontmatter-model.md, `.type`).
 TYPES = ["feature", "bug", "decision", "research", "investigation", "spike", "task"]
+# The four containers the skill builds (skills/taskalisk/SKILL.md, Containers). The format has no key for
+# which one an issue is: the template and the title carry it.
+CONTAINERS = ["roadmap", "milestone", "release", "workstream"]
 SELF = ("example-owner/example-repo", 7)
 
 
@@ -26,14 +29,15 @@ def template_names(folder):
 
 
 class IssueTemplatesTest(unittest.TestCase):
-    def test_one_template_per_task_type(self):
-        self.assertEqual(sorted(n[:-3] for n in template_names(TEMPLATES) if n.endswith(".md")), sorted(TYPES))
+    def test_one_template_per_task_type_and_container(self):
+        self.assertEqual(sorted(n[:-3] for n in template_names(TEMPLATES) if n.endswith(".md")),
+                         sorted(TYPES + CONTAINERS))
 
     def test_templates_are_generic(self):
         # Deny by default: no project, owner, runtime or machine-local path may appear.
         forbidden = re.compile(r"(?i)parley|flyingrobots|\bbun\b|/" + "Users/|/" + "home/")
         files = [TEMPLATES / n for n in template_names(TEMPLATES)]
-        self.assertEqual(len(files), len(TYPES) + 1, "seven templates and config.yml")
+        self.assertEqual(len(files), len(TYPES) + len(CONTAINERS) + 1, "eleven templates and config.yml")
         for path in files:
             with self.subTest(file=path.name):
                 self.assertIsNone(forbidden.search(path.read_text(encoding="utf-8")))
@@ -53,6 +57,54 @@ class IssueTemplatesTest(unittest.TestCase):
         for name in TYPES:
             with self.subTest(template=name):
                 self.assertRegex(filed_body(name), r"(?m)^## Definition of Done$")
+
+
+def frontmatter(body):
+    """The keys of a filed body's first fenced yaml block, and the text after it."""
+    match = re.match(r"```yaml\n(.*?)\n```\n", body, re.S)
+    if not match:
+        raise AssertionError("the body does not open with a yaml block")
+    keys = dict(line.split(": ", 1) for line in match.group(1).splitlines())
+    return keys, body[match.end():]
+
+
+class ContainerTemplatesTest(unittest.TestCase):
+    """The ROADMAP, milestone, release and workstream templates (flyingrobots/taskalisk#287). Whether a
+    filled one is admitted as a container is checked by `crates/issue-dag-core/tests/templates.rs`."""
+
+    def test_every_container_template_carries_container_frontmatter(self):
+        for name in CONTAINERS:
+            with self.subTest(template=name):
+                keys, _ = frontmatter(filed_body(name))
+                self.assertEqual(keys, {".dag": "issue-dag/2", ".id": f"{SELF[0]}#{SELF[1]}",
+                                        ".kind": "container", ".children": "[]"})
+
+    def test_every_container_template_opens_with_what_it_is_and_is_not(self):
+        for name in CONTAINERS:
+            with self.subTest(template=name):
+                _, rest = frontmatter(filed_body(name))
+                opening = rest.lstrip("\n").split("\n", 1)[0]
+                article = "The ROADMAP " if name == "roadmap" else f"A {name} "
+                self.assertTrue(opening.startswith(article), opening)
+                self.assertRegex(opening, r"\b(is not|it never blocks)\b")
+
+    def test_each_container_template_has_its_sections(self):
+        expected = {
+            "roadmap": ["Outcome", "Out of scope"],
+            "milestone": ["Outcome", "Out of scope", "Done when"],
+            "release": ["Outcome", "Scheduled by", "Version and targets", "Out of scope", "Done when"],
+            "workstream": ["Purpose", "Out of scope"],
+        }
+        for name in CONTAINERS:
+            with self.subTest(template=name):
+                self.assertEqual(re.findall(r"(?m)^## (.+)$", filed_body(name)), expected[name])
+
+    def test_a_release_says_it_is_not_a_milestone_or_a_workstream_and_may_sit_in_one(self):
+        # flyingrobots/taskalisk#232, acceptance 3.
+        _, rest = frontmatter(filed_body("release"))
+        opening = rest.lstrip("\n").split("\n", 1)[0]
+        self.assertIn("not a milestone and not a workstream", opening)
+        self.assertIn("may be placed in a milestone", opening)
 
 
 INSTALLED = ROOT / ".github" / "ISSUE_TEMPLATE"
