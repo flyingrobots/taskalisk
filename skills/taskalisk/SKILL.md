@@ -277,6 +277,7 @@ Result lines by command (a schema with several versions is one id: match
 | `budget-plan` | `taskalisk.budget_plan`: a cumulative merge budget plan (`recommended`, `requested_order`, `batch`) |
 | `execute --dry-run` | `taskalisk.preflight`: the tasks it would start with the configured agent and the reason for each exclusion; it writes nothing to GitHub and refuses (`preflight.*` errors) unless the operator settings configure the sandbox and its broker |
 | `parked` | `taskalisk.parked`: each deliberately held task (`declared_status`, `reason`, `held_by`, `open_prerequisites`, `recoverable_branches`, `linked_pull_requests`) and the `warnings`; it writes nothing to GitHub |
+| `views render` | `taskalisk.view`: one generated comment per container, the ROADMAP's then each milestone's (`container`, `kind`, `digest`, `text_sha256`, `text`, `counts`, `estimate`, `board` or `milestones`, `degraded`); it writes nothing to GitHub |
 | `progress` (macOS) | the receipt step `parley.receipt.step` that records a confirmed progress comment |
 
 The receipt is the run's record, kept after the run. It is
@@ -580,6 +581,22 @@ or a tracked file (doctrine 7).
    `taskalisk.parked-without-work`. Parked means started and stopped, so
    propose removing `.status: parked` or deferring the task instead. The
    command makes no GitHub write.
+
+6. **Render the ROADMAP and milestone view comments (read-only).**
+   ```bash
+   taskalisk views render --repo . --roadmap OWNER/REPO#N --human
+   ```
+   Compiles the same plan as `taskalisk plan` and renders the generated
+   comment of the named ROADMAP and of each of its milestones, as
+   `docs/views.md` specifies: the first-line record, the counts, the table
+   board and the status-coloured Mermaid dependency graph. Each comment is
+   one `taskalisk.view` line, schema `schemas/taskalisk.view.schema.json`.
+   The ROADMAP's children must be milestones and theirs tasks, in the home
+   repository, each task in one milestone; any other shape renders nothing
+   and reports `view.topology`, `milestone.mixed_children`,
+   `milestone.multi_membership`, `view.cross_repo` or `view.unclassified`.
+   An untrusted member shows its identifier and `(untrusted issue)`, never
+   its title. The command makes no GitHub write; publishing is separate.
 
 Priority for frontier nodes:
 $$\text{PriorityScore}(u) = 1000 \cdot \text{InFlight}(u) + 500 \cdot \text{Parked}(u) + 100 \cdot |\text{Descendants}(u)| + 10 \cdot \text{CriticalPathDepth}(u) + d_{\text{out}}(u)$$

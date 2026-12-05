@@ -1,6 +1,6 @@
 # Views: the generated comment on a container
 
-Reference for the view contract. [ADR 0003](decisions/0003-milestone-and-roadmap-upkeep.md) proposes the views, and ADRs [0004](decisions/0004-views-live-in-a-generated-comment.md) to [0013](decisions/0013-define-the-root-failure-scope-and-board-partition.md) decide where they are published, by whom and under what limits. The exact failure matrix and board predicates were adopted in the [decision rulings](decisions/decision-rulings.md). Status: proposed, not implemented. Nothing here is built yet; each rule names the witness that will show it.
+Reference for the view contract. [ADR 0003](decisions/0003-milestone-and-roadmap-upkeep.md) proposes the views, and ADRs [0004](decisions/0004-views-live-in-a-generated-comment.md) to [0013](decisions/0013-define-the-root-failure-scope-and-board-partition.md) decide where they are published, by whom and under what limits. The exact failure matrix and board predicates were adopted in the [decision rulings](decisions/decision-rulings.md). Status: the renderer is implemented as `taskalisk views render` (flyingrobots/taskalisk#277; see [The renderer](#the-renderer-taskalisk-views-render)). Enrolment, the writer, the workflow and the doctor rules are not built yet; each rule names the witness that will show it.
 
 ## Roles and scope
 
@@ -31,6 +31,25 @@ The comment's first line is a machine-readable record:
 - The record is the only HTML comment the writer generates.
 
 The footer links to the workflow's status page, a stable address, and says that a failed refresh leaves the previous view in place. A view describes the observation it was rendered from. It does not promise the current state of the world.
+
+## The renderer: `taskalisk views render`
+
+`taskalisk views render --repo . --roadmap OWNER/REPO#N` compiles the same plan as `taskalisk plan` with the same discovery, trust and `--profile` flags, and renders the generated comment of the named ROADMAP and of each of its milestones from that one compile. It writes nothing to GitHub: it is the text a writer would publish. Each comment is one `taskalisk.view` line (1.0.0, [output contract](topics/output/README.md#generated-view-comments)), the ROADMAP's first and then the milestones' in written order; `--human` prints each comment's text.
+
+What is implemented, with its witnesses in `crates/taskalisk/tests/views_render.rs` and the `view_comments` unit tests:
+
+- *Roles and scope* and the topology checks of *Failures*: `roadmap.none`, `roadmap.multiple`, `view.topology`, `milestone.mixed_children`, `milestone.multi_membership`, `view.cross_repo` and `view.unclassified` each refuse the whole run, and no view is printed. A plan that is not `ok` renders nothing and reports the plan's own findings and errors.
+- *The generated comment*: the first-line record, exactly as specified, with `profile` set to the planning profile's identity (for example `taskalisk/cross-repository-pull-requests/1`) and `text` the SHA-256 of every byte after the record's line. The footer shows the first 16 hex characters of the digest.
+- *View inputs and digest*, *Board classification* and *Estimates*, read from the compiler's status, frontier, dispatchable set and close reasons. The compiler now records each closed node's close reason (`issue_dag_core::CloseReason`); nothing is recomputed.
+- *Size and degradation*: budgets counted in Unicode scalar values, the graph, then the board, then the counts dropped whole, the undegraded text in `full_text`, and `view.size` for a comment that still does not fit. A board of more than 20 items is folded in `<details>`.
+- *Board form*, *Escaping* and *Trust*: a Markdown table board and the status-coloured Mermaid graph with the legend of the build artifacts; Markdown cells use the C5 cell encoder and Mermaid labels the status diagram's encoder; an untrusted member shows its identifier and `(untrusted issue)`.
+
+Where this page is silent, the renderer does the following:
+
+- A milestone's graph draws every member, in written order, coloured as the `dag.json` projection colours it, and closed members as `done`; a not-planned member's label starts with `(not planned)`. It draws every declared edge into a member, dotted when the compiler counts the closed prerequisite as complete, and each prerequisite outside the milestone as a node labelled with its identifier and state only, the inputs the digest covers.
+- A child repeated within one container is selected once, at its first place.
+- The ROADMAP's comment holds its totals (the counts section) and a table of its milestones (the board section). It has no graph.
+- The footer links to the repository's Actions page, `https://github.com/OWNER/REPO/actions`, because the workflow and its file name do not exist yet. The workflow issue should replace it with the workflow's own status page.
 
 ## Local build artifacts
 
@@ -288,23 +307,23 @@ Stale, drifted and unverified are different states, and the doctor reports them 
 
 ## Acceptance witnesses
 
-Each witness is a test or a recorded live check, named when it is implemented. None has run.
+Each witness is a test or a recorded live check, named when it is implemented. The renderer's witnesses are implemented in `crates/taskalisk/tests/views_render.rs`; the rest have not run.
 
-- A membership change without a dependency change: affected views change, and the planning result is unchanged. Planning means the frontier, the ranking and the batch.
+- A membership change without a dependency change: affected views change, and the planning result is unchanged. Planning means the frontier, the ranking and the batch. Implemented: `a_membership_change_changes_the_affected_views_and_not_the_plan`.
 - A second sync with no input change writes nothing.
-- Every board overlap above, an empty milestone, and unique membership.
+- Every board overlap above, an empty milestone, and unique membership. Implemented: `each_member_is_in_exactly_one_column_by_the_first_rule_that_applies`, `the_roadmap_and_its_milestones_render_as_the_golden_comments`, `a_task_in_two_milestones_is_refused`.
 - Wrong repository, wrong parent, wrong comment ID and wrong author are each refused, and so are an ambiguous enrolment and a deleted target. None is rebound.
 - A run of the publisher leaves every issue body and every human-authored comment byte for byte unchanged.
 - The four combinations of version change and input change behave as the preflight table says.
 - A comment edited by hand is never overwritten by an ordinary run. Whether the run's other comments still publish waits on the open item about precedence.
 - One comment whose record cannot be parsed is refused while two valid peers publish, and the run is unsuccessful. This is the rule as written; the open item on precedence may change it.
 - An update whose read-back differs ends `mismatch`, and a lost response that is never resolved ends `outcome-unknown`; each makes the run unsuccessful.
-- A topology error, a missing required prerequisite, an identity failure and a guard refusal each produce zero writes.
+- A topology error, a missing required prerequisite, an identity failure and a guard refusal each produce zero writes. The renderer's part, a topology error rendering no view, is implemented: the `*_is_refused` tests.
 - The first target is written and the second request fails or is lost: the run reports both, and the unknown outcome is observed before any retry.
-- A long comment stays within budget by degrading, or is refused.
+- A long comment stays within budget by degrading, or is refused. Implemented: `a_graph_over_its_section_budget_is_dropped_whole`, `a_board_over_budget_goes_after_the_graph`, `a_comment_that_cannot_fit_is_refused` (unit tests in `crates/taskalisk/src/view_comments.rs`).
 - A pull request changes the sync code: the workflow still runs the pinned revision, and the run records the executable's digest.
 - Rate limits: a representative real run is measured for REST and GraphQL calls and elapsed time before the job is enabled.
-- Mermaid: the constructs that Taskalisk emits, including titles with quotes, brackets and backticks, render on GitHub.
+- Mermaid: the constructs that Taskalisk emits, including titles with quotes, brackets and backticks, render on GitHub. The golden milestone graphs (`tests/fixtures/render/views/comments/*.mmd`) parse with the CI-pinned mermaid-cli; a live render on GitHub is still owed.
 
 The regeneration exemption goes into `AGENTS.md` only after the boundary witnesses pass. Until then it is not in force.
 
