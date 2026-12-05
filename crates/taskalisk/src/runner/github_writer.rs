@@ -5,6 +5,7 @@ use std::ffi::OsStr;
 use std::io;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
@@ -12,7 +13,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::ScopedGitHubIssueReader;
-use super::github_issuer::{request_by, request_by_until, revoke_installation_token};
+use super::github_issuer::{
+    Clock, SystemClock, request_by, request_by_until, revoke_installation_token,
+};
 use super::unix_broker::{invalid, refused};
 
 const RULES_PAGE_SIZE: usize = 100;
@@ -25,6 +28,7 @@ pub struct GitHubWriteCredential {
     repositories: BTreeMap<Repo, NonZeroU64>,
     expires_at: Instant,
     app: NonZeroU64,
+    clock: Arc<dyn Clock>,
 }
 
 pub(super) enum ProgressWriteFailure {
@@ -110,7 +114,7 @@ impl BypassActor {
 }
 
 impl GitHubWriteCredential {
-    pub(super) const fn new(
+    pub(super) fn new(
         curl: PathBuf,
         token: String,
         repositories: BTreeMap<Repo, NonZeroU64>,
@@ -123,7 +127,15 @@ impl GitHubWriteCredential {
             repositories,
             expires_at,
             app,
+            clock: Arc::new(SystemClock),
         }
+    }
+
+    /// Replace the clock that decides expiry; tests use a hand-advanced clock.
+    #[cfg(test)]
+    fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Verify repository identities and active main rules before opening a draft writer.
@@ -202,6 +214,7 @@ impl GitHubWriteCredential {
         let (mut pull_request, mut signed_commits, mut owner_review) = (false, false, false);
         for page in 1.. {
             let rules: Vec<BranchRule> = request_by_until(
+                &*self.clock,
                 &self.curl,
                 &format!(
                     "repos/{repository}/rules/branches/main?per_page={RULES_PAGE_SIZE}&page={page}"
@@ -224,6 +237,7 @@ impl GitHubWriteCredential {
                     .ok_or_else(|| refused("main rule has no ruleset identity"))?;
                 if let std::collections::btree_map::Entry::Vacant(entry) = details.entry(id) {
                     let ruleset: Ruleset = request_by_until(
+                        &*self.clock,
                         &self.curl,
                         &format!("repos/{repository}/rulesets/{id}?includes_parents=true"),
                         policy_token,
@@ -292,6 +306,7 @@ impl GitHubWriteCredential {
     ) -> io::Result<bool> {
         for path in [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"] {
             let response = request_by_until(
+                &*self.clock,
                 &self.curl,
                 &format!("repos/{repository}/contents/{path}?ref=main"),
                 &self.token,
@@ -370,6 +385,7 @@ impl ScopedGitHubDraftWriter<'_> {
             return Err(refused("GitHub no longer reports the approved task head").into());
         }
         let comment: GitHubProgressComment = request_by_until(
+            &*self.credential.clock,
             &self.credential.curl,
             &format!("repos/{repository}/issues/{number}/comments"),
             &self.credential.token,
@@ -405,6 +421,7 @@ impl ScopedGitHubDraftWriter<'_> {
             return Err(invalid("progress requires an approved task branch"));
         }
         let draft: GitHubDraft = request_by_until(
+            &*self.credential.clock,
             &self.credential.curl,
             &format!("repos/{repository}/pulls/{number}"),
             &self.credential.token,
@@ -462,6 +479,7 @@ impl ScopedGitHubDraftWriter<'_> {
             &|| false,
         )?;
         let response: GitHubDraft = request_by(
+            &*self.credential.clock,
             &self.credential.curl,
             &format!("repos/{repository}/pulls"),
             &self.credential.token,
@@ -516,42 +534,74 @@ pub fn valid_commit(commit: &str) -> bool {
 mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::mpsc;
+    use std::thread;
 
     use super::*;
 
-    /// Credential lifetimes to try, in seconds. Starting the fixture shell
-    /// scripts that precede the POST can take longer than a short lifetime on
-    /// a loaded machine, so the test widens the lifetime until the POST has
-    /// demonstrably started, then checks the interrupt.
-    ///
-    /// Every lifetime must stay below `HTTP_TIMEOUT` (10 s, `github_issuer`).
-    /// `request_by_until` caps each request at `remaining.min(HTTP_TIMEOUT)`,
-    /// so a POST that starts with 10 s or more of credential left is ended by
-    /// that cap with `ErrorKind::Other`, not by expiry with `TimedOut`, and the
-    /// test would no longer pin interruption at expiry.
-    const LIFETIMES: [u64; 10] = [2, 4, 8, 8, 8, 8, 8, 8, 8, 8];
+    /// Longest the test waits for an event it controls (the POST starting)
+    /// before failing with a message naming the event that never arrived, so a
+    /// deadlock cannot hang CI. It decides nothing on a slow machine: no
+    /// assertion, retry or margin depends on it, and a passing run never gets
+    /// near it.
+    const SAFETY_STOP: Duration = Duration::from_secs(300);
 
-    struct Outcome {
-        result: io::Result<()>,
-        posts: Option<String>,
-        finished: bool,
-        elapsed: Duration,
-        response_delay: Duration,
+    /// A clock that moves only when the test advances it.
+    struct FakeClock {
+        base: Instant,
+        advanced_nanos: AtomicU64,
     }
 
-    fn attempt(progress: bool, lifetime: Duration) -> Outcome {
+    impl FakeClock {
+        fn new() -> Arc<Self> {
+            Arc::new(Self {
+                base: Instant::now(),
+                advanced_nanos: AtomicU64::new(0),
+            })
+        }
+
+        fn advance(&self, by: Duration) {
+            let nanos = u64::try_from(by.as_nanos()).expect("fixture advance");
+            self.advanced_nanos.fetch_add(nanos, Ordering::SeqCst);
+        }
+    }
+
+    impl Clock for FakeClock {
+        fn now(&self) -> Instant {
+            self.base + Duration::from_nanos(self.advanced_nanos.load(Ordering::SeqCst))
+        }
+    }
+
+    /// The POST is held on a FIFO the test never releases, so only the expiry
+    /// interrupt can end it. The test learns that the POST started through
+    /// another FIFO. Real time remains in two places only: the writer polls its
+    /// cancel check every 10 ms, and `HTTP_TIMEOUT` (10 s) still caps a request.
+    /// The test advances the fake clock as soon as the POST has started, so a
+    /// correct writer is interrupted at the first poll and never nears the cap.
+    #[test]
+    fn writer_posts_are_interrupted_at_credential_expiry() {
         const COMMIT: &str = "abcdef0123456789abcdef0123456789abcdef01";
+        const LIFETIME: Duration = Duration::from_secs(3600);
         let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("fixture issue");
         let number = NonZeroU32::new(161).expect("fixture draft");
         let repository = Repo::of(&issue);
         let id = NonZeroU64::new(89).expect("fixture repository");
         let app = NonZeroU64::new(123).expect("fixture app");
-        // The POST would answer well after the credential expires, however
-        // long the lifetime is, so only the interrupt can end it early.
-        let response_delay = lifetime + Duration::from_secs(6);
-        let fixture = tempfile::tempdir().expect("fixture directory");
-        let curl = fixture.path().join("fixture-curl");
-        let script = r#"#!/bin/sh
+        for progress in [false, true] {
+            let fixture = tempfile::tempdir().expect("fixture directory");
+            for name in ["started", "release"] {
+                let status = Command::new("/usr/bin/mkfifo")
+                    .arg(fixture.path().join(name))
+                    .status()
+                    .expect("run mkfifo");
+                assert!(status.success(), "mkfifo {name}");
+            }
+            let curl = fixture.path().join("fixture-curl");
+            fs::write(
+                &curl,
+                r#"#!/bin/sh
 root=${0%/*}
 request=$(/bin/cat)
 rules='[{"type":"pull_request","ruleset_id":7,"parameters":{"require_code_owner_review":true}},{"type":"required_signatures","ruleset_id":7}]'
@@ -563,83 +613,68 @@ case "$request" in
     printf '%s\n200' '{"number":161,"draft":true,"state":"open","head":{"ref":"task/13-runner","sha":"abcdef0123456789abcdef0123456789abcdef01","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}},"base":{"ref":"main","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}}}' ;;
 *'/pulls"'*|*'/issues/161/comments"'*)
     printf 'attempt\n' >> "$root/writes"
-    /bin/sleep DELAY
+    printf 'started\n' > "$root/started"
+    /bin/cat "$root/release" > /dev/null
     : > "$root/finished" || exit 76
     printf '%s\n502' '{"message":"late response"}' ;;
 *) exit 76 ;;
 esac
-"#
-        .replace("DELAY", &response_delay.as_secs().to_string());
-        fs::write(&curl, script).expect("write HTTP fixture");
-        fs::set_permissions(&curl, fs::Permissions::from_mode(0o700))
-            .expect("make fixture executable");
-        let started = Instant::now();
-        let credential = GitHubWriteCredential::new(
-            curl,
-            "ghs_fixture".into(),
-            BTreeMap::from([(repository, id)]),
-            started + lifetime,
-            app,
-        );
-        let writer = ScopedGitHubDraftWriter {
-            credential: &credential,
-            policy_token: "fixture_policy",
-        };
-        let result = if progress {
-            writer.post_progress(&issue, number, "task/13-runner", COMMIT)
-        } else {
-            writer
-                .create_draft(
-                    &issue,
-                    "task/13-runner",
-                    "Runner",
-                    "Closes flyingrobots/taskalisk#13",
-                )
-                .map(|_| ())
-        };
-        Outcome {
-            result,
-            elapsed: started.elapsed(),
-            posts: fs::read_to_string(fixture.path().join("writes")).ok(),
-            finished: fixture.path().join("finished").exists(),
-            response_delay,
-        }
-    }
-
-    #[test]
-    fn writer_posts_are_interrupted_at_credential_expiry() {
-        for progress in [false, true] {
-            let mut tries = LIFETIMES
-                .iter()
-                .map(|seconds| Duration::from_secs(*seconds));
-            let mut lifetime = tries.next().expect("at least one lifetime");
-            let mut outcome = attempt(progress, lifetime);
-            // No POST means the credential expired during the preceding
-            // verification requests; the interrupt was not exercised.
-            for next in tries {
-                if outcome.posts.is_some() {
-                    break;
-                }
-                lifetime = next;
-                outcome = attempt(progress, lifetime);
-            }
+"#,
+            )
+            .expect("write HTTP fixture");
+            fs::set_permissions(&curl, fs::Permissions::from_mode(0o700))
+                .expect("make fixture executable");
+            // Detached on purpose: if the POST never starts this thread stays
+            // blocked on the FIFO, and the test fails at SAFETY_STOP instead.
+            let (started_tx, started_rx) = mpsc::channel();
+            let started_fifo = fixture.path().join("started");
+            thread::spawn(move || {
+                let _ = fs::read(started_fifo);
+                let _ = started_tx.send(());
+            });
+            let clock = FakeClock::new();
+            let credential = GitHubWriteCredential::new(
+                curl,
+                "ghs_fixture".into(),
+                BTreeMap::from([(repository.clone(), id)]),
+                clock.now() + LIFETIME,
+                app,
+            )
+            .with_clock(clock.clone());
+            let writer = ScopedGitHubDraftWriter {
+                credential: &credential,
+                policy_token: "fixture_policy",
+            };
+            let result = thread::scope(|scope| {
+                let posting = scope.spawn(|| {
+                    if progress {
+                        writer.post_progress(&issue, number, "task/13-runner", COMMIT)
+                    } else {
+                        writer
+                            .create_draft(
+                                &issue,
+                                "task/13-runner",
+                                "Runner",
+                                "Closes flyingrobots/taskalisk#13",
+                            )
+                            .map(|_| ())
+                    }
+                });
+                started_rx
+                    .recv_timeout(SAFETY_STOP)
+                    .expect("the POST never started (event: fixture signalled `started`)");
+                clock.advance(LIFETIME + Duration::from_secs(1));
+                posting.join().expect("writer thread")
+            });
+            assert!(
+                matches!(result, Err(ref error) if error.kind() == io::ErrorKind::TimedOut),
+                "{result:?}"
+            );
             assert_eq!(
-                outcome.posts.as_deref(),
-                Some("attempt\n"),
-                "the POST never started in any attempt (last lifetime {lifetime:?})"
+                fs::read_to_string(fixture.path().join("writes")).expect("POST started"),
+                "attempt\n"
             );
-            assert!(
-                matches!(outcome.result, Err(ref error) if error.kind() == io::ErrorKind::TimedOut),
-                "{:?}",
-                outcome.result
-            );
-            assert!(!outcome.finished);
-            assert!(
-                outcome.elapsed >= lifetime,
-                "interrupted at {:?}, before expiry at {lifetime:?}",
-                outcome.elapsed
-            );
-            assert!(outcome.elapsed < outcome.response_delay);
+            assert!(!fixture.path().join("finished").exists());
         }
     }
 }

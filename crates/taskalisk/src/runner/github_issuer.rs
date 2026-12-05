@@ -258,17 +258,34 @@ impl GitHubReply {
     }
 }
 
+/// A monotonic time source for credential expiry. Production uses
+/// [`SystemClock`]; tests inject a clock they advance by hand.
+pub(super) trait Clock: Send + Sync {
+    fn now(&self) -> Instant;
+}
+
+/// The real monotonic clock, the default everywhere outside tests.
+pub(super) struct SystemClock;
+
+impl Clock for SystemClock {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+}
+
 pub(super) fn request_by(
+    clock: &dyn Clock,
     curl: &Path,
     endpoint: &str,
     bearer: &str,
     payload: Option<&Value>,
     deadline: Instant,
 ) -> io::Result<GitHubReply> {
-    request_by_until(curl, endpoint, bearer, payload, deadline, &|| false)
+    request_by_until(clock, curl, endpoint, bearer, payload, deadline, &|| false)
 }
 
 pub(super) fn request_by_until(
+    _clock: &dyn Clock,
     curl: &Path,
     endpoint: &str,
     bearer: &str,
@@ -502,7 +519,7 @@ mod deadline_tests {
     use std::os::unix::fs::PermissionsExt;
     use std::time::{Duration, Instant};
 
-    use super::request_by;
+    use super::{SystemClock, request_by};
 
     #[test]
     fn an_expired_post_never_starts_the_http_client() {
@@ -513,8 +530,14 @@ mod deadline_tests {
             .expect("install the HTTP launch fixture");
         fs::set_permissions(&http, fs::Permissions::from_mode(0o700)).expect("make it executable");
         let payload = serde_json::json!({"body":"fixture"});
-        let Err(error) = request_by(&http, "fixture", "token", Some(&payload), Instant::now())
-        else {
+        let Err(error) = request_by(
+            &SystemClock,
+            &http,
+            "fixture",
+            "token",
+            Some(&payload),
+            Instant::now(),
+        ) else {
             panic!("an expired POST request was attempted");
         };
         assert_eq!(error.kind(), ErrorKind::TimedOut);
@@ -537,7 +560,7 @@ printf '%s\n200' '{"id":7}'
         fs::set_permissions(&http, fs::Permissions::from_mode(0o700)).expect("make it executable");
         let started = Instant::now();
         let deadline = started + Duration::from_millis(200);
-        let Err(error) = request_by(&http, "app", "fixture", None, deadline) else {
+        let Err(error) = request_by(&SystemClock, &http, "app", "fixture", None, deadline) else {
             panic!("a request completed after its verification deadline");
         };
         assert_eq!(error.kind(), ErrorKind::TimedOut);
