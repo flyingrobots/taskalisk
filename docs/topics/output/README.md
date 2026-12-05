@@ -157,6 +157,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes, 1.2.0 with hold conflict changes | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
+| `taskalisk.repository_alias_destination` | 1.0.0 | `repository_alias_destination` | live `plan --alias-settings FILE --check-alias-destination ISSUE` run, after the plan's results (see *Check live destination policy*) |
 
 Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning` lines on stderr;
 discovery is `parley.command` and `parley.schema`; a usage error is `parley.startup.failed`.
@@ -334,6 +335,10 @@ cannot be combined with offline replay or either view flag.
 | `observation.unavailable` | a replayed bundle records a slot the run needs as unavailable (OB4); `detail.unavailable` is the recorded reason | false |
 | `evaluation.unreadable`, `evaluation.invalid`, `evaluation.unavailable`, `evaluation.differs` | the `--from-record` file cannot be read, is not a supported Taskalisk evaluation record, does not retain a bundle this binary can plan, or plans to another result than it records | false |
 | `repository_alias.refused` | Retained alias evidence could not verify repository interpretation. The detail names the refusal and the relevant repository or identity. | false |
+| `repository_alias.settings.unreadable`, `repository_alias.settings_invalid` | the `--alias-settings` file cannot be read, or is not valid operator alias settings; nothing was read from GitHub | false |
+| `repository_alias.destination_refused` | `--check-alias-destination` could not verify current destination identity or policy for the requested issue. `detail.reason` matches the result's `reason`, and `detail.target` names the issue. GitHub was only read | false |
+| `repository_alias.settings_unreadable`, `repository_alias.effect_refused` | a live alias edit stopped before its write: the operator settings could not be reread after the final GitHub checks, or destination authority or the candidate graph could not be verified (`detail.reason`); nothing was written | false |
+| `repository_alias.refresh_failed` | a live alias edit was confirmed, but the follow-up plan failed (`detail.phase` is `after_edit`). Run a separate read-only plan; do not repeat the edit | false |
 | `plan.reads_disabled` | `--offline` with no `--from-bundle` or `--from-record` | false |
 | `graph.cycle`, `graph.unresolved_prerequisites` | the graph could not be ranked | false |
 
@@ -707,7 +712,7 @@ The internal core API `plan_with_repository_aliases` evaluates the `taskalisk/ve
 2. Configure both home inventories of the supplied `RepositoryAliasForge` for the verified canonical home. Expose the forge’s configured home through `home_binding`, including its direct observed repository ID when the home is enrolled. Before reading either inventory, the planner checks the resolved home’s scope and compares its name and enrolled ID against that binding.
 3. Handle `AliasRefusal` before examining `AliasedPlan.outcome`. An outer `Ok` can still contain a rejected, incomplete, or invalid outcome. Use `AliasedPlan.ranking` and `AliasedPlan.batch` as the preview outputs when available.
 
-The planner resolves the home, roots, and frontmatter references to canonical addresses, collapses mixed spellings, and retains authored field values and source line spans. Reused names, changed destinations, ambiguous evidence, conflicting declarations, and unverified ordering enrollment stop evaluation. Existing profiles retain their evaluation rules. Live execution admission is tracked separately. [Execution admission issue #211](https://github.com/flyingrobots/taskalisk/issues/211)
+The planner resolves the home, roots, and frontmatter references to canonical addresses, collapses mixed spellings, and retains authored field values and source line spans. Reused names, changed destinations, ambiguous evidence, conflicting declarations, and unverified ordering enrollment stop evaluation. Existing profiles retain their evaluation rules. Live edits and the read-only destination policy check are described below. Worker launch and resume remain unavailable under this profile.
 
 The GitHub adapter’s internal `GhForge::plan_verified_aliases` entry point reads fresh GitHub.com bindings for approved names within an explicit metadata scope. It binds inventory reads to the verified canonical home. If GitHub returns a different binding or cannot verify a linked PR, the adapter stops the compile. For linked PRs, the alias preview checks the listed node ID against the PR details and verifies the base and head repository identities. Legacy planning retains its existing inventory behavior.
 
@@ -756,7 +761,7 @@ The `taskalisk.repository_alias_destination` result records the target and polic
 
 ### Settle claims before a repository move
 
-Pause dispatch for the affected scope before cutover. Drain or explicitly settle every claim under its existing task key. Reconcile in-flight effects before releasing ownership. The alias profile can interpret historical issue addresses and produce a proposed batch. It leaves worker launch and resume unavailable. After cutover, an alias-aware executor must verify fresh destination preflight and the exact current acquisition and deadline before any launch or publication. A stale acquisition stays stale after a name resolves. [ADR 0015](../../decisions/0015-task-claiming.md) · [ADR 0016](../../adr/0016-transparent-repository-moves.md)
+Pause dispatch for the affected scope before cutover. Drain or explicitly settle every claim under its existing task key. Reconcile in-flight effects before releasing ownership. The alias profile can interpret historical issue addresses and produce a proposed batch. It leaves worker launch and resume unavailable. After cutover, an alias-aware executor must verify fresh destination preflight and the exact current acquisition and deadline before any launch or publication. A stale acquisition stays stale after a name resolves. The destination check accepts only the canonical address of a task in the proposed batch, so a historical address refuses with `ineligible_target` even when both names are in effect scope. The claim authority refuses to renew a lease taken before the move: a local store keys the claim by the old address and finds no lease under the canonical one (`superseded`), and a coordinated store reports `canonical_address_changed`. [ADR 0015](../../decisions/0015-task-claiming.md) · [ADR 0016](../../adr/0016-transparent-repository-moves.md)
 
 ### Replay verified repository aliases
 

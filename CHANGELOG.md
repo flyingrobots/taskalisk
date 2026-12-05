@@ -12,6 +12,8 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **Live destination checks for verified repository aliases** (flyingrobots/taskalisk#211). `plan --alias-settings FILE` plans from fresh GitHub identity under operator settings, and `edit --alias-settings FILE` applies one checked dependency edit at the verified destination. `plan --check-alias-destination ISSUE` rechecks repository identity, actor, effect scope and `main` branch rules between planning and use, and emits `taskalisk.repository_alias_destination` 1.0.0 with `launch_authorized: false`. A changed or unavailable identity or policy refuses with no write. Worker launch and resume remain unavailable through an alias.
+
 - **Replayable claim authority evidence** (flyingrobots/taskalisk#191). The Rust contract records exact scope, store, task and attempt identities, distinguishes unconfirmed mutations, and replays the decision offline.
 
 - **Offline replay of verified repository aliases** (flyingrobots/taskalisk#210). Alias captures retain identity, inventory binding, ordering, and provenance. Replay reproduces plans and refusals without network reads. Alias plan summaries use schema 1.4.0.
