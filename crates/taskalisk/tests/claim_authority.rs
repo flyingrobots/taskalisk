@@ -495,3 +495,55 @@ fn a_lookup_that_still_reports_unknown_preserves_the_lost_reply_record() {
     assert_eq!(authority.calls, vec![current]);
     assert_eq!(authority.queried.len(), 1);
 }
+
+/// A worker that took its lease before a repository move still holds the
+/// historical address. After an alias resolves that address to the
+/// destination, resuming through the destination address renews nothing:
+/// a local store keys the claim by the old task key, so the canonical key
+/// holds no lease, and a coordinated store reports the address change
+/// (ADR 0015 D2, ADR 0016 stage 3).
+#[test]
+fn a_lease_taken_before_a_repository_move_cannot_be_renewed_at_the_destination() {
+    let scope = ScopeId::from_bytes([1; 16]);
+    let store = StoreId::from_bytes([1; 16]);
+    let historical = IssueRef::parse("example/taskalisk#12").expect("historical address");
+    let canonical = IssueRef::parse("moved/taskalisk#12").expect("destination address");
+    let id = std::num::NonZeroU64::new(42).expect("issue ID");
+    let held = acquisition(5);
+    let local = Subject::local(scope, store, canonical.clone());
+    let coordinated = Subject::github_com(scope, store, id, canonical);
+    for (resume_as, observed, lease, outcome, reason) in [
+        (
+            local.clone(),
+            local,
+            None,
+            Outcome::Superseded,
+            "acquisition_changed",
+        ),
+        (
+            coordinated,
+            Subject::github_com(scope, store, id, historical),
+            Some(Lease::new(held.clone(), EXPIRY)),
+            Outcome::Ineligible,
+            "canonical_address_changed",
+        ),
+    ] {
+        let resume = Request::new(
+            resume_as,
+            OperationId::from_bytes([6; 16]),
+            AttemptId::from_bytes([8; 16]),
+            Operation::Renew(held.clone()),
+        );
+        let mut authority = fake(
+            observed,
+            lease,
+            Mutation::Granted(Lease::new(held.clone(), EXPIRY + 1)),
+        );
+        let live = attempt(&mut authority, &resume, Eligibility::Eligible);
+        let json: serde_json::Value =
+            serde_json::from_str(&live.to_json().expect("JSON")).expect("object");
+        assert_eq!(live.receipt().outcome(), outcome);
+        assert_eq!(json["receipt"]["reason"], reason);
+        assert_eq!(authority.calls, Vec::<Request>::new());
+    }
+}

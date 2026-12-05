@@ -1506,6 +1506,33 @@ fn live_alias_destination_check_is_read_only_and_refuses_ineligible_targets() {
     }
 }
 
+/// A claim taken before cutover names the task by its historical address.
+/// The alias lets that spelling resolve for planning, but dispatch admission
+/// accepts only the verified canonical task, even with both names in effect
+/// scope, so a stale claim's address cannot be resumed through the alias
+/// (ADR 0016, stage 3; ADR 0015 D2).
+#[test]
+fn a_stale_claim_address_cannot_be_admitted_through_the_alias() {
+    let fixture = Fixture::new(&alias_destination_state());
+    let path = fixture.dir.join("operator.json");
+    let path_arg = path.to_str().expect("settings path");
+    let mut settings = alias_cli_settings();
+    settings["effect_scope"]["repositories"] = json!(["old/r", "new/r"]);
+    fs::write(&path, settings.to_string()).expect("operator settings");
+    let run = Run {
+        output: fixture
+            .command_with_prefix(
+                &["--check-alias-destination", "old/r#2"],
+                "plan",
+                &["--alias-settings", path_arg],
+            )
+            .output()
+            .expect("read-only destination check"),
+    };
+    refuses_destination(&run, "old/r#2", "ineligible_target");
+    assert_github_reads_only(&fixture);
+}
+
 #[test]
 fn live_alias_settings_survive_receipt_retention() {
     let fixture = Fixture::new(&alias_destination_state());
