@@ -299,11 +299,13 @@ The writer replaces the value of a set declared secret (`GH_TOKEN`,
 `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`) with
 `[redacted]` in every string value of every line it writes, the longest value
 first. That includes the receipt head's `argv`, `resolved`, input paths and
-`effects`, and all of `parley.receipt.inputs`. Two things are not scrubbed.
-Object keys are never scrubbed. In the receipt head and
-`parley.receipt.inputs`, a string under `sha256`, `inv`, `tool`, `v`,
-`name`, `id`, `version`, `code`, `op` or `error` is kept as written. A token
-can therefore remain only as an object key, or where it matches part of a
+`effects`, and all of `parley.receipt.inputs`. Three things are not
+scrubbed. Object keys are never scrubbed, and neither are the JSON Pointers
+that name them: the head's `redacted` pointers and each `parley.redaction`
+line's `at`. In the receipt head and `parley.receipt.inputs`, a string under
+`sha256`, `inv`, `tool`, `v`, `name`, `id`, `version`, `code`, `op` or
+`error` is kept as written. A token can therefore remain only in an object
+key, in a pointer that names such a key, or where it matches part of a
 digest or one of those fixed values. The head's `redacted` object names the
 replaced `argv` indexes, `resolved` pointers and `inputs` indexes, and each
 replaced effect has a `parley.redaction` line. An input's `sha256` is its

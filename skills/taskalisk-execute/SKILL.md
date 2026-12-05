@@ -95,8 +95,9 @@ and an empty or failed run is never an empty backlog.
   full records.
 - A pull request comment is public: no credential, no receipt field a
   declared secret reached, nothing from a receipt you have not read (object
-  keys and the head's and `parley.receipt.inputs`' digest and identity fields
-  are not scrubbed, and receipts from builds before
+  keys, the pointers that name them, and the head's and
+  `parley.receipt.inputs`' kept fields (`sha256`, `inv`, `tool`, `v`,
+  `name`, `id`, `version`, `code`, `op`, `error`) are not scrubbed, and receipts from builds before
   flyingrobots/taskalisk#244 left input paths and `effects` unscrubbed), and
   no machine-local absolute path in it.
 - The binary deletes older receipts when it runs again in the same
