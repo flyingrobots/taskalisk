@@ -2866,15 +2866,17 @@ fn a_closed_output_ends_the_run_with_4() {
     let fixture = Fixture::new(PLAN_STATE);
     let cwd = fixture.dir.join("closed");
     fs::create_dir_all(&cwd).expect("a directory");
-    let mut child = fixture
+    // The read end is closed before the child exists, so its first write
+    // fails every time; closing it after `spawn` races the child's writes.
+    let (reader, writer) = std::io::pipe().expect("a pipe");
+    drop(reader);
+    let output = fixture
         .command(Path::new(env!("CARGO_BIN_EXE_taskalisk")), &cwd)
         .args(["plan", "--repo", fixture.repo().to_str().expect("UTF-8")])
-        .stdout(Stdio::piped())
+        .stdout(writer)
         .stderr(Stdio::piped())
-        .spawn()
+        .output()
         .expect("the binary runs");
-    drop(child.stdout.take());
-    let output = child.wait_with_output().expect("it ends");
     let run = Run { output, cwd };
     assert_eq!(run.status(), 4, "{}", run.explain());
     let receipt = parse(&fs::read(&run.receipts()[0]).expect("the receipt"));
