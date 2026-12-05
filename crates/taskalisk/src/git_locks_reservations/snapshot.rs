@@ -4,11 +4,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::Path;
 use std::process::Command;
-use std::time::Instant;
 
 use crate::claim_authority::{AcquisitionId, Lease};
 
 use super::ReservationError;
+use super::clock::Deadline;
 use super::grant::Expected;
 use super::observer::read_output;
 
@@ -17,7 +17,7 @@ const STATE_REF: &str = "refs/locks/state";
 pub(super) struct Snapshot<'a> {
     directory: &'a Path,
     utilities: &'a OsStr,
-    deadline: Instant,
+    deadline: Deadline,
     root: String,
 }
 
@@ -25,12 +25,12 @@ impl<'a> Snapshot<'a> {
     pub(super) fn open(
         directory: &'a Path,
         utilities: &'a OsStr,
-        deadline: Instant,
+        deadline: &Deadline,
     ) -> Result<Self, ReservationError> {
         let mut snapshot = Self {
             directory,
             utilities,
-            deadline,
+            deadline: deadline.clone(),
             root: String::new(),
         };
         snapshot.root = snapshot.root()?;
@@ -182,7 +182,7 @@ impl<'a> Snapshot<'a> {
             .current_dir(self.directory)
             .arg("--git-dir=.")
             .args(args);
-        read_output(command, input, self.deadline)
+        read_output(command, input, &self.deadline)
     }
 }
 

@@ -1,6 +1,7 @@
 //! Argument construction for one atomic task and resource reservation.
 
 mod barrier;
+mod clock;
 mod grant;
 mod observer;
 mod process;
@@ -13,6 +14,7 @@ use issue_dag_core::{IssueRef, MeterClaim};
 
 use crate::{render, sha256};
 
+pub use clock::Clock;
 pub use process::{GitLocksStore, PendingReservation, Reservation, ReserveFailure};
 
 /// A refused or incompletely observed reservation operation.

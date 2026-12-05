@@ -4,9 +4,10 @@ use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::ReservationError;
+use super::clock::Deadline;
 
 const MAX_OUTPUT: u64 = 64 * 1024;
 
@@ -14,9 +15,9 @@ const MAX_OUTPUT: u64 = 64 * 1024;
 pub(super) fn read_output(
     mut command: Command,
     input: Option<&[u8]>,
-    deadline: Instant,
+    deadline: &Deadline,
 ) -> Result<String, ReservationError> {
-    if Instant::now() >= deadline {
+    if deadline.expired() {
         return Err(ReservationError::Unconfirmed);
     }
     let mut child = command
@@ -48,7 +49,7 @@ pub(super) fn read_output(
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => break,
-            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(2)),
+            Ok(None) if !deadline.expired() => thread::sleep(Duration::from_millis(2)),
             Ok(Some(_)) => return Err(ReservationError::Unconfirmed),
             _ => {
                 let _ = child.kill();
@@ -61,17 +62,17 @@ pub(super) fn read_output(
     }
     if let Some(writer) = writer {
         writer
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .recv_timeout(deadline.remaining())
             .map_err(|_| ReservationError::Unconfirmed)?
             .map_err(|_| ReservationError::Unconfirmed)?;
     }
     let bytes = receiver
-        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        .recv_timeout(deadline.remaining())
         .ok()
         .and_then(Result::ok)
         .filter(|bytes| (bytes.len() as u64) <= MAX_OUTPUT)
         .ok_or(ReservationError::Unconfirmed)?;
-    if Instant::now() >= deadline {
+    if deadline.expired() {
         return Err(ReservationError::Unconfirmed);
     }
     String::from_utf8(bytes).map_err(|_| ReservationError::Unconfirmed)

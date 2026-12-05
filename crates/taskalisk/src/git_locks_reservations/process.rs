@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use issue_dag_core::{IssueRef, MeterClaim};
 use serde_json::Value;
@@ -17,6 +17,7 @@ use crate::claim_authority::{AttemptId, Lease};
 use crate::sha256;
 
 use super::barrier::{self, Barrier};
+use super::clock::{Clock, Deadline};
 use super::grant::{Expected, Found};
 use super::observer::read_output;
 use super::snapshot::Snapshot;
@@ -32,6 +33,7 @@ pub struct GitLocksStore {
     directory: PathBuf,
     utilities: OsString,
     identity: StoreIdentity,
+    clock: Clock,
 }
 
 impl GitLocksStore {
@@ -45,6 +47,22 @@ impl GitLocksStore {
         executable: &Path,
         directory: &Path,
         utilities: &std::ffi::OsStr,
+    ) -> Result<Self, ReservationError> {
+        Self::open_with_clock(executable, directory, utilities, Clock::system())
+    }
+
+    /// Opens a store whose deadlines and lease checks use `clock`. Tests use a
+    /// manual clock; production uses [`GitLocksStore::open`].
+    ///
+    /// # Errors
+    ///
+    /// The same refusals as [`GitLocksStore::open`].
+    #[doc(hidden)]
+    pub fn open_with_clock(
+        executable: &Path,
+        directory: &Path,
+        utilities: &std::ffi::OsStr,
+        clock: Clock,
     ) -> Result<Self, ReservationError> {
         if !executable.is_absolute() || !directory.is_absolute() {
             return Err(ReservationError::InvalidRequest);
@@ -62,9 +80,10 @@ impl GitLocksStore {
             identity: store_identity(&directory)?,
             directory,
             utilities: utilities.to_owned(),
+            clock,
         };
-        let deadline = Instant::now() + WAIT;
-        let version = store.read_version(deadline)?;
+        let deadline = store.clock.deadline(WAIT);
+        let version = store.read_version(&deadline)?;
         if version["name"] != "git-locks" || version["version"] != "0.9.0" {
             return Err(ReservationError::Unavailable);
         }
@@ -79,7 +98,7 @@ impl GitLocksStore {
                 "--git-common-dir",
             ]);
         let location =
-            read_output(git, None, deadline).map_err(|_| ReservationError::Unavailable)?;
+            read_output(git, None, &deadline).map_err(|_| ReservationError::Unavailable)?;
         if Path::new(
             location
                 .strip_suffix('\n')
@@ -110,7 +129,7 @@ impl GitLocksStore {
         Ok(command)
     }
 
-    fn read_version(&self, deadline: Instant) -> Result<Value, ReservationError> {
+    fn read_version(&self, deadline: &Deadline) -> Result<Value, ReservationError> {
         let mut command = self.command()?;
         command.arg("version");
         let text =
@@ -142,14 +161,14 @@ impl GitLocksStore {
         &self,
         task: &IssueRef,
     ) -> Result<Option<(AttemptId, Lease)>, ReservationError> {
-        let deadline = Instant::now() + WAIT;
+        let deadline = self.clock.deadline(WAIT);
         let Some(attempt) = self.pending_attempt(task)? else {
             return Ok(None);
         };
         let key = format!("task/{task}");
-        let snapshot = Snapshot::open(&self.directory, &self.utilities, deadline)?;
+        let snapshot = Snapshot::open(&self.directory, &self.utilities, &deadline)?;
         let lease = snapshot.task_lease(&task_job(&key), &key, &attempt_note(attempt))?;
-        if self.pending_attempt(task)? != Some(attempt) || Instant::now() >= deadline {
+        if self.pending_attempt(task)? != Some(attempt) || deadline.expired() {
             return Err(ReservationError::Unconfirmed);
         }
         Ok(Some((attempt, lease)))
@@ -173,7 +192,7 @@ impl GitLocksStore {
         holds: &BTreeSet<String>,
         meters: &[MeterClaim],
     ) -> Result<Reservation, ReserveFailure> {
-        let deadline = Instant::now() + WAIT;
+        let deadline = self.clock.deadline(WAIT);
         if holds.iter().any(|hold| in_task_namespace(hold)) {
             return Err(ReservationError::TaskNamespaceHold.into());
         }
@@ -189,7 +208,7 @@ impl GitLocksStore {
             "printf '%s\n' taskalisk-reserved-v1; /bin/cat >/dev/null",
         ]);
         let mut barrier = Barrier::acquire(&self.directory, self.identity, task, attempt)?;
-        if Instant::now() >= deadline {
+        if deadline.expired() {
             self.identity.require(&self.directory)?;
             barrier.clear()?;
             return Err(ReservationError::Unavailable.into());
@@ -210,13 +229,13 @@ impl GitLocksStore {
             &messages,
             &mut found,
             &mut lifecycle_closed,
-            deadline,
+            &deadline,
         ) {
             Ok(grant) => grant,
             Err(observed_refusal) => {
                 process.request_stop();
                 if observed_refusal
-                    && process.finish_by(deadline) == Ok(1)
+                    && process.finish_by(&deadline) == Ok(1)
                     && store_identity(&self.directory).ok() == Some(self.identity)
                 {
                     barrier.clear()?;
@@ -243,8 +262,9 @@ impl GitLocksStore {
             expected,
             private_handle,
             lease,
+            clock: self.clock.clone(),
         };
-        if self.verify_before(&mut reservation, deadline).is_err() {
+        if self.verify_before(&mut reservation, &deadline).is_err() {
             reservation.process.request_stop();
             return Err(ReserveFailure::Pending(Box::new(PendingReservation {
                 process: reservation.process,
@@ -267,18 +287,24 @@ impl GitLocksStore {
     ///
     /// Refuses an unavailable store, lost process, or stale acquisition.
     pub fn verify_current(&self, grant: &mut Reservation) -> Result<(), ReservationError> {
-        self.verify_before(grant, Instant::now() + WAIT)
+        self.verify_before(grant, &self.clock.deadline(WAIT))
+    }
+
+    fn is_live(&self, lease: &Lease) -> bool {
+        self.clock
+            .wall_millis()
+            .is_some_and(|now| now < u128::from(lease.expires_at))
     }
 
     fn verify_before(
         &self,
         grant: &mut Reservation,
-        deadline: Instant,
+        deadline: &Deadline,
     ) -> Result<(), ReservationError> {
         if grant.store != self.identity
             || store_identity(&self.directory)? != self.identity
             || !grant.process.is_running()
-            || !is_live(&grant.lease)
+            || !self.is_live(&grant.lease)
         {
             return Err(ReservationError::Unconfirmed);
         }
@@ -289,14 +315,14 @@ impl GitLocksStore {
             &grant.private_handle,
             grant.lease.expires_at,
         )? {
-            if Instant::now() >= deadline {
+            if deadline.expired() {
                 return Err(ReservationError::Unconfirmed);
             }
         }
         if store_identity(&self.directory)? == self.identity
             && grant.process.is_running()
-            && is_live(&grant.lease)
-            && Instant::now() < deadline
+            && self.is_live(&grant.lease)
+            && !deadline.expired()
         {
             Ok(())
         } else {
@@ -390,6 +416,7 @@ pub struct Reservation {
     expected: Expected,
     private_handle: String,
     lease: Lease,
+    clock: Clock,
 }
 
 impl Reservation {
@@ -407,7 +434,7 @@ impl Reservation {
     /// Retain the reservation and retry this stop-and-observe operation.
     pub fn release(&mut self) -> Result<(), ReservationError> {
         self.process.request_stop();
-        if self.process.finish_by(Instant::now() + WAIT)? == 0
+        if self.process.finish_by(&self.clock.deadline(WAIT))? == 0
             && store_identity(&self.directory).ok() == Some(self.store)
         {
             self.barrier.clear()
@@ -430,17 +457,15 @@ fn await_grant(
     messages: &Receiver<Output>,
     found: &mut Found,
     lifecycle_closed: &mut bool,
-    deadline: Instant,
+    deadline: &Deadline,
 ) -> Result<(String, Lease), bool> {
     let mut ready = false;
     let mut stdout_closed = false;
     loop {
-        let now = Instant::now();
-        if now >= deadline {
+        if deadline.expired() {
             return Err(false);
         }
-        let timeout = deadline - now;
-        match messages.recv_timeout(timeout) {
+        match messages.recv_timeout(deadline.remaining()) {
             Ok(Output::Ready) if !ready => ready = true,
             Ok(Output::StdoutClosed) => stdout_closed = true,
             Ok(Output::LifecycleClosed) => *lifecycle_closed = true,
@@ -452,7 +477,7 @@ fn await_grant(
         if *lifecycle_closed && (ready || stdout_closed) {
             return Err(!ready && found.definitely_refused());
         }
-        if ready && expected.complete(found) && Instant::now() < deadline {
+        if ready && expected.complete(found) && !deadline.expired() {
             return found
                 .evidence()
                 .map(|(handle, lease)| (handle.to_owned(), lease))
@@ -463,12 +488,6 @@ fn await_grant(
 
 fn attempt_note(attempt: AttemptId) -> String {
     format!("taskalisk-attempt-v1:{}", sha256::hex(attempt.as_bytes()))
-}
-
-fn is_live(lease: &Lease) -> bool {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .is_ok_and(|now| now.as_millis() < u128::from(lease.expires_at))
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -570,11 +589,11 @@ impl HeldProcess {
         self.exit.map(Some).ok_or(ReservationError::Unconfirmed)
     }
 
-    fn finish_by(&mut self, deadline: Instant) -> Result<i32, ReservationError> {
+    fn finish_by(&mut self, deadline: &Deadline) -> Result<i32, ReservationError> {
         loop {
             match self.poll_exit()? {
                 Some(status) => return Ok(status),
-                None if Instant::now() < deadline => thread::sleep(Duration::from_millis(2)),
+                None if !deadline.expired() => thread::sleep(Duration::from_millis(2)),
                 None => return Err(ReservationError::Unconfirmed),
             }
         }
@@ -683,7 +702,7 @@ mod tests {
             &receiver,
             &mut found,
             &mut false,
-            Instant::now() + WAIT,
+            &Clock::system().deadline(WAIT),
         );
         assert!(matches!(result, Err(false)));
         let (handle, lease) = found.evidence().expect("retain exact acquisition");
@@ -738,7 +757,8 @@ mod tests {
             .expect("send receipt");
         sender.send(Output::Ready).expect("send readiness");
         let mut found = Found::default();
-        let result = await_grant(&expected, &receiver, &mut found, &mut false, Instant::now());
+        let expired = Clock::manual().deadline(Duration::ZERO);
+        let result = await_grant(&expected, &receiver, &mut found, &mut false, &expired);
         assert!(matches!(result, Err(false)));
         assert!(matches!(receiver.try_recv(), Ok(Output::Lifecycle(_))));
     }

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use issue_dag_core::{IssueRef, MeterClaim};
 use taskalisk::claim_authority::{AcquisitionId, AttemptId, Lease};
 use taskalisk::git_locks_reservations::{
-    GitLocksStore, ReservationError, ReserveFailure, wrapper_args,
+    Clock, GitLocksStore, ReservationError, ReserveFailure, wrapper_args,
 };
 
 #[test]
@@ -296,6 +296,20 @@ fn scratch_git(authority: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).expect("git text")
 }
 
+/// Stops a hung test. A wait on a test-controlled event uses it only to fail
+/// loudly; no assertion, retry or margin depends on it.
+const SAFETY_STOP: Duration = Duration::from_secs(300);
+
+/// Waits until `happened` reports the named event, polling without a time
+/// budget of its own.
+fn await_event(event: &str, mut happened: impl FnMut() -> bool) {
+    let stop = Instant::now() + SAFETY_STOP;
+    while !happened() {
+        assert!(Instant::now() < stop, "safety stop: {event} never happened");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Distinguishes scratch directories made in the same clock tick. Parallel
 /// tests share one process ID, and some clocks report only microseconds.
 fn scratch_sequence() -> u32 {
@@ -487,9 +501,11 @@ fn uncertain_store() -> (PathBuf, PathBuf) {
             "  if [ -f report-active ]; then\n",
             "    printf '{\"event\":\"refused\",\"reason\":\"active\",\"job\":\"%s\"}\\n' \"$3\" >&2; exit 1; fi\n",
             "  printf 'unexpected output\\n';\n",
-            "  n=0; while [ ! -f settled ] && [ \"$n\" -lt 3000 ]; do\n",
-            "    /bin/sleep 0.01; n=$((n + 1)); done;\n",
-            "  test -f settled ;;\nesac\n",
+            // Waits for the test's `settled` marker. The 30000-step safety
+            // stop (at least 5 minutes) only ends a hung test, loudly.
+            "  n=0; while [ ! -f settled ]; do\n",
+            "    if [ \"$n\" -ge 30000 ]; then : > fixture-safety-stop; exit 3; fi\n",
+            "    /bin/sleep 0.01; n=$((n + 1)); done ;;\nesac\n",
         ),
     )
     .expect("write isolated reservation client");
@@ -580,8 +596,13 @@ fn a_store_write_error_stays_unconfirmed() {
         r#"{"event":"error","reason":"store-write","detail":"could not publish the state root"}"#,
         2,
     );
-    let backend = GitLocksStore::open(&client, &directory, std::ffi::OsStr::new("/usr/bin:/bin"))
-        .expect("open fixture client");
+    let backend = GitLocksStore::open_with_clock(
+        &client,
+        &directory,
+        std::ffi::OsStr::new("/usr/bin:/bin"),
+        Clock::manual(),
+    )
+    .expect("open fixture client");
     let task = IssueRef::parse("example/taskalisk#42").expect("canonical task");
     let attempt = AttemptId::from_bytes([42; 16]);
     let Err(ReserveFailure::Pending(mut pending)) =
@@ -589,13 +610,9 @@ fn a_store_write_error_stays_unconfirmed() {
     else {
         panic!("a store-write error must stay unconfirmed");
     };
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !directory.join("starts").exists() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    // Every poll is Unconfirmed, before and after the client exits 2.
     for _ in 0..3 {
         assert_eq!(pending.poll_cleanup(), Err(ReservationError::Unconfirmed));
-        std::thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(backend.pending_attempt(&task), Ok(Some(attempt)));
 }
@@ -603,11 +620,15 @@ fn a_store_write_error_stays_unconfirmed() {
 #[cfg(unix)]
 #[test]
 fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
-    use std::time::{Duration, Instant};
-
     let (directory, client) = uncertain_store();
-    let backend = GitLocksStore::open(&client, &directory, std::ffi::OsStr::new("/usr/bin:/bin"))
-        .expect("open fixture client");
+    // A manual clock: no adapter deadline passes, however slow the host.
+    let backend = GitLocksStore::open_with_clock(
+        &client,
+        &directory,
+        std::ffi::OsStr::new("/usr/bin:/bin"),
+        Clock::manual(),
+    )
+    .expect("open fixture client");
     let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
     let Err(ReserveFailure::Pending(mut pending)) = backend.reserve(
         &task,
@@ -631,12 +652,10 @@ fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
     );
     std::fs::write(directory.join("settled"), b"cleanup completed")
         .expect("allow original fixture process to exit");
-    // Bounds only: each wait ends on an observed event, and load can delay it.
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while pending.poll_cleanup().is_err() {
-        assert!(Instant::now() < deadline, "original process did not exit");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    await_event("the settled fixture wrapper's confirmed cleanup", || {
+        pending.poll_cleanup().is_ok()
+    });
+    assert!(!directory.join("fixture-safety-stop").exists());
     assert_eq!(pending.poll_cleanup(), Ok(()));
     assert_eq!(backend.pending_attempt(&task), Ok(None));
     assert_eq!(backend.observe_pending_task_lease(&task), Ok(None));
@@ -871,7 +890,6 @@ fn an_active_job_response_cannot_disprove_an_unacknowledged_grant() {
 #[test]
 fn an_abandoned_submission_blocks_a_new_process() {
     use std::os::unix::process::ExitStatusExt;
-    use std::time::{Duration, Instant};
 
     let (directory, _) = uncertain_store();
     let mut submitter = Command::new(std::env::current_exe().expect("current test binary"))
@@ -879,23 +897,17 @@ fn an_abandoned_submission_blocks_a_new_process() {
         .env("TASKALISK_TEST_ADMISSION_STORE", &directory)
         .spawn()
         .expect("start the submitting process");
-    let deadline = Instant::now() + Duration::from_secs(20);
     let started = directory.join("starts");
     let ready = directory.join("worker-pending");
-    let worker_pending = loop {
-        if ready.is_file() {
-            break true;
-        }
-        if Instant::now() >= deadline
-            || submitter
-                .try_wait()
-                .expect("poll submitting worker")
-                .is_some()
-        {
-            break false;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    };
+    let mut exited_early = false;
+    await_event("the worker holding a pending reservation", || {
+        exited_early = submitter
+            .try_wait()
+            .expect("poll submitting worker")
+            .is_some();
+        ready.is_file() || exited_early
+    });
+    let worker_pending = ready.is_file() && !exited_early;
     if submitter.try_wait().expect("poll for cleanup").is_none() {
         submitter
             .kill()
@@ -937,10 +949,11 @@ fn submitting_worker_is_terminated_without_drop() {
     else {
         return;
     };
-    let backend = GitLocksStore::open(
+    let backend = GitLocksStore::open_with_clock(
         &directory.join("client"),
         &directory,
         std::ffi::OsStr::new("/usr/bin:/bin"),
+        Clock::manual(),
     )
     .expect("open fixture client");
     let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
@@ -956,11 +969,8 @@ fn submitting_worker_is_terminated_without_drop() {
     };
     std::fs::write(directory.join("worker-pending"), b"held")
         .expect("signal ownership of the pending handle");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    while std::time::Instant::now() < deadline {
-        std::thread::park_timeout(std::time::Duration::from_millis(100));
-    }
-    panic!("parent did not terminate the submitting process");
+    // The parent kills this process; nothing here ends the wait normally.
+    await_event("the parent killing the submitting worker", || false);
 }
 
 #[cfg(unix)]
@@ -970,10 +980,11 @@ fn reopened_worker_checks_persisted_admission() {
         return;
     };
     let directory = PathBuf::from(path);
-    let backend = GitLocksStore::open(
+    let backend = GitLocksStore::open_with_clock(
         &directory.join("client"),
         &directory,
         std::ffi::OsStr::new("/usr/bin:/bin"),
+        Clock::manual(),
     )
     .expect("reopen same store as a successor worker");
     let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
