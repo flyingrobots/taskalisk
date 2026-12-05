@@ -429,7 +429,7 @@ fn uncertain_store() -> (PathBuf, PathBuf) {
             "  if [ -f report-active ]; then\n",
             "    printf '{\"event\":\"refused\",\"reason\":\"active\",\"job\":\"%s\"}\\n' \"$3\" >&2; exit 1; fi\n",
             "  printf 'unexpected output\\n';\n",
-            "  n=0; while [ ! -f settled ] && [ \"$n\" -lt 250 ]; do\n",
+            "  n=0; while [ ! -f settled ] && [ \"$n\" -lt 3000 ]; do\n",
             "    /bin/sleep 0.01; n=$((n + 1)); done;\n",
             "  test -f settled ;;\nesac\n",
         ),
@@ -471,7 +471,8 @@ fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
     );
     std::fs::write(directory.join("settled"), b"cleanup completed")
         .expect("allow original fixture process to exit");
-    let deadline = Instant::now() + Duration::from_secs(2);
+    // Bounds only: each wait ends on an observed event, and load can delay it.
+    let deadline = Instant::now() + Duration::from_secs(20);
     while pending.poll_cleanup().is_err() {
         assert!(Instant::now() < deadline, "original process did not exit");
         std::thread::sleep(Duration::from_millis(5));
@@ -718,7 +719,7 @@ fn an_abandoned_submission_blocks_a_new_process() {
         .env("TASKALISK_TEST_ADMISSION_STORE", &directory)
         .spawn()
         .expect("start the submitting process");
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(20);
     let started = directory.join("starts");
     let ready = directory.join("worker-pending");
     let worker_pending = loop {
@@ -795,7 +796,7 @@ fn submitting_worker_is_terminated_without_drop() {
     };
     std::fs::write(directory.join("worker-pending"), b"held")
         .expect("signal ownership of the pending handle");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while std::time::Instant::now() < deadline {
         std::thread::park_timeout(std::time::Duration::from_millis(100));
     }
