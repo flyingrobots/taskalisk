@@ -418,12 +418,6 @@ impl<'w> Run<'w> {
         &self.id
     }
 
-    /// The command this run executes.
-    #[must_use]
-    pub fn command(&self) -> &str {
-        &self.command
-    }
-
     /// The receipt's absolute path.
     #[must_use]
     pub fn receipt_path(&self) -> &Path {

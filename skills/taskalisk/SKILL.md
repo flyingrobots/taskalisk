@@ -312,10 +312,11 @@ Every run in a working directory writes under the same `.parley/receipts/`,
 so recency never identifies your receipt: another agent's run may be the
 newest. Take the receipt from your own run's bootstrap line (`paths.receipt`,
 `run`). Under `--human`, stdout is prose: a successful run prints neither the
-bootstrap nor `parley.end`, so it names no receipt and no run ID. A failed
+bootstrap nor `parley.end`, but ends with the line `run RUN; receipt at PATH`,
+naming its run ID and its receipt's absolute, machine-local path. A failed
 `--human` run prints `end: status N; receipt at PATH`, or `end: status N, receipt redacted; receipt at PATH` when `redacted` is true; a startup failure prints `startup failed CODE: ...` on stderr. When you will cite or
-act on a result or receipt, run without `--human` and keep the bootstrap
-line. If you only have a candidate path, confirm it before citing: its
+act on a result or receipt, still run without `--human` and keep the bootstrap
+line: the prose is a projection, not the lines you act on. If you only have a candidate path, confirm it before citing: its
 `parley.receipt.head` line holds the run ID and the argument vector, which
 must match your command; with concurrent runs even that proves only that the
 receipt belongs to a run like yours.
@@ -340,7 +341,8 @@ order:
    not dispatch: `error_codes` say why. (Under `--human` a plan that is not
    ok prints `NOT OK (codes): do not dispatch from this plan`.)
 4. The plan is from this run: its `run` equals the bootstrap's `run`.
-   `--human` output carries no run ID, so this check needs the JSON run.
+   The `--human` success line names the run ID, but the plan's prose does
+   not carry it, so this check needs the JSON run.
    Never answer from an earlier output, receipt or capture; recompile.
 
 ### Show the output
@@ -426,8 +428,8 @@ their state, declared and reduced edges, waves, frontier, critical path),
 as `--emit-mermaid`), `dag.dot` (Graphviz) and `manifest.json` (schema
 `taskalisk.artifact_manifest`: each file's kind, path, bytes and SHA-256,
 the plan's `artifact_hash` and the receipt). Read the paths from the
-`taskalisk.artifact` lines, or from `--human`, which also prints the run ID
-and receipt path. Read the graph from `dag.json`; never recompute readiness,
+`taskalisk.artifact` lines, or from `--human`, which prints each path and
+ends a successful run with `run RUN; receipt at PATH`. Read the graph from `dag.json`; never recompute readiness,
 rank or the critical path from it. A plan that is not `ok` writes none. An
 unwritable directory is `artifact.unwritable` and exit `4`. Retention
 deletes the files with their receipt, so copy out what you want to keep.

@@ -446,7 +446,8 @@ document, like the Python, which checks prerequisites before cycles, is `unresol
 Every `plan` whose plan is `ok`, live or replayed, writes the compiled DAG
 as four files into the run's own directory beside its receipt,
 `.parley/receipts/<run>/` (flyingrobots/taskalisk#234). A plan that is not
-`ok` writes none (doctrine 4). `edit` writes none.
+`ok` writes none (doctrine 4). `edit` and `plan --explain` write none, and
+their receipts declare none.
 
 | File | Kind | Schema | Holds |
 | --- | --- | --- | --- |
@@ -473,7 +474,8 @@ file schemas. The receipt head's `effects.writes` names the four files.
   class the status-coloured diagram gives it. `dag.md` and `dag.dot` are
   drawn from `dag.json` alone, so they agree with it on nodes, edges and
   states. No renderer recomputes readiness, rank or the critical path. The
-  HTML viewer (flyingrobots/taskalisk#236) reads `dag.json` and the manifest.
+  planned HTML viewer (flyingrobots/taskalisk#236) is to read `dag.json` and
+  the manifest.
 - **Order.** `nodes` lists the open nodes wave by wave in rank order, then
   the completed prerequisites by repository and number. A completed
   prerequisite has state `done` and null `title`, `url`, `status`, `wave`,
