@@ -53,8 +53,9 @@ fn task_job(task_key: &str) -> String {
 /// The task is always a path in the reservation. The backend publishes that
 /// path, the declared holds, and all weighted meters in one transaction. The
 /// caller supplies the trusted command after the final separator. It returns
-/// `None` for a request Git Locks cannot represent, and for any hold under
-/// `task/`, which is reserved for task keys.
+/// `None` for a request Git Locks cannot represent, including a task whose
+/// owner or repository name is `.` or `..`, and for any hold under `task/`,
+/// which is reserved for task keys.
 #[must_use]
 pub fn wrapper_args(
     task: &IssueRef,
@@ -83,6 +84,14 @@ pub fn wrapper_args(
         ttl_seconds.to_string(),
     ];
     if holds.iter().any(|hold| in_task_namespace(hold)) {
+        return None;
+    }
+    // Owner and repository names may consist of dots, which Git Locks
+    // refuses as path components only after the intent is written.
+    if [task.owner(), task.repo()]
+        .iter()
+        .any(|name| matches!(*name, "." | ".."))
+    {
         return None;
     }
     args.extend(render::lock_args(holds, meters)?);

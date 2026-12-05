@@ -233,11 +233,13 @@ impl GitLocksStore {
         };
         let mut found = Found::default();
         let mut lifecycle_closed = false;
+        let mut stdout_seen = false;
         let (private_handle, lease) = match await_grant(
             &expected,
             &messages,
             &mut found,
             &mut lifecycle_closed,
+            &mut stdout_seen,
             &deadline,
         ) {
             Ok(grant) => grant,
@@ -246,10 +248,12 @@ impl GitLocksStore {
                 if observed_refusal
                     && process.finish_by(&deadline) == Ok(1)
                     && store_identity(&self.directory).ok() == Some(self.identity)
+                    && barrier.clear().is_ok()
                 {
-                    barrier.clear()?;
                     return Err(found.refusal().into());
                 }
+                // A failed intent clear keeps this handle, so poll_cleanup can
+                // retry it without submitting another request.
                 return Err(ReserveFailure::Pending(Box::new(PendingReservation {
                     process,
                     barrier: Some(barrier),
@@ -257,7 +261,7 @@ impl GitLocksStore {
                     expected,
                     found,
                     lifecycle_closed,
-                    observed_refusal,
+                    stdout_seen,
                     store: self.identity,
                     directory: self.directory.clone(),
                 })));
@@ -282,7 +286,7 @@ impl GitLocksStore {
                 expected: reservation.expected,
                 found,
                 lifecycle_closed,
-                observed_refusal: false,
+                stdout_seen: true,
                 store: self.identity,
                 directory: self.directory.clone(),
             })));
@@ -372,7 +376,9 @@ pub struct PendingReservation {
     expected: Expected,
     found: Found,
     lifecycle_closed: bool,
-    observed_refusal: bool,
+    /// The wrapper printed on stdout (readiness or anything else), so a
+    /// refusal can no longer settle this operation.
+    stdout_seen: bool,
     store: StoreIdentity,
     directory: PathBuf,
 }
@@ -392,17 +398,18 @@ impl PendingReservation {
         for message in self.messages.try_iter().take(32) {
             match message {
                 Output::Lifecycle(line) => {
-                    if self.found.observe(&self.expected, &line).is_err() {
-                        self.observed_refusal = false;
-                    }
+                    // A rejected line is recorded in `found` and blocks settlement.
+                    let _ = self.found.observe(&self.expected, &line);
                 }
                 Output::LifecycleClosed => self.lifecycle_closed = true,
-                Output::Ready | Output::StdoutClosed | Output::Invalid => (),
+                Output::Ready | Output::Invalid => self.stdout_seen = true,
+                Output::StdoutClosed => (),
             }
         }
         let exit = self.process.poll_exit()?;
         if self.lifecycle_closed
-            && (exit == Some(0) || (exit == Some(1) && self.observed_refusal))
+            && (exit == Some(0)
+                || (exit == Some(1) && !self.stdout_seen && self.found.definitely_refused()))
             && store_identity(&self.directory).ok() == Some(self.store)
         {
             if let Some(barrier) = &mut self.barrier {
@@ -466,6 +473,7 @@ fn await_grant(
     messages: &Receiver<Output>,
     found: &mut Found,
     lifecycle_closed: &mut bool,
+    stdout_seen: &mut bool,
     deadline: &Deadline,
 ) -> Result<(String, Lease), bool> {
     let mut ready = false;
@@ -475,7 +483,14 @@ fn await_grant(
             return Err(false);
         }
         match messages.recv_timeout(deadline.remaining()) {
-            Ok(Output::Ready) if !ready => ready = true,
+            Ok(Output::Ready) if !ready => {
+                ready = true;
+                *stdout_seen = true;
+            }
+            Ok(Output::Invalid) => {
+                *stdout_seen = true;
+                return Err(false);
+            }
             Ok(Output::StdoutClosed) => stdout_closed = true,
             Ok(Output::LifecycleClosed) => *lifecycle_closed = true,
             Ok(Output::Lifecycle(line)) => {
@@ -711,6 +726,7 @@ mod tests {
             &receiver,
             &mut found,
             &mut false,
+            &mut false,
             &Clock::manual().deadline(WAIT),
         );
         assert!(matches!(result, Err(false)));
@@ -738,7 +754,7 @@ mod tests {
             expected,
             found: Found::default(),
             lifecycle_closed: false,
-            observed_refusal: false,
+            stdout_seen: false,
             directory,
             store,
         };
@@ -826,7 +842,7 @@ mod tests {
             expected,
             found: Found::default(),
             lifecycle_closed: false,
-            observed_refusal: false,
+            stdout_seen: false,
             directory,
             store,
         };
@@ -857,7 +873,9 @@ mod tests {
         sender.send(Output::Ready).expect("send readiness");
         let mut found = Found::default();
         let expired = Clock::manual().deadline(Duration::ZERO);
-        let result = await_grant(&expected, &receiver, &mut found, &mut false, &expired);
+        let result = await_grant(
+            &expected, &receiver, &mut found, &mut false, &mut false, &expired,
+        );
         assert!(matches!(result, Err(false)));
         assert!(matches!(receiver.try_recv(), Ok(Output::Lifecycle(_))));
     }

@@ -121,11 +121,13 @@ pub(super) struct Found {
     identity: Option<(String, u64)>,
     refused: bool,
     undefined_meter: bool,
+    /// A lifecycle line was malformed or contradicted earlier evidence.
+    contradicted: bool,
 }
 
 impl Found {
     pub(super) const fn definitely_refused(&self) -> bool {
-        self.refused && self.identity.is_none()
+        self.refused && self.identity.is_none() && !self.contradicted
     }
 
     /// The stated reason for a definitive refusal.
@@ -137,11 +139,21 @@ impl Found {
         }
     }
 
+    /// Records one lifecycle line. A rejected line is remembered, so it can
+    /// never settle a refusal later.
     pub(super) fn observe(
         &mut self,
         expected: &Expected,
         line: &str,
     ) -> Result<(), ReservationError> {
+        let observed = self.observe_line(expected, line);
+        if observed.is_err() {
+            self.contradicted = true;
+        }
+        observed
+    }
+
+    fn observe_line(&mut self, expected: &Expected, line: &str) -> Result<(), ReservationError> {
         let line: Value = issue_dag_bundle::parse_strict_json(line, "Git Locks lifecycle")
             .map_err(|_| ReservationError::Unconfirmed)?;
         match line.get("event").and_then(Value::as_str) {
