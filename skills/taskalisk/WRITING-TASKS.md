@@ -63,18 +63,23 @@ often shows work the bundled task hid, so the total may rise.
 
 The pieces of a split are tasks, and each one takes the one-outcome test. A
 container only groups them for a reader; it never orders them, because order
-is `.blocked_by` between tasks. Which container, if any, depends on where the
-original sits ([`SKILL.md`](SKILL.md#containers-roadmap-milestones-releases-and-workstreams)):
+is `.blocked_by` between tasks. Which container, if any, depends on whether the
+original can stay as the first piece and where it sits ([`SKILL.md`](SKILL.md#containers-roadmap-milestones-releases-and-workstreams)):
 
-- **The original is in a milestone.** Add each new piece to that milestone's
-  `.children`. Do not turn the original into a container: a milestone holds
-  tasks only, and `taskalisk views render` refuses a milestone that holds a
-  container.
-- **The original is in no milestone, and the pieces need a name together.**
-  Convert the original into a workstream: give it the `workstream` template's
-  frontmatter (`.kind: container` and `.children`, no `.type` and no
-  `.blocked_by`), retitle it `Workstream: NAME`, and move each dependent to
-  the piece it needs ([Resize](SKILL.md#resize)).
+- **The original can stay as the first piece**, because it keeps its
+  prerequisites and every dependent needs only that piece. It stays a task.
+  Add the new pieces to its milestone's `.children`, if a milestone lists it,
+  and to any workstream that lists it.
+- **The original cannot stay, and a milestone lists it.** Narrow the original
+  to one of the pieces, add the others to that milestone, and move each
+  dependent to the piece it needs. Never turn it into a container: a
+  milestone holds tasks only, and `taskalisk views render` refuses a
+  milestone that holds a container.
+- **The original cannot stay, and no milestone lists it.** Convert it into a
+  workstream: give it the `workstream` template's frontmatter
+  (`.kind: container` and `.children`, no `.type` and no `.blocked_by`),
+  retitle it `Workstream: NAME`, and move each dependent to the piece it needs
+  ([Resize](SKILL.md#resize)).
 - **The pieces ship together for a consumer in another repository.** That is
   a release, filed from the `release` template, not a split.
 - **The work is a new achievement on the roadmap.** That is a milestone,

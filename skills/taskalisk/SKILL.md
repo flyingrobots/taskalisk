@@ -141,9 +141,13 @@ propose the placement.
 
 **Filing.** Every step below is a write and follows *Propose, then apply*.
 
-1. File a container from its template with `taskalisk create` (*Creating a
-   task* under *Workflow*; it is not only for tasks). Fill `.children` with the members
-   you already know, or leave it `[]`.
+1. File a container from its template with `gh issue create --title TITLE
+   --body-file FILE`, starting from the template's body below its `---`
+   header, as *Issue templates* describes. `taskalisk create` files tasks
+   only and refuses a container draft. Fill `.children` with the members you
+   already know, or leave it `[]`. Then replace `NEW` in `.id` with the number
+   GitHub assigned; propose that body edit with the creation, and run
+   `taskalisk doctor` after it.
 2. A new milestone joins the roadmap through the ROADMAP's `.children`: show
    the ROADMAP's full new frontmatter block with the milestone appended.
 3. **Filing a new task includes adding it to its milestone.** Propose the
@@ -789,7 +793,7 @@ For each proposed split, map every original requirement and acceptance check to 
 
 The home compile follows prerequisites and children. For incoming references, also inspect the issue bodies in each trusted repository that can depend on the original, using a compile from that repository or explicit roots as needed. Record what you inspected and which references would move. Leave the split pending if the reverse dependency check is incomplete. Both narrowing the original and converting it can break an unseen dependent.
 
-Keep the original issue as the first piece when it keeps the original prerequisites and every existing dependent needs only that piece. Add the other pieces to the original's milestone when it has one, and to any workstream that lists it. Otherwise, propose converting the original to a workstream and moving each dependent to the pieces it needs; never convert a task that a milestone lists, because a milestone holds tasks only ([Splitting into a container](WRITING-TASKS.md#splitting-into-a-container)). A container groups tasks through `.children` and cannot be used as a prerequisite.
+Keep the original issue as the first piece when it keeps the original prerequisites and every existing dependent needs only that piece. Add the other pieces to the original's milestone when it has one, and to any workstream that lists it. Otherwise, when a milestone lists the original, narrow the original to one of the pieces, add the others to that milestone, and move each dependent to the pieces it needs; never convert it to a container, because a milestone holds tasks only. When no milestone lists it, propose converting the original to a workstream and moving each dependent to the pieces it needs ([Splitting into a container](WRITING-TASKS.md#splitting-into-a-container)). A container groups tasks through `.children` and cannot be used as a prerequisite.
 
 Show the exact new issue titles and bodies, edits, and edge commands with their reasons under *Propose, then apply*. Stop for the user's approval. When GitHub assigns a new issue number, show the edits that use the resolved reference before applying them if the exact text was unavailable at approval. The insertion of the new issue's own `.id` is covered when approved under *Creating a task*. Report any unapproved proposal as pending.
 

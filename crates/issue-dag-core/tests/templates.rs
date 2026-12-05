@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::Path;
 
-use issue_dag_core::{IssueRef, Judgement, Kind, TaskType, admit};
+use issue_dag_core::{IssueRef, Judgement, Kind, Repo, TaskDraft, TaskType, admit};
 
 const TASK_TYPES: [&str; 7] = [
     "bug",
@@ -83,6 +83,24 @@ fn an_unfilled_container_template_is_rejected() {
             matches!(admit(&body, Some(&id)), Judgement::Invalid(_)),
             "{name}"
         );
+    }
+}
+
+/// `taskalisk create` files tasks only, so the skill files a container with
+/// the forge's own issue form and sets `.id` afterwards
+/// (`skills/taskalisk/SKILL.md`, Containers). A container draft, its `.id`
+/// line left out as `create` requires, is refused for its kind.
+#[test]
+fn create_refuses_a_container_draft() {
+    let repo = Repo::parse("example-owner/example-repo").expect("fixture repository");
+    for name in CONTAINERS {
+        let draft =
+            template("skills/taskalisk/templates/issue", name).replace(".id: OWNER/REPO#NEW\n", "");
+        assert!(!draft.contains(".id:"), "{name} keeps an .id line");
+        let Err(reason) = TaskDraft::new(&repo, "Milestone: ship it", &draft) else {
+            panic!("{name} was accepted as a task draft");
+        };
+        assert_eq!(reason, "the draft must have .kind: task", "{name}");
     }
 }
 
