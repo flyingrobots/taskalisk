@@ -5,6 +5,7 @@ use std::ffi::OsStr;
 use std::io;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
@@ -12,7 +13,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::ScopedGitHubIssueReader;
-use super::github_issuer::{request_by, request_by_until, revoke_installation_token};
+use super::github_issuer::{
+    Clock, SystemClock, request_by, request_by_until, revoke_installation_token,
+};
 use super::unix_broker::{invalid, refused};
 
 const RULES_PAGE_SIZE: usize = 100;
@@ -25,6 +28,7 @@ pub struct GitHubWriteCredential {
     repositories: BTreeMap<Repo, NonZeroU64>,
     expires_at: Instant,
     app: NonZeroU64,
+    clock: Arc<dyn Clock>,
 }
 
 pub(super) enum ProgressWriteFailure {
@@ -110,7 +114,7 @@ impl BypassActor {
 }
 
 impl GitHubWriteCredential {
-    pub(super) const fn new(
+    pub(super) fn new(
         curl: PathBuf,
         token: String,
         repositories: BTreeMap<Repo, NonZeroU64>,
@@ -123,7 +127,15 @@ impl GitHubWriteCredential {
             repositories,
             expires_at,
             app,
+            clock: Arc::new(SystemClock),
         }
+    }
+
+    /// Replace the clock that decides expiry; tests use a hand-advanced clock.
+    #[cfg(test)]
+    fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Verify repository identities and active main rules before opening a draft writer.
@@ -182,7 +194,7 @@ impl GitHubWriteCredential {
     }
 
     pub(super) fn remaining_validity(&self) -> Duration {
-        self.expires_at.saturating_duration_since(Instant::now())
+        self.expires_at.saturating_duration_since(self.clock.now())
     }
 
     fn verify_main(
@@ -192,16 +204,17 @@ impl GitHubWriteCredential {
         deadline: Instant,
         cancelled: &dyn Fn() -> bool,
     ) -> io::Result<()> {
-        if self.expires_at <= Instant::now() {
+        if self.expires_at <= self.clock.now() {
             return Err(refused("GitHub installation credential expired"));
         }
         let deadline = deadline
             .min(self.expires_at)
-            .min(Instant::now() + RULES_READ_TIMEOUT);
+            .min(self.clock.now() + RULES_READ_TIMEOUT);
         let mut details = BTreeMap::new();
         let (mut pull_request, mut signed_commits, mut owner_review) = (false, false, false);
         for page in 1.. {
             let rules: Vec<BranchRule> = request_by_until(
+                &*self.clock,
                 &self.curl,
                 &format!(
                     "repos/{repository}/rules/branches/main?per_page={RULES_PAGE_SIZE}&page={page}"
@@ -224,6 +237,7 @@ impl GitHubWriteCredential {
                     .ok_or_else(|| refused("main rule has no ruleset identity"))?;
                 if let std::collections::btree_map::Entry::Vacant(entry) = details.entry(id) {
                     let ruleset: Ruleset = request_by_until(
+                        &*self.clock,
                         &self.curl,
                         &format!("repos/{repository}/rulesets/{id}?includes_parents=true"),
                         policy_token,
@@ -275,7 +289,7 @@ impl GitHubWriteCredential {
         if !owner_review && self.has_codeowners(repository, deadline, cancelled)? {
             return Err(refused("main must require review from its code owners"));
         }
-        if Instant::now() >= deadline {
+        if self.clock.now() >= deadline {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 "GitHub rules verification timed out",
@@ -292,6 +306,7 @@ impl GitHubWriteCredential {
     ) -> io::Result<bool> {
         for path in [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"] {
             let response = request_by_until(
+                &*self.clock,
                 &self.curl,
                 &format!("repos/{repository}/contents/{path}?ref=main"),
                 &self.token,
@@ -370,6 +385,7 @@ impl ScopedGitHubDraftWriter<'_> {
             return Err(refused("GitHub no longer reports the approved task head").into());
         }
         let comment: GitHubProgressComment = request_by_until(
+            &*self.credential.clock,
             &self.credential.curl,
             &format!("repos/{repository}/issues/{number}/comments"),
             &self.credential.token,
@@ -405,6 +421,7 @@ impl ScopedGitHubDraftWriter<'_> {
             return Err(invalid("progress requires an approved task branch"));
         }
         let draft: GitHubDraft = request_by_until(
+            &*self.credential.clock,
             &self.credential.curl,
             &format!("repos/{repository}/pulls/{number}"),
             &self.credential.token,
@@ -462,6 +479,7 @@ impl ScopedGitHubDraftWriter<'_> {
             &|| false,
         )?;
         let response: GitHubDraft = request_by(
+            &*self.credential.clock,
             &self.credential.curl,
             &format!("repos/{repository}/pulls"),
             &self.credential.token,
@@ -516,52 +534,113 @@ pub fn valid_commit(commit: &str) -> bool {
 mod tests {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::mpsc;
+    use std::thread;
 
     use super::*;
 
-    #[test]
-    fn writer_posts_are_interrupted_at_credential_expiry() {
+    /// One overall limit on a whole `drive` call: the POST starting, the
+    /// writer returning, and every wait in between share a single deadline of
+    /// this length, so the worst case is one `SAFETY_STOP`, not one per wait.
+    /// It exists only to fail loudly, naming the event that never arrived, so a
+    /// deadlock cannot hang CI. It decides nothing on a slow machine: no
+    /// assertion, retry or margin depends on it, and a passing run never gets
+    /// near it. Threads and fixture processes left behind by a failure are
+    /// abandoned, never joined.
+    const SAFETY_STOP: Duration = Duration::from_secs(300);
+
+    /// A clock that moves only when the test advances it.
+    struct FakeClock {
+        base: Instant,
+        advanced_nanos: AtomicU64,
+    }
+
+    impl FakeClock {
+        fn new() -> Arc<Self> {
+            Arc::new(Self {
+                base: Instant::now(),
+                advanced_nanos: AtomicU64::new(0),
+            })
+        }
+
+        fn advance(&self, by: Duration) {
+            let nanos = u64::try_from(by.as_nanos()).expect("fixture advance");
+            self.advanced_nanos.fetch_add(nanos, Ordering::SeqCst);
+        }
+    }
+
+    impl Clock for FakeClock {
+        fn now(&self) -> Instant {
+            self.base + Duration::from_nanos(self.advanced_nanos.load(Ordering::SeqCst))
+        }
+
+        /// Longer than `SAFETY_STOP`, so the real request cap never decides
+        /// the outcome: only the fake clock's expiry can end the POST.
+        fn request_limit(&self, _remaining: Duration) -> Duration {
+            SAFETY_STOP * 2
+        }
+    }
+
+    enum Event {
+        Started,
+        Returned(io::Result<()>),
+    }
+
+    enum Driven {
+        /// The writer returned; `started` says whether the POST had started.
+        Returned {
+            result: io::Result<()>,
+            started: bool,
+        },
+        /// `SAFETY_STOP` passed without this event.
+        Stopped(&'static str),
+    }
+
+    /// Runs the writer against `script` as its HTTP client. Once the POST has
+    /// announced itself the fake clock jumps past expiry; then the call waits
+    /// for the writer to return. A writer that returns first is reported at
+    /// once with its real result. The writer runs on a detached thread that
+    /// owns everything it uses, so a hang cannot block this call.
+    fn drive(progress: bool, script: &str) -> (Driven, tempfile::TempDir) {
         const COMMIT: &str = "abcdef0123456789abcdef0123456789abcdef01";
+        const LIFETIME: Duration = Duration::from_secs(3600);
         let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("fixture issue");
         let number = NonZeroU32::new(161).expect("fixture draft");
-        let repository = Repo::of(&issue);
         let id = NonZeroU64::new(89).expect("fixture repository");
         let app = NonZeroU64::new(123).expect("fixture app");
-        for progress in [false, true] {
-            let fixture = tempfile::tempdir().expect("fixture directory");
-            let curl = fixture.path().join("fixture-curl");
-            fs::write(
-                &curl,
-                r#"#!/bin/sh
-root=${0%/*}
-request=$(/bin/cat)
-rules='[{"type":"pull_request","ruleset_id":7,"parameters":{"require_code_owner_review":true}},{"type":"required_signatures","ruleset_id":7}]'
-case "$request" in
-*'/rules/branches/main?'*) printf '%s\n200' "$rules" ;;
-*'/rulesets/7?'*)
-    printf '{"id":7,"target":"branch","enforcement":"active","bypass_actors":[],"rules":%s}\n200' "$rules" ;;
-*'/pulls/161"'*)
-    printf '%s\n200' '{"number":161,"draft":true,"state":"open","head":{"ref":"task/13-runner","sha":"abcdef0123456789abcdef0123456789abcdef01","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}},"base":{"ref":"main","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}}}' ;;
-*'/pulls"'*|*'/issues/161/comments"'*)
-    printf 'attempt\n' >> "$root/writes"
-    /bin/sleep 8
-    : > "$root/finished" || exit 76
-    printf '%s\n502' '{"message":"late response"}' ;;
-*) exit 76 ;;
-esac
-"#,
-            )
-            .expect("write HTTP fixture");
-            fs::set_permissions(&curl, fs::Permissions::from_mode(0o700))
-                .expect("make fixture executable");
-            let started = Instant::now();
-            let credential = GitHubWriteCredential::new(
-                curl,
-                "ghs_fixture".into(),
-                BTreeMap::from([(repository.clone(), id)]),
-                started + Duration::from_secs(2),
-                app,
-            );
+        let fixture = tempfile::tempdir().expect("fixture directory");
+        let root = fixture.path().to_path_buf();
+        for name in ["started", "release"] {
+            let status = Command::new("/usr/bin/mkfifo")
+                .arg(root.join(name))
+                .status()
+                .expect("run mkfifo");
+            assert!(status.success(), "mkfifo {name}");
+        }
+        let curl = root.join("fixture-curl");
+        fs::write(&curl, script).expect("write HTTP fixture");
+        fs::set_permissions(&curl, fs::Permissions::from_mode(0o700))
+            .expect("make fixture executable");
+        let clock = FakeClock::new();
+        let credential = GitHubWriteCredential::new(
+            curl,
+            "ghs_fixture".into(),
+            BTreeMap::from([(Repo::of(&issue), id)]),
+            clock.now() + LIFETIME,
+            app,
+        )
+        .with_clock(clock.clone());
+        let (events, inbox) = mpsc::channel();
+        // Blocks on the FIFO until the POST opens it, or forever.
+        let started_events = events.clone();
+        let started_fifo = root.join("started");
+        thread::spawn(move || {
+            let _ = fs::read(started_fifo);
+            let _ = started_events.send(Event::Started);
+        });
+        thread::spawn(move || {
             let writer = ScopedGitHubDraftWriter {
                 credential: &credential,
                 policy_token: "fixture_policy",
@@ -578,6 +657,60 @@ esac
                     )
                     .map(|_| ())
             };
+            let _ = events.send(Event::Returned(result));
+        });
+        let stop = Instant::now() + SAFETY_STOP;
+        let mut started = false;
+        let driven = loop {
+            let wait = stop.saturating_duration_since(Instant::now());
+            match inbox.recv_timeout(wait) {
+                Ok(Event::Started) => {
+                    started = true;
+                    clock.advance(LIFETIME + Duration::from_secs(1));
+                }
+                Ok(Event::Returned(result)) => break Driven::Returned { result, started },
+                Err(_) if started => {
+                    break Driven::Stopped(
+                        "the writer never returned after the credential expired",
+                    );
+                }
+                Err(_) => break Driven::Stopped("the POST never started"),
+            }
+        };
+        if matches!(driven, Driven::Stopped(_)) {
+            release_fixture(&root);
+        }
+        (driven, fixture)
+    }
+
+    /// Lets a fixture stuck on the `release` FIFO finish. The open is
+    /// non-blocking, so with no reader it fails at once instead of hanging.
+    fn release_fixture(root: &Path) {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+
+        let opened = fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(rustix::fs::OFlags::NONBLOCK.bits().cast_signed())
+            .open(root.join("release"));
+        if let Ok(mut release) = opened {
+            let _ = release.write_all(b"go\n");
+        }
+    }
+
+    /// The POST is held on a FIFO the test never releases, so only the expiry
+    /// interrupt can end it. Real time remains in one place: the writer polls
+    /// its cancel check every 10 ms, so the interrupt lands a few milliseconds
+    /// of real time after the clock advances. No assertion depends on it.
+    #[test]
+    fn writer_posts_are_interrupted_at_credential_expiry() {
+        for progress in [false, true] {
+            let (driven, fixture) = drive(progress, FIXTURE_CURL);
+            let (result, started) = match driven {
+                Driven::Returned { result, started } => (result, started),
+                Driven::Stopped(event) => panic!("event never arrived: {event}"),
+            };
+            assert!(started, "the writer returned before the POST: {result:?}");
             assert!(
                 matches!(result, Err(ref error) if error.kind() == io::ErrorKind::TimedOut),
                 "{result:?}"
@@ -587,7 +720,46 @@ esac
                 "attempt\n"
             );
             assert!(!fixture.path().join("finished").exists());
-            assert!(started.elapsed() < Duration::from_secs(5));
         }
     }
+
+    /// A writer that fails before the POST is reported at once with its real
+    /// error, not after `SAFETY_STOP` as a POST that never started.
+    #[test]
+    fn a_writer_failure_before_the_post_is_reported_with_its_cause() {
+        for progress in [false, true] {
+            let (driven, fixture) = drive(progress, "#!/bin/sh\n/bin/cat > /dev/null\nexit 76\n");
+            let Driven::Returned { result, started } = driven else {
+                panic!("the writer did not return after failing before the POST");
+            };
+            assert!(!started);
+            assert!(
+                matches!(result, Err(ref error) if error.kind() == io::ErrorKind::Other),
+                "{result:?}"
+            );
+            assert!(!fixture.path().join("writes").exists());
+        }
+    }
+
+    /// Answers the verification reads, then holds the POST on the `release`
+    /// FIFO after announcing it on the `started` FIFO.
+    const FIXTURE_CURL: &str = r#"#!/bin/sh
+root=${0%/*}
+request=$(/bin/cat)
+rules='[{"type":"pull_request","ruleset_id":7,"parameters":{"require_code_owner_review":true}},{"type":"required_signatures","ruleset_id":7}]'
+case "$request" in
+*'/rules/branches/main?'*) printf '%s\n200' "$rules" ;;
+*'/rulesets/7?'*)
+    printf '{"id":7,"target":"branch","enforcement":"active","bypass_actors":[],"rules":%s}\n200' "$rules" ;;
+*'/pulls/161"'*)
+    printf '%s\n200' '{"number":161,"draft":true,"state":"open","head":{"ref":"task/13-runner","sha":"abcdef0123456789abcdef0123456789abcdef01","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}},"base":{"ref":"main","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}}}' ;;
+*'/pulls"'*|*'/issues/161/comments"'*)
+    printf 'attempt\n' >> "$root/writes"
+    printf 'started\n' > "$root/started"
+    /bin/cat "$root/release" > /dev/null
+    : > "$root/finished" || exit 76
+    printf '%s\n502' '{"message":"late response"}' ;;
+*) exit 76 ;;
+esac
+"#;
 }

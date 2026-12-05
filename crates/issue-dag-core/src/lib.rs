@@ -55,7 +55,8 @@ pub use edit::{
     writer_admitted_in,
 };
 pub use finding::{
-    CODES, Code, Finding, LABELS, PROFILE_RULES, RELATIONSHIP_DRIFT, Rule, Severity, code, findings,
+    CODES, Code, Finding, LABELS, PARKED_WITHOUT_WORK, PROFILE_RULES, RELATIONSHIP_DRIFT, Rule,
+    Severity, code, findings,
 };
 pub use forge::{Bundle, Forge, LocalRepository, NoLocalRepository, Observations, RecordedForge};
 pub use label::Label;

@@ -14,6 +14,12 @@ schema version under `Unreleased` is a draft and may change in place.
 
 - **Symbol joins in titles** (flyingrobots/taskalisk#226). `taskalisk.title-joins` also reports a title that joins two words with a standalone `&` or `+`. A symbol inside a word, such as `R&D` or `C++`, or touching a code span or inline markup, such as `**A**& B`, does not count. In `plan` output the finding uses the draft schema `taskalisk.finding` 1.3.0 and names the first joiner and its offset in `detail`. The other task-writing warnings stay at 1.2.0.
 
+- **Deliberately held tasks** (flyingrobots/taskalisk#228). `taskalisk parked` compiles the same live plan as `taskalisk plan` and lists each open, trusted task held by `.status: parked`, `.status: blocked` or an `issue-dag/3` `.deferred` reason. Each task shows the reason exactly as decoded, its recoverable branches and linked pull requests, and whether open prerequisites also hold it. A parked home task with no branch and no linked pull request draws the new `taskalisk.parked-without-work` warning, which `taskalisk.doctor.issue` 1.3.0 also lists with the catalogue. The command makes no GitHub write. Results use the new `taskalisk.parked` 1.0.0 schema.
+
+- **The compiled DAG as build artifacts on every plan** (flyingrobots/taskalisk#234). A plan that is `ok`, live or replayed, writes `dag.json`, `dag.md`, `dag.dot` and `manifest.json` beside its receipt in `.parley/receipts/<run>/`, where retention deletes them with it. `dag.json` (new schema `taskalisk.dag` 1.0.0) is the compiler's graph as data: nodes with their state, declared, reduced and completed edges, waves, frontier, critical path, and a `milestone` that is null until native milestones are observed. `dag.md` is the `--emit-mermaid` diagram and its legend; `dag.dot` draws the same graph for Graphviz; `manifest.json` (new schema `taskalisk.artifact_manifest` 1.0.0) lists each file's size and SHA-256 with the plan's `artifact_hash`. Each file gets a `taskalisk.artifact` 1.0.0 line, and `--human` prints the paths. Every command's successful `--human` run, not only `plan`'s, now ends with `run <id>; receipt at <path>`. A file that cannot be written is `artifact.unwritable`, exit 4. A plan that is not `ok` writes none.
+
+- **The skills document the Parley output** (flyingrobots/taskalisk#229). `taskalisk` maps the run's lines, schemas and receipt, lists what to check before acting, and tells an agent to show the user the output. `taskalisk-execute` carries the same rule. A test fails when a declared result schema is missing from the skill.
+
 - **Live destination checks for verified repository aliases** (flyingrobots/taskalisk#211). `plan --alias-settings FILE` plans from fresh GitHub identity under operator settings, and `edit --alias-settings FILE` applies one checked dependency edit at the verified destination. `plan --check-alias-destination ISSUE` rechecks repository identity, actor, effect scope and `main` branch rules between planning and use, and emits `taskalisk.repository_alias_destination` 1.0.0 with `launch_authorized: false`. A changed or unavailable identity or policy refuses with no write. Worker launch and resume remain unavailable through an alias.
 
 - **Executor dry run** (flyingrobots/taskalisk#9). `taskalisk execute --dry-run --config-dir DIR` compiles the live plan, checks that main is green, reads the task lease inventory and reports the tasks it would start with the configured agent, plus the reason for each exclusion. It selects only trusted issues whose current body matches the digest the operator approved with `--approved-body OWNER/REPO#N=SHA256` (line endings normalised to LF); `--approve` without a digest selects nothing. It never adopts a pull request the planner did not admit, such as one from a fork. It refuses unless the operator settings configure the production sandbox and its GitHub App broker. It performs no GitHub writes and starts no agents. Results use the new `taskalisk.preflight` 1.0.0 schema.
@@ -597,6 +603,26 @@ schema version under `Unreleased` is a draft and may change in place.
   #57) and of the command line and renderers (#31, #58).
 
 ### Fixed
+
+- **`taskalisk parked` shows why a plan does not compile** (flyingrobots/taskalisk#228). On a backlog with invalid frontmatter or an unknown prerequisite it emitted only the summary errors, so `graph.unresolved_prerequisites` counted references it never named and `frontmatter.invalid` pointed at `frontmatter.violation` findings it never printed. It now emits the findings of the compiled graph (`render::lines`: for example `frontmatter.violation`, `prerequisite.unknown`, `issue.untrusted`, `container.excluded`, `graph.cyclic_node`), in JSON and `--human`, before the errors, but not the task-body lint warnings (`taskalisk.*-missing` and similar) that `plan` adds. `parked --help` declares every `taskalisk.finding` version `plan --help` does. The exit status stays 2 and the command still lists nothing.
+
+- **Receipts no longer hold a declared token found in an input path** (flyingrobots/taskalisk#244).
+  The receipt head scrubbed only `argv` and `resolved`. A value set in `GH_TOKEN`,
+  `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN` or `GITHUB_ENTERPRISE_TOKEN` that also appeared in an
+  input path reached the head's `inputs` and `effects` and the `parley.receipt.inputs` line
+  unchanged. The paths that could carry it were those read by `doctor --bundle`,
+  `plan --from-bundle` and `--from-record`, `compare-plans --from-bundle`, `compare-repo-moves`
+  (`--baseline`, `--candidate`, `--execution-scope`), `doctor --repository-moves
+  --repository-baseline` and `plan --alias-settings`; `budget-plan` and `create` already refused
+  such a path. Those fields are now scrubbed. In the head and `parley.receipt.inputs` the strings
+  under `sha256`, `inv`, `tool`, `v`, `name`, `id`, `version`, `code`, `op` and `error` are kept
+  as written, the same fields the vendored Parley writer keeps. The head's `redacted.inputs`
+  lists the input indexes that were replaced, and each replaced effect gets a
+  `parley.redaction` line. Declared values are now replaced longest first, so a token that
+  contains another leaves no tail. Input digests do not change; `inv` now covers the redacted
+  paths. A run with no declared token set writes the same receipt as before. Receipts written by
+  earlier builds of `main` may hold a token in an input path or effect; check `.parley/receipts/`
+  from those builds.
 
 - **The release perf job checks every bound that exists** (flyingrobots/taskalisk#120). The job
   "Rust planning bounds (release)" required a minimum number of `perf_` tests to pass. The number

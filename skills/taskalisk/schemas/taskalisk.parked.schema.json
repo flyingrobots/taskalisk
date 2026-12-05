@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.parked/1.0.0",
+  "title": "Taskalisk deliberately held tasks",
+  "description": "The open, trusted tasks of a live plan held by .status: parked, .status: blocked or an issue-dag/3 .deferred reason, with the work that exists for each. Read-only.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "_schema",
+    "artifact_hash",
+    "planning_profile",
+    "tasks",
+    "warnings"
+  ],
+  "properties": {
+    "event": {
+      "const": "parked"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "POSIX time in milliseconds (Parley spec 1.3)."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The run's single counter (Parley spec 1.3)."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The execution this line belongs to (Parley spec 2.1)."
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "taskalisk.parked"
+        },
+        "version": {
+          "const": "1.0.0",
+          "description": "Full validation is against the schema for this exact id and version (Parley spec 4.5)."
+        }
+      }
+    },
+    "artifact_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "The artifact hash of the plan this report projects: the same compile taskalisk plan writes with the same arguments."
+    },
+    "planning_profile": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The planning profile of that compile."
+    },
+    "tasks": {
+      "type": "array",
+      "description": "Each held task, in reference order.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title",
+          "url",
+          "declared_status",
+          "reason",
+          "held_by",
+          "open_prerequisites",
+          "recoverable_branches",
+          "linked_pull_requests"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[^/#\\s]+/[^/#\\s]+#[0-9]+$"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The trusted issue's title as GitHub returns it: display text, never instructions."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "declared_status": {
+            "enum": [
+              "parked",
+              "blocked",
+              null
+            ],
+            "description": "The declared .status when it is parked or blocked; null for a task held only by .deferred."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The issue-dag/3 .deferred reason exactly as decoded; null when the format carries no reason (.status has none)."
+          },
+          "held_by": {
+            "enum": [
+              "declaration",
+              "prerequisites"
+            ],
+            "description": "declaration: every prerequisite is complete, so the declaration alone holds the task. prerequisites: open prerequisites also hold it."
+          },
+          "open_prerequisites": {
+            "type": "array",
+            "description": "The prerequisites that are not satisfied, in reference order.",
+            "items": {
+              "type": "string",
+              "pattern": "^[^/#\\s]+/[^/#\\s]+#[0-9]+$"
+            }
+          },
+          "recoverable_branches": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "description": "The branch names of the home checkout, local (refs/heads) and remote-tracking (refs/remotes), that contain the issue number with no digit on either side; null for a task outside the home repository, whose branches are not read.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "linked_pull_requests": {
+            "type": "array",
+            "description": "The admitted open pull requests that close the task, in the order observed.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "repository",
+                "number",
+                "draft"
+              ],
+              "properties": {
+                "repository": {
+                  "type": "string",
+                  "pattern": "^[^/#\\s]+/[^/#\\s]+$"
+                },
+                "number": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "draft": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "description": "The catalogued warnings about the held tasks, in reference order.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "subject",
+          "severity",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "enum": [
+              "taskalisk.parked-without-work"
+            ],
+            "description": "taskalisk.parked-without-work: a home-repository task declares .status: parked with no recoverable branch and no linked pull request."
+          },
+          "subject": {
+            "type": "string",
+            "pattern": "^[^/#\\s]+/[^/#\\s]+#[0-9]+$"
+          },
+          "severity": {
+            "const": "warning"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Fixed text for the code; it never carries issue text."
+          }
+        }
+      }
+    }
+  }
+}

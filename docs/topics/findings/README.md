@@ -962,3 +962,24 @@ For example, if `o/r#10` declares `.blocked_by: [o/r#11]` and GitHub lists only
 
 To fix: check the intended dependency or membership. Propose and approve
 any tracker edit before applying it. Planning continues to use frontmatter.
+
+### `taskalisk.parked-without-work`
+
+**Severity:** warning. **Rule:** [Deliberately held tasks](../output/README.md#deliberately-held-tasks).
+
+A `taskalisk parked` warning for an open task that declares `.status: parked`
+but shows no started work. The format defines parked as started and
+stopped, yet the command found no branch of the home checkout, local or
+remote-tracking, whose name contains the issue number with no digit on either
+side, and no admitted pull request that closes it. A parked task
+scores +500 in the default ranking, so an idea parked without ever being
+started can outrank real work. The warning applies only to a task in the
+home repository, because branch discovery reads that checkout alone.
+
+For example, `o/r#2` declares `.status: parked`, the only branch is
+`task-228`, which does not count for issue 2, and no pull request closes it: `taskalisk parked` lists `o/r#2`
+and reports `taskalisk.parked-without-work` with subject `o/r#2`.
+
+To fix: if the work was never started, propose removing `.status: parked`
+or replacing it with a version-three `.deferred` reason. If it was started,
+push or restore its branch, or link its draft pull request.

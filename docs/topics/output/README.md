@@ -15,8 +15,9 @@ For the operator procedure and a worked name-reuse example, see [Validate retire
 
 | Command | Reads | Writes beyond its receipt |
 | --- | --- | --- |
-| `plan` | GitHub issues, edit history, pull requests, permissions, CODEOWNERS and local branches, or a saved bundle or evaluation record | a bundle and record when capture is requested |
+| `plan` | GitHub issues, edit history, pull requests, permissions, CODEOWNERS and local branches, or a saved bundle or evaluation record | the plan's build artifacts when the plan is `ok` (see *Build artifacts*); a bundle and record when capture is requested |
 | `edit` | the live inputs to `plan` | one child issue's `.blocked_by` |
+| [`parked`](#deliberately-held-tasks) | the live inputs to `plan` | nothing |
 | `create --repo OWNER/REPO --title TITLE --body-file FILE` | a local task draft | nothing |
 | `create ... --approve DIGEST` | the same draft and the GitHub writer's access | a new issue and its self ID |
 | `doctor` | GitHub observations for the home repository or `--repo OWNER/NAME` | nothing |
@@ -148,6 +149,63 @@ with `plan --from-record` or `plan --from-bundle`. A published
 `issue-dag-planning/2`. Use either envelope with `doctor --bundle` or
 `compare-plans`. `taskalisk plan --help` lists all supported plan schema versions.
 
+### Deliberately held tasks
+
+Run `taskalisk parked --repo . --human` to list every task the backlog holds
+on purpose. The command compiles the same plan as `taskalisk plan` with the
+same discovery, trust and `--profile` flags, and it makes no GitHub write.
+Add `--profile issue-dag-planning/3` to read `.deferred` reasons. A plan view,
+replay, capture or alias flag is a usage error (exit 3).
+
+It lists each open, trusted task that declares `.status: parked` or
+`.status: blocked`, or carries an `issue-dag/3` `.deferred` reason. A task
+that only waits on open prerequisites is not listed, an untrusted issue is
+never listed (threat model C3), and a closed issue is complete whatever its
+frontmatter says. The result is one `taskalisk.parked` line (1.0.0). It
+names the plan's `artifact_hash` and `planning_profile`. Each entry in
+`tasks` has these fields:
+
+- `declared_status`: `parked`, `blocked`, or null for a task held only by
+  `.deferred`.
+- `reason`: the `.deferred` text exactly as decoded, or null, because
+  `.status` carries no reason. `--human` prints each C0 control character
+  (U+0000 to U+001F), DEL (U+007F), each C1 control character (U+0080 to
+  U+009F), U+2028, U+2029, and each bidirectional embedding, override or
+  isolate (U+202A to U+202E, U+2066 to U+2069) in it as `\uXXXX`. It prints
+  all other text as is, markup included (C5).
+- `held_by`: `declaration` when every prerequisite is complete, or
+  `prerequisites` when `open_prerequisites` also hold the task. It says why
+  the task is listed, not that dispatch skips it. A ready `.status: parked`
+  task stays dispatchable. With no trusted linked pull request it gains +500
+  (`score.terms.parked`) under the profiles that keep declared bonuses (all
+  but `issue-dag-planning/3` and `/4`). With one, its status is `wip` or
+  `in-review` and it gains the in-flight weight instead. Only an effective
+  `blocked` status keeps a ready task out of the batch. That status comes from
+  `.status: blocked` while no trusted pull request links the task. Under
+  `issue-dag-planning/3`, `issue-dag-planning/4` and the
+  `taskalisk/unconditional-hold-preview/1` comparison profile, it comes from
+  `.status: blocked` even when a trusted pull request links the task. Under
+  the two `issue-dag-planning` profiles, `.deferred` also sets it.
+- `recoverable_branches`: the branch names of the home checkout, local
+  (`refs/heads`) and remote-tracking (`refs/remotes`), that contain the
+  issue number with no digit on either side, so `task-228` does not count
+  for issue 2. It is null for a task in another repository, whose branches
+  are not read.
+- `linked_pull_requests`: the admitted open pull requests that close the
+  task.
+
+The format defines parked work as started and stopped. A home task that
+declares `.status: parked` with no recoverable branch and no linked pull
+request draws the [`taskalisk.parked-without-work`](../findings/README.md#taskaliskparked-without-work)
+warning in `warnings`. The warning leaves the plan, its ranking and the exit
+status unchanged. A plan that is not valid lists nothing: the command emits the
+findings of the compiled graph (`render::lines`: for example
+`frontmatter.violation`, `prerequisite.unknown`, `issue.untrusted`,
+`container.excluded` and `graph.cyclic_node`), in JSON and with `--human`,
+then reports the plan's errors and exits 2. It does not emit the task-body
+lint warnings (`taskalisk.*-missing` and similar) that `plan` adds.
+`parked --help` declares every `taskalisk.finding` version `plan --help` does.
+
 ## Create a task issue
 
 Run `taskalisk create --repo OWNER/REPO --title TITLE --body-file FILE --human`
@@ -180,6 +238,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.edge` | 1.0.0 | `edge` | edge of the reduced graph, with its evidence |
 | `taskalisk.finding` | 1.0.0, 1.1.0 with qualified PR identities, 1.2.0 for task-writing warnings, 1.3.0 for a title join with its `detail` | `finding` | thing a reader must see (codes below) |
 | `taskalisk.create` | 1.0.0 | `create` | exact draft and approval digest, or the completed issue reference |
+| `taskalisk.artifact` | 1.0.0 | `artifact` | build artifact an `ok` plan wrote beside its receipt: `dag.json`, `dag.md`, `dag.dot`, then `manifest.json` (see *Build artifacts*) |
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 2.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
@@ -189,6 +248,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
 | `taskalisk.repository_alias_destination` | 1.0.0 | `repository_alias_destination` | live `plan --alias-settings FILE --check-alias-destination ISSUE` run, after the plan's results (see *Check live destination policy*) |
 | `taskalisk.preflight` | 1.0.0 | `preflight` | `execute --dry-run` run: its candidates and exclusions (see *Executor preflight*) |
+| `taskalisk.parked` | 1.0.0 | `parked` | `parked` run: its held tasks and warnings (see *Deliberately held tasks*) |
 
 Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning` lines on stderr;
 discovery is `parley.command` and `parley.schema`; a usage error is `parley.startup.failed`.
@@ -199,7 +259,7 @@ Edge-edit results use version 2.0.0 and omit the former `reason` field. The [1.0
 
 A plan's stdout is: the bootstrap line; `edge_edit` (an edit only); `plan`; every
 `frontier_node` in rank order; `batch`; then `node`, `wave`, `edge`,
-`finding` and `rendering`; `end` last. Errors follow the results on stderr.
+`finding`, `artifact` and `rendering`; `end` last. Errors follow the results on stderr.
 
 The plan line is first because it is the smallest thing that answers "what next": its `frontier`
 lists the frontier ids in planning rank order and `batch` lists them in dispatch rank order. Its `ok` says whether the results can be trusted. A caller
@@ -363,6 +423,7 @@ cannot be combined with offline replay or either view flag.
 | `frontmatter.invalid` | an issue in the closure has invalid frontmatter | false |
 | `issue.not_found` | a reference resolves to nothing, for the cause the core recorded; `detail.rule` is `D11`, `D12` or `D13` | false |
 | `bundle.capture_failed` | `--capture-bundle` could not write the bundle or its record | false |
+| `artifact.unwritable` | an `ok` plan could not write one of its build artifacts beside its receipt; `detail.kind` and `detail.path` name it, and the run exits 4 (see *Build artifacts*) | false |
 | `bundle.unreadable`, `bundle.invalid` | the `--from-bundle` file cannot be read or is over 64 MiB, or is not a supported observation bundle (`detail.at`, `detail.problem`) | false |
 | `bundle.incomplete` | the bundle lacks a slot the run reads (bundle rule OB5); `detail.missing` is its path | false |
 | `observation.unavailable` | a replayed bundle records a slot the run needs as unavailable (OB4); `detail.unavailable` is the recorded reason | false |
@@ -383,7 +444,7 @@ An error from a `gh` or `git` call carries `detail: {source, error, phase}`, whe
 | 0 | the command succeeded |
 | 2 | it failed and reported one or more `parley.error` lines |
 | 3 | a usage error before the run began, or a schema file of the declaration that cannot be read (`startup.declaration_unreadable`): one `parley.startup.failed` line on stderr, nothing on stdout, no receipt |
-| 4 | an output or receipt sink failed |
+| 4 | an output or receipt sink failed, a build artifact included (`artifact.unwritable`) |
 | 1 | `doctor` produced an error finding or a strict warning, or `plan --explain` found no issue in scope |
 
 1.x used 1 for "the graph or frontmatter is invalid" and 2 for "GitHub could not be read". Both are
@@ -441,11 +502,73 @@ document, like the Python, which checks prerequisites before cycles, is `unresol
 `graph.unresolved_prerequisites` and names no cyclic node. Read the core's findings, not the
 1.x document, for the cycle in such a run.
 
+## Build artifacts
+
+Every `plan` whose plan is `ok`, live or replayed, writes the compiled DAG
+as four files into the run's own directory beside its receipt,
+`.parley/receipts/<run>/` (flyingrobots/taskalisk#234). A plan that is not
+`ok` writes none (doctrine 4). `edit` and `plan --explain` write none, and
+their receipts declare none.
+
+| File | Kind | Schema | Holds |
+| --- | --- | --- | --- |
+| `dag.json` | `graph` | `taskalisk.dag` 1.0.0 | the compiled graph as data: nodes with their state, declared, reduced, redundant and completed edges, waves, frontier, critical path, and each node's milestone |
+| `dag.md` | `mermaid` | none | the status-coloured Mermaid diagram in a `mermaid` fence, then its legend: the same diagram as the `--emit-mermaid` line's `text` |
+| `dag.dot` | `dot` | none | the same graph for Graphviz: a cluster per wave, each node with its state as `class` and that state's colours, dotted edges from completed prerequisites |
+| `manifest.json` | `manifest` | `taskalisk.artifact_manifest` 1.0.0 | the run, the plan's `artifact_hash`, the receipt's path, and each other file's kind, path, bytes and SHA-256; every path is relative to the manifest |
+
+_Table 2. The build artifacts of a plan, in the order they are written._
+
+Each file gets one `taskalisk.artifact` line, after the findings and
+before any `rendering` line, with the file's `kind`, absolute `path`,
+`bytes` and `sha256`. `plan --help` describes the line's schema and both
+file schemas. The receipt head's `effects.writes` names the four files.
+
+- **Where, and why there.** The files go where `--capture-bundle` writes its
+  bundle. `.parley/.gitignore` keeps them out of git and is checked before
+  every run (`startup.receipt_stageable`). Retention deletes them with their
+  receipt (the newest 50 receipts of the tool are kept). Nothing else
+  deletes them. To keep a run's artifacts, copy them out of
+  `.parley/receipts/` first.
+- **Computed once.** `dag.json` is the compiler's result as data: every
+  field is copied from the result lines, and each node's `state` is the
+  class the status-coloured diagram gives it. `dag.md` and `dag.dot` are
+  drawn from `dag.json` alone, so they agree with it on nodes, edges and
+  states. No renderer recomputes readiness, rank or the critical path. The
+  planned HTML viewer (flyingrobots/taskalisk#236) is to read `dag.json` and
+  the manifest.
+- **Order.** `nodes` lists the open nodes wave by wave in rank order, then
+  the completed prerequisites by repository and number. A completed
+  prerequisite has state `done` and null `title`, `url`, `status`, `wave`,
+  `rank`, `opaque` and `untrusted`: the result names it and nothing more.
+  `edges.declared` is the other three edge lists together.
+- **Milestones.** Every node's `milestone` is null in 1.0.0: the compiler
+  does not observe native milestones (decision 0009).
+- **Titles.** A title in `dag.json` is display text from GitHub, held as
+  data; escape it for the language you draw it in. An untrusted issue's is
+  `(untrusted issue)` (threat model C3). `dag.dot` doubles every `\` and
+  escapes every `"` in a label, after the folding and replacements the
+  Mermaid label applies (C5).
+- **Paths.** The `taskalisk.artifact` line's `path` is absolute and
+  machine-local, as the receipt path is. Never copy it into tracked or
+  published text (doctrine 7). The manifest holds relative paths only.
+- **Determinism.** The same plan gives byte-identical `dag.json`, `dag.md`
+  and `dag.dot`; the manifest names the run, so its bytes are the run's.
+- **Failure.** A file that cannot be written is `artifact.unwritable` on
+  stderr and exit 4, never a silent skip. The files written before it stay,
+  each with its line; the later ones are not attempted. The plan's result
+  lines are complete.
+- **Secrets.** A declared secret's value is redacted from the graph before
+  any file is written, as from every line. The receipt step `wrote the plan's
+  build artifacts` lists the JSON Pointers redacted.
+
 ## Human output and discovery
 
-`--human` prints a ranked table, batch, and findings. The receipt still uses
-JSON Lines. A command's `--help` describes the command and its result and
-error schemas.
+`--human` prints a ranked table, batch, and findings, then the path of each
+build artifact (`artifact graph: PATH`). A run that succeeds ends with
+`run RUN; receipt at PATH`, so a reader can match what was printed to its
+receipt. The receipt still uses JSON Lines. A command's `--help` describes
+the command and its result and error schemas.
 
 ## Secrets and paths
 
@@ -579,6 +702,12 @@ The CLI integration tests cover these behaviors:
   line, `resolved` included: the head records the argument indexes, the JSON Pointers into
   `resolved` and the variable names in `redacted`, and `inv` is computed over the redacted
   `resolved`, as the Python writer does. A secret inside an object key is not redacted.
+  The input descriptors are redacted too: `redacted.inputs` lists the indexes of the inputs
+  whose path or role carried a value, and `inv` is computed over the redacted descriptors. The
+  head's `effects` are scrubbed, and each replaced effect gets a `parley.redaction` line whose
+  `in` is the head's `seq`. In the head and `parley.receipt.inputs`, the strings under `sha256`,
+  `inv`, `tool`, `v`, `name`, `id`, `version`, `code`, `op` and `error` are kept as written.
+  Values are replaced longest first.
 - **A reference that resolves to nothing.** When the core records why a read found nothing
   (bundle rule OB17), the run's `parley.error` is `issue.not_found`, with `detail.rule` the
   profile rule (`D11` no such owner, `D12` no such repository, `D13` no such number),

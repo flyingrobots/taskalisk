@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.artifact_manifest/1.0.0",
+  "title": "Taskalisk artifact manifest",
+  "description": "manifest.json: the build artifacts of one plan, written last, beside them in .parley/receipts/<run>/ (flyingrobots/taskalisk#234). Every path is relative to the manifest's own directory, so it holds no machine-local path.",
+  "type": "object",
+  "required": [
+    "_schema",
+    "run",
+    "artifact_hash",
+    "receipt",
+    "artifacts"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "taskalisk.artifact_manifest"
+        },
+        "version": {
+          "const": "1.0.0",
+          "description": "Full validation is against the schema for this exact id and version (Parley spec 4.5)."
+        }
+      }
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The run id: the receipt's name and the directory's."
+    },
+    "artifact_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "The plan line's artifact_hash."
+    },
+    "receipt": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The receipt's path, relative to this file: ../<run>.jsonl."
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "description": "dag.json, dag.md and dag.dot, in that order.",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "path",
+          "bytes",
+          "sha256"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "graph",
+              "mermaid",
+              "dot"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The file's name, relative to this file."
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        }
+      }
+    }
+  }
+}

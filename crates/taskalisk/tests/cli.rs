@@ -12,6 +12,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Map, Value, json};
 
+mod github_reads;
+use github_reads::is_github_read;
+
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
 const PLAN_STATE: &str = include_str!("../../../tests/fixtures/live/plan.json");
@@ -815,78 +818,6 @@ fn assert_only_github_reads(fixture: &Fixture) {
             is_github_read(&invocation),
             "dry-run GitHub call outside the read allow list: {invocation:?}"
         );
-    }
-}
-
-/// The `gh` reads observed in the dry run's call log:
-/// `repo view --json F --jq F`, `pr list` with listing flags, REST `api PATH`
-/// with only `--paginate`, `--slurp` and `--jq`, and `api graphql` with `-f`
-/// and `-F` variables whose document is a query. Anything else, including a
-/// method override, a field on a REST call, `--input` or a GraphQL mutation,
-/// is not a read.
-fn is_github_read(call: &[String]) -> bool {
-    let args: Vec<&str> = call.iter().map(String::as_str).collect();
-    let flags_with_values = |rest: &[&str], valued: &[&str], bare: &[&str]| {
-        let mut rest = rest.iter();
-        while let Some(flag) = rest.next() {
-            if valued.contains(flag) {
-                if rest.next().is_none() {
-                    return false;
-                }
-            } else if !bare.contains(flag) {
-                return false;
-            }
-        }
-        true
-    };
-    match args.as_slice() {
-        ["repo", "view", rest @ ..] => flags_with_values(rest, &["--json", "--jq"], &[]),
-        ["pr", "list", rest @ ..] => flags_with_values(
-            rest,
-            &["--repo", "--state", "--limit", "--json", "--jq"],
-            &[],
-        ),
-        ["api", "graphql", rest @ ..] => {
-            let mut documents = 0;
-            let mut rest = rest.iter();
-            while let Some(flag) = rest.next() {
-                let (true, Some(field)) = (matches!(*flag, "-f" | "-F"), rest.next()) else {
-                    return false;
-                };
-                let Some((key, value)) = field.split_once('=') else {
-                    return false;
-                };
-                if value.starts_with('@') {
-                    return false;
-                }
-                if key == "query" {
-                    documents += 1;
-                    let document = value.trim_start();
-                    if !document.starts_with("query") || document.contains("mutation") {
-                        return false;
-                    }
-                }
-            }
-            documents == 1
-        }
-        ["api", rest @ ..] => {
-            let mut paths = 0;
-            let mut rest = rest.iter();
-            while let Some(arg) = rest.next() {
-                match *arg {
-                    "--paginate" | "--slurp" => {}
-                    "--jq" => {
-                        if rest.next().is_none() {
-                            return false;
-                        }
-                    }
-                    path if !path.starts_with('-') && path != "graphql" => paths += 1,
-                    _ => return false,
-                }
-            }
-            paths == 1
-        }
-        _ => false,
     }
 }
 
@@ -1986,15 +1917,51 @@ fn no_view_shows_the_title_of_an_untrusted_issue() {
     }
 }
 
+/// The build artifacts of a live plan (flyingrobots/taskalisk#234) hold no
+/// untrusted title either (threat model C3), and do hold trusted ones.
+#[test]
+fn no_artifact_holds_the_title_of_an_untrusted_issue() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        state["issues"]["flyingrobots/geordi#2"]["body"] = json!(concat!(
+            "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/geordi#2\n.kind: task\n.type: feature\n",
+            ".blocked_by: [flyingrobots/geordi#1, flyingrobots/geordi#77]\n```\n"
+        ));
+    }));
+    let run = fixture.plan(&["--sem-capacity", "gpu=1"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let out = run.stdout();
+    let artifacts = of(&out, "taskalisk.artifact");
+    assert_eq!(artifacts.len(), 4, "{}", run.explain());
+    for artifact in artifacts {
+        let path = artifact["path"].as_str().expect("a path");
+        let text = fs::read_to_string(path).expect("the artifact");
+        assert!(!text.contains("Stranger seed"), "{path}:\n{text}");
+        if artifact["kind"] != "manifest" {
+            assert!(text.contains("flyingrobots/geordi#77"), "{path}:\n{text}");
+            assert!(text.contains("(untrusted issue)"), "{path}:\n{text}");
+            assert!(text.contains("Home one"), "{path}:\n{text}");
+        }
+    }
+}
+
 #[test]
 fn equal_inputs_give_identical_output_but_for_the_run() {
     let fixture = Fixture::new(RICH_STATE);
+    // An artifact line names the run's own directory, and the manifest
+    // names the run, so their paths and the manifest's digest are the
+    // run's (flyingrobots/taskalisk#234).
     let normal = |lines: &[Value]| -> Vec<Map<String, Value>> {
         lines
             .iter()
             .map(|line| {
                 let mut p = payload(line, &["receipt"]);
                 p.remove("paths");
+                if line["event"] == "artifact" {
+                    p.remove("path");
+                    if line["kind"] == "manifest" {
+                        p.remove("sha256");
+                    }
+                }
                 p.insert("seq".into(), line["seq"].clone());
                 p
             })
@@ -2009,7 +1976,7 @@ fn equal_inputs_give_identical_output_but_for_the_run() {
     let results = |run: &Run| -> Vec<String> {
         run.text()
             .lines()
-            .filter(|l| l.contains("\"taskalisk."))
+            .filter(|l| l.contains("\"taskalisk.") && !l.contains("\"taskalisk.artifact\""))
             .map(|l| {
                 let v: Value = serde_json::from_str(l).expect("JSON");
                 serde_json::to_string(&payload(&v, &[])).expect("JSON")
@@ -2399,6 +2366,81 @@ fn human_prints_prose_and_keeps_the_receipt() {
     assert_eq!(of(&receipt, "taskalisk.plan").len(), 1);
 }
 
+/// The string fields the writer keeps unscrubbed in the receipt head and
+/// `parley.receipt.inputs` (`WRITER_KEEP` in `parley.rs`, the vendored
+/// writer's `DIGEST_KEYS`).
+const WRITER_KEEP: [&str; 10] = [
+    "sha256", "inv", "tool", "v", "name", "id", "version", "code", "op", "error",
+];
+
+/// Each string in `value` held directly under a key in [`WRITER_KEEP`], by
+/// JSON Pointer, and the count of strings walked.
+fn kept_strings(value: &Value, pointer: &str, kept: &mut Vec<String>) -> usize {
+    match value {
+        Value::String(_) => 1,
+        Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| kept_strings(item, &format!("{pointer}/{i}"), kept))
+            .sum(),
+        Value::Object(map) => map
+            .iter()
+            .map(|(key, item)| {
+                if item.is_string() && WRITER_KEEP.contains(&key.as_str()) {
+                    kept.push(format!("{pointer}/{key}"));
+                }
+                kept_strings(item, &format!("{pointer}/{key}"), kept)
+            })
+            .sum(),
+        _ => 0,
+    }
+}
+
+#[test]
+fn no_declared_effect_holds_a_string_the_writer_keeps_unscrubbed() {
+    // The head's effects are scrubbed except under WRITER_KEEP, so a
+    // command whose effects named a path under one of those keys could
+    // carry a token into the receipt. `--help` declares every command.
+    let fixture = Fixture::new(PLAN_STATE);
+    let run = fixture.run_in("effects", &["--help"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let out = run.stdout();
+    let commands = of(&out, "parley.command");
+    let names: Vec<&str> = commands
+        .iter()
+        .map(|c| c["name"].as_str().expect("a name"))
+        .collect();
+    for name in [
+        "plan",
+        "doctor",
+        "compare-plans",
+        "compare-repo-moves",
+        "budget-plan",
+        "create",
+        "execute",
+    ] {
+        assert!(names.contains(&name), "{name} is not declared: {names:?}");
+    }
+    let mut kept = Vec::new();
+    let mut walked = 0;
+    for command in &commands {
+        let mut effects = command["effects"].clone();
+        // The writer's own bookkeeping: its `op` is a protocol token, kept
+        // on purpose, and its scopes sit beside the receipt.
+        effects
+            .as_object_mut()
+            .expect("effects")
+            .remove("bookkeeping");
+        walked += kept_strings(
+            &effects,
+            &format!("/{}", command["name"].as_str().expect("a name")),
+            &mut kept,
+        );
+    }
+    assert!(walked > 0, "no effect strings were walked");
+    assert!(kept.is_empty(), "effects under a kept key: {kept:?}");
+}
+
 #[test]
 fn help_describes_the_plan_command_and_its_schemas() {
     let fixture = Fixture::new(PLAN_STATE);
@@ -2433,6 +2475,49 @@ fn help_describes_the_plan_command_and_its_schemas() {
         "{rendering}"
     );
     assert_eq!(out.last().expect("end")["status"], 0);
+}
+
+/// The skill is an agent's map of the output: every result schema a command
+/// declares is named in `skills/taskalisk/SKILL.md` (flyingrobots/taskalisk#229).
+/// A schema with several versions is named once, by id.
+#[test]
+fn the_skill_names_every_schema_the_binary_declares() {
+    let skill = fs::read_to_string(root().join("skills/taskalisk/SKILL.md")).expect("the skill");
+    let fixture = Fixture::new(PLAN_STATE);
+    let listing = fixture.run_in("help-all", &["--help"]);
+    assert_eq!(listing.status(), 0, "{}", listing.explain());
+    let mut commands: Vec<String> = of(&listing.stdout(), "parley.command")
+        .iter()
+        .map(|l| l["name"].as_str().expect("a name").to_owned())
+        .collect();
+    for required in ["plan", "create", "doctor"] {
+        assert!(
+            commands.iter().any(|c| c == required),
+            "{required} in {commands:?}"
+        );
+    }
+    // `edit` answers `--help` but the bare listing leaves it out, so it is added by hand.
+    // A future command hidden from the listing the same way is a known gap of this test.
+    commands.push("edit".to_owned());
+    let mut declared = std::collections::BTreeSet::new();
+    for command in commands.iter().map(String::as_str) {
+        let run = fixture.run_in(&format!("help-{command}"), &[command, "--help"]);
+        assert_eq!(run.status(), 0, "{command}: {}", run.explain());
+        for line in of(&run.stdout(), "parley.command") {
+            for emitted in line["emits"].as_array().expect("emits") {
+                declared.insert(emitted["id"].as_str().expect("an id").to_owned());
+            }
+        }
+    }
+    assert!(declared.contains("taskalisk.doctor"), "{declared:?}");
+    let missing: Vec<&String> = declared
+        .iter()
+        .filter(|id| !skill.contains(&format!("`{id}`")))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "skills/taskalisk/SKILL.md must name each declared result schema in backticks: {missing:?}"
+    );
 }
 
 #[test]
@@ -2575,6 +2660,59 @@ fn assert_no_token(run: &Run) {
     for text in texts {
         assert!(!text.contains(TOKEN), "the token reached a line: {text}");
     }
+}
+
+/// A declared secret's value in a trusted issue's title is redacted from
+/// every build artifact (flyingrobots/taskalisk#234) before it is written,
+/// and the receipt step names the pointers redacted from the graph.
+/// `dag.json` holds the title as data, so it shows `[redacted]`; a diagram
+/// label turns `[` and `]` into parentheses (threat model C5), so `dag.md`
+/// and `dag.dot` show `(redacted)`.
+#[test]
+fn a_secret_in_a_title_is_redacted_from_every_artifact() {
+    let fixture = Fixture::new(&changed_state(RICH_STATE, |state| {
+        state["issues"]["flyingrobots/geordi#3"]["title"] = json!(format!("Home three {TOKEN}"));
+    }));
+    let repo = fixture.repo();
+    let run = with_token(
+        &fixture,
+        &fixture.dir.join("rust"),
+        &[
+            "plan",
+            "--repo",
+            repo.to_str().expect("UTF-8"),
+            "--sem-capacity",
+            "gpu=1",
+        ],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let out = run.stdout();
+    let artifacts = of(&out, "taskalisk.artifact");
+    assert_eq!(artifacts.len(), 4, "{}", run.explain());
+    for artifact in &artifacts {
+        let path = artifact["path"].as_str().expect("a path");
+        let text = fs::read_to_string(path).expect("the artifact");
+        assert!(!text.contains(TOKEN), "{path}:\n{text}");
+        let shown = match artifact["kind"].as_str() {
+            Some("graph") => "Home three [redacted]",
+            Some("mermaid" | "dot") => "Home three (redacted)",
+            _ => continue,
+        };
+        assert!(text.contains(shown), "{path}: no {shown:?}:\n{text}");
+    }
+    let receipt = run.receipt();
+    let step = receipt
+        .iter()
+        .find(|l| l["decision"] == "wrote the plan's build artifacts")
+        .expect("the artifact step");
+    let pointers = step["detail"]["redacted"].as_array().expect("pointers");
+    assert_eq!(pointers.len(), 1, "{step}");
+    let pointer = pointers[0].as_str().expect("a pointer");
+    assert!(
+        pointer.starts_with("/nodes/") && pointer.ends_with("/title"),
+        "{pointer}"
+    );
+    assert_no_token(&run);
 }
 
 /// The JSON Pointers into `resolved` the receipt head says were redacted.
@@ -3016,6 +3154,39 @@ fn doctor_relationships_preserves_cross_repository_targets_and_strict_warning_st
     let requests = fs::read_to_string(fixture.dir.join("log")).expect("GitHub log");
     assert!(!requests.contains("repos/another/other"), "{requests}");
     assert_valid(&lines);
+}
+
+/// `plan --explain` writes no build artifact (flyingrobots/taskalisk#234),
+/// so its receipt declares none: the declared effects are the ones the run
+/// may perform.
+#[test]
+fn explain_declares_and_writes_no_build_artifact() {
+    let fixture = Fixture::new(RICH_STATE);
+    let run = fixture.plan(&["--explain", "flyingrobots/geordi#4"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let out = run.stdout();
+    assert_eq!(
+        of(&out, "taskalisk.explanation").len(),
+        1,
+        "{}",
+        run.explain()
+    );
+    assert!(
+        of(&out, "taskalisk.artifact").is_empty(),
+        "{}",
+        run.explain()
+    );
+    let writes = run.receipt()[0]["effects"]["writes"].clone();
+    assert_eq!(writes, json!([]), "declared writes: {writes}");
+    let dirs: Vec<PathBuf> = fs::read_dir(run.cwd.join(".parley/receipts"))
+        .expect("the receipts")
+        .map(|e| e.expect("an entry").path())
+        .filter(|p| p.is_dir())
+        .collect();
+    assert!(
+        dirs.is_empty(),
+        "an explanation wrote beside its receipt: {dirs:?}"
+    );
 }
 
 #[test]

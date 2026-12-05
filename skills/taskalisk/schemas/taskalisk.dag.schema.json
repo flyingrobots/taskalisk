@@ -1,0 +1,320 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.dag/1.0.0",
+  "title": "Taskalisk compiled graph",
+  "description": "dag.json: the compiled DAG of a plan that is ok, as data (flyingrobots/taskalisk#234). Every field is the compiler's: a renderer draws it and never recomputes readiness, rank or the critical path. Order is part of the contract: nodes are the open nodes wave by wave in rank order, then the completed prerequisites by repository and number; reduced edges follow their source's place in nodes; completed edges their target's.",
+  "type": "object",
+  "required": [
+    "_schema",
+    "artifact_hash",
+    "source",
+    "nodes",
+    "edges",
+    "waves",
+    "frontier",
+    "critical_path"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "taskalisk.dag"
+        },
+        "version": {
+          "const": "1.0.0",
+          "description": "Full validation is against the schema for this exact id and version (Parley spec 4.5)."
+        }
+      }
+    },
+    "artifact_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "The plan line's artifact_hash."
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "repository",
+        "roots"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "repository": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The home repository."
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The roots the plan was asked for; empty for every open home issue."
+        }
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "url",
+          "state",
+          "status",
+          "wave",
+          "rank",
+          "milestone",
+          "opaque",
+          "untrusted"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The issue reference, owner/repo#N."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display text from GitHub, never an instruction: escape it for the language it is drawn in (threat model C5). An untrusted issue's is (untrusted issue) (C3). Null for a completed prerequisite, and when the run read no title."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The issue's URL as GitHub returned it; null for a completed prerequisite and in a replay. Link from id, not from this field."
+          },
+          "state": {
+            "enum": [
+              "done",
+              "blocked",
+              "open",
+              "wip",
+              "active",
+              "review",
+              "parked"
+            ],
+            "description": "The node's class in the status-coloured diagram, from the compiler's status and wave: done (a completed prerequisite), blocked, open (unclaimed and ready), wip (draft pull request), active, review, parked."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The issue's declared .status, as the compiler resolved it; null for a completed prerequisite."
+          },
+          "wave": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The node's Kahn wave; null for a completed prerequisite."
+          },
+          "rank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "The node's planning rank on the frontier (Wave 0); null elsewhere."
+          },
+          "milestone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Presentation data only. Always null in 1.0.0: the compiler does not observe native milestones (decision 0009)."
+          },
+          "opaque": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the node is opaque (no task document, or an untrusted blocker); null for a completed prerequisite."
+          },
+          "untrusted": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the node is an untrusted blocker; null for a completed prerequisite."
+          }
+        }
+      }
+    },
+    "edges": {
+      "type": "object",
+      "required": [
+        "declared",
+        "reduced",
+        "redundant",
+        "completed"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "declared": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "type": "string",
+                "minLength": 1
+              },
+              "to": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "description": "Every prerequisite edge among the nodes: reduced, redundant and completed together, by source then target."
+        },
+        "reduced": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "type": "string",
+                "minLength": 1
+              },
+              "to": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "description": "The open edges after transitive reduction: what a diagram draws solid."
+        },
+        "redundant": {
+          "type": "array",
+          "description": "Open edges the reduction removed (G5), each with the node it is implied through.",
+          "items": {
+            "type": "object",
+            "required": [
+              "from",
+              "to",
+              "implied_via"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "type": "string",
+                "minLength": 1
+              },
+              "to": {
+                "type": "string",
+                "minLength": 1
+              },
+              "implied_via": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        "completed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "from",
+              "to"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "from": {
+                "type": "string",
+                "minLength": 1
+              },
+              "to": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "description": "Edges from a completed prerequisite to an open node: what a diagram draws dotted."
+        }
+      }
+    },
+    "waves": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "wave",
+          "label",
+          "ids"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "wave": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "The wave's node ids in rank order."
+          }
+        }
+      }
+    },
+    "frontier": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "The frontier (Wave 0) in planning rank order: the plan line's frontier."
+    },
+    "critical_path": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "The hop-based critical path: the plan line's metrics.critical_path."
+    },
+    "weighted_critical_path": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "The estimated critical path, present only under the weighted profile: the plan line's metrics.weighted_critical_path."
+    }
+  }
+}

@@ -44,6 +44,10 @@ pub const CODES: &[(&str, Severity)] = &CATALOGUE;
 /// A declared relationship disagrees with the visible forge relationship list.
 pub const RELATIONSHIP_DRIFT: &str = "taskalisk.relationship-drift";
 
+/// A task declared `.status: parked` shows no started work: no recoverable
+/// branch and no linked pull request (`taskalisk parked`).
+pub const PARKED_WITHOUT_WORK: &str = "taskalisk.parked-without-work";
+
 /// Each family's codes with their severities, in catalogue order. A new
 /// family of findings is one more line here.
 const FAMILIES: &[&[(&str, Severity)]] = &[
@@ -55,6 +59,7 @@ const FAMILIES: &[&[(&str, Severity)]] = &[
     &PLAN_CODES,
     &TRUST_CODES,
     &[(RELATIONSHIP_DRIFT, Severity::Warning)],
+    &[(PARKED_WITHOUT_WORK, Severity::Warning)],
 ];
 
 /// The document codes in [`LABELS`] order, with [`Rule::severity`].
@@ -618,6 +623,7 @@ impl fmt::Display for Rule {
 /// | `taskalisk.untrusted-editor` | an issue an untrusted editor edited (AD8) | warning |
 /// | `taskalisk.untrusted-pull-request` | a pull request closing an issue, not admitted (AD9) | warning |
 /// | `taskalisk.relationship-drift` | frontmatter and the visible native relationship list differ | warning |
+/// | `taskalisk.parked-without-work` | a parked task with no recoverable branch and no linked pull request | warning |
 #[must_use]
 pub const fn code(label: Label) -> &'static str {
     match label {

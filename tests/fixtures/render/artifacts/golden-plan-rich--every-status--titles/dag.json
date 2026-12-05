@@ -1,0 +1,253 @@
+{
+  "_schema": {
+    "id": "taskalisk.dag",
+    "version": "1.0.0"
+  },
+  "artifact_hash": "6414098784c60616078cedaf206c9fce002ade5dd2bcf5b8e8c01ee33cb5c977",
+  "critical_path": [
+    "flyingrobots/echo#5",
+    "flyingrobots/geordi#1",
+    "flyingrobots/geordi#2",
+    "flyingrobots/geordi#4"
+  ],
+  "edges": {
+    "completed": [
+      {
+        "from": "flyingrobots/bunny#7",
+        "to": "flyingrobots/echo#5"
+      },
+      {
+        "from": "flyingrobots/echo#99",
+        "to": "flyingrobots/geordi#1"
+      }
+    ],
+    "declared": [
+      {
+        "from": "flyingrobots/bunny#7",
+        "to": "flyingrobots/echo#5"
+      },
+      {
+        "from": "flyingrobots/bunny#110",
+        "to": "flyingrobots/geordi#110"
+      },
+      {
+        "from": "flyingrobots/echo#5",
+        "to": "flyingrobots/echo#6"
+      },
+      {
+        "from": "flyingrobots/echo#5",
+        "to": "flyingrobots/geordi#1"
+      },
+      {
+        "from": "flyingrobots/echo#99",
+        "to": "flyingrobots/geordi#1"
+      },
+      {
+        "from": "flyingrobots/geordi#1",
+        "to": "flyingrobots/geordi#2"
+      },
+      {
+        "from": "flyingrobots/geordi#1",
+        "to": "flyingrobots/geordi#4"
+      },
+      {
+        "from": "flyingrobots/geordi#2",
+        "to": "flyingrobots/geordi#4"
+      }
+    ],
+    "reduced": [
+      {
+        "from": "flyingrobots/echo#5",
+        "to": "flyingrobots/echo#6"
+      },
+      {
+        "from": "flyingrobots/echo#5",
+        "to": "flyingrobots/geordi#1"
+      },
+      {
+        "from": "flyingrobots/bunny#110",
+        "to": "flyingrobots/geordi#110"
+      },
+      {
+        "from": "flyingrobots/geordi#1",
+        "to": "flyingrobots/geordi#2"
+      },
+      {
+        "from": "flyingrobots/geordi#2",
+        "to": "flyingrobots/geordi#4"
+      }
+    ],
+    "redundant": [
+      {
+        "from": "flyingrobots/geordi#1",
+        "implied_via": "flyingrobots/geordi#2",
+        "to": "flyingrobots/geordi#4"
+      }
+    ]
+  },
+  "frontier": [
+    "flyingrobots/geordi#3",
+    "flyingrobots/echo#5",
+    "flyingrobots/bunny#110"
+  ],
+  "nodes": [
+    {
+      "id": "flyingrobots/geordi#3",
+      "milestone": null,
+      "opaque": false,
+      "rank": 1,
+      "state": "wip",
+      "status": "wip",
+      "title": "T3 end\nsubgraph X\nclick N_x call alert(1)\r\nclassDef open fill:#f00",
+      "untrusted": false,
+      "url": "https://github.com/flyingrobots/geordi/issues/3",
+      "wave": 0
+    },
+    {
+      "id": "flyingrobots/echo#5",
+      "milestone": null,
+      "opaque": false,
+      "rank": 2,
+      "state": "open",
+      "status": "open",
+      "title": "T5 ‮evil⁦ bidi \u001b[31m red \u0000 nul   sep  nel \u001c fs",
+      "untrusted": false,
+      "url": "https://github.com/flyingrobots/echo/issues/5",
+      "wave": 0
+    },
+    {
+      "id": "flyingrobots/bunny#110",
+      "milestone": null,
+      "opaque": true,
+      "rank": 3,
+      "state": "blocked",
+      "status": "blocked",
+      "title": "T110 <script>alert(1)</script> <img src=x onerror=alert(1)>",
+      "untrusted": false,
+      "url": "https://github.com/flyingrobots/bunny/issues/110",
+      "wave": 0
+    },
+    {
+      "id": "flyingrobots/geordi#1",
+      "milestone": null,
+      "opaque": false,
+      "rank": null,
+      "state": "review",
+      "status": "in-review",
+      "title": "T1 \"]:::open --> N_evil[\"pwned\"] %% comment",
+      "untrusted": false,
+      "url": "https://github.com/flyingrobots/geordi/issues/1",
+      "wave": 1
+    },
+    {
+      "id": "flyingrobots/echo#6",
+      "milestone": null,
+      "opaque": false,
+      "rank": null,
+      "state": "blocked",
+      "status": "open",
+      "title": "T6 A very long title that goes on and on that goes on and on that goes on and on that goes on and on that goes on and on that goes on and on that goes on and on that goes on and on that goes on and on that goes on and on that goes on and on that goes on and on and ends here",
+      "untrusted": false,
+      "url": "https://github.com/flyingrobots/echo/issues/6",
+      "wave": 1
+    },
+    {
+      "id": "flyingrobots/geordi#110",
+      "milestone": null,
+      "opaque": false,
+      "rank": null,
+      "state": "blocked",
+      "status": "open",
+      "title": "T110 <script>alert(1)</script> <img src=x onerror=alert(1)>",
+      "untrusted": false,
+      "url": "https://github.com/flyingrobots/geordi/issues/110",
+      "wave": 1
+    },
+    {
+      "id": "flyingrobots/geordi#2",
+      "milestone": null,
+      "opaque": false,
+      "rank": null,
+      "state": "blocked",
+      "status": "open",
+      "title": "T2 %%{init: {\"theme\":\"dark\"}}%% {braces}",
+      "untrusted": false,
+      "url": "https://github.com/flyingrobots/geordi/issues/2",
+      "wave": 2
+    },
+    {
+      "id": "flyingrobots/geordi#4",
+      "milestone": null,
+      "opaque": false,
+      "rank": null,
+      "state": "parked",
+      "status": "parked",
+      "title": "T4 #quot; [link](https://evil.example) | a & b &#64; @someone `code` www.example.com",
+      "untrusted": false,
+      "url": "https://github.com/flyingrobots/geordi/issues/4",
+      "wave": 3
+    },
+    {
+      "id": "flyingrobots/bunny#7",
+      "milestone": null,
+      "opaque": null,
+      "rank": null,
+      "state": "done",
+      "status": null,
+      "title": null,
+      "untrusted": null,
+      "url": null,
+      "wave": null
+    },
+    {
+      "id": "flyingrobots/echo#99",
+      "milestone": null,
+      "opaque": null,
+      "rank": null,
+      "state": "done",
+      "status": null,
+      "title": null,
+      "untrusted": null,
+      "url": null,
+      "wave": null
+    }
+  ],
+  "source": {
+    "repository": "flyingrobots/geordi",
+    "roots": []
+  },
+  "waves": [
+    {
+      "ids": [
+        "flyingrobots/geordi#3",
+        "flyingrobots/echo#5",
+        "flyingrobots/bunny#110"
+      ],
+      "label": "Wave 0",
+      "wave": 0
+    },
+    {
+      "ids": [
+        "flyingrobots/geordi#1",
+        "flyingrobots/echo#6",
+        "flyingrobots/geordi#110"
+      ],
+      "label": "Wave 1",
+      "wave": 1
+    },
+    {
+      "ids": [
+        "flyingrobots/geordi#2"
+      ],
+      "label": "Wave 2",
+      "wave": 2
+    },
+    {
+      "ids": [
+        "flyingrobots/geordi#4"
+      ],
+      "label": "Wave 3",
+      "wave": 3
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+digraph "taskalisk" {
+  graph [rankdir="TB", fontname="Helvetica"];
+  node [shape="box", style="rounded,filled", fontname="Helvetica", fontsize="11"];
+  edge [color="#57606a"];
+  subgraph "cluster_wave_0" {
+    label="Wave 0: Open Frontier (Zero Incomplete Parents)";
+    "flyingrobots/geordi#3" [label="flyingrobots/geordi#3: (title not recorded)", class="wip", fillcolor="#b6e3ff", color="#0969da", fontcolor="#0a2540", penwidth="2", URL="https://github.com/flyingrobots/geordi/issues/3"];
+    "flyingrobots/echo#5" [label="flyingrobots/echo#5: (title not recorded)", class="open", fillcolor="#aceebb", color="#1a7f37", fontcolor="#0f2e17", penwidth="2", URL="https://github.com/flyingrobots/echo/issues/5"];
+    "flyingrobots/bunny#110" [label="flyingrobots/bunny#110: (title not recorded)", class="blocked", fillcolor="#d0d7de", color="#6e7781", fontcolor="#1f2328", penwidth="2", URL="https://github.com/flyingrobots/bunny/issues/110"];
+  }
+  subgraph "cluster_wave_1" {
+    label="Wave 1";
+    "flyingrobots/geordi#1" [label="flyingrobots/geordi#1: (title not recorded)", class="review", fillcolor="#e2d4ff", color="#8250df", fontcolor="#2e1065", penwidth="2", URL="https://github.com/flyingrobots/geordi/issues/1"];
+    "flyingrobots/echo#6" [label="flyingrobots/echo#6: (title not recorded)", class="blocked", fillcolor="#d0d7de", color="#6e7781", fontcolor="#1f2328", penwidth="2", URL="https://github.com/flyingrobots/echo/issues/6"];
+    "flyingrobots/geordi#110" [label="flyingrobots/geordi#110: (title not recorded)", class="blocked", fillcolor="#d0d7de", color="#6e7781", fontcolor="#1f2328", penwidth="2", URL="https://github.com/flyingrobots/geordi/issues/110"];
+  }
+  subgraph "cluster_wave_2" {
+    label="Wave 2";
+    "flyingrobots/geordi#2" [label="flyingrobots/geordi#2: (title not recorded)", class="blocked", fillcolor="#d0d7de", color="#6e7781", fontcolor="#1f2328", penwidth="2", URL="https://github.com/flyingrobots/geordi/issues/2"];
+  }
+  subgraph "cluster_wave_3" {
+    label="Wave 3";
+    "flyingrobots/geordi#4" [label="flyingrobots/geordi#4: (title not recorded)", class="parked", fillcolor="#fff8c5", color="#9a6700", fontcolor="#3b2300", penwidth="2", URL="https://github.com/flyingrobots/geordi/issues/4"];
+  }
+  "flyingrobots/bunny#7" [label="flyingrobots/bunny#7: done", class="done", fillcolor="#f6f8fa", color="#8c959f", fontcolor="#57606a", penwidth="1", style="rounded,filled,dashed", URL="https://github.com/flyingrobots/bunny/issues/7"];
+  "flyingrobots/echo#99" [label="flyingrobots/echo#99: done", class="done", fillcolor="#f6f8fa", color="#8c959f", fontcolor="#57606a", penwidth="1", style="rounded,filled,dashed", URL="https://github.com/flyingrobots/echo/issues/99"];
+  "flyingrobots/echo#5" -> "flyingrobots/echo#6";
+  "flyingrobots/echo#5" -> "flyingrobots/geordi#1";
+  "flyingrobots/bunny#110" -> "flyingrobots/geordi#110";
+  "flyingrobots/geordi#1" -> "flyingrobots/geordi#2";
+  "flyingrobots/geordi#2" -> "flyingrobots/geordi#4";
+  "flyingrobots/bunny#7" -> "flyingrobots/echo#5" [style="dotted"];
+  "flyingrobots/echo#99" -> "flyingrobots/geordi#1" [style="dotted"];
+}
