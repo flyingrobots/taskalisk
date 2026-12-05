@@ -35,17 +35,17 @@ The rules, exactly:
 
 | Rule | Detail |
 | --- | --- |
-| Heading | A line `## Changelog`. A heading inside a fenced code block does not count, and a body with two sections is refused. |
-| Extent | From the heading to the next heading of any level, or the end of the body. HTML comments (`<!-- -->`) and blank lines are ignored. |
+| Heading | A line `## Changelog`. Fenced code blocks and HTML comments (`<!-- -->`) are removed before the section is found, so a heading inside either does not count. A body with two sections is refused. |
+| Extent | From the heading to the next heading of any level, or the end of the body. Blank lines are ignored. |
 | Entry | One line: `- `, a tag, `: `, then the text. The tag is `Added`, `Changed` or `Fixed`, spelled exactly so. |
 | Reference | Each entry's text cites at least one issue as `owner/repo#N`, such as `flyingrobots/taskalisk#254`. A bare `#N` does not count. |
 | `none` | The section's only line. It cannot be combined with entries. |
 
 _Table 1. The `## Changelog` grammar that the check and the release script share. A body that breaks any rule fails the check with a message naming the line._
 
-The release script credits an author who is not a repository collaborator with "Contributed by @login". A pull request reverted by another in the same release drops out with its revert.
+The release script credits an author who is not a repository collaborator with "Contributed by @login". A pull request reverted by another in the same release (GitHub's `Reverts owner/repo#N` line, outside code blocks and comments) drops out with its revert.
 
-To prepare a release, on a release branch run `python3 scripts/release_changelog.py release --version X.Y.Z`. It prints the section for the pull requests merged since the latest `v*` tag; add `--write` to insert it into `CHANGELOG.md` above the last release, then open the release pull request, where review checks the final text. The script reads each pull request once with `gh api`, never commits or pushes, and exits 1 naming any merged pull request whose body has no valid section: correct that body (it can be edited after the merge) and run it again. `--help` lists the options.
+To prepare a release, on a release branch run `python3 scripts/release_changelog.py release --version X.Y.Z`. It prints the section for the pull requests merged since the latest `v*` tag. Entries written by hand under `## Unreleased` come first, at the top of their subsection; then the entries of each pull request merged with the Changelog check (`.github/workflows/changelog.yml`) in its tree. A pull request merged before the check existed is not read: its entry is the hand-written one. Add `--write` to insert the section into `CHANGELOG.md` above the last release and to empty `## Unreleased` but for its note, then open the release pull request, where review checks the final text. The script reads each pull request once with `gh api`, never commits or pushes, and exits 1 naming any merged pull request whose body has no valid section: correct that body (it can be edited after the merge) and run it again. `--help` lists the options.
 
 ## If you contribute from a fork
 

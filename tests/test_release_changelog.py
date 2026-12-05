@@ -131,8 +131,9 @@ class ParseChangelog(unittest.TestCase):
     def test_a_section_only_inside_a_comment_does_not_count(self):
         self.assert_refused(body("Text.", "<!--", "## Changelog", "none", "-->"), "no `## Changelog` section")
 
-    def test_a_one_line_comment_around_the_heading_hides_it(self):
-        self.assert_refused(body("<!-- ## Changelog -->", "none"), "no `## Changelog` section")
+    def test_a_fence_opener_inside_a_comment_opens_nothing(self):
+        entries = changelog.parse_changelog(body("<!--", "```", "-->", "## Changelog", "none"))
+        self.assertEqual(entries, ())
 
     def test_a_comment_opener_inside_a_fence_hides_nothing(self):
         entries = changelog.parse_changelog(body("```", "<!--", "```", "## Changelog", "none", "<!-- -->"))
@@ -526,6 +527,15 @@ class ReleaseCutOver(unittest.TestCase):
         after = (FIXTURES / "cutover" / "CHANGELOG.after.md").read_text(encoding="utf-8")
         section = after[after.index("## 2.2.0"):after.index("## 1.0.0")]
         self.assertEqual(result.stdout + "\n", section)
+
+    def test_an_unknown_unreleased_subsection_is_refused(self):
+        path = self.repo / "CHANGELOG.md"
+        before = path.read_text(encoding="utf-8").replace("### Fixed", "### Removed")
+        path.write_text(before, encoding="utf-8")
+        result = self.release("--write")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("`### Removed`", result.stderr)
+        self.assertEqual(path.read_text(encoding="utf-8"), before)
 
     def test_a_pull_request_after_the_cut_over_still_needs_a_section(self):
         git(self.repo, "commit", "-q", "--allow-empty", "-m", "Merge pull request #304: skipped the check")
