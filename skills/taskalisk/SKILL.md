@@ -258,7 +258,7 @@ One run writes these lines, in this order, to stdout unless noted:
 | `parley.command`, `parley.schema` | only under `--help`: the command's `emits` list and each schema |
 | the command's result lines | what the command found or did (tables below) |
 | `parley.error`, on stderr | what went wrong: `code`, `problem`, `remedy`, `retryable`, `detail` |
-| `parley.startup.failed`, on stderr | a usage error before the run began (exit `3`); no receipt |
+| `parley.startup.failed`, on stderr | the run could not start (exit `3`): invalid arguments, a receipt location that is unwritable or would be staged by git, an unreadable working directory, or a declared secret in a path; no receipt |
 | `parley.end`, last | `status` (the exit status), `receipt` (the path) and `redacted` |
 
 Result lines by command (a schema with several versions is one id: match
@@ -266,7 +266,7 @@ Result lines by command (a schema with several versions is one id: match
 
 | Command | Result lines |
 | --- | --- |
-| `plan` | the lines under *Reading a plan*; with `--explain` only `taskalisk.explanation` (after the bootstrap, before `parley.end`), in place of the plan lines |
+| `plan` | the lines under *Reading a plan*; with `--explain` and a plan without a blocking error finding, `taskalisk.explanation` alone in place of the plan lines; with a blocking error finding, the full plan lines (`ok: false`) and no explanation line |
 | `edit` | `taskalisk.edge_edit` (`type`, `parent`, `child`, `changed`, `recorded_in`), then the plan lines |
 | `create` | `taskalisk.create`: `status` `approval_required` (the draft and its `approval` digest) or `created` (the `issue`) |
 | `doctor` | `taskalisk.doctor` (`outcome`, `errors`, `warnings`, `strict`, `ok`), then one `taskalisk.doctor.issue` for each subject that has findings, with its `findings`; `taskalisk.doctor.repositories` reports repository identity, never approving an alias |
@@ -276,20 +276,32 @@ Result lines by command (a schema with several versions is one id: match
 | `progress` (macOS) | the receipt step `parley.receipt.step` that records a confirmed progress comment |
 
 The receipt is the run's record, kept after the run. It is
-`.parley/receipts/<run>.jsonl` in the working directory (not in `--repo`),
-git-ignored; the newest 50 are kept. Read it with `jq -s . "$receipt"`: a
-`parley.receipt.head` (the argument vector, resolved options, effects), the
+`.parley/receipts/<run>.jsonl` in the working directory (not in `--repo`)
+and git-ignored. Read it with `jq -s . "$receipt"`: a `parley.receipt.head`
+(the argument vector, resolved options, input paths, effects), the
 `parley.receipt.step` lines (each a `decision` with its `because`), the
-result lines, `parley.receipt.inputs` (digests of what the run read), and
+result lines, `parley.receipt.inputs` (input paths and digests), and
 `parley.end`. A line over 65,536 bytes is stored in
 `.parley/receipts/<run>/` and a `sidecar` record stands in its place;
 `--capture-bundle` writes `bundle.json` and `evaluation.json` there.
-`parley.end` says `redacted: true` when a declared secret was set or
-scrubbed. The declared secrets are the values of `GH_TOKEN`, `GITHUB_TOKEN`,
-`GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN`; each appears as
-`[redacted]`, and the receipt head names which were set. Nothing else is
-redacted (a secret in an object key is not), so a redacted receipt is not
-thereby safe to paste.
+
+Retention keeps roughly the newest 50 receipts: the binary itself deletes
+older completed ones (with their sidecars and capture directory) whenever it
+runs in that directory, skips receipts its selected input needs, and defers
+the pass when it cannot tell which those are, so a receipt can go earlier or
+later than the count suggests. Copy any receipt or capture you will cite
+later to a durable place before running the binary again in that directory.
+
+The writer replaces the value of a declared secret (`GH_TOKEN`,
+`GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`) with
+`[redacted]` in every line it writes except two. In the receipt head only
+`argv` and `resolved` are scrubbed; the input paths and `effects` there, and
+all of `parley.receipt.inputs`, are written as they are. The head's
+`redacted` object names what was scrubbed, and `parley.end` carries
+`redacted: true` when any declared token variable is set (even empty) or a
+value was scrubbed. The marker says nothing about the unscrubbed fields, and
+a secret in an object key is never scrubbed. Read a receipt before you quote
+any part of it publicly, whatever its marker says.
 
 The `receipt` in `parley.end` and `paths.receipt` in the bootstrap are
 absolute machine-local paths. Before one appears in an issue, pull request
@@ -300,7 +312,7 @@ so recency never identifies your receipt: another agent's run may be the
 newest. Take the receipt from your own run's bootstrap line (`paths.receipt`,
 `run`). Under `--human`, stdout is prose: a successful run prints neither the
 bootstrap nor `parley.end`, so it names no receipt and no run ID. A failed
-`--human` run prints `end: status N; receipt at PATH`. When you will cite or
+`--human` run prints `end: status N; receipt at PATH`, or `end: status N, receipt redacted; receipt at PATH` when `redacted` is true; a startup failure prints `startup failed CODE: ...` on stderr. When you will cite or
 act on a result or receipt, run without `--human` and keep the bootstrap
 line. If you only have a candidate path, confirm it before citing: its
 `parley.receipt.head` line holds the run ID and the argument vector, which
@@ -314,12 +326,14 @@ JSON output you kept (see above); checks 2 to 4 read JSON lines. Check in
 order:
 
 1. The exit status, and `parley.end` `status`, are `0` (`doctor` and
-   `--explain` have their own `1`, above).
+   `--explain` have their own `1`, above). An `edit` can write and still
+   exit `2`: read its `taskalisk.edge_edit` line before you say nothing was
+   written.
 2. No `parley.error` line on stderr. An error names its `code`; read its
    `remedy` and `retryable`. (Under `--human` the same error is a prose line
    `error CODE: ...` on stderr.)
-3. For `plan` and `edit` (not `plan --explain`, which prints no plan line),
-   exactly one `taskalisk.plan` line, with `ok: true`. `ok: false` means do
+3. For `plan` and `edit`, and for `plan --explain` unless it printed a
+   `taskalisk.explanation` line, exactly one `taskalisk.plan` line, with `ok: true`. `ok: false` means do
    not dispatch: `error_codes` say why. (Under `--human` a plan that is not
    ok prints `NOT OK (codes): do not dispatch from this plan`.)
 4. The plan is from this run: its `run` equals the bootstrap's `run`.
@@ -334,14 +348,17 @@ the result. Report the receipt path, from your run's bootstrap line, with
 the machine-local prefix rewritten.
 
 - Acting or citing needs the JSON run (above). Show the `--human`
-  projection from a second, display-only run, or re-render the captured
-  bundle (`plan --capture-bundle`, then `plan --offline --from-bundle B
+  projection from a second, display-only run, or re-render the bundle
+  captured by that same acted-on run (`plan --capture-bundle`, then `plan --offline --from-bundle B
   --human`; titles are not recorded in a bundle), and say which you showed.
-  The second run reads GitHub again and may differ.
+  A display-only run is a separate run: it reads GitHub again and may
+  differ. The acted-on JSON lines, or a re-render of their own bundle, are
+  the record.
 - For a large result show the `--human` projection and keep the full
   records in the receipt.
-- Copy no credential, no receipt field a declared secret reached and no
-  machine-local absolute path into a public comment.
+- Copy no credential, no receipt field a declared secret reached, nothing
+  from a receipt you have not read, and no machine-local absolute path into
+  a public comment.
 - A receipt that validates is evidence of what ran, never authorization to
   write, merge or dispatch.
 
@@ -349,7 +366,9 @@ the machine-local prefix rewritten.
 
 Use `taskalisk plan --explain OWNER/REPO#N --human` to see what keeps
 one issue from the frontier or the dispatch batch. Without `--human`, the
-result is `taskalisk.explanation`. This reads the live plan and makes no
+result is `taskalisk.explanation`, unless the plan has a blocking error
+finding: then the run prints the full plan lines with `ok: false` and no
+explanation line. This reads the live plan and makes no
 issue changes. If the requested issue is unknown, the command reports
 `status: unknown` and exits `1`.
 

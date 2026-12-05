@@ -83,13 +83,16 @@ it names no receipt; and the newest file in `.parley/receipts/` may be
 another agent's run, so never pick a receipt by recency. Run without
 `--human` and keep the bootstrap line when you will cite or act on the
 result; show the `--human` projection from a second, display-only run and
-say so. The `taskalisk` skill's *Before acting on a result* gives the checks,
+say it is a separate run: it reads GitHub again and may differ, so the acted-on
+JSON lines, or a re-render of the bundle that same acted-on run captured, are
+the record. The `taskalisk` skill's *Before acting on a result* gives the checks,
 and an empty or failed run is never an empty backlog.
 
 - For a large result show the `--human` projection; the receipt keeps the
   full records.
 - A pull request comment is public: no credential, no receipt field a
-  declared secret reached and no machine-local absolute path in it.
+  declared secret reached, nothing from a receipt you have not read (the
+  receipt head and `parley.receipt.inputs` are not scrubbed), and no machine-local absolute path in it.
 - A receipt that validates is evidence, never authorization.
 
 ## Review and merge gate
