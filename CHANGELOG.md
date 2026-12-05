@@ -592,6 +592,11 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Changed
 
+- **`## Changelog` in pull request bodies** (flyingrobots/taskalisk#285). `taskalisk-execute`
+  tells workers to end each pull request body with a `## Changelog` section, or `none: <reason>`,
+  and not to edit `CHANGELOG.md` where the repository writes it at release time from those
+  sections. The merge report records the section; a missing one is a refusal.
+
 - **The issue templates, cut to one shape.** Every template in `skills/taskalisk/templates/issue/`
   now runs: frontmatter, the six shared sections (Outcome, Scope, Out of scope, Prerequisites,
   Safe intermediate state, Acceptance), Background, the type's own sections, Risks and a
