@@ -219,6 +219,10 @@ const SETTINGS: Failure = Failure::new(
     "preflight.settings",
     "operator settings could not be admitted",
 );
+const SANDBOX: Failure = Failure::new(
+    "preflight.sandbox",
+    "operator settings do not configure the production sandbox and its GitHub broker",
+);
 const LOCKS: Failure = Failure::new(
     "preflight.leases",
     "the lock inventory could not be verified",
@@ -290,6 +294,8 @@ fn preflight(run: &mut Run<'_>, cwd: &Path, options: &Options) -> Result<Value, 
     );
     let main = forge.green_main().map_err(|_| MAIN)?.ok_or(MAIN)?;
     let leases = leases(repo_dir)?;
+    production_sandbox(&settings)
+        .map_err(|reason| SANDBOX.with(json!({"reason": reason, "artifact_hash": artifact})))?;
     let batch: Vec<_> = plan["batch"]
         .as_array()
         .ok_or(PLAN)?
@@ -308,7 +314,7 @@ fn preflight(run: &mut Run<'_>, cwd: &Path, options: &Options) -> Result<Value, 
         "artifact_hash": artifact, "main_sha": main, "planning_profile": profile.id(),
         "selected": selection.selected, "excluded": selection.excluded,
         "rejected_pull_requests": selection.rejected_pull_requests,
-        "ignored_repository_settings": settings.ignored_repository_settings, "sandbox_verified": false}))
+        "ignored_repository_settings": settings.ignored_repository_settings, "sandbox": "configured"}))
 }
 
 struct Selection {
@@ -420,6 +426,22 @@ const fn unavailable_for_start(node: &Node, leased: bool) -> Option<&'static str
             Some(NodeStatus::Blocked) => Some("blocked"),
             Some(NodeStatus::Open) | None => None,
         }
+    }
+}
+
+/// Check that the operator configured the production sandbox from #13 and the
+/// GitHub App broker that issues its scoped credentials (C8, C14). A dry run
+/// creates no task checkout, so the runner verifies the sandbox against each
+/// checkout at launch (#10).
+const fn production_sandbox(settings: &OperatorSettings) -> Result<(), &'static str> {
+    if settings.seatbelt.is_none() {
+        Err("sandbox-not-configured")
+    } else if settings.github_broker.is_none() {
+        Err("broker-not-configured")
+    } else if cfg!(target_os = "macos") {
+        Ok(())
+    } else {
+        Err("platform-unsupported")
     }
 }
 

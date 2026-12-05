@@ -12,6 +12,8 @@ schema version under `Unreleased` is a draft and may change in place.
 
 ### Added
 
+- **Executor dry run** (flyingrobots/taskalisk#9). `taskalisk execute --dry-run --config-dir DIR` compiles the live plan, checks that main is green, reads the task lease inventory and reports the tasks it would start with the configured agent, plus the reason for each exclusion. It selects only trusted issues whose body digest the operator approved with `--approve` and `--approved-body`, and never adopts a fork pull request. It refuses unless the operator settings configure the production sandbox and its GitHub App broker. It performs no GitHub writes and starts no agents. Results use the new `taskalisk.preflight` 1.0.0 schema.
+
 - **Replayable claim authority evidence** (flyingrobots/taskalisk#191). The Rust contract records exact scope, store, task and attempt identities, distinguishes unconfirmed mutations, and replays the decision offline.
 
 - **Offline replay of verified repository aliases** (flyingrobots/taskalisk#210). Alias captures retain identity, inventory binding, ordering, and provenance. Replay reproduces plans and refusals without network reads. Alias plan summaries use schema 1.4.0.

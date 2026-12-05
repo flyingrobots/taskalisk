@@ -139,9 +139,9 @@
         }
       }
     },
-    "sandbox_verified": {
-      "const": false,
-      "description": "This preflight only observes planning inputs. The runner establishes sandbox readiness separately."
+    "sandbox": {
+      "const": "configured",
+      "description": "The operator settings configure the production sandbox and its GitHub App broker. The dry run creates no task checkout, so the runner verifies the sandbox against each checkout at launch."
     }
   },
   "required": [
@@ -157,6 +157,6 @@
     "_schema",
     "planning_profile",
     "rejected_pull_requests",
-    "sandbox_verified"
+    "sandbox"
   ]
 }
