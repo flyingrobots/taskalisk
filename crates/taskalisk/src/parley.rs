@@ -155,9 +155,29 @@ pub fn inv(
     Some(sha256::hex(text.as_bytes()))
 }
 
+/// The string fields a writer-built record (the receipt head and
+/// `receipt.inputs`) keeps unscrubbed, at any depth: digests, the public
+/// identity the record carries, a bookkeeping entry's `op` and an input's
+/// `error` code, whose values the released schemas constrain. The vendored
+/// Python writer's `DIGEST_KEYS`.
+const WRITER_KEEP: &[&str] = &[
+    "sha256", "inv", "tool", "v", "name", "id", "version", "code", "op", "error",
+];
+
 /// Replaces each secret value in every string of `value`, and records the
 /// JSON Pointer of each string it changed.
 pub fn scrub(value: &mut Value, secrets: &[String], pointer: &str, found: &mut Vec<String>) {
+    scrub_keeping(value, secrets, pointer, found, &[]);
+}
+
+/// [`scrub`], leaving alone a string held directly under a key in `keep`.
+fn scrub_keeping(
+    value: &mut Value,
+    secrets: &[String],
+    pointer: &str,
+    found: &mut Vec<String>,
+    keep: &[&str],
+) {
     match value {
         Value::String(text) => {
             let mut changed = false;
@@ -173,13 +193,16 @@ pub fn scrub(value: &mut Value, secrets: &[String], pointer: &str, found: &mut V
         }
         Value::Array(items) => {
             for (i, item) in items.iter_mut().enumerate() {
-                scrub(item, secrets, &format!("{pointer}/{i}"), found);
+                scrub_keeping(item, secrets, &format!("{pointer}/{i}"), found, keep);
             }
         }
         Value::Object(map) => {
             for (key, item) in map.iter_mut() {
+                if item.is_string() && keep.contains(&key.as_str()) {
+                    continue;
+                }
                 let escaped = key.replace('~', "~0").replace('/', "~1");
-                scrub(item, secrets, &format!("{pointer}/{escaped}"), found);
+                scrub_keeping(item, secrets, &format!("{pointer}/{escaped}"), found, keep);
             }
         }
         _ => {}
@@ -362,13 +385,26 @@ impl<'w> Run<'w> {
         let mut resolved = start.resolved;
         let mut resolved_found = Vec::new();
         scrub(&mut resolved, &start.secrets, "", &mut resolved_found);
+        // The descriptors are kept redacted, as `resolved` is: the head and
+        // `receipt.inputs` show them, and `inv` covers them (spec 2.2, the
+        // vendored writer's derivation). Nothing looks an input up by its
+        // recorded path: replay and retention use the path they were given.
+        let mut inputs = start.inputs;
+        let mut input_indexes = Vec::new();
+        for (index, input) in inputs.iter_mut().enumerate() {
+            let mut found = Vec::new();
+            scrub(input, &start.secrets, "", &mut found);
+            if !found.is_empty() {
+                input_indexes.push(index);
+            }
+        }
         let receipt_path = receipt_dir.join(format!("{id}.jsonl"));
         let receipt = OpenOptions::new()
             .append(true)
             .create_new(true)
             .open(&receipt_path)
             .map_err(|e| unwritable(&e))?;
-        let supplied = vec![None; start.inputs.len()];
+        let supplied = vec![None; inputs.len()];
         let mut run = Self {
             tool: start.tool.to_owned(),
             v: start.v.to_owned(),
@@ -376,7 +412,7 @@ impl<'w> Run<'w> {
             id,
             seq: 0,
             resolved,
-            inputs: start.inputs,
+            inputs,
             stdout,
             stderr,
             receipt,
@@ -407,6 +443,7 @@ impl<'w> Run<'w> {
             start.effects,
             &start.secret_names,
             &resolved_found,
+            &input_indexes,
         );
         run.retain(start.tool, start.retention, input_paths);
         Ok(run)
@@ -424,9 +461,11 @@ impl<'w> Run<'w> {
         &self.receipt_path
     }
 
-    /// The receipt head: the argument vector (secrets redacted), the
-    /// resolved question, the declared inputs and the effects, with the
-    /// bookkeeping.
+    /// The receipt head: the argument vector, the resolved question, the
+    /// declared inputs and the effects, with the bookkeeping, every one
+    /// redacted. `redacted` names the argv indexes, the pointers into
+    /// `resolved` and the input indexes that carried a secret; a replaced
+    /// effect gets its `redaction` record (spec 5.3).
     fn head(
         &mut self,
         inv: Option<&str>,
@@ -434,6 +473,7 @@ impl<'w> Run<'w> {
         effects: Value,
         secret_names: &[String],
         resolved_found: &[String],
+        input_indexes: &[usize],
     ) {
         let mut effects = effects;
         effects["bookkeeping"] = self.bookkeeping.clone();
@@ -461,6 +501,9 @@ impl<'w> Run<'w> {
             // Pointers into the already-scrubbed `resolved`, as the Python
             // writer records them.
             redacted.insert("resolved".into(), json!(resolved_found));
+        }
+        if !input_indexes.is_empty() {
+            redacted.insert("inputs".into(), json!(input_indexes));
         }
         if !secret_names.is_empty() {
             redacted.insert("env".into(), json!(secret_names));
@@ -757,21 +800,31 @@ impl<'w> Run<'w> {
     }
 
     /// Writes one record: the envelope added, every string scrubbed of the
-    /// declared secrets, each copy to its sink.
+    /// declared secrets, each copy to its sink. A `writer`-built record (the
+    /// head and `receipt.inputs`) keeps the strings under [`WRITER_KEEP`]
+    /// and the head's `redacted`, whose indexes and pointers name places
+    /// already scrubbed, as the vendored writer's `_scrub_payload` does.
     fn emit(&mut self, to: To, line: Value, schema: (&str, &str), writer: bool) {
         let Value::Object(mut fields) = line else {
             return;
         };
         fields.remove("_schema");
         let event = fields.remove("event").unwrap_or(Value::Null);
+        let verbatim = if writer {
+            fields.remove("redacted")
+        } else {
+            None
+        };
         let mut payload = Value::Object(fields);
         let mut found = Vec::new();
-        if !writer {
-            scrub(&mut payload, &self.secrets, "", &mut found);
-        }
+        let keep = if writer { WRITER_KEEP } else { &[] };
+        scrub_keeping(&mut payload, &self.secrets, "", &mut found, keep);
         let Value::Object(mut record) = payload else {
             return;
         };
+        if let Some(redacted) = verbatim {
+            record.insert("redacted".into(), redacted);
+        }
         let seq = if event == json!("run") {
             0
         } else {
