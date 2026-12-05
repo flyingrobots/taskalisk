@@ -26,6 +26,8 @@ pub enum ReservationError {
     Contended,
     /// The store does not define a requested meter. Nothing was granted.
     UndefinedMeter,
+    /// A declared hold lies under `task/`, which only task keys may use.
+    TaskNamespaceHold,
     /// An earlier local attempt still owns the durable admission barrier.
     RecoveryRequired,
     /// The exact authority outcome still needs reconciliation.

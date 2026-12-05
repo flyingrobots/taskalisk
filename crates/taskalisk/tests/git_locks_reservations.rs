@@ -72,6 +72,63 @@ fn overlapping_hold_cannot_replace_the_exact_task_key() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_hold_under_the_task_namespace_is_refused_before_submission() {
+    // `task/other-owner` would cover every task key of that owner and make
+    // unrelated tasks contend with each other.
+    let (directory, client) = scripted_refusal_store(r#"{"event":"unused"}"#, 1);
+    let backend = GitLocksStore::open(&client, &directory, std::ffi::OsStr::new("/usr/bin:/bin"))
+        .expect("open fixture client");
+    let task = IssueRef::parse("example/taskalisk#12").expect("issue");
+    for hold in [
+        "task/other-owner",
+        "task/other-owner/",
+        "task/example/taskalisk#13",
+        "task/",
+        "task",
+    ] {
+        let holds = BTreeSet::from([hold.to_owned()]);
+        assert!(
+            wrapper_args(&task, "executor", 45, &holds, &[]).is_none(),
+            "{hold} must not become a Git Locks path"
+        );
+        let refused = backend.reserve(
+            &task,
+            AttemptId::from_bytes([12; 16]),
+            "executor",
+            45,
+            &holds,
+            &[],
+        );
+        assert!(
+            matches!(
+                refused,
+                Err(ReserveFailure::Rejected(
+                    ReservationError::TaskNamespaceHold
+                ))
+            ),
+            "{hold}: {:?}",
+            refused.as_ref().err()
+        );
+    }
+    assert!(!directory.join("starts").exists(), "no wrapper was started");
+    assert_eq!(backend.pending_attempt(&task), Ok(None));
+    for hold in ["tasks/", "taskforce", "exports/task/"] {
+        assert!(
+            wrapper_args(
+                &task,
+                "executor",
+                45,
+                &BTreeSet::from([hold.to_owned()]),
+                &[]
+            )
+            .is_some(),
+            "{hold} is outside the task namespace"
+        );
+    }
+}
+
 #[test]
 #[ignore = "requires the pinned Git Locks 0.9.0 executable and access to process state"]
 fn released_git_locks_holds_the_whole_reservation_for_the_caller() {
