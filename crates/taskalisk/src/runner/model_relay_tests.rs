@@ -93,6 +93,76 @@ fn the_model_relay_admits_one_route_and_streams_without_disclosing_the_host_key(
     upstream.join().expect("one forwarded request");
 }
 
+#[test]
+fn the_relay_accepts_supported_media_types_in_any_case_and_refuses_the_rest() {
+    let cases = [
+        ("text/event-stream", 200, "text/event-stream"),
+        ("TEXT/EVENT-STREAM", 200, "text/event-stream"),
+        ("text/event-stream; charset=utf-8", 200, "text/event-stream"),
+        ("Application/JSON", 200, "application/json"),
+        ("APPLICATION/JSON", 200, "application/json"),
+        ("text/plain", 502, ""),
+    ];
+    for (content_type, expected_status, forwarded) in cases {
+        let content_type = content_type.to_owned();
+        let upstream = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("upstream fixture");
+        upstream.set_nonblocking(true).expect("bounded accept");
+        let url = format!(
+            "http://{}/v1/responses",
+            upstream.local_addr().expect("provider URL")
+        );
+        let relay =
+            CodexResponsesRelay::new_at("fixture-model", HOST_KEY, &url).expect("host relay");
+        let provider_content_type = content_type.clone();
+        let provider = thread::spawn(move || {
+            let mut wire = accept(&upstream);
+            let request = read_head(&mut wire);
+            let headers = request.to_ascii_lowercase();
+            let length: usize = headers
+                .lines()
+                .find_map(|line| line.strip_prefix("content-length: "))
+                .expect("provider body length")
+                .parse()
+                .expect("body length");
+            wire.read_exact(&mut vec![0; length])
+                .expect("provider body");
+            wire.get_mut()
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {provider_content_type}\r\nConnection: close\r\n\r\n"
+                    )
+                    .as_bytes(),
+                )
+                .expect("provider response");
+        });
+        relay
+            .with_session(|endpoint| {
+                let mut wire = post(
+                    endpoint.listener().local_addr().expect("relay address"),
+                    "/v1/responses",
+                    endpoint.token(),
+                    r#"{"model":"fixture-model","input":"fixture"}"#,
+                );
+                let head = read_head(&mut wire);
+                assert!(
+                    head.starts_with(&format!("HTTP/1.1 {expected_status}")),
+                    "{content_type}: {head}"
+                );
+                if expected_status == 200 {
+                    assert!(
+                        head.to_ascii_lowercase()
+                            .contains(format!("content-type: {forwarded}").as_str()),
+                        "{content_type}: {head}"
+                    );
+                    let mut body = String::new();
+                    wire.read_to_string(&mut body).expect("relay body");
+                }
+            })
+            .expect("relay session");
+        provider.join().expect("upstream responded");
+    }
+}
+
 fn assert_relay_refusals(local: SocketAddr, bearer: &str, body: &str) {
     assert_status(local, "/v1/responses", "wrong", body, 401);
     assert_status(local, "/v1/responses?other=1", bearer, body, 404);
