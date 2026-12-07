@@ -122,7 +122,7 @@ Never put an invariant exclusively in a skill: skills can be ignored or truncate
 
 _Table 1.2. Ownership split between Agent Hub and Taskalisk._
 
-This boundary lets documentation standards evolve independently while Taskalisk enforces graph validity, requirement traceability, and safe materialization.
+This boundary lets documentation standards evolve independently while Taskalisk enforces graph validity, requirement traceability, and safe materialization. Proposed ecosystem base templates paired with this RFC live at [RFC-TEMPLATE.md](./templates/RFC-TEMPLATE.md) and [ADR-TEMPLATE.md](./templates/ADR-TEMPLATE.md).
 
 ## 2. The `taskalisk/plan/1` contract
 
