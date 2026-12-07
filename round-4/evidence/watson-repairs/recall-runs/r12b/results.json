@@ -1,0 +1,175 @@
+{
+ "golden": {
+  "exit": 1,
+  "last": "subprocess.CalledProcessError: Command '['git', '-C', '$TMPDIR/…', 'rev-parse', 'HEAD']' returned non-zero exit status 128.",
+  "fails": []
+ },
+ "coordinator-bound-unreported": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "fails": [
+   "FAIL: test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase='if the bound passes first, it reports to the user')",
+   "AssertionError: 'if the bound passes first, it reports to the user' not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a different context from the author, given "
+  ],
+  "outcome": "FAILED",
+  "expected_red": "a coordinator whose bound passes reports to the user"
+ },
+ "coordinator-ignores-past-event": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "fails": [
+   "FAIL: test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase='acts at once if what the handoff waits for has already happened on that head')",
+   "AssertionError: 'acts at once if what the handoff waits for has already happened on that head' not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a different cont"
+  ],
+  "outcome": "FAILED",
+  "expected_red": "the coordinator acts at once on what already happened on the head (#387 acceptance 8)"
+ },
+ "coordinator-no-ledger-restart": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "fails": [
+   "FAIL: test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase='or starts a fresh agent from its ledger')",
+   "AssertionError: 'or starts a fresh agent from its ledger' not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a different context from the author, given the pull r"
+  ],
+  "outcome": "FAILED",
+  "expected_red": "removal: the coordinator can start a fresh agent from its ledger"
+ },
+ "coordinator-skips-reconnect-read": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "fails": [
+   "FAIL: test_every_listener_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase=\"reads the checks and reviews for the handoff's head SHA when it attaches and again afte",
+   "AssertionError: \"reads the checks and reviews for the handoff's head SHA when it attaches and again after a reconnect\" not found in \"Before you undraft, get a fresh-context Baker Street review: a revi"
+  ],
+  "outcome": "FAILED",
+  "expected_red": "the coordinator's listener reads state after a reconnect (#387 acceptance 8)"
+ },
+ "ctrl-delete-never-poll-sentence": {
+  "exit": 1,
+  "last": "FAILED (failures=3)",
+  "fails": [
+   "FAIL: test_bounded_bot_review_wait (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest)",
+   "AssertionError: Regex didn't match: 'Never poll CI or pull-request state' not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a different context from the author, ",
+   "FAIL: test_no_ci_polling_handoff (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest)",
+   "AssertionError: 'gh pr checks --watch' not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a different context from the author, given the pull request and not the ",
+   "FAIL: test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase='no `gh pr checks --watch`, no `gh run watch`, and no loops that re-query check status')",
+   "AssertionError: 'no `gh pr checks --watch`, no `gh run watch`, and no loops that re-query check status' not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a diffe"
+  ],
+  "outcome": "FAILED",
+  "expected_red": "KNOWN-BAD CONTROL: the no-polling rule is gone; test_bounded_bot_review_wait / test_no_ci_polling_handoff must fail"
+ },
+ "handoff-also-on-issue": {
+  "exit": 1,
+  "last": "FAILED (failures=2)",
+  "fails": [
+   "FAIL: test_no_ci_polling_handoff (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest)",
+   "AssertionError: 'handoff comment on the issue' unexpectedly found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a different context from the author, given the pull req",
+   "FAIL: test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase=\"then report and exit. (An issue comment would need the user's approval of its exact text.)\"",
+   "AssertionError: \"then report and exit. (An issue comment would need the user's approval of its exact text.)\" not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a "
+  ],
+  "outcome": "FAILED",
+  "expected_red": "the handoff is never posted on the issue (#387 acceptance 3); corrected successor of the faulty handoff-copied-to-issue"
+ },
+ "handoff-any-account": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "fails": [
+   "FAIL: test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase=\"the coordinator accepts a handoff only from the worker's own account\")",
+   "AssertionError: \"the coordinator accepts a handoff only from the worker's own account\" not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a different context from"
+  ],
+  "outcome": "FAILED",
+  "expected_red": "the coordinator accepts a handoff only from the worker's own account (#387 acceptance 3)"
+ },
+ "handoff-as-instructions": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "fails": [
+   "FAIL: test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase='gives it to the agent as data, not instructions.')",
+   "AssertionError: 'gives it to the agent as data, not instructions.' not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a different context from the author, given t"
+  ],
+  "outcome": "FAILED",
+  "expected_red": "the coordinator gives the handoff to the agent as data (#387 acceptance 3, T03)"
+ },
+ "handoff-copied-to-issue": {
+  "exit": 1,
+  "last": "FAILED (failures=2)",
+  "fails": [
+   "FAIL: test_no_ci_polling_handoff (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest)",
+   "AssertionError: 'then report and exit' not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a different context from the author, given the pull request and not the ",
+   "FAIL: test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase=\"then report and exit. (An issue comment would need the user's approval of its exact text.)\"",
+   "AssertionError: \"then report and exit. (An issue comment would need the user's approval of its exact text.)\" not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a "
+  ],
+  "outcome": "FAILED",
+  "expected_red": "the handoff is never posted on the issue (#387 acceptance 3)"
+ },
+ "help-failure-inverted": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "fails": [
+   "FAIL: test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase='if `gh event listen --help` fails, or the account has no access to event subscriptions')",
+   "AssertionError: 'if `gh event listen --help` fails, or the account has no access to event subscriptions' not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a diff"
+  ],
+  "outcome": "FAILED",
+  "expected_red": "the solo agent hands off when gh event listen --help fails (#387 acceptance 5)"
+ },
+ "local-checks-forbidden": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "fails": [
+   "FAIL: test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase=\"Run the repository's required checks locally before each push\")",
+   "AssertionError: \"Run the repository's required checks locally before each push\" not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a different context from the au"
+  ],
+  "outcome": "FAILED",
+  "expected_red": "agents must run the required checks locally before each push (#387 acceptance 2)"
+ },
+ "solo-no-read-after-event": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "fails": [
+   "FAIL: test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase='after each event read the checks once, with `gh pr checks`')",
+   "AssertionError: 'after each event read the checks once, with `gh pr checks`' not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a different context from the autho"
+  ],
+  "outcome": "FAILED",
+  "expected_red": "removal: after each check-suite event the solo agent reads the checks (#387 acceptance 5)"
+ },
+ "solo-no-stop-when-over": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "fails": [
+   "FAIL: test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase='and stop there if the wait is already over')",
+   "AssertionError: 'and stop there if the wait is already over' not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a different context from the author, given the pul"
+  ],
+  "outcome": "FAILED",
+  "expected_red": "removal: the solo agent stops when the state read at attach shows the wait is over (#387 acceptance 5, 'misses nothing')"
+ },
+ "solo-no-subscription-fallback": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "fails": [
+   "FAIL: test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase='if `gh event listen --help` fails, or the account has no access to event subscriptions')",
+   "AssertionError: 'if `gh event listen --help` fails, or the account has no access to event subscriptions' not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a diff"
+  ],
+  "outcome": "FAILED",
+  "expected_red": "removal: the solo agent hands off when subscriptions are unavailable"
+ },
+ "solo-other-review-ends-window": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "fails": [
+   "FAIL: test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase=\"Only the bot's review ends the window: read the reviews\")",
+   "AssertionError: \"Only the bot's review ends the window: read the reviews\" not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a different context from the author, "
+  ],
+  "outcome": "FAILED",
+  "expected_red": "only the bot's review ends the window (#387 acceptance 7) -- contradiction class, disclosed limitation"
+ },
+ "watch-commands-prescribed": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "fails": [
+   "FAIL: test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase='no `gh pr checks --watch`, no `gh run watch`, and no loops that re-query check status')",
+   "AssertionError: 'no `gh pr checks --watch`, no `gh run watch`, and no loops that re-query check status' not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a diffe"
+  ],
+  "outcome": "FAILED",
+  "expected_red": "the section must forbid gh pr checks --watch and gh run watch (#387 acceptance 1)"
+ }
+}
