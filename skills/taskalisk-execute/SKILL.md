@@ -118,27 +118,31 @@ Undraft only when the verdict is `READY`, the acceptance criteria hold and CI
 is green.
 
 Never poll CI or pull-request state: no `gh pr checks --watch`, no
-`gh run watch`, and no loops that re-query check status. Run the repository's
-required checks locally before each push, so the push is expected to pass the
-first time.
+`gh run watch`, and no loops that re-query check status on a schedule. Run the
+repository's required checks locally before each push, so the push is expected
+to pass the first time.
 
 When a coordinator assigned the issue and you are only waiting on CI or the
-review bot, don't wait. Post a handoff comment on the issue with the pull
-request, head SHA, what you are waiting for and the next step, then report and
-exit. The coordinator listens for the completion event and resumes you, or
-starts a fresh agent from the handoff.
+review bot, don't wait. Post a handoff comment on the pull request with its
+head SHA, what you are waiting for and the next step, then report and exit. (An
+issue comment would need the user's approval of its exact text.) The
+coordinator listens for the completion event and resumes you, or starts a fresh
+agent from the handoff.
 
 An agent working alone may instead wait with `gh event listen` and a timeout.
 It is a GitHub CLI preview command: if `gh event listen --help` fails, or the
-account has no access to event subscriptions, don't wait; hand off as a
-coordinated agent would. The listener does not replay events from before it
+account has no access to event subscriptions (they work only for pull requests
+on github.com, and each account has a limited number), don't wait; hand off as
+a coordinated agent would. The listener does not replay events from before it
 attached, and it reconnects without delivering the events it missed, so read
 the current state each time the listener attaches, including after a reconnect
 (it prints a status message on every attach), and stop there if the wait is
 already over. Each check suite sends its own
 `com.github.pull_request.check_suite.status.changed.v1` event, so after each
 event read the checks once, and keep listening until every check suite on the
-head has completed.
+head has completed. Bound the whole wait, not each listener: if the timeout
+passes before every check suite has completed, stop waiting and hand off as a
+coordinated agent would.
 
 After undrafting, the review bot gets a bounded window, 10 minutes by default,
 measured by the coordinator or by a single timed event listener. If nothing
