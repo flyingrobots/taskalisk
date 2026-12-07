@@ -1,0 +1,100 @@
+{
+  "_control_unmutated": {
+    "exit": 0
+  },
+  "coordinator-listener-no-attach-read": {
+    "expect": "KILL",
+    "exit": 1,
+    "outcome": "FAILED",
+    "failing": [
+      "FAIL: test_every_listener_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase=\"reads the checks and reviews for the handoff's head SHA when it attaches\")"
+    ]
+  },
+  "coordinator-listener-no-reconnect-read": {
+    "expect": "KILL",
+    "exit": 0,
+    "outcome": "PASSED",
+    "failing": []
+  },
+  "coordinator-no-act-at-once": {
+    "expect": "KILL",
+    "exit": 1,
+    "outcome": "FAILED",
+    "failing": [
+      "FAIL: test_every_listener_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase='has already happened on that head')"
+    ]
+  },
+  "coordinator-unbounded": {
+    "expect": "KILL",
+    "exit": 1,
+    "outcome": "FAILED",
+    "failing": [
+      "FAIL: test_every_listener_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase='bounds its wait')"
+    ]
+  },
+  "coordinator-resumes-on-first-suite": {
+    "expect": "KILL",
+    "exit": 1,
+    "outcome": "FAILED",
+    "failing": [
+      "FAIL: test_every_listener_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase=\"resumes you only after all the head's checks have completed\")"
+    ]
+  },
+  "bot-window-no-attach-read": {
+    "expect": "KILL",
+    "exit": 1,
+    "outcome": "FAILED",
+    "failing": [
+      "FAIL: test_every_listener_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase='read the reviews when the listener attaches, again after a reconnect')"
+    ]
+  },
+  "bot-window-ignores-earlier-bot-review": {
+    "expect": "KILL",
+    "exit": 1,
+    "outcome": "FAILED",
+    "failing": [
+      "FAIL: test_every_listener_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) (phrase='if the bot has already reviewed the current head, the window is over')"
+    ]
+  },
+  "handoff-missing-next-step": {
+    "expect": "KILL",
+    "exit": 1,
+    "outcome": "FAILED",
+    "failing": [
+      "FAIL: test_no_ci_polling_handoff (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest)"
+    ]
+  },
+  "coordinator-bound-reports-nobody": {
+    "expect": "SURVIVE?",
+    "exit": 0,
+    "outcome": "PASSED",
+    "failing": []
+  },
+  "coordinator-reconnect-only-once": {
+    "expect": "SURVIVE?",
+    "exit": 0,
+    "outcome": "PASSED",
+    "failing": []
+  },
+  "contradicting-watch-added": {
+    "expect": "SURVIVE?",
+    "exit": 0,
+    "outcome": "PASSED",
+    "failing": []
+  },
+  "prescribe-watch-instead": {
+    "expect": "SURVIVE?",
+    "exit": 0,
+    "outcome": "PASSED",
+    "failing": []
+  },
+  "trust-any-account": {
+    "expect": "SURVIVE?",
+    "exit": 0,
+    "outcome": "PASSED",
+    "failing": []
+  },
+  "_control_restored": {
+    "exit": 0
+  }
+}

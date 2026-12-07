@@ -1,0 +1,50 @@
+{
+  "_control_unmutated": {
+    "exit": 0
+  },
+  "solo-no-stop-if-over": {
+    "expect": "?",
+    "exit": 0,
+    "outcome": "PASSED",
+    "failing": []
+  },
+  "solo-no-gh-pr-checks-read": {
+    "expect": "?",
+    "exit": 0,
+    "outcome": "PASSED",
+    "failing": []
+  },
+  "coordinator-no-bot-window-end": {
+    "expect": "?",
+    "exit": 0,
+    "outcome": "PASSED",
+    "failing": []
+  },
+  "solo-timeout-hands-off-nowhere": {
+    "expect": "?",
+    "exit": 0,
+    "outcome": "PASSED",
+    "failing": []
+  },
+  "bot-window-no-review-event-read": {
+    "expect": "?",
+    "exit": 0,
+    "outcome": "PASSED",
+    "failing": []
+  },
+  "drop-issue-comment-reason": {
+    "expect": "?",
+    "exit": 0,
+    "outcome": "PASSED",
+    "failing": []
+  },
+  "solo-no-access-clause": {
+    "expect": "?",
+    "exit": 0,
+    "outcome": "PASSED",
+    "failing": []
+  },
+  "_control_restored": {
+    "exit": 0
+  }
+}
