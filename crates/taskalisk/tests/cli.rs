@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Map, Value, json};
 
+mod fixture_executable;
 mod github_reads;
 use github_reads::is_github_read;
 
@@ -55,15 +56,14 @@ impl Fixture {
         fs::create_dir_all(dir.join("bin")).expect("a temporary directory");
         let dir = dir.canonicalize().expect("a canonical directory");
         let gh = dir.join("bin/gh");
-        fs::write(
+        fixture_executable::write(
             &gh,
             format!(
                 "#!/bin/sh\nexec python3 '{}' \"$@\"\n",
                 root().join("tests/fake_gh.py").display()
             ),
-        )
-        .expect("the gh wrapper");
-        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).expect("an executable gh");
+            0o755,
+        );
         fs::write(dir.join("state.json"), state).expect("the state");
         fs::write(dir.join("log"), "").expect("the log");
         let repo = dir.join("repo");
@@ -789,8 +789,7 @@ fn executor_fixture(change: impl FnOnce(&mut Value), lease: Option<Value>) -> Fi
         use std::fmt::Write as _;
         writeln!(command, "printf '%s\\n' '{lease}'").expect("append the lease");
     }
-    fs::write(&git_locks, command).expect("read-only fake lease inventory");
-    fs::set_permissions(git_locks, fs::Permissions::from_mode(0o755)).expect("stable fake command");
+    fixture_executable::write(&git_locks, command, 0o755);
     fixture
 }
 
