@@ -1,0 +1,15 @@
+{
+ "never-acts-at-once": [
+  "SURVIVED",
+  "OK"
+ ],
+ "never-keep-listening": [
+  "SURVIVED",
+  "OK"
+ ],
+ "never-as-data": [
+  "SURVIVED",
+  "OK"
+ ],
+ "restored": true
+}
