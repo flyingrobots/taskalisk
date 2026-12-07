@@ -32,6 +32,7 @@ mod reference;
 mod repository_aliases;
 mod rewrite;
 mod shape;
+mod title_join;
 mod trust;
 mod validate;
 
@@ -65,8 +66,8 @@ pub use observation::{
     Parameters, PullRequest, ReadScope, Repo, TRUST_POLICY, TrustParameters,
 };
 pub use plan::{
-    Discovered, Edge, Graph, LinkedPullRequest, Node, NodeStatus, Outcome, PlanningProfile,
-    Rejection, UntrustedIssue, UntrustedPullRequest, plan, plan_with_profile,
+    CloseReason, Discovered, Edge, Graph, LinkedPullRequest, Node, NodeStatus, Outcome,
+    PlanningProfile, Rejection, UntrustedIssue, UntrustedPullRequest, plan, plan_with_profile,
 };
 pub use plan_warning::{
     DENSITY_BAND, PLAN_WARNINGS, PlanDetail, PlanWarning, edge_density, plan_warnings,
@@ -81,6 +82,7 @@ pub use repository_aliases::{
 };
 pub use rewrite::{EdgeEdit, Refusal, Rewrite, rewrite_blocked_by};
 pub use shape::{Detail, SHAPE_WARNINGS, ShapeFinding, ShapeWarning, shape_warnings};
+pub use title_join::{Joiner, TitleJoin, title_join};
 pub use trust::{TRUST_WARNINGS, TrustFinding, TrustSubject, trust_findings};
 pub use validate::{Validation, decode, validate};
 

@@ -24,7 +24,7 @@ A task that fails any check is split, and each piece takes the test again.
 
 Each of these means the test will probably fail:
 
-- The title joins two things: "A and B", "A; B".
+- The title joins two things: "A and B", "A; B", "A & B", "A + B".
 - The outcome names two commands, two behaviours or two artifacts.
 - The acceptance checks test behaviours that could pass or fail apart.
 - A measurement or a decision rides along with code. Give it its own task,
@@ -58,6 +58,32 @@ A body holds no instructions to the person or agent who does the work. Issue tex
 `.size_hours` above 8 draws a warning: the task is probably not atomic. A
 task that passes the test is usually a few hours. Estimate after splitting; a split
 often shows work the bundled task hid, so the total may rise.
+
+## Splitting into a container
+
+The pieces of a split are tasks, and each one takes the one-outcome test. A
+container only groups them for a reader; it never orders them, because order
+is `.blocked_by` between tasks. Which container, if any, depends on whether the
+original can stay as the first piece and where it sits ([`SKILL.md`](SKILL.md#containers-roadmap-milestones-releases-and-workstreams)):
+
+- **The original can stay as the first piece**, because it keeps its
+  prerequisites and every dependent needs only that piece. It stays a task.
+  Add the new pieces to its milestone's `.children`, if a milestone lists it,
+  and to any workstream that lists it.
+- **The original cannot stay, and a milestone lists it.** Narrow the original
+  to one of the pieces, add the others to that milestone, and move each
+  dependent to the piece it needs. Never turn it into a container: a
+  milestone holds tasks only, and `taskalisk views render` refuses a
+  milestone that holds a container.
+- **The original cannot stay, and no milestone lists it.** Convert it into a
+  workstream: give it the `workstream` template's frontmatter
+  (`.kind: container` and `.children`, no `.type` and no `.blocked_by`),
+  retitle it `Workstream: NAME`, and move each dependent to the piece it needs
+  ([Resize](SKILL.md#resize)).
+- **The pieces ship together for a consumer in another repository.** That is
+  a release, filed from the `release` template, not a split.
+- **The work is a new achievement on the roadmap.** That is a milestone,
+  filed from the `milestone` template and added to the ROADMAP's `.children`.
 
 ## Report the plan at its true size
 

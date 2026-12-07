@@ -10,6 +10,8 @@ Instructions for agents that work in this repository.
   A control marked *planned* names the issue that owes it; that issue is not
   done until the control has a test.
 - `skills/taskalisk/SKILL.md`: the skill. Doctrine 9 summarises the policy.
+- `GLOSSARY.md`: definitions for planning, milestone, workstream, and
+  completion terms.
 - `docs/decisions/0001-rust-issue-dag-contract.md`: the decision to rebuild
   Taskalisk in Rust around a versioned issue-dag contract, and the order of
   that work (#25 to #37).
@@ -45,6 +47,10 @@ target/release/taskalisk plan --repo .
   it merges; there must be no `issue.untrusted` finding for the issues the
   maintainers wrote. Every line the compiler prints is JSON under a declared
   schema (`docs/topics/output/README.md`); add `--human` to read it as prose.
+
+## Changelog
+
+Write a change's changelog entry in its pull request body, in a `## Changelog` section: one line per user-visible change, `- Added: `, `- Changed: ` or `- Fixed: ` followed by the change and its issue as `owner/repo#N`, or the single line `none`. Never edit `CHANGELOG.md` in an ordinary pull request; the release workflow writes it at release time. `CONTRIBUTING.md` gives the full grammar, and the Changelog check fails a body without a valid section.
 
 ## Tests
 

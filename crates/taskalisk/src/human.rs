@@ -92,6 +92,7 @@ pub fn render(line: &Value) -> Option<String> {
         "plan" => Some(plan(line)),
         "preflight" => Some(preflight(line)),
         "parked" => Some(crate::parked::prose(line)),
+        "view" => Some(crate::views_command::prose(line)),
         "plan_comparison" => Some(comparison(line)),
         "repository_alias_destination" => Some(format!(
             "Destination policy for {} is {}.",
@@ -220,6 +221,20 @@ fn preflight(line: &Value) -> String {
             hs(&item["issue"]),
             hs(&item["reason"])
         ));
+    }
+    for item in line["rejected_pull_requests"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        lines.push(format!(
+            "Rejected pull request {}#{}",
+            hs(&item["repository"]),
+            hs(&item["number"])
+        ));
+    }
+    if line["ignored_repository_settings"] == true {
+        lines.push("Ignored repository settings in .taskalisk/settings.toml".to_owned());
     }
     lines.join("\n")
 }

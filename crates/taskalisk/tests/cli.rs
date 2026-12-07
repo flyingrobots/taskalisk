@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Map, Value, json};
 
+mod fixture_executable;
 mod github_reads;
 use github_reads::is_github_read;
 
@@ -55,15 +56,14 @@ impl Fixture {
         fs::create_dir_all(dir.join("bin")).expect("a temporary directory");
         let dir = dir.canonicalize().expect("a canonical directory");
         let gh = dir.join("bin/gh");
-        fs::write(
+        fixture_executable::write(
             &gh,
             format!(
                 "#!/bin/sh\nexec python3 '{}' \"$@\"\n",
                 root().join("tests/fake_gh.py").display()
             ),
-        )
-        .expect("the gh wrapper");
-        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).expect("an executable gh");
+            0o755,
+        );
         fs::write(dir.join("state.json"), state).expect("the state");
         fs::write(dir.join("log"), "").expect("the log");
         let repo = dir.join("repo");
@@ -593,7 +593,7 @@ fn qualified_review_links_select_versioned_node_schemas() {
             .filter_map(|line| line["version"].as_str())
             .collect();
         let expected: &[&str] = if schema_id == "taskalisk.finding" {
-            &["1.0.0", "1.1.0", "1.2.0"]
+            &["1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"]
         } else {
             &["1.0.0", "1.1.0"]
         };
@@ -789,8 +789,7 @@ fn executor_fixture(change: impl FnOnce(&mut Value), lease: Option<Value>) -> Fi
         use std::fmt::Write as _;
         writeln!(command, "printf '%s\\n' '{lease}'").expect("append the lease");
     }
-    fs::write(&git_locks, command).expect("read-only fake lease inventory");
-    fs::set_permissions(git_locks, fs::Permissions::from_mode(0o755)).expect("stable fake command");
+    fixture_executable::write(&git_locks, command, 0o755);
     fixture
 }
 
@@ -870,6 +869,21 @@ fn the_dry_run_read_allow_list_rejects_every_write_form() {
         call(&["api", "-XPOST", "repos/o/r/issues/5/comments"]),
         call(&["api", "-X", "PATCH", "repos/o/r/issues/5"]),
         call(&["api", "--method=POST", "repos/o/r/issues/5/comments"]),
+        call(&["api", "--method=post", "repos/o/r/issues/5/comments"]),
+        call(&[
+            "api",
+            "--field",
+            "body=hello",
+            "repos/o/r/issues/5/comments",
+        ]),
+        call(&[
+            "api",
+            "--raw-field",
+            "body=hello",
+            "repos/o/r/issues/5/comments",
+        ]),
+        call(&["api", "-fbody=x", "repos/o/r/issues/5/comments"]),
+        call(&["api", "graphql", "-f", "query=# a comment\nquery Q { x }"]),
         call(&["api", "--method", "POST", "repos/o/r/issues/5/comments"]),
         call(&["api", "repos/o/r/issues/5", "--input", "body.json"]),
         call(&["api", "graphql", "-f", "query=mutation { addComment }"]),
@@ -1237,6 +1251,40 @@ fn executor_dry_run_uses_the_operator_trust_allowlist() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn executor_dry_run_uses_the_trust_flag() {
+    let fixture = executor_fixture(
+        |state| {
+            let issue = &mut state["issues"][EXECUTOR_ISSUE];
+            issue["author"] = json!("trusted-outsider");
+            issue["association"] = json!("NONE");
+            issue["editors"] = json!(["trusted-outsider", "trusted-editor"]);
+        },
+        None,
+    );
+    executor_exclusion(
+        &executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]),
+        "untrusted",
+    );
+    let run = executor_preflight(
+        &fixture,
+        &[
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+            "--trust",
+            "trusted-outsider",
+            "--trust",
+            "trusted-editor",
+        ],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert_eq!(
+        of(&run.stdout(), "taskalisk.preflight")[0]["selected"][0]["issue"],
+        EXECUTOR_ISSUE
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn executor_dry_run_excludes_an_untrusted_author_or_editor() {
     for change in ["author", "editor"] {
         let fixture = executor_fixture(
@@ -1328,6 +1376,49 @@ fn executor_dry_run_never_adopts_a_fork_draft() {
         result["rejected_pull_requests"],
         json!([{"repository": "flyingrobots/echo", "number": 8}])
     );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn executor_dry_run_human_output_names_rejected_pull_requests_and_ignored_settings() {
+    let fixture = executor_fixture(
+        |state| {
+            let mut fork = review_pr("echo", 8, true, 5);
+            fork["isCrossRepository"] = json!(true);
+            state["collaborators"]["flyingrobots/echo"] = json!({"reviewer": "write"});
+            state["prs_by_repo"]["flyingrobots/echo"] = json!([fork]);
+        },
+        None,
+    );
+    let ignored = fixture.repo().join(".taskalisk");
+    fs::create_dir(&ignored).expect("repository settings directory");
+    fs::write(ignored.join("settings.toml"), "never = 'read'\n").expect("repository settings");
+    let run = fixture.run_in(
+        "repo",
+        &[
+            "execute",
+            "--dry-run",
+            "--config-dir",
+            "../operator",
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+            "--human",
+        ],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert_only_github_reads(&fixture);
+    let text = run.text();
+    assert!(
+        text.lines()
+            .any(|line| line == "Rejected pull request flyingrobots/echo#8"),
+        "{text}"
+    );
+    assert!(
+        text.lines()
+            .any(|line| line == "Ignored repository settings in .taskalisk/settings.toml"),
+        "{text}"
+    );
+    assert!(!text.contains("{\""), "no JSON on stdout under --human");
 }
 
 #[test]
@@ -1537,7 +1628,14 @@ fn a_plan_warns_about_bundled_task_bodies() {
                     .is_some_and(|code| code.starts_with("taskalisk."))
         })
         .map(|line| {
-            assert_eq!(line["_schema"]["version"], "1.2.0");
+            // A title join carries its detail, declared from 1.3.0 (#226).
+            let (version, detail) = if line["code"] == "taskalisk.title-joins" {
+                ("1.3.0", json!({"joiner": "and", "offset": 6}))
+            } else {
+                ("1.2.0", Value::Null)
+            };
+            assert_eq!(line["_schema"]["version"], version, "{line}");
+            assert_eq!(line["detail"], detail, "{line}");
             assert_eq!(line["severity"], "warning");
             assert!(
                 !line["message"]
@@ -1557,6 +1655,60 @@ fn a_plan_warns_about_bundled_task_bodies() {
             "taskalisk.title-joins"
         ]
     );
+    assert_valid(&lines);
+}
+
+/// A title joined by a standalone `&` warns, and the line names the joiner
+/// and its offset, never the title (flyingrobots/taskalisk#226).
+#[test]
+fn a_plan_names_a_symbol_title_join_and_its_offset() {
+    let state = changed_state(RICH_STATE, |state| {
+        state["issues"]["flyingrobots/geordi#1"]["title"] = json!("Build SECRET & check it");
+    });
+    let fixture = Fixture::new(&state);
+    let run = fixture.plan(&["--sem-capacity", "gpu=1"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let joins: Vec<_> = of(&lines, "taskalisk.finding")
+        .into_iter()
+        .filter(|line| line["code"] == "taskalisk.title-joins")
+        .collect();
+    assert_eq!(joins.len(), 1, "{joins:?}");
+    let line = joins[0];
+    assert_eq!(line["subject"], "flyingrobots/geordi#1");
+    assert_eq!(line["_schema"]["version"], "1.3.0");
+    assert_eq!(line["detail"], json!({"joiner": "&", "offset": 13}));
+    assert!(!line.to_string().contains("SECRET"), "{line}");
+    assert_valid(&lines);
+}
+
+/// An empty Outcome section warns at finding schema 1.4.0, which lists the
+/// code (flyingrobots/taskalisk#227).
+#[test]
+fn a_plan_warns_about_an_empty_outcome() {
+    let state = changed_state(RICH_STATE, |state| {
+        let issue = &mut state["issues"]["flyingrobots/geordi#1"];
+        let old = issue["body"].as_str().expect("fixture body");
+        let end = old.rfind("```").expect("frontmatter end") + 3;
+        issue["body"] = json!(format!(
+            "{}\n\n## Outcome\n\n<!-- SECRET -->\n\n## Scope\n\n- A fixture.\n\n## Acceptance\n\n- [ ] It works.",
+            &old[..end]
+        ));
+    });
+    let fixture = Fixture::new(&state);
+    let run = fixture.plan(&["--sem-capacity", "gpu=1"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let empty: Vec<_> = of(&lines, "taskalisk.finding")
+        .into_iter()
+        .filter(|line| line["code"] == "taskalisk.outcome-empty")
+        .collect();
+    assert_eq!(empty.len(), 1, "{}", run.explain());
+    let line = empty[0];
+    assert_eq!(line["subject"], "flyingrobots/geordi#1");
+    assert_eq!(line["_schema"]["version"], "1.4.0");
+    assert_eq!(line["severity"], "warning");
+    assert!(!line.to_string().contains("SECRET"), "{line}");
     assert_valid(&lines);
 }
 
@@ -2835,15 +2987,17 @@ fn a_closed_output_ends_the_run_with_4() {
     let fixture = Fixture::new(PLAN_STATE);
     let cwd = fixture.dir.join("closed");
     fs::create_dir_all(&cwd).expect("a directory");
-    let mut child = fixture
+    // The read end is closed before the child exists, so its first write
+    // fails every time; closing it after `spawn` races the child's writes.
+    let (reader, writer) = std::io::pipe().expect("a pipe");
+    drop(reader);
+    let output = fixture
         .command(Path::new(env!("CARGO_BIN_EXE_taskalisk")), &cwd)
         .args(["plan", "--repo", fixture.repo().to_str().expect("UTF-8")])
-        .stdout(Stdio::piped())
+        .stdout(writer)
         .stderr(Stdio::piped())
-        .spawn()
+        .output()
         .expect("the binary runs");
-    drop(child.stdout.take());
-    let output = child.wait_with_output().expect("it ends");
     let run = Run { output, cwd };
     assert_eq!(run.status(), 4, "{}", run.explain());
     let receipt = parse(&fs::read(&run.receipts()[0]).expect("the receipt"));

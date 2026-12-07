@@ -1,0 +1,12 @@
+{
+  "author_association": "CONTRIBUTOR",
+  "body": "Fixes the README.\n\nThe section looks like this:\n\n```markdown\n## Changelog\n- Removed: an example inside a code fence\n```\n\n## Changelog\n\n<!-- One entry per line. -->\n- Changed: The README names the right install command (flyingrobots/taskalisk#292)\n",
+  "merged_at": "2026-12-01T12:00:00Z",
+  "number": 302,
+  "state": "closed",
+  "title": "Fix the install command in the README",
+  "user": {
+    "login": "octo-friend",
+    "type": "User"
+  }
+}
