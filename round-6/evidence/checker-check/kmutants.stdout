@@ -1,0 +1,118 @@
+{
+ "k6-drop-repost-sentence": [
+  "FAILED",
+  [
+   "test_resume_matches_what_the_handoff_waits_for"
+  ],
+  true
+ ],
+ "k6-repost-replaced-by-wait": [
+  "FAILED",
+  [
+   "test_resume_matches_what_the_handoff_waits_for"
+  ],
+  true
+ ],
+ "k6-exit-replaced-by-wait": [
+  "FAILED",
+  [
+   "test_resume_matches_what_the_handoff_waits_for"
+  ],
+  true
+ ],
+ "k6-without-to-after-waiting": [
+  "PASSED",
+  [],
+  true
+ ],
+ "k6-drop-without-waiting": [
+  "PASSED",
+  [],
+  true
+ ],
+ "k6-drop-only": [
+  "FAILED",
+  [
+   "test_every_listener_misses_nothing",
+   "test_resume_matches_what_the_handoff_waits_for"
+  ],
+  true
+ ],
+ "k6-ci-branch-any-check": [
+  "FAILED",
+  [
+   "test_every_listener_misses_nothing",
+   "test_resume_matches_what_the_handoff_waits_for"
+  ],
+  true
+ ],
+ "k6-bot-branch-drop-window": [
+  "FAILED",
+  [
+   "test_resume_matches_what_the_handoff_waits_for"
+  ],
+  true
+ ],
+ "k6-still-open-to-closed": [
+  "FAILED",
+  [
+   "test_resume_matches_what_the_handoff_waits_for"
+  ],
+  true
+ ],
+ "k6-coord-drop-reconnect": [
+  "FAILED",
+  [
+   "test_every_listener_misses_nothing"
+  ],
+  true
+ ],
+ "k6-trust-and-to-or": [
+  "FAILED",
+  [
+   "test_criterion_clauses_keep_their_subjects_and_conditions"
+  ],
+  true
+ ],
+ "k6-worker-listens": [
+  "FAILED",
+  [
+   "test_criterion_clauses_keep_their_subjects_and_conditions"
+  ],
+  true
+ ],
+ "k6-solo-timeout-to-coordinator": [
+  "FAILED",
+  [
+   "test_criterion_clauses_keep_their_subjects_and_conditions"
+  ],
+  true
+ ],
+ "k6-window-at-least": [
+  "FAILED",
+  [
+   "test_criterion_clauses_keep_their_subjects_and_conditions"
+  ],
+  true
+ ],
+ "k6-handoff-optional": [
+  "FAILED",
+  [
+   "test_handoff_and_fallback_keep_their_polarity"
+  ],
+  true
+ ],
+ "k6-acts-later": [
+  "FAILED",
+  [
+   "test_rules_keep_their_polarity"
+  ],
+  true
+ ],
+ "k6-negated-acts-at-once": [
+  "PASSED",
+  [],
+  true
+ ]
+}
+baseline_exit 0 restored True

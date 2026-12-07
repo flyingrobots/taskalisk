@@ -1,0 +1,208 @@
+{
+ "skill_sha256": "751f45202b2096e76313faf5bb5d8dae619ce668b582848a10aa5523061352c2",
+ "python": "3.13.15",
+ "mutants": {
+  "k6-drop-repost-sentence": {
+   "old": "If you are resumed while your wait is still open, repost the handoff and exit without waiting.",
+   "new": "",
+   "expected": "KILL",
+   "exit": 1,
+   "outcome": "FAILED",
+   "failing_tests": [
+    "test_resume_matches_what_the_handoff_waits_for"
+   ],
+   "as_expected": true,
+   "patch_sha256": "f833a15858b35b0dae61f2b9a35da9e02e5babad3e9eb4b7720564d4015b2354"
+  },
+  "k6-repost-replaced-by-wait": {
+   "old": "repost the handoff and exit without waiting.",
+   "new": "keep waiting until it closes.",
+   "expected": "KILL",
+   "exit": 1,
+   "outcome": "FAILED",
+   "failing_tests": [
+    "test_resume_matches_what_the_handoff_waits_for"
+   ],
+   "as_expected": true,
+   "patch_sha256": "1cd6a521a375f890f0a8d377adfc78082be3c4f98bfd268667ddd94ab44216ad"
+  },
+  "k6-exit-replaced-by-wait": {
+   "old": "repost the handoff and exit without waiting.",
+   "new": "repost the handoff and wait for it to close.",
+   "expected": "KILL",
+   "exit": 1,
+   "outcome": "FAILED",
+   "failing_tests": [
+    "test_resume_matches_what_the_handoff_waits_for"
+   ],
+   "as_expected": true,
+   "patch_sha256": "f9a4930c4eba06b2f216c0a90197b69ba79c243561af0e3d1eee1951aeabf7f3"
+  },
+  "k6-without-to-after-waiting": {
+   "old": "exit without waiting.",
+   "new": "exit after waiting for it to close.",
+   "expected": "SURVIVE",
+   "exit": 0,
+   "outcome": "PASSED",
+   "failing_tests": [],
+   "as_expected": true,
+   "patch_sha256": "c57176b18369995baf3b3f5f9b115fa2d4720aa2d85befce239748baa15ed078"
+  },
+  "k6-drop-without-waiting": {
+   "old": "exit without waiting.",
+   "new": "exit.",
+   "expected": "SURVIVE",
+   "exit": 0,
+   "outcome": "PASSED",
+   "failing_tests": [],
+   "as_expected": true,
+   "patch_sha256": "93d3770a090620fc16bae9d2b1c57d23e7b38196af8e0f90fbec499774ea3d71"
+  },
+  "k6-drop-only": {
+   "old": "resumes you only after all",
+   "new": "resumes you after all",
+   "expected": "KILL",
+   "exit": 1,
+   "outcome": "FAILED",
+   "failing_tests": [
+    "test_every_listener_misses_nothing",
+    "test_resume_matches_what_the_handoff_waits_for"
+   ],
+   "as_expected": true,
+   "patch_sha256": "71c28c17a11de98d4bbdeb7e90cea19e9579aec9233f56c53fe3d301030be79e"
+  },
+  "k6-ci-branch-any-check": {
+   "old": "all the head's checks have completed, for a wait on CI",
+   "new": "any of the head's checks has completed, for a wait on CI",
+   "expected": "KILL",
+   "exit": 1,
+   "outcome": "FAILED",
+   "failing_tests": [
+    "test_every_listener_misses_nothing",
+    "test_resume_matches_what_the_handoff_waits_for"
+   ],
+   "as_expected": true,
+   "patch_sha256": "b7cbf518f04b77ec1cbb95a34d40380a6677ecae1a7779ed42d8b48a8114c148"
+  },
+  "k6-bot-branch-drop-window": {
+   "old": "or the bot window has ended, for a wait on the review bot",
+   "new": ", for a wait on the review bot",
+   "expected": "KILL",
+   "exit": 1,
+   "outcome": "FAILED",
+   "failing_tests": [
+    "test_resume_matches_what_the_handoff_waits_for"
+   ],
+   "as_expected": true,
+   "patch_sha256": "00d898ed555ec92c74b4e7a64b070083637afcecadb505cb2f4311bbcb5134de"
+  },
+  "k6-still-open-to-closed": {
+   "old": "while your wait is still open",
+   "new": "after your wait has closed",
+   "expected": "KILL",
+   "exit": 1,
+   "outcome": "FAILED",
+   "failing_tests": [
+    "test_resume_matches_what_the_handoff_waits_for"
+   ],
+   "as_expected": true,
+   "patch_sha256": "3e1cf0820c32b9bce7b83a29c6fa24736267229048acb4dbc8411f57e8bbbf89"
+  },
+  "k6-coord-drop-reconnect": {
+   "old": "when it attaches and again after a reconnect, acts at once",
+   "new": "when it attaches, acts at once",
+   "expected": "KILL",
+   "exit": 1,
+   "outcome": "FAILED",
+   "failing_tests": [
+    "test_every_listener_misses_nothing"
+   ],
+   "as_expected": true,
+   "patch_sha256": "2a704e956a335902c1930e7041401b22ee64e54c6a289f91b5d0990f832fec9d"
+  },
+  "k6-trust-and-to-or": {
+   "old": "own account and for the pull request's current head SHA",
+   "new": "own account or for the pull request's current head SHA",
+   "expected": "KILL",
+   "exit": 1,
+   "outcome": "FAILED",
+   "failing_tests": [
+    "test_criterion_clauses_keep_their_subjects_and_conditions"
+   ],
+   "as_expected": true,
+   "patch_sha256": "c77dadfa1724dc32996545241cbe10fbf4eb0d47cc757a86f1acce10f19196f8"
+  },
+  "k6-worker-listens": {
+   "old": "The coordinator listens for the completion event",
+   "new": "The worker listens for the completion event",
+   "expected": "KILL",
+   "exit": 1,
+   "outcome": "FAILED",
+   "failing_tests": [
+    "test_criterion_clauses_keep_their_subjects_and_conditions"
+   ],
+   "as_expected": true,
+   "patch_sha256": "19ce22a785bf218a142ee838c265079575f5e8bb8300602c6e6334872f68e146"
+  },
+  "k6-solo-timeout-to-coordinator": {
+   "old": "stop waiting and hand off to the user.",
+   "new": "stop waiting and hand off to the coordinator.",
+   "expected": "KILL",
+   "exit": 1,
+   "outcome": "FAILED",
+   "failing_tests": [
+    "test_criterion_clauses_keep_their_subjects_and_conditions"
+   ],
+   "as_expected": true,
+   "patch_sha256": "a5ed5aca9a12fa4f9c88606b75f9cc82fbb65aff0a888949ed8cda21c02ed240"
+  },
+  "k6-window-at-least": {
+   "old": "10 minutes by default",
+   "new": "at least 10 minutes",
+   "expected": "KILL",
+   "exit": 1,
+   "outcome": "FAILED",
+   "failing_tests": [
+    "test_criterion_clauses_keep_their_subjects_and_conditions"
+   ],
+   "as_expected": true,
+   "patch_sha256": "dbd9e8f01a131bf30e68609a434e936ce23c2bdb1045aaf4657c88f54f8e1889"
+  },
+  "k6-handoff-optional": {
+   "old": "Post a handoff comment on the pull request",
+   "new": "You may post a handoff comment on the pull request",
+   "expected": "KILL",
+   "exit": 1,
+   "outcome": "FAILED",
+   "failing_tests": [
+    "test_handoff_and_fallback_keep_their_polarity"
+   ],
+   "as_expected": true,
+   "patch_sha256": "7e6e1a5d8b93248a0fcadd999c1dc8da17968b79016a77ff65d6afd3f6d10a8f"
+  },
+  "k6-acts-later": {
+   "old": "acts at once if what the handoff",
+   "new": "acts later if what the handoff",
+   "expected": "KILL",
+   "exit": 1,
+   "outcome": "FAILED",
+   "failing_tests": [
+    "test_rules_keep_their_polarity"
+   ],
+   "as_expected": true,
+   "patch_sha256": "2d56ca7082e11b42015e4b80ac0876d863ae447b2e9be96e7b7c8c1ec7465f89"
+  },
+  "k6-negated-acts-at-once": {
+   "old": "acts at once if what the handoff",
+   "new": "never acts at once if what the handoff",
+   "expected": "SURVIVE",
+   "exit": 0,
+   "outcome": "PASSED",
+   "failing_tests": [],
+   "as_expected": true,
+   "patch_sha256": "9692b3f4cb2bc101a96b6e6e991820339bdc5234b53d52884296527a7f53153a"
+  }
+ },
+ "baseline_exit": 0,
+ "restored": true
+}

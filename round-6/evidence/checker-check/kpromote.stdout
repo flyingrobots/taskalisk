@@ -1,0 +1,19 @@
+{
+ "golden-extended": {
+  "exit": 0,
+  "tail": "OK"
+ },
+ "k6p-waits": {
+  "exit": 1,
+  "tail": "FAILED (failures=1)"
+ },
+ "k6p-polls": {
+  "exit": 1,
+  "tail": "FAILED (failures=1)"
+ },
+ "k6p-drop-without-waiting": {
+  "exit": 1,
+  "tail": "FAILED (failures=1)"
+ },
+ "restored": true
+}
