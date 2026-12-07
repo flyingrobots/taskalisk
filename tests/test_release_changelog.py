@@ -144,6 +144,18 @@ class ParseChangelog(unittest.TestCase):
     def test_an_indented_heading_is_code_not_a_section(self):
         self.assert_refused(body("    ## Changelog", "    none"), "no `## Changelog` section")
 
+    def test_comment_marker_inside_inline_code_stays_literal(self):
+        entries = changelog.parse_changelog(body(
+            "## Changelog", "", "- Fixed: render the literal `<!--` marker (flyingrobots/taskalisk#9)"))
+        self.assertEqual(entries, (Entry("Fixed", "render the literal `<!--` marker (flyingrobots/taskalisk#9)"),))
+
+    def test_the_section_ends_at_a_setext_heading(self):
+        for underline in ("---------", "========="):
+            with self.subTest(underline=underline):
+                entries = changelog.parse_changelog(body(
+                    "## Changelog", "", "none", "", "Test plan", underline, "", "- Removed: not an entry"))
+                self.assertEqual(entries, ())
+
 
 class CheckCommand(unittest.TestCase):
     """The command the workflow runs: `check --body-env PR_BODY` on the body from the event payload."""
@@ -297,6 +309,17 @@ class Docs(unittest.TestCase):
         unreleased = text.split("## Unreleased", 1)[1].split("\n## ", 1)[0]
         self.assertIn("release workflow", unreleased)
         self.assertIn("## Changelog", unreleased)
+        self.assertNotIn("written before that change", unreleased)
+
+    def test_contributing_documents_release_pr_workflow_approval(self):
+        text = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+        releases = text.split("## Releases", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("approve", releases.lower())
+
+    def test_release_pr_body_warns_against_merging_when_base_advances(self):
+        self.assertIn("{commit}", changelog.RELEASE_PR_BODY)
+        self.assertIn("{base}", changelog.RELEASE_PR_BODY)
+        self.assertIn("regenerate", changelog.RELEASE_PR_BODY.lower())
 
 
 def pull(number, entries_body, *, login="maintainer-a", association="OWNER"):
@@ -360,6 +383,16 @@ class RenderRelease(unittest.TestCase):
         release = self.render([original, revert, again])
         self.assertEqual(len(release.problems), 1, release.problems)
         self.assertIn("flyingrobots/taskalisk#11 reverts flyingrobots/taskalisk#10", release.problems[0])
+        self.assertIn("remove `Reverts flyingrobots/taskalisk#11` from flyingrobots/taskalisk#12's body",
+                      release.problems[0])
+
+    def test_an_invalid_reverted_pull_request_is_still_a_problem(self):
+        invalid = pull(10, "No section.\n")
+        revert = pull(11, body("Reverts flyingrobots/taskalisk#10", "", "## Changelog", "none"))
+        release = self.render([invalid, revert])
+        self.assertEqual(len(release.problems), 1, release.problems)
+        self.assertIn("flyingrobots/taskalisk#10", release.problems[0])
+        self.assertIn("no `## Changelog` section", release.problems[0])
 
     def test_a_revert_of_an_earlier_release_keeps_its_own_entries(self):
         revert = pull(11, body("Reverts flyingrobots/taskalisk#2", "", "## Changelog",
@@ -548,9 +581,38 @@ class ReleaseCommand(unittest.TestCase):
 
     def test_open_pr_writes_nothing_when_a_body_is_invalid(self):
         git(self.repo, "commit", "-q", "--allow-empty", "-m", "Merge pull request #304: skipped the check")
-        result = self.release("--open-pr")
-        self.assertEqual(result.returncode, 3, result.stderr)  # #304 has no fixture: the read fails first
+        pulls = pathlib.Path(self.tmp.name) / "pulls"
+        pulls.mkdir()
+        for path in (FIXTURES / "pulls").glob("*.json"):
+            (pulls / path.name).write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+        (pulls / "304.json").write_text(json.dumps({"number": 304, "body": "No section.", "merged_at": "2026-12-02T00:00:00Z",
+                                                    "user": {"login": "maintainer-a"}, "author_association": "OWNER"}),
+                                        encoding="utf-8")
+        result = run_script(["release", "--version", "2.2.0", "--date", "2026-12-05", "--repo", REPO,
+                             "--gh", str(self.gh), "--open-pr"],
+                            env={"FAKE_PULLS_DIR": str(pulls), "FAKE_GH_CALLS": str(self.calls)}, cwd=self.repo)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("no `## Changelog` section", result.stderr)
+        self.assertNotIn("2.2.0", (self.repo / "CHANGELOG.md").read_text(encoding="utf-8"))
         self.assertFalse(any(" -X " in line for line in self.calls.read_text(encoding="utf-8").splitlines()))
+
+    def test_previous_tag_ignores_a_tag_on_a_merged_branch(self):
+        git(self.repo, "tag", "v1.1.0", "task/290")
+        result = self.release()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(sorted(calls), [f"api repos/{REPO}/pulls/{n}" for n in (301, 302, 303)])
+
+    def test_open_pr_reads_changelog_from_the_to_commit(self):
+        target = git(self.repo, "rev-parse", "HEAD~1").strip()
+        (self.repo / "CHANGELOG.md").write_text(
+            "# Changelog\n\n## Unreleased\n\nSee pull request bodies.\n\n- Dirty working tree entry.\n\n"
+            "## 1.0.0 - 2026-11-01\n\n### Added\n\n- The start.\n", encoding="utf-8")
+        result = self.release("--to", target, "--open-pr")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        commit = json.loads(pathlib.Path(f"{self.calls}.4.json").read_text(encoding="utf-8"))
+        published = base64.b64decode(commit["content"]).decode("utf-8")
+        self.assertNotIn("Dirty working tree entry.", published)
 
     def test_an_explicit_range_limits_the_pull_requests(self):
         result = self.release("--from", "HEAD~1")
@@ -630,9 +692,19 @@ class ReleaseCutOver(unittest.TestCase):
 
     def test_a_pull_request_after_the_cut_over_still_needs_a_section(self):
         git(self.repo, "commit", "-q", "--allow-empty", "-m", "Merge pull request #304: skipped the check")
-        result = self.release("--write")
-        self.assertNotEqual(result.returncode, 0)
+        pulls = pathlib.Path(self.tmp.name) / "pulls"
+        pulls.mkdir()
+        for path in (FIXTURES / "pulls").glob("*.json"):
+            (pulls / path.name).write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+        (pulls / "304.json").write_text(json.dumps({"number": 304, "body": "No section.", "merged_at": "2026-12-02T00:00:00Z",
+                                                    "user": {"login": "maintainer-a"}, "author_association": "OWNER"}),
+                                        encoding="utf-8")
+        result = run_script(["release", "--version", "2.2.0", "--date", "2026-12-05", "--repo", REPO,
+                             "--gh", str(self.gh), "--write"],
+                            env={"FAKE_PULLS_DIR": str(pulls), "FAKE_GH_CALLS": str(self.calls)}, cwd=self.repo)
+        self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn(f"{REPO}#304", result.stderr)
+        self.assertIn("no `## Changelog` section", result.stderr)
         self.assertEqual((self.repo / "CHANGELOG.md").read_text(encoding="utf-8"),
                          (FIXTURES / "cutover" / "CHANGELOG.before.md").read_text(encoding="utf-8"))
 
