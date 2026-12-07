@@ -7,6 +7,8 @@ use std::process::{Command, Stdio};
 
 use crate::error::{GhError, scrub, secrets};
 
+const FALLBACK_GH_PATHS: [&str; 2] = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"];
+
 /// Variables removed from `gh`'s environment, inherited or given: each makes
 /// `gh` write for a terminal, in colour, or with debug output, none of which
 /// a reader of its output expects.
@@ -79,7 +81,8 @@ impl Runner {
                 detail: scrub(&detail, &secrets),
             })
         };
-        let mut command = Command::new(&self.program);
+        let program = self.resolved_program();
+        let mut command = Command::new(&program);
         command
             .args(argv)
             .envs(self.env.iter().map(|(k, v)| (k, v)));
@@ -136,6 +139,23 @@ impl Runner {
         self.run(source, argv)
             .map_err(|refusal| strict_error(source, refusal))
     }
+
+    fn effective_path(&self) -> Option<OsString> {
+        self.env
+            .iter()
+            .rev()
+            .find_map(|(key, value)| (key == OsStr::new("PATH")).then(|| value.clone()))
+            .or_else(|| std::env::var_os("PATH"))
+    }
+
+    fn resolved_program(&self) -> OsString {
+        let path_env = self.effective_path();
+        let fallbacks = [
+            Path::new(FALLBACK_GH_PATHS[0]),
+            Path::new(FALLBACK_GH_PATHS[1]),
+        ];
+        resolve_program(&self.program, path_env.as_deref(), &fallbacks)
+    }
 }
 
 fn strict_error(source: &str, refusal: Refusal) -> GhError {
@@ -161,8 +181,45 @@ fn has_graphql_partial_data(bytes: &[u8]) -> bool {
 
 /// Resolves `program` against `path_env`, falling back to `fallbacks` only
 /// when `program` is the bare `"gh"` command and is not found on `path_env`.
-fn resolve_program(program: &OsStr, _path_env: Option<&OsStr>, _fallbacks: &[&Path]) -> OsString {
+fn resolve_program(program: &OsStr, path_env: Option<&OsStr>, fallbacks: &[&Path]) -> OsString {
+    if program != OsStr::new("gh") {
+        return program.to_owned();
+    }
+    if let Some(path) = path_env {
+        for dir in std::env::split_paths(path) {
+            if dir.as_os_str().is_empty() {
+                continue;
+            }
+            let candidate = dir.join("gh");
+            if is_executable_file(&candidate) {
+                return candidate.into_os_string();
+            }
+        }
+    }
+    for &fallback in fallbacks {
+        if is_executable_file(fallback) {
+            return fallback.as_os_str().to_owned();
+        }
+    }
     program.to_owned()
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(metadata) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
 }
 
 #[cfg(test)]
@@ -304,5 +361,18 @@ mod tests {
             &[non_exec.as_path(), exec.as_path()],
         );
         assert_eq!(resolved, exec.as_os_str());
+    }
+
+    #[test]
+    fn runner_effective_path_prefers_last_runner_env_over_process_env() {
+        let runner = Runner {
+            program: OsString::from("gh"),
+            env: vec![
+                (OsString::from("PATH"), OsString::from("/first")),
+                (OsString::from("PATH"), OsString::from("/second")),
+            ],
+            dir: None,
+        };
+        assert_eq!(runner.effective_path(), Some(OsString::from("/second")));
     }
 }
