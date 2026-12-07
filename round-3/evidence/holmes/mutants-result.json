@@ -1,0 +1,38 @@
+{
+ "drop-owner-check": {
+  "exit": 1,
+  "outcome": "FAILED(killed-candidate)"
+ },
+ "drop-reconnect-read": {
+  "exit": 1,
+  "outcome": "FAILED(killed-candidate)"
+ },
+ "drop-solo-timeout-handoff": {
+  "exit": 1,
+  "outcome": "FAILED(killed-candidate)"
+ },
+ "drop-coordinator-logs-timeout": {
+  "exit": 1,
+  "outcome": "FAILED(killed-candidate)"
+ },
+ "drop-local-checks": {
+  "exit": 1,
+  "outcome": "FAILED(killed-candidate)"
+ },
+ "add-watch-instruction": {
+  "exit": 0,
+  "outcome": "PASSED(survived)"
+ },
+ "add-issue-handoff": {
+  "exit": 0,
+  "outcome": "PASSED(survived)"
+ },
+ "add-any-account-handoff": {
+  "exit": 0,
+  "outcome": "PASSED(survived)"
+ },
+ "add-per-listener-timeout": {
+  "exit": 0,
+  "outcome": "PASSED(survived)"
+ }
+}

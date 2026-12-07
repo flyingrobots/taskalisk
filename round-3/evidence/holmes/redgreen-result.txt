@@ -1,0 +1,9 @@
+91cc354 exit=1 FAIL: test_solo_event_wait_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) 
+3c810cd exit=0 
+efe57b8 exit=1 FAIL: test_solo_event_wait_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) 
+1dea233 exit=0 
+648ba52 exit=1 FAIL: test_no_ci_polling_handoff (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) FAIL: test_solo_event_wait_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) 
+359fc09 exit=0 
+a33f988 exit=1 FAIL: test_bot_window_has_an_owner (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) FAIL: test_no_ci_polling_handoff (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) FAIL: test_solo_event_wait_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) 
+c946358 exit=0 
+4d7c7d7 exit=0 
