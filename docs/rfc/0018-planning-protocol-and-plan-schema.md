@@ -48,7 +48,9 @@ Excluding these keeps the boundary clean between document authoring and compiled
 
 ## Proposed design
 
-The Taskalisk Planning Protocol pairs a human-readable RFC and ADR with a machine-readable `taskalisk/plan/1` file on the same PR, validated by Taskalisk in CI prior to ratification and materialized idempotently after merge. Figure 1 shows the 12-step lifecycle from optional community discussion to verified settlement.
+The Taskalisk Planning Protocol pairs a human-readable RFC and ADR with a machine-readable `taskalisk/plan/1` file on the same PR, validated by Taskalisk in CI prior to ratification and materialized idempotently after merge. A plan is not merely a collection of tasks: it is an **authorized mutation of the work graph** across four orthogonal structures — **Authority** (RFCs, ADRs, requirements), **Organization** (roadmaps, containers, workstreams), **Precedence** (tasks, dependencies, release barriers), and **Delivery** (milestones, releases, outcomes) — with no forced 1:1 hierarchy among them.
+
+Figure 1 shows the 12-step lifecycle from optional community discussion to verified settlement, and Figure 2 shows the five explicit relationships in the canonical work graph.
 
 ```mermaid
 flowchart LR
@@ -64,33 +66,53 @@ flowchart LR
 
 _Figure 1. Twelve-step Taskalisk Planning Protocol connecting RFC 0009, 0011, 0012, and 0017._
 
+```mermaid
+flowchart LR
+  RFC[RFC] -->|resolved by| ADR[ADR]
+  ADR -->|realized through| Plan[Plan]
+  Container[Container] -->|contains| Task[Task]
+  Task -->|contributes to| Milestone[Milestone]
+  Task -->|precedes| TaskB[Downstream Task]
+```
+
+_Figure 2. Five explicit relationships in the canonical work graph. Containment, milestone membership, and architectural authority never imply scheduling dependencies._
+
 Never put an invariant exclusively in a skill: skills can be ignored or truncated, whereas a compiler enforces the contract. Under this design, `agent-hub` owns Markdown formatting and base [RFC-TEMPLATE.md](./templates/RFC-TEMPLATE.md) / [ADR-TEMPLATE.md](./templates/ADR-TEMPLATE.md) prose templates, Taskalisk owns the `taskalisk/plan/1` schema, validation, and materialization commands, and the `taskalisk-plan` skill teaches agents how to run the protocol.
 
-Listing 1 illustrates a `taskalisk/plan/1` file (for example `docs/plans/0042-observatory.yaml`) using stable symbolic task IDs before GitHub assigns issue numbers.
+Listing 1 illustrates a `taskalisk/plan/1` file (for example `docs/plans/0038-rendering.yaml`) proposing containers, milestones, and tasks with stable symbolic IDs before GitHub assigns issue numbers, while preserving Taskalisk's existing `.children` container contract.
 
 ```yaml
 schema: taskalisk/plan/1
-decision: ADR-0042
+id: PLAN-0038
+decision: ADR-0038
+containers:
+  - id: rendering
+    title: Next-generation rendering
+    kind: container
+milestones:
+  - id: foundation
+    title: Rendering foundation
+    outcome: The new rendering IR is operational.
 tasks:
-  - id: report-schema
+  - id: define-ir
     type: task
-    title: Define observatory report schema
-    size_hours: 2
+    title: Define rendering IR
+    container: rendering
+    milestone: foundation
     satisfies: [R-001]
     blocked_by: []
-    acceptance:
-      - Valid report fixtures pass schema validation.
-  - id: report-generator
-    type: task
-    title: Implement deterministic report generator
     size_hours: 4
-    satisfies: [R-002, R-003]
-    blocked_by: [report-schema]
-    acceptance:
-      - Identical inputs produce identical report bytes.
+  - id: implement-validator
+    type: task
+    title: Implement IR validator
+    container: rendering
+    milestone: foundation
+    satisfies: [R-002]
+    blocked_by: [define-ir]
+    size_hours: 3
 ```
 
-_Listing 1. Illustrative `taskalisk/plan/1` contract binding symbolic task IDs to ADR requirement IDs._
+_Listing 1. Illustrative `taskalisk/plan/1` contract proposing containers, milestones, tasks, dependency edges, and requirement links._
 
 Taskalisk exposes eight conceptual `taskalisk plan` subcommands over this contract: `init` (scaffold from profile), `check` (validate graph and planned coverage), `preview` (render GitHub delta read-only), `diff` (compare two plan revisions), `apply` (materialize authorized plan), `reconcile` (detect drift between plan and issues), `status` (implementation vs verification coverage), and `explain` (trace any issue back to its RFC, ADR, and requirements).
 
@@ -108,8 +130,11 @@ The candidate requirements below define the behavioral contract for review; they
 | R-006 | MUST | Prevent `taskalisk` dispatch from incompletely materialized or unadopted plans. |
 | R-007 | MUST NOT | Allow an LLM to silently reinterpret accepted requirements or equate a closed issue with verified settlement. |
 | R-008 | SHOULD | Publish a deterministic planning report comment on RFC/ADR PRs showing task count, effort, critical path, and requirement coverage. |
-| R-009 | SHOULD | Support multiple ADRs contributing to one release plan and standalone ADRs for small decisions. |
-| R-010 | COULD | Automate post-merge materialization under an explicit repository policy and generate release notes from verified requirements. |
+| R-009 | SHOULD | Support multiple ADRs contributing to one release plan, one ADR spanning multiple milestones, and standalone ADRs or tasks where an RFC is unnecessary. |
+| R-010 | COULD | Automate post-merge materialization under an explicit repository policy and generate roadmap or release notes from verified requirements. |
+| R-011 | MUST | Keep containment, provenance, scheduling, and dependency relationships separate; ordinary containers stay out of the dependency-ready frontier and named release artifacts serve as cross-repository barriers. |
+| R-012 | MUST | Allow plans to reference existing tasks, containers, and milestones, and allow authorized replanning without silently changing binding ADR requirements or rescheduling existing work. |
+| R-013 | MUST NOT | Infer scheduling dependencies from hierarchy, require a 1:1 mapping among RFCs/ADRs/containers/milestones, or treat native GitHub milestone membership and Taskalisk containment as interchangeable until an explicit correspondence contract is adopted. |
 
 _Table 1. Candidate requirements for RFC-0018. Preserve identifiers across revisions and never reuse retired IDs._
 
