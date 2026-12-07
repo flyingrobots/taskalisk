@@ -38,7 +38,8 @@ RELEASE_PR_BODY = """Writes the {version} release section of `{path}`, generated
 `## Changelog` sections of the pull requests merged since the last release tag, up to {commit}.
 
 Review the text here; entries can also be corrected in their pull request bodies and the workflow run again. \
-After this merges, tag the merge commit `v{version}`.
+Merge only while `{base}` is still at {commit} (if `{base}` advances, regenerate before merging); after this merges, \
+tag the merge commit `v{version}`.
 
 ## Changelog
 
@@ -53,6 +54,8 @@ TIMEOUT_SECONDS = 60
 REFERENCE = re.compile(r"(?<![\w.-])[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+#[1-9][0-9]*\b")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 ATX_HEADING = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)")
+SETEXT_UNDERLINE = re.compile(r"^ {0,3}(?:=+|-+)[ \t]*$")
+NON_SETEXT_PREFIX = re.compile(r"^ {0,3}(?:[-*+][ \t]|>|(?:\d+[.)][ \t]))")
 SECTION_HEADING = re.compile(r"^ {0,3}##[ \t]+" + re.escape(HEADING) + r"[ \t]*$")
 ENTRY = re.compile(r"^-[ \t]+(?P<tag>[A-Za-z][A-Za-z -]*?)[ \t]*:(?P<text>.*)$")
 REVERTS = re.compile(r"(?m)^Reverts (?P<repo>[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+)#(?P<number>[1-9][0-9]*)[ \t]*$")
@@ -159,13 +162,29 @@ def _prose_lines(body: str) -> List[str]:
             continue
         kept: List[str] = []
         rest = line
-        while True:
+        while rest:
             if in_comment:
                 close = rest.find("-->")
                 if close < 0:
                     break
                 rest, in_comment = rest[close + 3:], False
+                continue
             opening = rest.find("<!--")
+            tick = rest.find("`")
+            if tick >= 0 and (opening < 0 or tick < opening):
+                kept.append(rest[:tick])
+                run = 1
+                while tick + run < len(rest) and rest[tick + run] == "`":
+                    run += 1
+                close_tick = re.search(r"(?<!`)" + ("`" * run) + r"(?!`)", rest[tick + run:])
+                if close_tick is None:
+                    kept.append(rest[tick:tick + run])
+                    rest = rest[tick + run:]
+                else:
+                    end_tick = tick + run + close_tick.end()
+                    kept.append(rest[tick:end_tick])
+                    rest = rest[end_tick:]
+                continue
             if opening < 0:
                 kept.append(rest)
                 break
@@ -184,6 +203,10 @@ def _sections(lines: Sequence[str]) -> List[Tuple[int, List[str]]]:
             current = []
             sections.append((number + 1, current))
         elif ATX_HEADING.match(line):
+            current = None
+        elif current is not None and SETEXT_UNDERLINE.match(line) and current and current[-1].strip() \
+                and not NON_SETEXT_PREFIX.match(current[-1]):
+            current.pop()
             current = None
         elif current is not None:
             current.append(line)
@@ -260,21 +283,23 @@ def render_release(pulls: Sequence[Merged], *, repo: str, version: str, date: st
     notices = ["{0}#{1} is reverted by {0}#{2} in this range; neither is listed.".format(repo, a, b)
                for a, b in sorted(pairs.items())]
     # A revert that is itself reverted restores the original change; the net entry needs a person.
-    problems = ["{0}#{1} reverts {0}#{2}, and is itself reverted by {0}#{3}; write the net entry by hand.".format(
-        repo, b, a, pairs[b]) for a, b in sorted(pairs.items()) if b in pairs]
+    problems = ["{0}#{1} reverts {0}#{2}, and is itself reverted by {0}#{3}; remove `Reverts {0}#{1}` from "
+                "{0}#{3}'s body, then write the net entry in its Changelog section.".format(repo, b, a, pairs[b])
+                for a, b in sorted(pairs.items()) if b in pairs]
     lines: List[str] = []
     legacy = 0
     for pull in pulls:
-        if pull.number in dropped:
-            continue
         if isinstance(pull, LegacyPull):
-            lines.append("- {}#{}: {}".format(repo, pull.number, pull.title))
-            legacy += 1
+            if pull.number not in dropped:
+                lines.append("- {}#{}: {}".format(repo, pull.number, pull.title))
+                legacy += 1
             continue
         try:
             entries = parse_changelog(pull.body)
         except ChangelogError as error:
             problems.append("{}#{}: {}".format(repo, pull.number, str(error).split("\n", 1)[0]))
+            continue
+        if pull.number in dropped:
             continue
         credit = "" if pull.association in COLLABORATOR_ASSOCIATIONS else " Contributed by @{}.".format(pull.login)
         lines += ["- {}: {} Pull request {}#{}.{}".format(entry.tag, _sentence(entry.text), repo, pull.number, credit)
@@ -392,7 +417,7 @@ def open_release_pull(gh: str, repo: str, *, version: str, base: str, base_commi
          "sha": blob, "content": base64.b64encode(text.encode("utf-8")).decode("ascii")})
     pull = _gh(gh, ["-X", "POST", "repos/{}/pulls".format(repo)], "opening the release pull request",
                {"title": "Release {}".format(version), "head": branch, "base": base, "body": RELEASE_PR_BODY.format(
-                   version=version, path=path, commit=base_commit)})
+                   version=version, path=path, commit=base_commit, base=base)})
     return str(pull.get("html_url", ""))
 
 
@@ -480,11 +505,15 @@ def _collect(args: argparse.Namespace, start: str, end: str) -> List[Merged]:
 def _release(args: argparse.Namespace) -> int:
     end = _revision(args.to, "--to")
     start = _revision(args.start, "--from") if args.start else _git(
-        "describe", "--tags", "--abbrev=0", "--match", TAG_GLOB, end).strip()
+        "describe", "--tags", "--first-parent", "--abbrev=0", "--match", TAG_GLOB, end).strip()
     pulls = _collect(args, start, end)
     path = Path(args.changelog)
     try:
-        changelog = path.read_text(encoding="utf-8") if path.exists() else None
+        if args.open_pr:
+            changelog = (_git("show", "{}:{}".format(end, args.changelog))
+                         if _git("ls-tree", "--name-only", end, "--", args.changelog).strip() else None)
+        else:
+            changelog = path.read_text(encoding="utf-8") if path.exists() else None
         unreleased = read_unreleased(changelog) if changelog is not None else Unreleased()
         date = args.date or datetime.datetime.now(datetime.timezone.utc).date().isoformat()
         release = render_release(pulls, repo=args.repo, version=args.version, date=date, unreleased=unreleased)
