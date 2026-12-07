@@ -1,0 +1,28 @@
+diff --git a/crates/taskalisk/src/runner/model_relay.rs b/crates/taskalisk/src/runner/model_relay.rs
+index 937b824..9829fab 100644
+--- a/crates/taskalisk/src/runner/model_relay.rs
++++ b/crates/taskalisk/src/runner/model_relay.rs
+@@ -226,18 +226,14 @@ async fn forward(session: &Session, request: Request) -> Response {
+         }
+         return reply;
+     }
+-    let content_type = response
++    let content_type = match response
+         .headers()
+         .get(CONTENT_TYPE)
+         .and_then(|value| value.to_str().ok())
+-        .map(|value| value.split(';').next().unwrap_or_default());
+-    let content_type = match content_type {
+-        Some(value) if value.eq_ignore_ascii_case("text/event-stream") => {
+-            HeaderValue::from_static("text/event-stream")
+-        }
+-        Some(value) if value.eq_ignore_ascii_case("application/json") => {
+-            HeaderValue::from_static("application/json")
+-        }
++        .and_then(|value| value.split(';').next())
++    {
++        Some("text/event-stream") => HeaderValue::from_static("text/event-stream"),
++        Some("application/json") => HeaderValue::from_static("application/json"),
+         _ => return StatusCode::BAD_GATEWAY.into_response(),
+     };
+     let stream = response.bytes_stream().map(move |chunk| {

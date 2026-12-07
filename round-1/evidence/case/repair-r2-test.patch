@@ -1,0 +1,14 @@
+diff --git a/crates/taskalisk/src/runner/model_relay_tests.rs b/crates/taskalisk/src/runner/model_relay_tests.rs
+index d1a2f30..350bf7f 100644
+--- a/crates/taskalisk/src/runner/model_relay_tests.rs
++++ b/crates/taskalisk/src/runner/model_relay_tests.rs
+@@ -150,8 +150,7 @@ fn the_relay_accepts_supported_media_types_in_any_case_and_refuses_the_rest() {
+                 );
+                 if expected_status == 200 {
+                     assert!(
+-                        head.to_ascii_lowercase()
+-                            .contains(format!("content-type: {forwarded}").as_str()),
++                        head.contains(format!("content-type: {forwarded}\r\n").as_str()),
+                         "{content_type}: {head}"
+                     );
+                     let mut body = String::new();

@@ -1,0 +1,17 @@
+diff --git a/crates/taskalisk/src/runner/model_relay.rs b/crates/taskalisk/src/runner/model_relay.rs
+index 937b824..64b1018 100644
+--- a/crates/taskalisk/src/runner/model_relay.rs
++++ b/crates/taskalisk/src/runner/model_relay.rs
+@@ -233,10 +233,10 @@ async fn forward(session: &Session, request: Request) -> Response {
+         .map(|value| value.split(';').next().unwrap_or_default());
+     let content_type = match content_type {
+         Some(value) if value.eq_ignore_ascii_case("text/event-stream") => {
+-            HeaderValue::from_static("text/event-stream")
++            HeaderValue::from_str(value).expect("mutant")
+         }
+         Some(value) if value.eq_ignore_ascii_case("application/json") => {
+-            HeaderValue::from_static("application/json")
++            HeaderValue::from_str(value).expect("mutant")
+         }
+         _ => return StatusCode::BAD_GATEWAY.into_response(),
+     };

@@ -1,0 +1,13 @@
+diff --git a/crates/taskalisk/src/runner/model_relay_tests.rs b/crates/taskalisk/src/runner/model_relay_tests.rs
+index d1a2f30..a3fe769 100644
+--- a/crates/taskalisk/src/runner/model_relay_tests.rs
++++ b/crates/taskalisk/src/runner/model_relay_tests.rs
+@@ -101,6 +101,8 @@ fn the_relay_accepts_supported_media_types_in_any_case_and_refuses_the_rest() {
+         ("text/event-stream; charset=utf-8", 200, "text/event-stream"),
+         ("Application/JSON", 200, "application/json"),
+         ("APPLICATION/JSON", 200, "application/json"),
++        ("Application/JSON; charset=utf-8", 200, "application/json"),
++        ("Text/Event-Stream; charset=UTF-8", 200, "text/event-stream"),
+         ("text/plain", 502, ""),
+     ];
+     for (content_type, expected_status, forwarded) in cases {
