@@ -1,0 +1,14 @@
+..............F....
+======================================================================
+FAIL: test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_rules_keep_their_polarity)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "$TMPDIR/…", line 149, in test_rules_keep_their_polarity
+    self.assertIn("without CI polling", frontmatter(text()).get("description", ""))
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'without CI polling' not found in ">- Execute Taskalisk frontier tasks through coordinator-assigned pull requests: draft PR first, RED to GREEN against the issue's Test Plan, a fresh-context Baker Street review, a bounded bot-review window, and a strict merge gate with human merge for decision issues. Use after the taskalisk skill has compiled a frontier, when an agent is assigned an issue or coordinates several."
+
+----------------------------------------------------------------------
+Ran 19 tests in 0.003s
+
+FAILED (failures=1)

@@ -1,0 +1,114 @@
+[
+ {
+  "name": "k5-control-identity",
+  "class": "control",
+  "exit": 0,
+  "outcome": "SURVIVED",
+  "failing_tests": [],
+  "patched_sha256": "b9ed9c2bff68b80ac864d47ff35d0a4e1f703e512259d85f6ec44841ef50da51"
+ },
+ {
+  "name": "k5-coord-drop-reconnect-read",
+  "class": "removal F-25",
+  "exit": 1,
+  "outcome": "FAILED",
+  "failing_tests": [
+   "test_every_listener_misses_nothing"
+  ],
+  "patched_sha256": "faed138beb548b2eafdb3996f705b14ab8cb9f8cf4bf4db6bb6847a016b65965"
+ },
+ {
+  "name": "k5-description-drops-no-polling",
+  "class": "removal F-22",
+  "exit": 1,
+  "outcome": "FAILED",
+  "failing_tests": [
+   "test_rules_keep_their_polarity"
+  ],
+  "patched_sha256": "fc5b8683fd402aef7503ec9604eeec97b7d65eeb255f779442e64b0048666f28"
+ },
+ {
+  "name": "k5-window-measurer-removed",
+  "class": "removal F-24",
+  "exit": 1,
+  "outcome": "FAILED",
+  "failing_tests": [
+   "test_criterion_clauses_keep_their_subjects_and_conditions",
+   "test_rules_keep_their_polarity"
+  ],
+  "patched_sha256": "eff07116b444a76bf475db89ce92741ecc3424d0c5c956b592f534ab8c24220e"
+ },
+ {
+  "name": "k5-never-acts-at-once",
+  "class": "negation-insert AC8",
+  "exit": 0,
+  "outcome": "SURVIVED",
+  "failing_tests": [],
+  "patched_sha256": "2637f1ae3045dcb101115d8e46304372075805d36f8b8c288cccabed583a2871"
+ },
+ {
+  "name": "k5-never-keep-listening",
+  "class": "negation-insert AC5",
+  "exit": 0,
+  "outcome": "SURVIVED",
+  "failing_tests": [],
+  "patched_sha256": "41708524b021593ac1f738f386d589c0ceb5da5bb75e98c5efab517c29c288c0"
+ },
+ {
+  "name": "k5-never-gives-as-data",
+  "class": "negation-insert AC3",
+  "exit": 0,
+  "outcome": "SURVIVED",
+  "failing_tests": [],
+  "patched_sha256": "33a00ddf1a0f1126220b4320e135d3db10dfbfa612face05e05548ad24d9af28"
+ },
+ {
+  "name": "k5-not-accepts-only-from",
+  "class": "negation-insert AC3",
+  "exit": 1,
+  "outcome": "FAILED",
+  "failing_tests": [
+   "test_rules_keep_their_polarity"
+  ],
+  "patched_sha256": "2f5826333a4560d0b2031f83a8631bee3c6500146c992b44a33e91671893b66d"
+ },
+ {
+  "name": "k5-never-run-local-checks",
+  "class": "negation-insert AC2",
+  "exit": 0,
+  "outcome": "SURVIVED",
+  "failing_tests": [],
+  "patched_sha256": "075ee670b1344522372902e3fc352f7c8446dbc69b261e40bcdc9ef996aa827a"
+ },
+ {
+  "name": "k5-never-reports-to-user",
+  "class": "negation-insert AC8 (after asserted phrase)",
+  "exit": 1,
+  "outcome": "FAILED",
+  "failing_tests": [
+   "test_rules_keep_their_polarity"
+  ],
+  "patched_sha256": "45b1f81f44da19b271d7a513e88174ad2254b9c67737c5583f1e442997895d6d"
+ },
+ {
+  "name": "k5-dont-read-on-attach",
+  "class": "negation-insert AC5 (inside asserted phrase)",
+  "exit": 1,
+  "outcome": "FAILED",
+  "failing_tests": [
+   "test_solo_event_wait_misses_nothing"
+  ],
+  "patched_sha256": "9fb0b765d4e368c0d0d3df36ab96ff70d069499b23b0c36f09f0f83396b6f78b"
+ },
+ {
+  "name": "k5-logs-timeout-never",
+  "class": "negation-insert AC7 (inside asserted phrase)",
+  "exit": 1,
+  "outcome": "FAILED",
+  "failing_tests": [
+   "test_bot_window_has_an_owner",
+   "test_criterion_clauses_keep_their_subjects_and_conditions"
+  ],
+  "patched_sha256": "319c70008a2d7443bdca2183f9bd53e6a087abd68d1e0dc9b9c5f422cca71614"
+ }
+]
