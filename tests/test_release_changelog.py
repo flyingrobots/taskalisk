@@ -433,6 +433,10 @@ FAKE_GH = textwrap.dedent("""\
     # A fake `gh` for release tests: `gh api repos/OWNER/REPO/pulls/N` answers from $FAKE_PULLS_DIR/N.json.
     printf '%s\\n' "$*" >> "$FAKE_GH_CALLS"
     if [ -n "$FAKE_GH_FAIL" ]; then echo "gh: API rate limit exceeded (HTTP 403)" >&2; exit 1; fi
+    if [ -n "$FAKE_GH_REF_EXISTS" ] && [ "$2" = -X ] && [ "$3" = POST ] && [ "$4" = "repos/OWNER_REPO/git/refs" ]; then
+      echo "gh: Reference already exists (HTTP 422)" >&2
+      exit 1
+    fi
     # A write: `gh api -X METHOD PATH --input -`. Its JSON input is kept for the test, numbered in call order.
     if [ "$1" = api ] && [ "$2" = -X ] && [ "$#" -eq 6 ] && [ "$5" = --input ] && [ "$6" = - ]; then
       count=$(wc -l < "$FAKE_GH_CALLS" | tr -d ' ')
@@ -613,6 +617,17 @@ class ReleaseCommand(unittest.TestCase):
         commit = json.loads(pathlib.Path(f"{self.calls}.4.json").read_text(encoding="utf-8"))
         published = base64.b64decode(commit["content"]).decode("utf-8")
         self.assertNotIn("Dirty working tree entry.", published)
+
+    def test_open_pr_explains_when_the_release_branch_already_exists(self):
+        result = run_script(["release", "--version", "2.2.0", "--date", "2026-12-05", "--repo", REPO,
+                             "--gh", str(self.gh), "--open-pr"],
+                            env={"FAKE_PULLS_DIR": str(FIXTURES / "pulls"), "FAKE_GH_CALLS": str(self.calls),
+                                 "FAKE_GH_REF_EXISTS": "1"}, cwd=self.repo)
+        self.assertEqual(result.returncode, 3, result.stderr)
+        self.assertIn("release/v2.2.0", result.stderr)
+        self.assertIn("delete the branch before re-running", result.stderr)
+        calls = self.calls.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(calls[3:], [f"api -X POST repos/{REPO}/git/refs --input -"])
 
     def test_an_explicit_range_limits_the_pull_requests(self):
         result = self.release("--from", "HEAD~1")

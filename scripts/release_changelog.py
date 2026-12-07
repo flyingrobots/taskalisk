@@ -38,8 +38,8 @@ RELEASE_PR_BODY = """Writes the {version} release section of `{path}`, generated
 `## Changelog` sections of the pull requests merged since the last release tag, up to {commit}.
 
 Review the text here; entries can also be corrected in their pull request bodies and the workflow run again. \
-Merge only while `{base}` is still at {commit} (if `{base}` advances, regenerate before merging); after this merges, \
-tag the merge commit `v{version}`.
+Merge only while `{base}` is still at {commit} (if `{base}` advances, close this pull request, delete \
+`release/v{version}`, and regenerate before merging); after this merges, tag the merge commit `v{version}`.
 
 ## Changelog
 
@@ -410,8 +410,15 @@ def open_release_pull(gh: str, repo: str, *, version: str, base: str, base_commi
     if branch == base:
         raise ReleaseError("the release branch {} is the base branch.".format(branch))
     blob = _git("rev-parse", "{}:{}".format(base_commit, path)).strip()
-    _gh(gh, ["-X", "POST", "repos/{}/git/refs".format(repo)], "creating " + branch,
-        {"ref": "refs/heads/" + branch, "sha": base_commit})
+    try:
+        _gh(gh, ["-X", "POST", "repos/{}/git/refs".format(repo)], "creating " + branch,
+            {"ref": "refs/heads/" + branch, "sha": base_commit})
+    except ReleaseError as error:
+        if "reference already exists" in str(error).lower():
+            raise ReleaseError(
+                "branch {} already exists; close its release pull request and delete the branch before re-running."
+                .format(branch)) from error
+        raise
     _gh(gh, ["-X", "PUT", "repos/{}/contents/{}".format(repo, path)], "committing " + path,
         {"message": "docs: write the {} release section of {}".format(version, path), "branch": branch,
          "sha": blob, "content": base64.b64encode(text.encode("utf-8")).decode("ascii")})
