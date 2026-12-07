@@ -48,6 +48,10 @@ target/release/taskalisk plan --repo .
   maintainers wrote. Every line the compiler prints is JSON under a declared
   schema (`docs/topics/output/README.md`); add `--human` to read it as prose.
 
+## Changelog
+
+Write a change's changelog entry in its pull request body, in a `## Changelog` section: one line per user-visible change, `- Added: `, `- Changed: ` or `- Fixed: ` followed by the change and its issue as `owner/repo#N`, or the single line `none`. Never edit `CHANGELOG.md` in an ordinary pull request; the release workflow writes it at release time. `CONTRIBUTING.md` gives the full grammar, and the Changelog check fails a body without a valid section.
+
 ## Tests
 
 `cargo test --workspace --locked` runs the Rust suite offline. The CLI tests

@@ -55,7 +55,10 @@ merge.
 2. Create a dedicated worktree and branch off the default branch. Never work
    in another agent's worktree and never push to the default branch.
 3. Open a draft pull request before implementation, with `Closes owner/repo#N`
-   in the body. Work only after it exists.
+   in the body. Work only after it exists. Where the repository keeps
+   changelog entries in pull request bodies (its pull request template or
+   contributing guide has a `## Changelog` section), write the entry there,
+   in that grammar, or the single line `none`; do not edit its changelog file.
 4. Write the Test Plan's cases first. Show each one RED, failing for the
    intended reason, then implement until GREEN. Never weaken, skip or delete a
    test to go green; if a test looks wrong, stop and say so.
@@ -153,7 +156,9 @@ Stop and report to the coordinator, changing nothing further, when:
   branch into its branch (never rebase) and re-run CI.
 - Parallel workers in one repository mostly conflict in shared index files
   (changelog, docs index, status pages, export barrels). Resolve by keeping both
-  sides, and verify no conflict markers remain before committing.
+  sides, and verify no conflict markers remain before committing. A repository
+  whose entries live in each pull request's `## Changelog` section has no
+  changelog conflict to resolve.
 - A stale "changes requested" from a rate-limited review bot can block a merge
   after every thread is fixed and resolved. Dismissing it is a coordinator
   decision, recorded with a reason; it is never a way around an unresolved

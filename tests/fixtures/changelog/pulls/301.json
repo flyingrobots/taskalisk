@@ -1,0 +1,12 @@
+{
+  "author_association": "OWNER",
+  "body": "Closes flyingrobots/taskalisk#290\r\n\r\nAdds the widgets command.\r\n\r\n## Changelog\r\n\r\n- Fixed: `taskalisk plan` no longer drops a title with a tab (flyingrobots/taskalisk#291)\r\n- Added: `taskalisk widgets` lists the widgets of a plan (flyingrobots/taskalisk#290).\r\n\r\n## Test plan\r\n\r\n- Removed: not an entry, this list is under another heading\r\n",
+  "merged_at": "2026-12-01T12:00:00Z",
+  "number": 301,
+  "state": "closed",
+  "title": "List the widgets of a plan",
+  "user": {
+    "login": "maintainer-a",
+    "type": "User"
+  }
+}

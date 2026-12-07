@@ -1,0 +1,52 @@
+name: Release changelog
+
+# Cuts a release's changelog (flyingrobots/taskalisk#254). A maintainer starts it with the version.
+# It finds the pull requests merged into the default branch since the latest v* tag, reads the
+# `## Changelog` section of each body, writes the release section of CHANGELOG.md, commits it to
+# release/vVERSION through the contents API (GitHub signs that commit) and opens the release pull
+# request. It never pushes to the default branch: the release lands through the normal merge gate,
+# and a maintainer tags the merge commit.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version, X.Y.Z
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release-changelog
+  cancel-in-progress: false
+
+jobs:
+  changelog:
+    name: Write the changelog and open the release pull request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out the default branch with its tags
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the version
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must be X.Y.Z, not: $VERSION"; exit 1; }
+      - name: Write the release section and open the release pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          python3 scripts/release_changelog.py release --version "$VERSION" --open-pr --base "$BASE" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
