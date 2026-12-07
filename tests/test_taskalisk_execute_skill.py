@@ -77,9 +77,12 @@ class TaskaliskExecuteSkillTest(unittest.TestCase):
 
     def test_no_ci_polling_handoff(self):
         s = section(text(), "Review and merge gate")
-        for phrase in ["gh pr checks --watch", "gh run watch", "required checks locally before each push",
-                       "handoff comment", "listens for the completion event", "gh event listen"]:
+        for phrase in ["gh pr checks --watch", "gh run watch", "no loops that re-query check status",
+                       "required checks locally before each push", "handoff comment on the pull request",
+                       "head SHA", "then report and exit", "listens for the completion event", "gh event listen"]:
             self.assertIn(phrase, s)
+        # An issue comment needs the user's word-for-word approval (skills/taskalisk Propose, then apply).
+        self.assertNotIn("handoff comment on the issue", s)
 
     def test_solo_event_wait_misses_nothing(self):
         # gh event listen does not replay events from before it attaches, sends one event per check
@@ -90,6 +93,9 @@ class TaskaliskExecuteSkillTest(unittest.TestCase):
                        "com.github.pull_request.check_suite.status.changed.v1"]:
             self.assertIn(phrase, s)
         self.assertNotIn("read the result once, after the event", s)
+        # The whole wait is bounded: a check suite that never completes must not keep the agent alive.
+        self.assertIn("Bound the whole wait, not each listener", s)
+        self.assertIn("if the timeout passes before every check suite has completed, stop waiting and hand off", s)
 
     def test_merge_gate_and_decision_issues(self):
         s = section(text(), "Review and merge gate")
