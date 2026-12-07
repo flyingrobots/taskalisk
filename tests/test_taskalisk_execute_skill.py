@@ -79,7 +79,7 @@ class TaskaliskExecuteSkillTest(unittest.TestCase):
         s = section(text(), "Review and merge gate")
         for phrase in ["gh pr checks --watch", "gh run watch", "no loops that re-query check status",
                        "required checks locally before each push", "handoff comment on the pull request",
-                       "head SHA", "then report and exit", "listens for the completion event", "gh event listen"]:
+                       "with its head SHA, what you are waiting for and the next step", "then report and exit", "listens for the completion event", "gh event listen"]:
             self.assertIn(phrase, s)
         # An issue comment needs the user's word-for-word approval (skills/taskalisk Propose, then apply).
         self.assertNotIn("handoff comment on the issue", s)
@@ -98,6 +98,9 @@ class TaskaliskExecuteSkillTest(unittest.TestCase):
                        "com.github.pull_request.check_suite.status.changed.v1"]:
             self.assertIn(phrase, s)
         self.assertNotIn("read the result once, after the event", s)
+        for phrase in ["so read the current state each time the listener attaches",
+                       "keep listening until every check on the head has completed"]:
+            self.assertIn(phrase, s)
         # The whole wait is bounded: a check suite that never completes must not keep the agent alive.
         self.assertIn("Bound the whole wait, not each listener", s)
         self.assertIn("if the timeout passes before every check has completed, stop waiting and hand off", s)
@@ -108,7 +111,21 @@ class TaskaliskExecuteSkillTest(unittest.TestCase):
         s = section(text(), "Review and merge gate")
         # Once a worker exits, someone must still close the bot window, and only the bot's review ends it.
         self.assertIn("the coordinator logs the timeout", s)
+        self.assertIn("Only the bot's review ends the window", s)
         self.assertIn("a review from another account does not end the window", s)
+
+    def test_every_listener_misses_nothing(self):
+        # The coordinator's listener and the bot-window listener miss events from before they attach and
+        # during a reconnect, just as the solo wait does (Baker Street F-14 on flyingrobots/taskalisk#281).
+        s = section(text(), "Review and merge gate")
+        for phrase in ["reads the checks and reviews for the handoff's head SHA when it attaches",
+                       "has already happened on that head",
+                       "resumes you only after all the head's checks have completed",
+                       "bounds its wait",
+                       "read the reviews when the listener attaches, again after a reconnect",
+                       "if the bot has already reviewed the current head, the window is over"]:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, s)
 
     def test_merge_gate_and_decision_issues(self):
         s = section(text(), "Review and merge gate")
