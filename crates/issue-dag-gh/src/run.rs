@@ -1,8 +1,8 @@
 //! Running `gh`: an argument vector, never a shell string.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::error::{GhError, scrub, secrets};
@@ -157,4 +157,152 @@ fn has_graphql_partial_data(bytes: &[u8]) -> bool {
                 .and_then(Value::as_array)
                 .is_some_and(|errors| !errors.is_empty())
     })
+}
+
+/// Resolves `program` against `path_env`, falling back to `fallbacks` only
+/// when `program` is the bare `"gh"` command and is not found on `path_env`.
+fn resolve_program(program: &OsStr, _path_env: Option<&OsStr>, _fallbacks: &[&Path]) -> OsString {
+    program.to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
+
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "issue-dag-gh-run-{}-{}",
+                std::process::id(),
+                NEXT_TEMP.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = fs::remove_dir_all(&path);
+            fs::create_dir_all(&path).expect("create temp dir");
+            Self { path }
+        }
+
+        fn write_executable(&self, rel: &str) -> PathBuf {
+            let file = self.path.join(rel);
+            if let Some(parent) = file.parent() {
+                fs::create_dir_all(parent).expect("create parent dir");
+            }
+            fs::write(&file, "#!/bin/sh\nexit 0\n").expect("write executable");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&file, fs::Permissions::from_mode(0o755))
+                    .expect("chmod executable");
+            }
+            file
+        }
+
+        fn write_plain_file(&self, rel: &str) -> PathBuf {
+            let file = self.path.join(rel);
+            if let Some(parent) = file.parent() {
+                fs::create_dir_all(parent).expect("create parent dir");
+            }
+            fs::write(&file, "not executable").expect("write file");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&file, fs::Permissions::from_mode(0o644))
+                    .expect("chmod plain file");
+            }
+            file
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[test]
+    fn resolve_program_prefers_path_over_fallback() {
+        let tmp = TempDir::new();
+        let path_gh = tmp.write_executable("path-bin/gh");
+        let fallback_gh = tmp.write_executable("homebrew/bin/gh");
+        let path_dir = path_gh.parent().expect("parent");
+
+        let resolved = resolve_program(
+            OsStr::new("gh"),
+            Some(path_dir.as_os_str()),
+            &[fallback_gh.as_path()],
+        );
+        assert_eq!(resolved, path_gh.as_os_str());
+    }
+
+    #[test]
+    fn resolve_program_falls_back_when_gh_missing_from_path() {
+        let tmp = TempDir::new();
+        let empty_dir = tmp.path.join("empty-bin");
+        fs::create_dir_all(&empty_dir).expect("create empty dir");
+        let missing_fallback = tmp.path.join("missing/gh");
+        let fallback_gh = tmp.write_executable("homebrew/bin/gh");
+
+        let resolved = resolve_program(
+            OsStr::new("gh"),
+            Some(empty_dir.as_os_str()),
+            &[missing_fallback.as_path(), fallback_gh.as_path()],
+        );
+        assert_eq!(resolved, fallback_gh.as_os_str());
+    }
+
+    #[test]
+    fn resolve_program_falls_back_when_path_is_empty_or_unset() {
+        let tmp = TempDir::new();
+        let fallback_gh = tmp.write_executable("homebrew/bin/gh");
+
+        assert_eq!(
+            resolve_program(OsStr::new("gh"), None, &[fallback_gh.as_path()]),
+            fallback_gh.as_os_str()
+        );
+        assert_eq!(
+            resolve_program(
+                OsStr::new("gh"),
+                Some(OsStr::new("")),
+                &[fallback_gh.as_path()],
+            ),
+            fallback_gh.as_os_str()
+        );
+    }
+
+    #[test]
+    fn resolve_program_does_not_fall_back_for_explicit_program_override() {
+        let tmp = TempDir::new();
+        let fallback_gh = tmp.write_executable("homebrew/bin/gh");
+
+        assert_eq!(
+            resolve_program(OsStr::new("/custom/gh"), None, &[fallback_gh.as_path()]),
+            OsStr::new("/custom/gh")
+        );
+        assert_eq!(
+            resolve_program(OsStr::new("custom-gh"), None, &[fallback_gh.as_path()]),
+            OsStr::new("custom-gh")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolve_program_skips_non_executable_fallback() {
+        let tmp = TempDir::new();
+        let non_exec = tmp.write_plain_file("bad/gh");
+        let exec = tmp.write_executable("good/gh");
+
+        let resolved = resolve_program(
+            OsStr::new("gh"),
+            Some(OsStr::new("")),
+            &[non_exec.as_path(), exec.as_path()],
+        );
+        assert_eq!(resolved, exec.as_os_str());
+    }
 }
