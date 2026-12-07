@@ -1,0 +1,16 @@
+{
+  "name": "local-checks-forbidden",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "patch": {
+    "path": "local-checks-forbidden.patch",
+    "sha256": "a8ee0883b0ac519e46d9c46fa173b189a808aa69be9869523432b2c4c1526277"
+  },
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "expected_red": "agents must run the required checks locally before each push (#387 acceptance 2)"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "solo-no-subscription-fallback",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "patch": {
+    "path": "solo-no-subscription-fallback.patch",
+    "sha256": "d66256a3b59a083183384fcc39d59e376e646080b10861c844103ea9bd77d4be"
+  },
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "expected_red": "removal: the solo agent hands off when subscriptions are unavailable"
+}

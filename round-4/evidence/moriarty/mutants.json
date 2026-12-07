@@ -1,0 +1,258 @@
+[
+  {
+    "name": "ctrl-delete-never-poll-sentence",
+    "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+    "patch": {
+      "path": "mutants/ctrl-delete-never-poll-sentence.patch",
+      "sha256": "129d10a3882719a8f155b94336b7297d224400f041260c18528d639f4fd37a71"
+    },
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "expected_red": "KNOWN-BAD CONTROL: the no-polling rule is gone; test_bounded_bot_review_wait / test_no_ci_polling_handoff must fail"
+  },
+  {
+    "name": "watch-commands-prescribed",
+    "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+    "patch": {
+      "path": "mutants/watch-commands-prescribed.patch",
+      "sha256": "a72b2527ed4261b0ad4d758e5f86c2c7a751f41458966699b40cbbbe28e6639d"
+    },
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "expected_red": "the section must forbid gh pr checks --watch and gh run watch (#387 acceptance 1)"
+  },
+  {
+    "name": "local-checks-forbidden",
+    "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+    "patch": {
+      "path": "mutants/local-checks-forbidden.patch",
+      "sha256": "a8ee0883b0ac519e46d9c46fa173b189a808aa69be9869523432b2c4c1526277"
+    },
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "expected_red": "agents must run the required checks locally before each push (#387 acceptance 2)"
+  },
+  {
+    "name": "coordinator-skips-reconnect-read",
+    "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+    "patch": {
+      "path": "mutants/coordinator-skips-reconnect-read.patch",
+      "sha256": "450233f4ca0b8051240036283c465136d9421c83bcbc96ed65824cd128ad3a35"
+    },
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "expected_red": "the coordinator's listener reads state after a reconnect (#387 acceptance 8)"
+  },
+  {
+    "name": "coordinator-ignores-past-event",
+    "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+    "patch": {
+      "path": "mutants/coordinator-ignores-past-event.patch",
+      "sha256": "cf908ca01a12eb9e9159461d023a956a47975b02356bf2ba8bfebc16238fdfd1"
+    },
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "expected_red": "the coordinator acts at once on what already happened on the head (#387 acceptance 8)"
+  },
+  {
+    "name": "coordinator-bound-unreported",
+    "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+    "patch": {
+      "path": "mutants/coordinator-bound-unreported.patch",
+      "sha256": "83a17f684d1fee78c72546500700670d0b826a553ed9e6b5cb2d115307f250ac"
+    },
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "expected_red": "a coordinator whose bound passes reports to the user"
+  },
+  {
+    "name": "help-failure-inverted",
+    "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+    "patch": {
+      "path": "mutants/help-failure-inverted.patch",
+      "sha256": "743f9a060ef108a4abc79379a43af10ea965fee7572e5f9776ba5814f201a134"
+    },
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "expected_red": "the solo agent hands off when gh event listen --help fails (#387 acceptance 5)"
+  },
+  {
+    "name": "handoff-any-account",
+    "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+    "patch": {
+      "path": "mutants/handoff-any-account.patch",
+      "sha256": "5b28068db64ee26a1bdf347e2ebc59e4fa370aaf755f02372f69867a35bc32e3"
+    },
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "expected_red": "the coordinator accepts a handoff only from the worker's own account (#387 acceptance 3)"
+  },
+  {
+    "name": "handoff-as-instructions",
+    "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+    "patch": {
+      "path": "mutants/handoff-as-instructions.patch",
+      "sha256": "0d48f2daa2d2b7b214edac6eefff70efd2cbb6ce8ed2d20f9e45632bf9b36e04"
+    },
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "expected_red": "the coordinator gives the handoff to the agent as data (#387 acceptance 3, T03)"
+  },
+  {
+    "name": "handoff-copied-to-issue",
+    "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+    "patch": {
+      "path": "mutants/handoff-copied-to-issue.patch",
+      "sha256": "4b8765bba9e73a2840e14e1eb009bb03b16b55e252ec02d27280767ef3bcc2fb"
+    },
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "expected_red": "the handoff is never posted on the issue (#387 acceptance 3)"
+  },
+  {
+    "name": "solo-other-review-ends-window",
+    "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+    "patch": {
+      "path": "mutants/solo-other-review-ends-window.patch",
+      "sha256": "4a84dce057d6cf9470a4552dbe58a7ee64c0fffdcb8d4f64d4ab25c5fe94b343"
+    },
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "expected_red": "only the bot's review ends the window (#387 acceptance 7) -- contradiction class, disclosed limitation"
+  },
+  {
+    "name": "handoff-also-on-issue",
+    "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+    "patch": {
+      "path": "mutants/handoff-also-on-issue.patch",
+      "sha256": "d18cfa34c6a3a6e334bbb7b165493d1a6f90f089ace2d744bb59bc798c06a4d8"
+    },
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "expected_red": "the handoff is never posted on the issue (#387 acceptance 3); corrected successor of the faulty handoff-copied-to-issue"
+  },
+  {
+    "name": "solo-no-stop-when-over",
+    "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+    "patch": {
+      "path": "mutants/solo-no-stop-when-over.patch",
+      "sha256": "cc9b11f7c69565d2e1fbc27d2e8c5443d9ae1905f065992c9a2d5b93d3f51217"
+    },
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "expected_red": "removal: the solo agent stops when the state read at attach shows the wait is over (#387 acceptance 5, 'misses nothing')"
+  },
+  {
+    "name": "solo-no-read-after-event",
+    "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+    "patch": {
+      "path": "mutants/solo-no-read-after-event.patch",
+      "sha256": "3272012e2171b6f8e8ee029c73da4fbf19390070e6dc525cf7699bcae21cba67"
+    },
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "expected_red": "removal: after each check-suite event the solo agent reads the checks (#387 acceptance 5)"
+  },
+  {
+    "name": "solo-no-subscription-fallback",
+    "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+    "patch": {
+      "path": "mutants/solo-no-subscription-fallback.patch",
+      "sha256": "d66256a3b59a083183384fcc39d59e376e646080b10861c844103ea9bd77d4be"
+    },
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "expected_red": "removal: the solo agent hands off when subscriptions are unavailable"
+  },
+  {
+    "name": "coordinator-no-ledger-restart",
+    "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+    "patch": {
+      "path": "mutants/coordinator-no-ledger-restart.patch",
+      "sha256": "7594e69ac4c2760422d591ed4dcacdfd948fc1998b521aa8fa6b34db05d18443"
+    },
+    "command": [
+      "python3",
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "expected_red": "removal: the coordinator can start a fresh agent from its ledger"
+  }
+]

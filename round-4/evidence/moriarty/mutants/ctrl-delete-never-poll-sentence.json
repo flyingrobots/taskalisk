@@ -1,0 +1,16 @@
+{
+  "name": "ctrl-delete-never-poll-sentence",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "patch": {
+    "path": "ctrl-delete-never-poll-sentence.patch",
+    "sha256": "129d10a3882719a8f155b94336b7297d224400f041260c18528d639f4fd37a71"
+  },
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "expected_red": "KNOWN-BAD CONTROL: the no-polling rule is gone; test_bounded_bot_review_wait / test_no_ci_polling_handoff must fail"
+}

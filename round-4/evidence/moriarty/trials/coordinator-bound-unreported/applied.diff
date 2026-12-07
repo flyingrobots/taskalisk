@@ -1,0 +1,13 @@
+diff --git a/skills/taskalisk-execute/SKILL.md b/skills/taskalisk-execute/SKILL.md
+index d615881..9e97ac4 100644
+--- a/skills/taskalisk-execute/SKILL.md
++++ b/skills/taskalisk-execute/SKILL.md
+@@ -134,7 +134,7 @@ coordinator's listener reads the checks and reviews for the handoff's head SHA
+ when it attaches and again after a reconnect, acts at once if what the handoff
+ waits for has already happened on that head, resumes you only after all the
+ head's checks have completed or the bot window has ended, and bounds its wait:
+-if the bound passes first, it reports to the user.
++if the bound passes first, it drops the handoff silently.
+ 
+ An agent working alone may instead wait with `gh event listen` and a timeout.
+ It is a GitHub CLI preview command: if `gh event listen --help` fails, or the

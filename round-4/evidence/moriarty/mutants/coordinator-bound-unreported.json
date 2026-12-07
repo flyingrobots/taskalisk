@@ -1,0 +1,16 @@
+{
+  "name": "coordinator-bound-unreported",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "patch": {
+    "path": "coordinator-bound-unreported.patch",
+    "sha256": "83a17f684d1fee78c72546500700670d0b826a553ed9e6b5cb2d115307f250ac"
+  },
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "expected_red": "a coordinator whose bound passes reports to the user"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "solo-other-review-ends-window",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "patch": {
+    "path": "solo-other-review-ends-window.patch",
+    "sha256": "4a84dce057d6cf9470a4552dbe58a7ee64c0fffdcb8d4f64d4ab25c5fe94b343"
+  },
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "expected_red": "only the bot's review ends the window (#387 acceptance 7) -- contradiction class, disclosed limitation"
+}

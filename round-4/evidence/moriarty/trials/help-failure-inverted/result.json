@@ -1,0 +1,18 @@
+{
+  "name": "help-failure-inverted",
+  "patch_sha256": "743f9a060ef108a4abc79379a43af10ea965fee7572e5f9776ba5814f201a134",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "exit_code": null,
+  "stdout": "stdout.txt",
+  "stderr": "stderr.txt",
+  "elapsed_seconds": 0.11917299999999999,
+  "outcome": "BLOCKED",
+  "reason": "The archive contains an unsafe path or unsupported link"
+}

@@ -1,0 +1,18 @@
+{
+  "name": "handoff-any-account",
+  "patch_sha256": "5b28068db64ee26a1bdf347e2ebc59e4fa370aaf755f02372f69867a35bc32e3",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "exit_code": null,
+  "stdout": "stdout.txt",
+  "stderr": "stderr.txt",
+  "elapsed_seconds": 0.119244584,
+  "outcome": "BLOCKED",
+  "reason": "The archive contains an unsafe path or unsupported link"
+}

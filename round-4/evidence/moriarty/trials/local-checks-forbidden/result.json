@@ -1,0 +1,18 @@
+{
+  "name": "local-checks-forbidden",
+  "patch_sha256": "a8ee0883b0ac519e46d9c46fa173b189a808aa69be9869523432b2c4c1526277",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "exit_code": null,
+  "stdout": "stdout.txt",
+  "stderr": "stderr.txt",
+  "elapsed_seconds": 0.11999387500000001,
+  "outcome": "BLOCKED",
+  "reason": "The archive contains an unsafe path or unsupported link"
+}

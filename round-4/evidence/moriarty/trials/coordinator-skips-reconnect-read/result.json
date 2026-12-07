@@ -1,0 +1,18 @@
+{
+  "name": "coordinator-skips-reconnect-read",
+  "patch_sha256": "450233f4ca0b8051240036283c465136d9421c83bcbc96ed65824cd128ad3a35",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "exit_code": null,
+  "stdout": "stdout.txt",
+  "stderr": "stderr.txt",
+  "elapsed_seconds": 0.116886375,
+  "outcome": "BLOCKED",
+  "reason": "The archive contains an unsafe path or unsupported link"
+}

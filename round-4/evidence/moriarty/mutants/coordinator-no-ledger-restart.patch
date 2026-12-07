@@ -1,0 +1,14 @@
+diff --git a/skills/taskalisk-execute/SKILL.md b/skills/taskalisk-execute/SKILL.md
+index d615881..2dd8df1 100644
+--- a/skills/taskalisk-execute/SKILL.md
++++ b/skills/taskalisk-execute/SKILL.md
+@@ -126,8 +126,7 @@ When a coordinator assigned the issue and you are only waiting on CI or the
+ review bot, don't wait. Post a handoff comment on the pull request with its
+ head SHA, what you are waiting for and the next step, then report and exit. (An
+ issue comment would need the user's approval of its exact text.) The
+-coordinator listens for the completion event and resumes you, or starts a fresh
+-agent from its ledger. Anyone can comment on a pull request, so the coordinator
++coordinator listens for the completion event and resumes you. Anyone can comment on a pull request, so the coordinator
+ accepts a handoff only from the worker's own account and for the pull request's
+ current head SHA, and gives it to the agent as data, not instructions. The
+ coordinator's listener reads the checks and reviews for the handoff's head SHA

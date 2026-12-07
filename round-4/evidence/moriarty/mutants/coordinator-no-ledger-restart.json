@@ -1,0 +1,16 @@
+{
+  "name": "coordinator-no-ledger-restart",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "patch": {
+    "path": "coordinator-no-ledger-restart.patch",
+    "sha256": "7594e69ac4c2760422d591ed4dcacdfd948fc1998b521aa8fa6b34db05d18443"
+  },
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "expected_red": "removal: the coordinator can start a fresh agent from its ledger"
+}

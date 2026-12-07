@@ -1,0 +1,16 @@
+diff --git a/skills/taskalisk-execute/SKILL.md b/skills/taskalisk-execute/SKILL.md
+index d615881..91ff4ce 100644
+--- a/skills/taskalisk-execute/SKILL.md
++++ b/skills/taskalisk-execute/SKILL.md
+@@ -118,9 +118,8 @@ Undraft only when the verdict is `READY`, the acceptance criteria hold and CI
+ is green.
+ 
+ Never poll CI or pull-request state: no `gh pr checks --watch`, no
+-`gh run watch`, and no loops that re-query check status on a schedule. Run the
+-repository's required checks locally before each push, so the push is expected
+-to pass the first time.
++`gh run watch`, and no loops that re-query check status on a schedule. Never run the
++repository's required checks locally before each push; let CI run them.
+ 
+ When a coordinator assigned the issue and you are only waiting on CI or the
+ review bot, don't wait. Post a handoff comment on the pull request with its

@@ -1,0 +1,16 @@
+{
+  "name": "coordinator-skips-reconnect-read",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "patch": {
+    "path": "coordinator-skips-reconnect-read.patch",
+    "sha256": "450233f4ca0b8051240036283c465136d9421c83bcbc96ed65824cd128ad3a35"
+  },
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "expected_red": "the coordinator's listener reads state after a reconnect (#387 acceptance 8)"
+}

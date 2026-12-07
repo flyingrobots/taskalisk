@@ -1,0 +1,14 @@
+diff --git a/skills/taskalisk-execute/SKILL.md b/skills/taskalisk-execute/SKILL.md
+index d615881..0274422 100644
+--- a/skills/taskalisk-execute/SKILL.md
++++ b/skills/taskalisk-execute/SKILL.md
+@@ -144,8 +144,7 @@ a coordinated agent would, except that a solo agent hands off to the user who
+ asked for the work. The listener does not replay events from before it
+ attached, and it reconnects without delivering the events it missed, so read
+ the current state each time the listener attaches, including after a reconnect
+-(it prints a status message on every attach), and stop there if the wait is
+-already over. Each check suite sends its own
++(it prints a status message on every attach). Each check suite sends its own
+ `com.github.pull_request.check_suite.status.changed.v1` event, so after each
+ event read the checks once, with `gh pr checks`, and keep listening until every
+ check on the head has completed. Bound the whole wait, not each listener: if

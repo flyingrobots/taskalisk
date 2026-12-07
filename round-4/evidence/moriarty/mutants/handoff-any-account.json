@@ -1,0 +1,16 @@
+{
+  "name": "handoff-any-account",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "patch": {
+    "path": "handoff-any-account.patch",
+    "sha256": "5b28068db64ee26a1bdf347e2ebc59e4fa370aaf755f02372f69867a35bc32e3"
+  },
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "expected_red": "the coordinator accepts a handoff only from the worker's own account (#387 acceptance 3)"
+}

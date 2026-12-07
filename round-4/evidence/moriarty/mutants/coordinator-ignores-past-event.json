@@ -1,0 +1,16 @@
+{
+  "name": "coordinator-ignores-past-event",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "patch": {
+    "path": "coordinator-ignores-past-event.patch",
+    "sha256": "cf908ca01a12eb9e9159461d023a956a47975b02356bf2ba8bfebc16238fdfd1"
+  },
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "expected_red": "the coordinator acts at once on what already happened on the head (#387 acceptance 8)"
+}

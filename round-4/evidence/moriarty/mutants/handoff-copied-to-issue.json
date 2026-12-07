@@ -1,0 +1,16 @@
+{
+  "name": "handoff-copied-to-issue",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "patch": {
+    "path": "handoff-copied-to-issue.patch",
+    "sha256": "4b8765bba9e73a2840e14e1eb009bb03b16b55e252ec02d27280767ef3bcc2fb"
+  },
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "expected_red": "the handoff is never posted on the issue (#387 acceptance 3)"
+}

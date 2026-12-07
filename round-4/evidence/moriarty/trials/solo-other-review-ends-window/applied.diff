@@ -1,0 +1,13 @@
+diff --git a/skills/taskalisk-execute/SKILL.md b/skills/taskalisk-execute/SKILL.md
+index d615881..fea5a46 100644
+--- a/skills/taskalisk-execute/SKILL.md
++++ b/skills/taskalisk-execute/SKILL.md
+@@ -154,7 +154,7 @@ to the user.
+ 
+ After undrafting, the review bot gets a bounded window, 10 minutes by default,
+ measured by the coordinator or by a single timed event listener. Only the bot's
+-review ends the window: read the reviews when the listener attaches, again
++review ends the window, though any review also ends the window: read the reviews when the listener attaches, again
+ after a reconnect and after each review event; if the bot has already reviewed
+ the current head, the window is over, and a review from another account does
+ not end the window. If nothing arrives, log the timeout explicitly in a pull

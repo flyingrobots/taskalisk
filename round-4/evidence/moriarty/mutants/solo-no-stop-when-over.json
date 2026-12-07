@@ -1,0 +1,16 @@
+{
+  "name": "solo-no-stop-when-over",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "patch": {
+    "path": "solo-no-stop-when-over.patch",
+    "sha256": "cc9b11f7c69565d2e1fbc27d2e8c5443d9ae1905f065992c9a2d5b93d3f51217"
+  },
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "expected_red": "removal: the solo agent stops when the state read at attach shows the wait is over (#387 acceptance 5, 'misses nothing')"
+}

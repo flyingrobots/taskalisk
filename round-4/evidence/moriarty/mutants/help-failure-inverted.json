@@ -1,0 +1,16 @@
+{
+  "name": "help-failure-inverted",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "patch": {
+    "path": "help-failure-inverted.patch",
+    "sha256": "743f9a060ef108a4abc79379a43af10ea965fee7572e5f9776ba5814f201a134"
+  },
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "expected_red": "the solo agent hands off when gh event listen --help fails (#387 acceptance 5)"
+}

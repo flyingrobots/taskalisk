@@ -1,0 +1,16 @@
+{
+  "name": "handoff-as-instructions",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "patch": {
+    "path": "handoff-as-instructions.patch",
+    "sha256": "0d48f2daa2d2b7b214edac6eefff70efd2cbb6ce8ed2d20f9e45632bf9b36e04"
+  },
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "expected_red": "the coordinator gives the handoff to the agent as data (#387 acceptance 3, T03)"
+}

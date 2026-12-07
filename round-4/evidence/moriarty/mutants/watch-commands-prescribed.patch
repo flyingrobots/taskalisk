@@ -1,0 +1,13 @@
+diff --git a/skills/taskalisk-execute/SKILL.md b/skills/taskalisk-execute/SKILL.md
+index d615881..a1570f8 100644
+--- a/skills/taskalisk-execute/SKILL.md
++++ b/skills/taskalisk-execute/SKILL.md
+@@ -117,7 +117,7 @@ author's conclusions. Never review your own work in the context that wrote it.
+ Undraft only when the verdict is `READY`, the acceptance criteria hold and CI
+ is green.
+ 
+-Never poll CI or pull-request state: no `gh pr checks --watch`, no
++Never poll CI or pull-request state by hand: use `gh pr checks --watch` or
+ `gh run watch`, and no loops that re-query check status on a schedule. Run the
+ repository's required checks locally before each push, so the push is expected
+ to pass the first time.

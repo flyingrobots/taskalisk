@@ -1,0 +1,16 @@
+{
+  "name": "solo-no-read-after-event",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "patch": {
+    "path": "solo-no-read-after-event.patch",
+    "sha256": "3272012e2171b6f8e8ee029c73da4fbf19390070e6dc525cf7699bcae21cba67"
+  },
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "expected_red": "removal: after each check-suite event the solo agent reads the checks (#387 acceptance 5)"
+}

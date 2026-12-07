@@ -1,0 +1,16 @@
+{
+  "name": "watch-commands-prescribed",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "patch": {
+    "path": "watch-commands-prescribed.patch",
+    "sha256": "a72b2527ed4261b0ad4d758e5f86c2c7a751f41458966699b40cbbbe28e6639d"
+  },
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "expected_red": "the section must forbid gh pr checks --watch and gh run watch (#387 acceptance 1)"
+}

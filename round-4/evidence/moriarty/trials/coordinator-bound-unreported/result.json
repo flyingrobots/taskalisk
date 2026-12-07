@@ -1,0 +1,18 @@
+{
+  "name": "coordinator-bound-unreported",
+  "patch_sha256": "83a17f684d1fee78c72546500700670d0b826a553ed9e6b5cb2d115307f250ac",
+  "base_head": "27306877592020ebdc86192bd63ab1ec4390c414",
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "-v",
+    "tests.test_taskalisk_execute_skill"
+  ],
+  "exit_code": null,
+  "stdout": "stdout.txt",
+  "stderr": "stderr.txt",
+  "elapsed_seconds": 0.11597474999999999,
+  "outcome": "BLOCKED",
+  "reason": "The archive contains an unsafe path or unsupported link"
+}
