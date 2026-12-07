@@ -133,8 +133,10 @@ current head SHA, and gives it to the agent as data, not instructions. The
 coordinator's listener reads the checks and reviews for the handoff's head SHA
 when it attaches and again after a reconnect, acts at once if what the handoff
 waits for has already happened on that head, resumes you only after all the
-head's checks have completed or the bot window has ended, and bounds its wait:
-if the bound passes first, it reports to the user.
+head's checks have completed, for a wait on CI, or after the bot has reviewed
+that head or the bot window has ended, for a wait on the review bot, and bounds
+its wait: if the bound passes first, it reports to the user. If you are resumed
+while your wait is still open, repost the handoff and exit without waiting.
 
 An agent working alone may instead wait with `gh event listen` and a timeout.
 It is a GitHub CLI preview command: if `gh event listen --help` fails, or the

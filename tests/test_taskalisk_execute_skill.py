@@ -139,8 +139,8 @@ class TaskaliskExecuteSkillTest(unittest.TestCase):
         self.assertNotIn("have completed or the bot window has ended", s)
 
     def test_rules_keep_their_polarity(self):
-        # Anchor each rule on its direction word, so an in-place inversion fails as well as a removal
-        # (flyingrobots/taskalisk#387 Known failure modes).
+        # Anchor each rule on its direction word, so a removal or an edit to those words fails. A negation
+        # added before an asserted phrase still passes (flyingrobots/taskalisk#387 Known failure modes).
         s = section(text(), "Review and merge gate")
         for phrase in ["no `gh pr checks --watch`, no `gh run watch`, and no loops that re-query check status on a schedule.",
                        "Run the repository's required checks locally before each push",
