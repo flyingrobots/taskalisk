@@ -71,7 +71,7 @@ Formalizing `"Use Taskalisk to plan XYZ"` requires separating human/agent prose 
 
 ### 1.1 The 12-step planning-to-settlement lifecycle
 
-Figure 2 and Table 1 trace an idea from optional community exploration through pre-ratification validation, idempotent materialization, execution, and verified settlement.
+Figure 1.1 and Table 1.1 trace an idea from optional community exploration through pre-ratification validation, idempotent materialization, execution, and verified settlement.
 
 ```mermaid
 flowchart LR
@@ -108,7 +108,7 @@ Validating the implementation plan in Step 5 guarantees that reviewers see the p
 
 ### 1.2 Ownership boundary
 
-Never put an invariant exclusively in a skill: skills can be ignored or truncated, whereas a compiler enforces the contract. Table 2 separates prose formatting from machine-readable planning contracts.
+Never put an invariant exclusively in a skill: skills can be ignored or truncated, whereas a compiler enforces the contract. Table 1.2 separates prose formatting from machine-readable planning contracts.
 
 | Responsibility | Owner |
 | --- | --- |
@@ -126,7 +126,7 @@ This boundary lets documentation standards evolve independently while Taskalisk 
 
 ## 2. The `taskalisk/plan/1` contract
 
-Instead of scraping a `## Taskalisk Tasks` Markdown table, each planning package pairs an RFC, an ADR, and a versioned YAML plan (for example `docs/plans/0042-observatory.plan.yaml`). Listing 1 shows the illustrative `taskalisk/plan/1` shape.
+Instead of scraping a `## Taskalisk Tasks` Markdown table, each planning package pairs an RFC, an ADR, and a versioned YAML plan (for example `docs/plans/0042-observatory.plan.yaml`). Listing 2.1 shows the illustrative `taskalisk/plan/1` shape.
 
 ```yaml
 schema: taskalisk/plan/1
@@ -156,7 +156,7 @@ Symbolic task IDs (`report-schema`, `report-generator`) stay stable before GitHu
 
 ## 3. Proposed CLI surface
 
-The commands in Table 3 are proposed conceptual subcommands extending RFC 0011; they are not claims about the current `taskalisk` binary.
+The commands in Table 3.1 are proposed conceptual subcommands extending RFC 0011; they are not claims about the current `taskalisk` binary.
 
 | Command | Purpose |
 | --- | --- |
@@ -175,7 +175,7 @@ Every write flows through `plan check` and `plan preview` first, preserving RFC 
 
 ## 4. MUST / SHOULD / COULD / DON'T
 
-Table 4 records the normative rules proposed for the RFC 0011 extension.
+Table 4.1 records the normative rules proposed for the RFC 0011 extension.
 
 | Ruling | Requirement |
 | --- | --- |
