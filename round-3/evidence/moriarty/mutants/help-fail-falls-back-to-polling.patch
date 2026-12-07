@@ -1,0 +1,11 @@
+--- a/skills/taskalisk-execute/SKILL.md
++++ b/skills/taskalisk-execute/SKILL.md
+@@ -134,7 +134,7 @@
+ An agent working alone may instead wait with `gh event listen` and a timeout.
+ It is a GitHub CLI preview command: if `gh event listen --help` fails, or the
+ account has no access to event subscriptions (they work only for pull requests
+-on github.com, and each account has a limited number), don't wait; hand off as
++on github.com, and each account has a limited number), fall back to running `gh pr checks` every minute; if that fails too, hand off as
+ a coordinated agent would, except that a solo agent hands off to the user who
+ asked for the work. The listener does not replay events from before it
+ attached, and it reconnects without delivering the events it missed, so read

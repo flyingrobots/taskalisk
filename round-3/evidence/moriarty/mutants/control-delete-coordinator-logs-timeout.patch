@@ -1,0 +1,12 @@
+--- a/skills/taskalisk-execute/SKILL.md
++++ b/skills/taskalisk-execute/SKILL.md
+@@ -151,8 +151,7 @@
+ measured by the coordinator or by a single timed event listener. Only the bot's
+ review ends the window: after each review event, read the reviews, and a review
+ from another account does not end the window. If nothing arrives, log the
+-timeout explicitly in a pull request comment and continue; when the worker has
+-exited, the coordinator logs the timeout. Fix each valid finding with a test,
++timeout explicitly in a pull request comment and continue; Fix each valid finding with a test,
+ reply, and resolve the thread only after the fix.
+ 
+ Merge only when all of these hold: green CI, Baker Street `READY`, zero

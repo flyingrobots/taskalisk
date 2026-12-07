@@ -1,0 +1,23 @@
+[
+  {
+    "name": "handoff-copied-to-issue-v2",
+    "kind": "contradiction (corrects faulty mutant handoff-copied-to-issue, which deleted a tested phrase)",
+    "expected_red": "test_no_ci_polling_handoff should fail: the handoff is also written to the issue",
+    "base_head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "pristine_sha256": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+    "patch": {
+      "path": "evidence/moriarty/mutants/handoff-copied-to-issue-v2.patch",
+      "sha256": "be0ea2fd6b3c70142d2be4fa7c199d09e84fe9e54f14ad2d35e0e93344261ef2"
+    },
+    "command": [
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "exit_code": 0,
+    "outcome": "PASSED",
+    "failing_tests": [],
+    "stdout_stderr": "evidence/moriarty/runs/handoff-copied-to-issue-v2.out"
+  }
+]

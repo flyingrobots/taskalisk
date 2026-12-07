@@ -1,0 +1,16 @@
+FAILED   control-delete-run-watch                 test_no_ci_polling_handoff
+FAILED   control-delete-coordinator-logs-timeout  test_bot_window_has_an_owner
+PASSED   contradict-watch-allowed                 -
+PASSED   handoff-drops-head-sha                   -
+PASSED   handoff-drops-wait-and-next-step         -
+PASSED   attach-ignores-state                     -
+PASSED   stop-after-first-event                   -
+PASSED   any-review-ends-window                   -
+PASSED   handoff-trust-widened                    -
+PASSED   handoff-followed-as-instructions         -
+PASSED   solo-wait-unbounded                      -
+PASSED   help-fail-falls-back-to-polling          -
+FAILED   handoff-copied-to-issue                  test_no_ci_polling_handoff
+PASSED   window-measurer-removed                  -
+PASSED   description-drops-no-polling             -
+PASSED   handoff-copied-to-issue-v2               -

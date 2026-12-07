@@ -1,0 +1,13 @@
+--- a/skills/taskalisk-execute/SKILL.md
++++ b/skills/taskalisk-execute/SKILL.md
+@@ -137,8 +137,8 @@
+ on github.com, and each account has a limited number), don't wait; hand off as
+ a coordinated agent would, except that a solo agent hands off to the user who
+ asked for the work. The listener does not replay events from before it
+-attached, and it reconnects without delivering the events it missed, so read
+-the current state each time the listener attaches, including after a reconnect
++attached, and it reconnects without delivering the events it missed, so note
++each time the listener attaches, including after a reconnect
+ (it prints a status message on every attach), and stop there if the wait is
+ already over. Each check suite sends its own
+ `com.github.pull_request.check_suite.status.changed.v1` event, so after each

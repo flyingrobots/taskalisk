@@ -1,0 +1,11 @@
+--- a/skills/taskalisk-execute/SKILL.md
++++ b/skills/taskalisk-execute/SKILL.md
+@@ -142,7 +142,7 @@
+ (it prints a status message on every attach), and stop there if the wait is
+ already over. Each check suite sends its own
+ `com.github.pull_request.check_suite.status.changed.v1` event, so after each
+-event read the checks once, with `gh pr checks`, and keep listening until every
++event read the checks once, with `gh pr checks`, and stop listening after that first read, even if not every
+ check on the head has completed. Bound the whole wait, not each listener: if
+ the timeout passes before every check has completed, stop waiting and hand off
+ to the user.

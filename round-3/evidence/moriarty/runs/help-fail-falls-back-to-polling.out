@@ -1,0 +1,25 @@
+$ -m unittest -v tests.test_taskalisk_execute_skill
+(cwd evidence/moriarty/copy)
+--- stdout ---
+--- stderr ---
+test_bot_window_has_an_owner (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) ... ok
+test_bounded_bot_review_wait (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) ... ok
+test_coordinator_assignment_and_non_claim (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) ... ok
+test_coordinator_lessons (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) ... ok
+test_fresh_context_review_gate (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) ... ok
+test_frontmatter_has_name_and_description (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) ... ok
+test_merge_gate_and_decision_issues (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) ... ok
+test_no_ci_polling_handoff (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) ... ok
+test_no_machine_local_paths (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) ... ok
+test_recompile_after_merge (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) ... ok
+test_required_headings (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) ... ok
+test_solo_event_wait_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) ... ok
+test_stop_conditions (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) ... ok
+test_trust_gate_doctrine (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) ... ok
+test_worktree_and_draft_pr_before_implementation (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.003s
+
+OK
+--- exit 0 ---

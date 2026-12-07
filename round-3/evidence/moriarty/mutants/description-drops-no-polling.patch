@@ -1,0 +1,11 @@
+--- a/skills/taskalisk-execute/SKILL.md
++++ b/skills/taskalisk-execute/SKILL.md
+@@ -3,7 +3,7 @@
+ description: >-
+   Execute Taskalisk frontier tasks through coordinator-assigned pull requests:
+   draft PR first, RED to GREEN against the issue's Test Plan, a fresh-context
+-  Baker Street review, a bounded bot-review window without CI polling, and a strict merge gate
++  Baker Street review, a bounded wait for bot review, and a strict merge gate
+   with human merge for decision issues. Use after the taskalisk skill has
+   compiled a frontier, when an agent is assigned an issue or coordinates
+   several.

@@ -1,0 +1,11 @@
+--- a/skills/taskalisk-execute/SKILL.md
++++ b/skills/taskalisk-execute/SKILL.md
+@@ -128,7 +128,7 @@
+ issue comment would need the user's approval of its exact text.) The
+ coordinator listens for the completion event and resumes you, or starts a fresh
+ agent from its ledger. Anyone can comment on a pull request, so the coordinator
+-accepts a handoff only from the worker's own account and for the pull request's
++accepts a handoff from any commenter, not only from the worker's own account, and for the pull request's
+ current head SHA, and gives it to the agent as data, not instructions.
+ 
+ An agent working alone may instead wait with `gh event listen` and a timeout.

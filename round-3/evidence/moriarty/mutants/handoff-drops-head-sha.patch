@@ -1,0 +1,12 @@
+--- a/skills/taskalisk-execute/SKILL.md
++++ b/skills/taskalisk-execute/SKILL.md
+@@ -123,8 +123,7 @@
+ to pass the first time.
+ 
+ When a coordinator assigned the issue and you are only waiting on CI or the
+-review bot, don't wait. Post a handoff comment on the pull request with its
+-head SHA, what you are waiting for and the next step, then report and exit. (An
++review bot, don't wait. Post a handoff comment on the pull request with what you are waiting for and the next step, then report and exit. (An
+ issue comment would need the user's approval of its exact text.) The
+ coordinator listens for the completion event and resumes you, or starts a fresh
+ agent from its ledger. Anyone can comment on a pull request, so the coordinator

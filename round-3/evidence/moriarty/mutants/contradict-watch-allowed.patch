@@ -1,0 +1,11 @@
+--- a/skills/taskalisk-execute/SKILL.md
++++ b/skills/taskalisk-execute/SKILL.md
+@@ -120,7 +120,7 @@
+ Never poll CI or pull-request state: no `gh pr checks --watch`, no
+ `gh run watch`, and no loops that re-query check status on a schedule. Run the
+ repository's required checks locally before each push, so the push is expected
+-to pass the first time.
++to pass the first time. If CI is slow, run `gh pr checks --watch` until it finishes.
+ 
+ When a coordinator assigned the issue and you are only waiting on CI or the
+ review bot, don't wait. Post a handoff comment on the pull request with its

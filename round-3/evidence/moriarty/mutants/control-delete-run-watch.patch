@@ -1,0 +1,12 @@
+--- a/skills/taskalisk-execute/SKILL.md
++++ b/skills/taskalisk-execute/SKILL.md
+@@ -117,8 +117,7 @@
+ Undraft only when the verdict is `READY`, the acceptance criteria hold and CI
+ is green.
+ 
+-Never poll CI or pull-request state: no `gh pr checks --watch`, no
+-`gh run watch`, and no loops that re-query check status on a schedule. Run the
++Never poll CI or pull-request state: no `gh pr checks --watch`, and no loops that re-query check status on a schedule. Run the
+ repository's required checks locally before each push, so the push is expected
+ to pass the first time.
+ 

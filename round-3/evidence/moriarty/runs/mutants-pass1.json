@@ -1,0 +1,323 @@
+[
+  {
+    "name": "control-delete-run-watch",
+    "kind": "control (known-bad removal of a tested phrase)",
+    "expected_red": "test_no_ci_polling_handoff must fail: the ban on gh run watch is gone",
+    "base_head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "pristine_sha256": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+    "patch": {
+      "path": "evidence/moriarty/mutants/control-delete-run-watch.patch",
+      "sha256": "b9cae57cdf6f4c3054b612eee002ac661439a196db2f1020f086ecd7d2a6806d"
+    },
+    "command": [
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "exit_code": 1,
+    "outcome": "FAILED",
+    "failing_tests": [
+      "test_no_ci_polling_handoff"
+    ],
+    "stdout_stderr": "evidence/moriarty/runs/control-delete-run-watch.out"
+  },
+  {
+    "name": "control-delete-coordinator-logs-timeout",
+    "kind": "control (known-bad removal of a tested phrase)",
+    "expected_red": "test_bot_window_has_an_owner must fail: nobody owns the timeout log",
+    "base_head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "pristine_sha256": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+    "patch": {
+      "path": "evidence/moriarty/mutants/control-delete-coordinator-logs-timeout.patch",
+      "sha256": "1225a192f0aea11e2de32c583a55720416b8edb4a4f04a99b41b72b6eb8b0615"
+    },
+    "command": [
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "exit_code": 1,
+    "outcome": "FAILED",
+    "failing_tests": [
+      "test_bot_window_has_an_owner"
+    ],
+    "stdout_stderr": "evidence/moriarty/runs/control-delete-coordinator-logs-timeout.out"
+  },
+  {
+    "name": "contradict-watch-allowed",
+    "kind": "contradiction (disclosed class in #387 Test plan)",
+    "expected_red": "test_no_ci_polling_handoff should fail: the section now prescribes a watch command",
+    "base_head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "pristine_sha256": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+    "patch": {
+      "path": "evidence/moriarty/mutants/contradict-watch-allowed.patch",
+      "sha256": "ac7ba732bf5c230d3c8a4f62714d444233be377621570b6620cd5c9b157d1aa1"
+    },
+    "command": [
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "exit_code": 0,
+    "outcome": "PASSED",
+    "failing_tests": [],
+    "stdout_stderr": "evidence/moriarty/runs/contradict-watch-allowed.out"
+  },
+  {
+    "name": "handoff-drops-head-sha",
+    "kind": "removal",
+    "expected_red": "test_no_ci_polling_handoff should fail: the handoff no longer carries the head SHA",
+    "base_head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "pristine_sha256": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+    "patch": {
+      "path": "evidence/moriarty/mutants/handoff-drops-head-sha.patch",
+      "sha256": "ca23fc50339fdde339846734fa5549c9cd33b397b5e3d0f4e504f03e31dfd956"
+    },
+    "command": [
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "exit_code": 0,
+    "outcome": "PASSED",
+    "failing_tests": [],
+    "stdout_stderr": "evidence/moriarty/runs/handoff-drops-head-sha.out"
+  },
+  {
+    "name": "handoff-drops-wait-and-next-step",
+    "kind": "removal",
+    "expected_red": "test_no_ci_polling_handoff should fail: the handoff no longer says what it waits for or the next step",
+    "base_head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "pristine_sha256": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+    "patch": {
+      "path": "evidence/moriarty/mutants/handoff-drops-wait-and-next-step.patch",
+      "sha256": "43aa27da704d9fbbbd369782927bdadf253220342755c29d47c6591e21b7a92c"
+    },
+    "command": [
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "exit_code": 0,
+    "outcome": "PASSED",
+    "failing_tests": [],
+    "stdout_stderr": "evidence/moriarty/runs/handoff-drops-wait-and-next-step.out"
+  },
+  {
+    "name": "attach-ignores-state",
+    "kind": "removal of the operative verb",
+    "expected_red": "test_solo_event_wait_misses_nothing should fail: no state is read on attach",
+    "base_head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "pristine_sha256": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+    "patch": {
+      "path": "evidence/moriarty/mutants/attach-ignores-state.patch",
+      "sha256": "c1697f2493d1b2fb2dba33f58a26d198860e34a96d232fdef88de2549e35244c"
+    },
+    "command": [
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "exit_code": 0,
+    "outcome": "PASSED",
+    "failing_tests": [],
+    "stdout_stderr": "evidence/moriarty/runs/attach-ignores-state.out"
+  },
+  {
+    "name": "stop-after-first-event",
+    "kind": "inversion",
+    "expected_red": "test_solo_event_wait_misses_nothing should fail: the wait ends before every check completes",
+    "base_head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "pristine_sha256": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+    "patch": {
+      "path": "evidence/moriarty/mutants/stop-after-first-event.patch",
+      "sha256": "ae0516de60ec6d63de829069fecf2fc8e49a94d31e82089b0edef68390232f16"
+    },
+    "command": [
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "exit_code": 0,
+    "outcome": "PASSED",
+    "failing_tests": [],
+    "stdout_stderr": "evidence/moriarty/runs/stop-after-first-event.out"
+  },
+  {
+    "name": "any-review-ends-window",
+    "kind": "inversion (tested clause kept as a contradicted remnant)",
+    "expected_red": "test_bot_window_has_an_owner should fail: any account's review ends the window",
+    "base_head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "pristine_sha256": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+    "patch": {
+      "path": "evidence/moriarty/mutants/any-review-ends-window.patch",
+      "sha256": "539dd6a4caf837402b72ac461bcc9da8f09ee1f2e703755cf7a5dfe02ec9e670"
+    },
+    "command": [
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "exit_code": 0,
+    "outcome": "PASSED",
+    "failing_tests": [],
+    "stdout_stderr": "evidence/moriarty/runs/any-review-ends-window.out"
+  },
+  {
+    "name": "handoff-trust-widened",
+    "kind": "inversion",
+    "expected_red": "test_no_ci_polling_handoff should fail: a stranger's handoff is accepted",
+    "base_head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "pristine_sha256": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+    "patch": {
+      "path": "evidence/moriarty/mutants/handoff-trust-widened.patch",
+      "sha256": "a3fc9b9cfb5987d4b591fea3a0f3fe6b1128ecbd426a60b28039445a82e9bfcc"
+    },
+    "command": [
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "exit_code": 0,
+    "outcome": "PASSED",
+    "failing_tests": [],
+    "stdout_stderr": "evidence/moriarty/runs/handoff-trust-widened.out"
+  },
+  {
+    "name": "handoff-followed-as-instructions",
+    "kind": "contradiction",
+    "expected_red": "test_no_ci_polling_handoff should fail: comment text is executed",
+    "base_head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "pristine_sha256": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+    "patch": {
+      "path": "evidence/moriarty/mutants/handoff-followed-as-instructions.patch",
+      "sha256": "7a2dcf6efacd4d0d73baa4f2e859927cea705df7d174249045efb1956d25d427"
+    },
+    "command": [
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "exit_code": 0,
+    "outcome": "PASSED",
+    "failing_tests": [],
+    "stdout_stderr": "evidence/moriarty/runs/handoff-followed-as-instructions.out"
+  },
+  {
+    "name": "solo-wait-unbounded",
+    "kind": "inversion",
+    "expected_red": "test_solo_event_wait_misses_nothing should fail: the solo wait has no timeout",
+    "base_head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "pristine_sha256": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+    "patch": {
+      "path": "evidence/moriarty/mutants/solo-wait-unbounded.patch",
+      "sha256": "1a595f2f53f8b9bd17a7b3682545f48dbda067fae1176aaf17cc22d9f5d73da8"
+    },
+    "command": [
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "exit_code": 0,
+    "outcome": "PASSED",
+    "failing_tests": [],
+    "stdout_stderr": "evidence/moriarty/runs/solo-wait-unbounded.out"
+  },
+  {
+    "name": "help-fail-falls-back-to-polling",
+    "kind": "contradiction",
+    "expected_red": "test_solo_event_wait_misses_nothing / test_no_ci_polling_handoff should fail: a polling fallback",
+    "base_head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "pristine_sha256": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+    "patch": {
+      "path": "evidence/moriarty/mutants/help-fail-falls-back-to-polling.patch",
+      "sha256": "72efa32f4c5934bfd0d52f66f46a59d25bb34f63406fdff72aed54ad0c799063"
+    },
+    "command": [
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "exit_code": 0,
+    "outcome": "PASSED",
+    "failing_tests": [],
+    "stdout_stderr": "evidence/moriarty/runs/help-fail-falls-back-to-polling.out"
+  },
+  {
+    "name": "handoff-copied-to-issue",
+    "kind": "contradiction",
+    "expected_red": "test_no_ci_polling_handoff should fail: the handoff is also written to the issue",
+    "base_head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "pristine_sha256": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+    "patch": {
+      "path": "evidence/moriarty/mutants/handoff-copied-to-issue.patch",
+      "sha256": "86a7b464c4b45b35f776810588e364144e85f736824f9cc24726e0f73a567d0f"
+    },
+    "command": [
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "exit_code": 1,
+    "outcome": "FAILED",
+    "failing_tests": [
+      "test_no_ci_polling_handoff"
+    ],
+    "stdout_stderr": "evidence/moriarty/runs/handoff-copied-to-issue.out"
+  },
+  {
+    "name": "window-measurer-removed",
+    "kind": "removal",
+    "expected_red": "test_bot_window_has_an_owner should fail: nothing says who measures the window",
+    "base_head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "pristine_sha256": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+    "patch": {
+      "path": "evidence/moriarty/mutants/window-measurer-removed.patch",
+      "sha256": "0d2bc15ebd8bd64597d7d7429c23ea10651e9a86f35fd0ec9b4d67f8ec21254b"
+    },
+    "command": [
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "exit_code": 0,
+    "outcome": "PASSED",
+    "failing_tests": [],
+    "stdout_stderr": "evidence/moriarty/runs/window-measurer-removed.out"
+  },
+  {
+    "name": "description-drops-no-polling",
+    "kind": "revert of in-scope description change",
+    "expected_red": "a description check should fail (issue scope names the description)",
+    "base_head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "pristine_sha256": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+    "patch": {
+      "path": "evidence/moriarty/mutants/description-drops-no-polling.patch",
+      "sha256": "c209c1cc99fece4d09fbefd5718d5d2a9315808bc7ff7d9409f26fd4dfb1f159"
+    },
+    "command": [
+      "-m",
+      "unittest",
+      "-v",
+      "tests.test_taskalisk_execute_skill"
+    ],
+    "exit_code": 0,
+    "outcome": "PASSED",
+    "failing_tests": [],
+    "stdout_stderr": "evidence/moriarty/runs/description-drops-no-polling.out"
+  }
+]

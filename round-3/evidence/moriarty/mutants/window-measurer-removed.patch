@@ -1,0 +1,12 @@
+--- a/skills/taskalisk-execute/SKILL.md
++++ b/skills/taskalisk-execute/SKILL.md
+@@ -147,8 +147,7 @@
+ the timeout passes before every check has completed, stop waiting and hand off
+ to the user.
+ 
+-After undrafting, the review bot gets a bounded window, 10 minutes by default,
+-measured by the coordinator or by a single timed event listener. Only the bot's
++After undrafting, the review bot gets a bounded window, 10 minutes by default. Only the bot's
+ review ends the window: after each review event, read the reviews, and a review
+ from another account does not end the window. If nothing arrives, log the
+ timeout explicitly in a pull request comment and continue; when the worker has
