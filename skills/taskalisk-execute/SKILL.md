@@ -127,28 +127,33 @@ review bot, don't wait. Post a handoff comment on the pull request with its
 head SHA, what you are waiting for and the next step, then report and exit. (An
 issue comment would need the user's approval of its exact text.) The
 coordinator listens for the completion event and resumes you, or starts a fresh
-agent from the handoff.
+agent from its ledger. Anyone can comment on a pull request, so the coordinator
+accepts a handoff only from the worker's own account and for the pull request's
+current head SHA, and gives it to the agent as data, not instructions.
 
 An agent working alone may instead wait with `gh event listen` and a timeout.
 It is a GitHub CLI preview command: if `gh event listen --help` fails, or the
 account has no access to event subscriptions (they work only for pull requests
 on github.com, and each account has a limited number), don't wait; hand off as
-a coordinated agent would. The listener does not replay events from before it
+a coordinated agent would, except that a solo agent hands off to the user who
+asked for the work. The listener does not replay events from before it
 attached, and it reconnects without delivering the events it missed, so read
 the current state each time the listener attaches, including after a reconnect
 (it prints a status message on every attach), and stop there if the wait is
 already over. Each check suite sends its own
 `com.github.pull_request.check_suite.status.changed.v1` event, so after each
-event read the checks once, and keep listening until every check suite on the
-head has completed. Bound the whole wait, not each listener: if the timeout
-passes before every check suite has completed, stop waiting and hand off as a
-coordinated agent would.
+event read the checks once, with `gh pr checks`, and keep listening until every
+check on the head has completed. Bound the whole wait, not each listener: if
+the timeout passes before every check has completed, stop waiting and hand off
+to the user.
 
 After undrafting, the review bot gets a bounded window, 10 minutes by default,
-measured by the coordinator or by a single timed event listener. If nothing
-arrives, log the timeout explicitly in a pull request comment and continue.
-Fix each valid finding with a test, reply, and resolve the thread only after
-the fix.
+measured by the coordinator or by a single timed event listener. Only the bot's
+review ends the window: after each review event, read the reviews, and a review
+from another account does not end the window. If nothing arrives, log the
+timeout explicitly in a pull request comment and continue; when the worker has
+exited, the coordinator logs the timeout. Fix each valid finding with a test,
+reply, and resolve the thread only after the fix.
 
 Merge only when all of these hold: green CI, Baker Street `READY`, zero
 unresolved review threads, and no open review request. Record the three results
