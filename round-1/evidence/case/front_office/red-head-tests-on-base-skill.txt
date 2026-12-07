@@ -1,0 +1,32 @@
+F.....F...F...
+======================================================================
+FAIL: test_bounded_bot_review_wait (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_bounded_bot_review_wait)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<base-export>/tests/test_taskalisk_execute_skill.py", line 76, in test_bounded_bot_review_wait
+    self.assertRegex(s, r"Never poll CI or pull-request state")
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Regex didn't match: 'Never poll CI or pull-request state' not found in "Before you undraft, get a fresh-context Baker Street review: a reviewer in a different context from the author, given the pull request and not the author's conclusions. Never review your own work in the context that wrote it. Undraft only when the verdict is `READY`, the acceptance criteria hold and CI is green. After undrafting, wait for the repository's review bot for a bounded time, 10 minutes by default. If nothing arrives, log the timeout explicitly in a pull request comment and continue; never poll forever. Fix each valid finding with a test, reply, and resolve the thread only after the fix. Merge only when all of these hold: green CI, Baker Street `READY`, zero unresolved review threads, and no open review request. Record the three results in the merge report; a missing result is a refusal. An issue whose frontmatter says `.type: decision` needs human sign-off and a human merge: it is never auto-merged, and the agent stops at a ready pull request with the decision card."
+
+======================================================================
+FAIL: test_no_ci_polling_handoff (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_no_ci_polling_handoff)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<base-export>/tests/test_taskalisk_execute_skill.py", line 82, in test_no_ci_polling_handoff
+    self.assertIn(phrase, s)
+    ~~~~~~~~~~~~~^^^^^^^^^^^
+AssertionError: 'gh pr checks --watch' not found in "Before you undraft, get a fresh-context Baker Street review: a reviewer in a different context from the author, given the pull request and not the author's conclusions. Never review your own work in the context that wrote it. Undraft only when the verdict is `READY`, the acceptance criteria hold and CI is green. After undrafting, wait for the repository's review bot for a bounded time, 10 minutes by default. If nothing arrives, log the timeout explicitly in a pull request comment and continue; never poll forever. Fix each valid finding with a test, reply, and resolve the thread only after the fix. Merge only when all of these hold: green CI, Baker Street `READY`, zero unresolved review threads, and no open review request. Record the three results in the merge report; a missing result is a refusal. An issue whose frontmatter says `.type: decision` needs human sign-off and a human merge: it is never auto-merged, and the agent stops at a ready pull request with the decision card."
+
+======================================================================
+FAIL: test_solo_event_wait_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_solo_event_wait_misses_nothing)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<base-export>/tests/test_taskalisk_execute_skill.py", line 91, in test_solo_event_wait_misses_nothing
+    self.assertIn(phrase, s)
+    ~~~~~~~~~~~~~^^^^^^^^^^^
+AssertionError: 'gh event listen --help' not found in "Before you undraft, get a fresh-context Baker Street review: a reviewer in a different context from the author, given the pull request and not the author's conclusions. Never review your own work in the context that wrote it. Undraft only when the verdict is `READY`, the acceptance criteria hold and CI is green. After undrafting, wait for the repository's review bot for a bounded time, 10 minutes by default. If nothing arrives, log the timeout explicitly in a pull request comment and continue; never poll forever. Fix each valid finding with a test, reply, and resolve the thread only after the fix. Merge only when all of these hold: green CI, Baker Street `READY`, zero unresolved review threads, and no open review request. Record the three results in the merge report; a missing result is a refusal. An issue whose frontmatter says `.type: decision` needs human sign-off and a human merge: it is never auto-merged, and the agent stops at a ready pull request with the decision card."
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.002s
+
+FAILED (failures=3)

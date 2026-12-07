@@ -1,0 +1,45 @@
+{
+  "case_id": "BS-2026-12-07-taskalisk-pr-281-r1",
+  "review_series": "github:flyingrobots/taskalisk/pull/281",
+  "round": 1,
+  "prior_case": "NONE",
+  "review_basis": "FULL",
+  "target": "Pull request flyingrobots/taskalisk#281 'docs(execute): forbid CI polling; coordinated agents hand off and exit': changes to skills/taskalisk-execute/SKILL.md (description and the 'Review and merge gate' section) and tests/test_taskalisk_execute_skill.py, range origin/main...origin/docs/execute-no-ci-polling",
+  "requested_decision": "Whether PR #281 is READY to merge under the repository's merge gate (AGENTS.md 'Merge gate'), judged against the acceptance criteria of flyingrobots/taskalisk#387",
+  "audience": "Repository maintainers deciding the merge; agents that follow the taskalisk-execute skill (coordinated and solo); coordinators that dispatch them",
+  "acceptance_criteria": [
+    "The 'Review and merge gate' section forbids `gh pr checks --watch`, `gh run watch` and loops that re-query check status (test_no_ci_polling_handoff).",
+    "It tells agents to run the repository's required checks locally before each push (test_no_ci_polling_handoff).",
+    "A coordinated agent that is only waiting on CI or the review bot posts a handoff comment (pull request, head SHA, what it waits for, next step) and exits; the coordinator listens for the completion event (test_no_ci_polling_handoff).",
+    "An agent working alone may wait with a timed `gh event listen` (test_no_ci_polling_handoff).",
+    "That solo wait misses nothing: it checks `gh event listen --help` works and hands off when it does not, reads the current state once the listener has attached, and keeps listening until every check suite on the head has completed (test_solo_event_wait_misses_nothing).",
+    "The 10-minute bot-review window and its logged timeout are kept (test_bounded_bot_review_wait).",
+    "Test plan golden: `python3 -m unittest tests.test_taskalisk_execute_skill tests.test_build_skill_release` passes.",
+    "Repository merge gate: Baker Street READY, no unresolved review threads and no open review request, required CI checks green."
+  ],
+  "sealed_basis": {
+    "repository": "flyingrobots/taskalisk",
+    "head": "3c810cd10207880b169d856383696601a30b682b",
+    "base": "1aba47f7a3615f710aee62048732a34ea2bc93dc",
+    "merge_base": "1aba47f7a3615f710aee62048732a34ea2bc93dc",
+    "range": "origin/main...origin/docs/execute-no-ci-polling",
+    "dirty_inputs": "NONE: a detached worktree at the head commit, no local modifications"
+  },
+  "scope": "The diff in the range, the whole skills/taskalisk-execute/SKILL.md and its test file at head, other files that reference the changed wording, and the external `gh event listen` contract as documented by `gh event listen --help` (gh 2.106.0). Excluded: Taskalisk compiler and CLI behaviour, the coordinator's event-listener implementation (out of scope per #387), how Taskalisk itself observes CI (#233, #203).",
+  "tier": "triage",
+  "budget": "Triage: one Holmes source inspection plus the front office's own bounded test run and self-check; about one hour of wall time.",
+  "authorized_actions": "Inspect; run the repository's Python unit tests in the detached review worktree; write case files under the case directory. No edits to the subject, no pushes, no GitHub writes by investigators.",
+  "authorized_tools": "Read-only file inspection, git read commands, `gh event listen --help` (help text only, no subscription), python3 unittest in the review worktree.",
+  "execution": "Holmes: source inspection only (triage). Front office: runs the unit tests named in the test plan in the review worktree; no network beyond read-only gh API reads by the front office.",
+  "write_directory": "case/evidence/holmes (relative to the case directory)",
+  "evidence_locations": {
+    "subject_worktree": "subject/ (detached worktree at 3c810cd10207880b169d856383696601a30b682b; the case directory is its sibling)",
+    "issue_387": "case/evidence/front_office/issue-387.md",
+    "gh_event_listen_help": "case/evidence/front_office/gh-event-listen-help.txt",
+    "repository_rules": "subject/AGENTS.md"
+  },
+  "capabilities": "Fresh subagent contexts available (Agent tool); separate git worktree available; bounded execution available; gh CLI authenticated for read and the authorized post.",
+  "separation": "Holmes runs in a fresh context with no bot review threads, no author replies and no front-office conclusions. The commissioning session co-authored commits d7d0161, 91cc354 and 3c810cd on this branch; the front office (this agent) did not author the target and was not given that session's conclusions.",
+  "phase": "initial inquiry",
+  "plain": false
+}
