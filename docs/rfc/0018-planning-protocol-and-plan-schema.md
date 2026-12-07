@@ -1,77 +1,54 @@
 ---
-title: Taskalisk Planning Protocol and plan/1 schema
-summary: Extend RFC 0011 with a formal design-to-execution lifecycle, a versioned taskalisk/plan/1 contract, pre-ratification CI validation, and idempotent GitHub issue materialization.
+id: RFC-0018
+title: "Taskalisk Planning Protocol and plan/1 schema"
+summary: "Extend RFC 0011 with a formal design-to-execution lifecycle, a versioned taskalisk/plan/1 contract, pre-ratification CI validation, and idempotent GitHub issue materialization."
 type: decision
-status: draft
 visibility: public
-authors:
-  - James Ross
-  - Gemini 4 Hydrogen (Medium)
+stage: draft
 created: 2026-12-06T19:47:00-08:00
+updated: 2026-12-06T19:55:00-08:00
 related:
   - flyingrobots/taskalisk#368
   - flyingrobots/taskalisk#264
 ---
 
-# RFC 0018 · Taskalisk Planning Protocol and `taskalisk/plan/1`
+# RFC-0018: Taskalisk Planning Protocol and `taskalisk/plan/1`
 
-**Decision target for `flyingrobots/taskalisk#368` — extends RFC 0011 (*Design documents as task sources*, proposed in `flyingrobots/taskalisk#264`).**
+## Summary
 
-## Contents
+This RFC extends RFC 0011 (*Design documents as task sources*, proposed in `flyingrobots/taskalisk#264`) with the **Taskalisk Planning Protocol**: a governed lifecycle that connects an RFC, its accepting ADR, a versioned `taskalisk/plan/1` YAML contract, pre-ratification CI validation, idempotent GitHub issue materialization, and verified requirement settlement. Maintainers, contributors, and AI agents benefit by gaining one traceable path from architectural intent (`One decision -> all work`) to verified execution, and reviewers are asked to evaluate the lifecycle, ownership split, and candidate `taskalisk/plan/1` contract below.
 
-This RFC extends RFC 0011 with the end-to-end planning protocol that turns `"Use Taskalisk to plan XYZ"` into a governed, compiler-validated lifecycle from RFC draft to verified implementation.
+## Motivation
 
-- [Topic map](#topic-map)
-- [Executive summary](#executive-summary)
-- [1. Lifecycle and ownership boundary](#1-lifecycle-and-ownership-boundary)
-- [2. The `taskalisk/plan/1` contract](#2-the-taskaliskplan1-contract)
-- [3. Proposed CLI surface](#3-proposed-cli-surface)
-- [4. MUST / SHOULD / COULD / DON'T](#4-must--should--could--dont)
-- [5. Verification and rollout](#5-verification-and-rollout)
-- [Appendices](#appendices)
+Today, saying *"Use Taskalisk to plan XYZ"* relies on ad-hoc agent steps rather than a compiler-enforced design-to-execution protocol. Design decisions in RFCs and ADRs are translated manually into GitHub `issue-dag/2` issues after merge, which creates three recurring failure modes: reviewers ratify designs before seeing the actual task breakdown, hour budget, or critical path; requirements in prose lose traceability once issues are filed; and partial failures during multi-issue creation can leave incomplete or duplicate graphs in the backlog.
 
-## Topic map
+Formalizing the planning protocol now unifies Taskalisk's existing design threads — RFC 0009 (planning vs execution boundary), RFC 0010 (dependency witnesses), RFC 0011 (design documents as task sources), RFC 0012 (falsification and settlement), RFC 0014 (scored forecasts), and RFC 0017 (observatory reports) — before teams scale multi-agent planning across repositories.
 
-Figure 1 maps the four pillars of this extension: the 12-step lifecycle, the `agent-hub` vs Taskalisk ownership split, the compiled `taskalisk/plan/1` format, and the proposed CLI surface.
+## Goals
 
-```mermaid
-mindmap
-  root((Taskalisk Planning Protocol))
-    Lifecycle
-      RFC draft PR and review
-      ADR plus plan on same PR
-      Pre-ratification CI check
-      Idempotent post-merge apply
-    Ownership
-      Agent Hub owns prose and wide-md
-      Taskalisk owns plan schema and validation
-      taskalisk-plan skill teaches agents
-    Plan Contract
-      taskalisk/plan/1 YAML
-      Symbolic IDs and satisfies links
-      Source revision and digest pin
-    CLI Surface
-      init check preview diff
-      apply reconcile status explain
-```
+This proposal aims to make architectural planning as deterministic and auditable as `issue-dag/2` execution.
 
-_Figure 1. Topic map for extending RFC 0011 with the Taskalisk Planning Protocol._
+- Bind every materialized GitHub task back to a ratified ADR, an exact RFC revision, and stable requirement IDs.
+- Validate proposed task graphs, size budgets, critical paths, and planned requirement coverage in CI **before** an ADR is ratified and merged.
+- Separate prose formatting (`agent-hub` / `wide-md`) from machine-readable planning contracts (`taskalisk/plan/1`) enforced by Taskalisk.
+- Make post-ratification GitHub issue materialization idempotent and recoverable after partial failure.
 
-The sections below define each pillar and conclude with verification, rollout slices, and appendices; the decision card for `flyingrobots/taskalisk#368` lives on PR #369.
+Together, these goals turn *"one decision -> all work"* from a convention into a compiler-checked invariant.
 
-## Executive summary
+## Non-goals
 
-Taskalisk should own the **design-to-execution lifecycle**, not merely issue-graph execution. Extending RFC 0011 (*Design documents as task sources*) with the **Taskalisk Planning Protocol** connects RFCs, ADRs, implementation plans, `taskalisk` DAG compilation, `taskalisk-execute` delivery, and Observatory settlement into one traceable loop: **one decision → all work**.
+Keeping this proposal focused avoids coupling Taskalisk's compiler to prose style or premature automation.
 
-Instead of scraping a Markdown table after merge, authors and agents declare a versioned `taskalisk/plan/1` artifact alongside the RFC and ADR on the same PR. CI validates the proposed task graph, critical path, size estimates, and requirement coverage **before** human ratification. After merge, an explicitly authorized `plan apply` step materializes GitHub issues idempotently and recovers cleanly from partial failure.
+- Putting general Markdown formatting, `wide-md`, or generic RFC/ADR prose conventions into the Taskalisk binary (owned by `agent-hub`).
+- Scraping Markdown tables such as `## Taskalisk Tasks` as an authoritative input format.
+- Requiring an RFC for routine bug fixes or small standalone ADRs.
+- Auto-merging or auto-materializing issues from an unapproved PR without explicit authorization.
 
-## 1. Lifecycle and ownership boundary
+Excluding these keeps the boundary clean between document authoring and compiled plan execution.
 
-Formalizing `"Use Taskalisk to plan XYZ"` requires separating human/agent prose conventions from compiler-enforced planning contracts.
+## Proposed design
 
-### 1.1 The 12-step planning-to-settlement lifecycle
-
-Figure 1.1 and Table 1.1 trace an idea from optional community exploration through pre-ratification validation, idempotent materialization, execution, and verified settlement.
+The Taskalisk Planning Protocol pairs a human-readable RFC and ADR with a machine-readable `taskalisk/plan/1` file on the same PR, validated by Taskalisk in CI prior to ratification and materialized idempotently after merge. Figure 1 shows the 12-step lifecycle from optional community discussion to verified settlement.
 
 ```mermaid
 flowchart LR
@@ -85,48 +62,11 @@ flowchart LR
   E --> S[11. Verified settlement]
 ```
 
-_Figure 1.1. End-to-end Taskalisk Planning Protocol connecting RFC 0009, 0011, 0012, and 0017._
+_Figure 1. Twelve-step Taskalisk Planning Protocol connecting RFC 0009, 0011, 0012, and 0017._
 
-| Step | Event | Result |
-| --- | --- | --- |
-| 0 | Optional GitHub Discussion | Community exploration |
-| 1 | Draft RFC PR opened | Design proposal |
-| 2 | RFC reviewed and finalized | Candidate design |
-| 3 | ADR drafted on the same branch | Explicit decision |
-| 4 | `taskalisk/plan/1` file authored | Proposed task graph |
-| 5 | Taskalisk validates plan in CI | Reviewable planning evidence |
-| 6 | ADR and plan explicitly approved | Authorization |
-| 7 | PR merged to `main` | Durable ratification record |
-| 8 | Taskalisk materializes approved plan | GitHub issues and edges |
-| 9 | Taskalisk compiles adopted DAG | Executable plan |
-| 10 | Agents execute via `taskalisk-execute` | Implementation evidence |
-| 11 | Requirements verified | Settlement |
+Never put an invariant exclusively in a skill: skills can be ignored or truncated, whereas a compiler enforces the contract. Under this design, `agent-hub` owns Markdown formatting and base [RFC-TEMPLATE.md](./templates/RFC-TEMPLATE.md) / [ADR-TEMPLATE.md](./templates/ADR-TEMPLATE.md) prose templates, Taskalisk owns the `taskalisk/plan/1` schema, validation, and materialization commands, and the `taskalisk-plan` skill teaches agents how to run the protocol.
 
-_Table 1.1. Steps of the Taskalisk Planning Protocol._
-
-Validating the implementation plan in Step 5 guarantees that reviewers see the proposed task count, hour budget, critical path, and requirement coverage before ratifying the ADR.
-
-### 1.2 Ownership boundary
-
-Never put an invariant exclusively in a skill: skills can be ignored or truncated, whereas a compiler enforces the contract. Table 1.2 separates prose formatting from machine-readable planning contracts.
-
-| Responsibility | Owner |
-| --- | --- |
-| Markdown formatting and `wide-md` | Agent Hub |
-| General documentation standards, generic RFC and ADR templates | Agent Hub |
-| Taskalisk RFC/ADR planning profile | Taskalisk |
-| Requirement identity and `taskalisk/plan/1` schema | Taskalisk |
-| Design-plan validation and idempotent issue materialization | Taskalisk |
-| GitHub issue templates (`issue-dag/2`) | Taskalisk |
-| Agent planning procedure | `taskalisk-plan` skill |
-
-_Table 1.2. Ownership split between Agent Hub and Taskalisk._
-
-This boundary lets documentation standards evolve independently while Taskalisk enforces graph validity, requirement traceability, and safe materialization. Proposed ecosystem base templates paired with this RFC live at [RFC-TEMPLATE.md](./templates/RFC-TEMPLATE.md) and [ADR-TEMPLATE.md](./templates/ADR-TEMPLATE.md).
-
-## 2. The `taskalisk/plan/1` contract
-
-Instead of scraping a `## Taskalisk Tasks` Markdown table, each planning package pairs an RFC, an ADR, and a versioned YAML plan (for example `docs/plans/0042-observatory.plan.yaml`). Listing 2.1 shows the illustrative `taskalisk/plan/1` shape.
+Listing 1 illustrates a `taskalisk/plan/1` file (for example `docs/plans/0042-observatory.yaml`) using stable symbolic task IDs before GitHub assigns issue numbers.
 
 ```yaml
 schema: taskalisk/plan/1
@@ -136,7 +76,7 @@ tasks:
     type: task
     title: Define observatory report schema
     size_hours: 2
-    satisfies: [R001]
+    satisfies: [R-001]
     blocked_by: []
     acceptance:
       - Valid report fixtures pass schema validation.
@@ -144,96 +84,94 @@ tasks:
     type: task
     title: Implement deterministic report generator
     size_hours: 4
-    satisfies: [R002, R003]
+    satisfies: [R-002, R-003]
     blocked_by: [report-schema]
     acceptance:
       - Identical inputs produce identical report bytes.
 ```
 
-_Listing 2.1. Illustrative `taskalisk/plan/1` implementation plan linking symbolic task IDs to ADR requirement IDs._
+_Listing 1. Illustrative `taskalisk/plan/1` contract binding symbolic task IDs to ADR requirement IDs._
 
-Symbolic task IDs (`report-schema`, `report-generator`) stay stable before GitHub assigns issue numbers, and `satisfies` distinguishes **planned coverage** (every requirement mapped to tasks) from **verified settlement** (acceptance evidence passing on merged PRs).
+Taskalisk exposes eight conceptual `taskalisk plan` subcommands over this contract: `init` (scaffold from profile), `check` (validate graph and planned coverage), `preview` (render GitHub delta read-only), `diff` (compare two plan revisions), `apply` (materialize authorized plan), `reconcile` (detect drift between plan and issues), `status` (implementation vs verification coverage), and `explain` (trace any issue back to its RFC, ADR, and requirements).
 
-## 3. Proposed CLI surface
+### Proposed requirements
 
-The commands in Table 3.1 are proposed conceptual subcommands extending RFC 0011; they are not claims about the current `taskalisk` binary.
+The candidate requirements below define the behavioral contract for review; they are proposals, not yet accepted policy.
 
-| Command | Purpose |
-| --- | --- |
-| `taskalisk plan init` | Scaffold a planning package using the configured documentation profile |
-| `taskalisk plan check` | Validate requirements, symbolic tasks, dependencies, and planned coverage |
-| `taskalisk plan preview` | Show the proposed graph and GitHub delta without writing |
-| `taskalisk plan diff` | Compare two revisions of a plan (cost, critical path, coverage delta) |
-| `taskalisk plan apply` | Materialize an explicitly authorized plan idempotently |
-| `taskalisk plan reconcile` | Detect divergence between the accepted plan and materialized issues |
-| `taskalisk plan status` | Show implementation and verification coverage |
-| `taskalisk plan explain` | Trace a task back to its RFC, ADR, ratification PR, and requirements |
+| ID | Proposed level | Requirement |
+| --- | --- | --- |
+| R-001 | MUST | Bind each ADR to the exact RFC path and SHA-256 digest it accepts. |
+| R-002 | MUST | Give requirements (`R-NNN`) and planned tasks stable symbolic IDs independent of GitHub issue numbers. |
+| R-003 | MUST | Validate the proposed task graph (acyclic, valid size budgets, 100% planned coverage of `MUST` requirements) in CI before ratification. |
+| R-004 | MUST | Preserve source revision, digest, authorization, and provenance across materialization. |
+| R-005 | MUST | Make `taskalisk plan apply` idempotent and recoverable after partial GitHub API failure without creating duplicate issues. |
+| R-006 | MUST | Prevent `taskalisk` dispatch from incompletely materialized or unadopted plans. |
+| R-007 | MUST NOT | Allow an LLM to silently reinterpret accepted requirements or equate a closed issue with verified settlement. |
+| R-008 | SHOULD | Publish a deterministic planning report comment on RFC/ADR PRs showing task count, effort, critical path, and requirement coverage. |
+| R-009 | SHOULD | Support multiple ADRs contributing to one release plan and standalone ADRs for small decisions. |
+| R-010 | COULD | Automate post-merge materialization under an explicit repository policy and generate release notes from verified requirements. |
 
-_Table 3.1. Conceptual `taskalisk plan` subcommands._
+_Table 1. Candidate requirements for RFC-0018. Preserve identifiers across revisions and never reuse retired IDs._
 
-Every write flows through `plan check` and `plan preview` first, preserving RFC 0009's planning-versus-execution separation.
+Requirements `R-003` and `R-005` carry the primary implementation complexity because GitHub issue creation is not transactional across a multi-issue graph.
 
-## 4. MUST / SHOULD / COULD / DON'T
+## Alternatives and trade-offs
 
-Table 4.1 records the normative rules proposed for the RFC 0011 extension.
+Table 2 compares the proposed protocol against keeping ad-hoc planning or scraping Markdown tables.
 
-| Ruling | Requirement |
-| --- | --- |
-| MUST | Bind the ADR to the exact RFC revision it accepts |
-| MUST | Give requirements and planned tasks stable symbolic identities independent of GitHub issue numbers |
-| MUST | Validate the proposed graph before ratification |
-| MUST | Preserve source revision, digest, authorization, and provenance |
-| MUST | Make issue materialization idempotent and recoverable after partial failure |
-| MUST | Prevent dispatch from incompletely materialized or unadopted plans |
-| MUST | Require authorization for the exact graph delta and destination repositories |
-| SHOULD | Automatically publish planning reports on RFC PRs |
-| SHOULD | Generate human-readable requirement traceability matrices |
-| SHOULD | Support multiple ADRs contributing to one release plan |
-| COULD | Automate post-merge materialization under an explicit repository policy |
-| COULD | Generate release notes from verified ADR requirements |
-| COULD | Detect contradictions between proposed and existing ADRs |
-| DON'T | Let an LLM silently reinterpret accepted requirements after ratification |
-| DON'T | Treat ordinary PR approval as automatic authorization for arbitrary issue creation |
-| DON'T | Delete or rewrite in-flight tasks when an ADR changes |
-| DON'T | Equate closed issues with fulfilled design intent |
+| Alternative | Benefits | Costs or risks | Assessment |
+| --- | --- | --- | --- |
+| Status quo (ad-hoc manual/skill filing) | Zero new compiler code | No pre-ratification validation, lost traceability, partial-failure duplicates | Reject |
+| Scrape `## Taskalisk Tasks` Markdown tables in a skill | No YAML plan file | Fragile prose parsing; invariants live only in a skill agents can skip | Reject |
+| Separate standalone planning subsystem | Isolated from RFC 0011 | Duplicates RFC 0009, 0011, 0012, and 0017 contracts | Reject |
+| Extend RFC 0011 with `taskalisk/plan/1` + `taskalisk plan` | Compiler-checked pre-merge; idempotent apply; clean `agent-hub` split | Requires defining `taskalisk/plan/1` schema and reconciliation logic | Recommended |
 
-_Table 4.1. Normative rulings for the Taskalisk Planning Protocol._
+_Table 2. Comparison of alternatives considered for RFC-0018._
 
-Because GitHub issue creation is not transactional across a graph, `plan apply` must reconcile existing materialized issues by symbolic identity and resume cleanly if interrupted mid-graph.
+Extending RFC 0011 with a versioned YAML contract is preferable because it enforces graph and coverage invariants before ratification without polluting Taskalisk with Markdown style rules; this conclusion would only change if `taskalisk` dropped `issue-dag/2` compilation altogether.
 
-## 5. Verification and rollout
+## Impact and risks
 
-Rollout is sequenced into three read-only-first slices, each gated by RED-to-GREEN tests matching Taskalisk's Parley output schemas.
+Adopting `taskalisk/plan/1` adds a small YAML artifact per multi-task ADR (`docs/plans/NNNN-<slug>.yaml`) and requires a read-only `taskalisk plan check` CI step on RFC/ADR PRs. The primary operational risk is non-transactional GitHub issue creation: if `plan apply` creates 17 of 20 issues and fails, a naive retry would duplicate issues or leak an incomplete DAG into execution. Mitigation requires recording symbolic-ID-to-issue mappings incrementally and holding dispatch until `plan reconcile` confirms the full graph.
 
-### 5.1 Rollout slices
+## Validation strategy
 
-1. `taskalisk/plan/1` schema parsing and `taskalisk plan check` / `preview` / `diff` (read-only, zero GitHub writes).
-2. Idempotent `taskalisk plan apply` / `reconcile` with partial-failure recovery fixtures.
-3. `taskalisk plan status` / `explain` and the `taskalisk-plan` skill entry point.
+The proposal is falsified if `plan check` accepts a plan with cyclic dependencies, orphaned `MUST` requirements, or missing source digests, or if killing `plan apply` mid-flight causes a subsequent `plan apply` to create duplicate GitHub issues. Validation requires RED-to-GREEN schema tests, simulated partial-failure recovery fixtures, and a golden PR planning report fixture matching Taskalisk's Parley output contracts.
 
-### 5.2 Verification gates
+## Rollout and reversibility
 
-Each slice must pass RED-to-GREEN unit and fixture tests, and human maintainer ratification on `flyingrobots/taskalisk#368` is required before filing implementation tasks.
+Rollout proceeds in three reversible slices after `flyingrobots/taskalisk#368` is ratified alongside RFC 0011 (`flyingrobots/taskalisk#264`):
 
-## Appendices
+1. `taskalisk/plan/1` schema parsing and read-only `plan check` / `preview` / `diff`.
+2. Idempotent `plan apply` and `plan reconcile` with partial-failure recovery tests.
+3. `plan status` / `explain` and the `taskalisk-plan` skill entry point.
 
-The appendices record key terminology introduced by this RFC and the document colophon.
+Because slice 1 is read-only and existing `issue-dag/2` workflows remain untouched, the rollout can be paused or revised at any slice boundary without disrupting active repositories.
 
-### Glossary
+## Open questions
 
-Table A.1 defines the terms introduced by the Taskalisk Planning Protocol.
+Table 3 lists the remaining design questions to settle before or during ADR ratification.
 
-| Term | Meaning |
-| --- | --- |
-| `taskalisk/plan/1` | Versioned YAML implementation plan binding symbolic tasks to ADR requirements |
-| Planned coverage | Static check that every normative requirement maps to at least one planned task |
-| Verified settlement | Runtime/CI check that materialized tasks produced passing acceptance evidence |
-| Materialization | Idempotent creation/reconciliation of GitHub `issue-dag/2` issues from an authorized plan |
+| ID | Question | Blocking decision? |
+| --- | --- | --- |
+| Q-001 | Should RFC 0018 be merged as a standalone RFC or folded into RFC 0011 once `flyingrobots/taskalisk#264` lands? | No |
+| Q-002 | Should `taskalisk/plan/1` schemas and validators be generated from Wesley SDL or hand-authored in Rust + JSON Schema? | No |
+| Q-003 | What exact marker/receipt stores symbolic-ID-to-issue-number bindings for idempotent `plan apply` recovery? | Yes |
 
-_Table A.1. Glossary of terms introduced by RFC 0018._
+_Table 3. Open questions for reviewers of RFC-0018._
 
-These definitions keep static planning coverage distinct from runtime settlement evidence.
+`Q-003` must be answered before implementing slice 2 (`plan apply`), while `Q-001` and `Q-002` can be resolved independently.
 
-### Colophon
+## Prior art and references
 
-Drafted on 2026-12-06 by James Ross and Gemini 4 Hydrogen (Medium) for `flyingrobots/taskalisk#368` (`.type: decision`). Formatted against `MARKDOWN.md` and `DOCUMENTATION_STANDARDS.md` and checked with `wide-md --check`. Human maintainer sign-off and merge are required before implementation tasks are filed.
+This proposal builds directly on Taskalisk's existing RFC series and ecosystem templates:
+
+- `flyingrobots/taskalisk#264`: proposes RFCs 0009–0017, including RFC 0011 (*Design documents as task sources*) that this RFC extends.
+- `flyingrobots/taskalisk#368`: tracking decision issue for this planning protocol.
+- [RFC-TEMPLATE.md](./templates/RFC-TEMPLATE.md) and [ADR-TEMPLATE.md](./templates/ADR-TEMPLATE.md): proposed ecosystem base templates paired with this RFC.
+
+Unlike pure prose templates, RFC-0018 pairs human-facing Markdown conventions with a compiler-checked `taskalisk/plan/1` contract.
+
+## Acknowledgments
+
+Authored on 2026-12-06 by James Ross (`@flyingrobots`) and Gemini 4 Hydrogen (Medium), incorporating the ecosystem-wide RFC/ADR template separation and `taskalisk/plan/1` design review; formatted against `MARKDOWN.md` and `DOCUMENTATION_STANDARDS.md` and checked with `wide-md --check`.
