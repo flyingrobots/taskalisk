@@ -226,6 +226,7 @@ These rules are mandatory.
 - Retain all original declarations, requirement witnesses and semantic checks regardless of transitive reduction.
 - Preserve explicit edges until an approved graph edit changes them; never turn resource overlap or prose inference into precedence automatically.
 - Validate the full graph and replay the same captured inputs deterministically; expose typed failures, not silently weakened constraints.
+- Bind required capability evidence to exact subject, contract, delivery identity and consumer constraints; for a cross-repository provider, the named release or artifact must contain the verified provider result, avoiding accidental satisfaction by unrelated releases.
 
 An implementation that breaks any of these is not conforming.
 
@@ -235,7 +236,6 @@ These rules are expected unless a recorded reason says otherwise.
 
 - Prefer direct named provider binding when alternative implementations are semantically distinct; use versioned equivalence policies only with evidence.
 - Offer `explain-edge` and a requirement-level `why-not` (RFC 0013); show release-mediated paths in Observatory.
-- Bind required capability evidence to exact subject, contract, delivery identity and consumer constraints; avoid accidental satisfaction by unrelated releases.
 
 Departing from one of these needs a written reason.
 

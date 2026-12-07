@@ -155,7 +155,7 @@ Each kind of finding has a specific, limited consequence for settlement. Table 3
 | Finding | Settlement consequence |
 | --- | --- |
 | Reproduced violation of an approved invariant on the exact candidate | Refute that proposition within the demonstrated domain |
-| A test claimed to detect removal of a behavior still passes after a valid non-equivalent mutation | Refute the test adequacy claim; withhold the obligation's required evidence if that test was its only witness |
+| A test claimed to detect removal of a behavior still passes after a valid non-equivalent mutation shown to remove or alter that specific claimed behavior | Refute the test adequacy claim; withhold the obligation's required evidence if that test was its only witness |
 | Mutant killed | The particular mutant was detected; no universal coverage or correctness claim |
 | Mutation equivalent, invalid, not built, or environment unavailable | Inconclusive or out of scope; never a surviving-mutant finding |
 | Review hypothesis or unverified allegation | Record pending challenge; apply explicit risk-based hold policy, not an automatic confirmed refutation |

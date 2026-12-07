@@ -225,7 +225,7 @@ Every view is a projection of the same records, so filtering or dimming never ch
 
 The first slice is a read-only burn-up and pulse over retained snapshots with declared scope. Missing data stays missing, and consumers read immutable report snapshots.
 
-First slice: read-only burn-up and workstream pulse from at least two retained snapshots with declared comparable scope, complete or explicitly partial membership history and pinned as-of times. Use the existing compiled evaluations for frontier and legacy proxy values. A reporting evaluator derives accounting transitions and pulse facts from recorded inputs; emit one versioned Parley report schema, human table and viewer data projection with evidence refs. If scope is incomplete, output known lower-bound/partial counts only where justified and no falsely exact total. Missing data never becomes zero by default. For an unavailable historical profile/evaluator, refuse semantic replay or use the retained result with its explicit limitation.
+First slice: read-only burn-up and workstream pulse from at least two retained snapshots with declared comparable scope, complete or explicitly partial membership history and pinned as-of times. Because ordinary plan discovery seeds from `home_open_issues()` and retains only slots read during that run, recording terminal observations (closure state and closure reason) for previously tracked tasks is a prerequisite of the first live burn-up slice; ordinary open-only bundles leave unreached closed tasks unknown. Use the existing compiled evaluations for frontier and legacy proxy values. A reporting evaluator derives accounting transitions and pulse facts from recorded inputs; emit one versioned Parley report schema, human table and viewer data projection with evidence refs. If scope is incomplete, output known lower-bound/partial counts only where justified and no falsely exact total. Missing data never becomes zero by default. For an unavailable historical profile/evaluator, refuse semantic replay or use the retained result with its explicit limitation.
 
 Retain archive references from live and published report roots; #262 must land before promising durable long histories. Artifacts follow the existing #234–#238 output/manifest work. Report facts are deterministic for the same snapshots, policy and cutoff. Static and live consumers read immutable report snapshots, may indicate staleness or request a fresh compile, but must not patch their own readiness or completion counters from webhooks. A live service is optional and separately authorized; the HTML snapshot needs no service.
 
@@ -264,6 +264,7 @@ Each behaviour has a reproducible fixture with an expected result, listed in Tab
 | --- | --- |
 | Task observed completed between complete legacy captures | Legacy accepted proxy rises by prior estimate; event interval and profile explicit |
 | Task disappears from open-only plan capture | Completion unknown without explicit membership/state evidence |
+| Closed task disappears from next discovery closure (with vs without terminal observation) | With recorded terminal observation for the previously tracked task: classified by closure reason (`completed` vs `not_planned`); without it: left unknown, never miscounted |
 | New tasks, re-estimate, split or abandon task | Scope delta reconciled; no invented acceptance; earlier values unchanged |
 | Two overlapping workstreams share an executable task | Per-scope membership visible; global total deduplicated |
 | Verified task later stale/refuted or re-settled | Historical acceptance unchanged; current applicability/debt changes; no duplicate first delivery |
@@ -277,7 +278,7 @@ Each behaviour has a reproducible fixture with an expected result, listed in Tab
 
 _Table 4. Verification fixtures and expected results. Each case either refuses to invent history or proves a report is reproducible and safe._
 
-Rollout: (1) versioned scoped snapshot/accounting rules and burn-up/pulse fixtures, with legacy proxy explicitly named; (2) capture complete scoped inventories when required and archive referenced history (#262); (3) emit report artifacts through #234–#238 and integrate safe static viewer; (4) add settlement-aware reporting when #263 ships, then individual report slices based on data readiness. Later live/terminal views are projections of the same artifact contract. No need to implement every report before shipping the first useful one.
+Rollout: (1) versioned scoped snapshot/accounting rules, recording terminal observations for previously tracked tasks as a prerequisite of live burn-up, and burn-up/pulse fixtures, with legacy proxy explicitly named; (2) capture complete scoped inventories when required and archive referenced history (#262); (3) emit report artifacts through #234–#238 and integrate safe static viewer; (4) add settlement-aware reporting when #263 ships, then individual report slices based on data readiness. Later live/terminal views are projections of the same artifact contract. No need to implement every report before shipping the first useful one.
 
 The first useful report ships alone, and each later report is its own verified slice.
 

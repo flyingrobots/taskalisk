@@ -182,7 +182,7 @@ When a worker finds that its task needs something the graph does not record, it 
 
 1. Record the task, acquisition, plan identity, missing prerequisite hypothesis, evidence, and proposed consequence. Stop affected protected effects; keep the worktree and draft recoverable.
 2. TASKS compiles the candidate delta in memory, checks trust, cycle freedom and consequences, and emits a proposed revision with its digest. Cross-repo capability delivery uses RFC 0010 and #230/#231 rather than pretending a closed producer is available.
-3. Apply an authorized delta using the existing *Propose, then apply* procedure, with expected current body digests and authoritative read-back. A concurrent edit invalidates the proposal. Unknown write outcomes require reconciliation, not blind retries.
+3. Apply an authorized delta using the existing *Propose, then apply* procedure, with a pre-write reread against the expected body digest and authoritative read-back. A concurrent edit detected before the `PATCH` invalidates the proposal; because GitHub issue updates are unconditional (threat model T13), an edit arriving between the final reread and the `PATCH` can still be overwritten and is only detected on a subsequent read-back or plan rather than prevented. Unknown write outcomes require reconciliation, not blind retries.
 4. Capture a fresh basis and compile; publish the new adoption and reconcile affected admissions before any protected effect. Resume only when the original task is eligible and prior effects are reconciled.
 
 ```mermaid
@@ -206,7 +206,7 @@ sequenceDiagram
   S-->>W: Resume once the task is eligible and effects are reconciled
 ```
 
-_Figure 4. The discovered-prerequisite protocol as a sequence (conceptual; a refused approval or a concurrent edit ends it early). No graph write happens before approval, and no work resumes before reconciliation._
+_Figure 4. The discovered-prerequisite protocol as a sequence (conceptual; a refused approval or a concurrent edit detected before the PATCH ends it early). No graph write happens before approval, and no work resumes before reconciliation._
 
 A runtime hold is not an intent deferral. Use `.deferred` only for an approved planning decision, not for every transient wait or failure. Preserve claim authority and publication barriers when holding work.
 

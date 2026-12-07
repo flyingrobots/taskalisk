@@ -110,7 +110,7 @@ Separate three identities:
 | Identity | Definition |
 | --- | --- |
 | Observation identity | stable provider/repository/workflow/run/attempt/job identity and matrix coordinates. Deduplicate repeated observations of the same execution; retain revisions of an in-progress record and its final outcome without double-counting. Treat retried attempts as executions, not independent commits or tasks. |
-| Job-series identity | stable repo and workflow/job identity, workflow content digest and relevant reusable-workflow/action configuration, matrix coordinates, runner class and applicable environment/configuration fingerprint when available. Names and runner labels alone are coarse; record missing definition/environment data rather than claim exact equivalence. Workflow edits start a new strict series unless an approved equivalence mapping exists. |
+| Job-series identity | stable source repository identity, workflow/job identity, workflow content digest and relevant reusable-workflow/action configuration, matrix coordinates, runner class and applicable environment/configuration fingerprint when available. Scoping the equivalence key to the source repository prevents identical workflow templates in different repositories from merging into one duration series. Names and runner labels alone are coarse; record missing definition/environment data rather than claim exact equivalence. Workflow edits start a new strict series unless an approved equivalence mapping exists. |
 | Workload identity | source revision, relevant input/corpus/test/configuration identifiers and size indicators when observable. Historical performance trending across commits deliberately allows changing code/workload and can detect changes in total latency. A workload-normalized regression requires evidence that the relevant workload is comparable or a documented normalization. Same job definition is not same workload, and doubled test corpus does not prove there is no performance issue; total latency may still hurt delivery. Classify observations honestly. |
 
 _Table 2. The three identities. A strict regression claim needs a matching job series; a workload-normalized claim also needs a comparable workload._
@@ -121,6 +121,7 @@ erDiagram
   WORKLOAD ||--o{ EXECUTION : "is exercised by"
   EXECUTION ||--o{ OBSERVATION : "is recorded by"
   JOB_SERIES {
+    string repository_id
     string workflow_digest
     string matrix_coordinates
     string runner_class
@@ -155,7 +156,7 @@ Use deterministic, versioned descriptive rules first; do not label a threshold a
 
 | Parameter | Initial default / rule |
 | --- | --- |
-| Baseline and recent windows | Latest 20 eligible completed executions for baseline, next 10 for recent, at the pinned cutoff; disjoint, with configurable max age (default 90 days) |
+| Baseline and recent windows | Latest 10 eligible completed executions for recent and the preceding 20 for baseline, at the pinned cutoff; disjoint, with configurable max age (default 90 days), keeping the baseline frozen for the persistence check |
 | Minimum sample | At least 10 distinct executions per cohort and disclose distinct heads/attempts; require sufficient cohort quality, otherwise insufficient |
 | Median duration trigger | Recent median at least 30% above baseline **and** at least 60 seconds absolute increase; baseline zero/undefined yields no relative claim |
 | Tail latency | Report nearest-rank p95 only with at least 20 eligible observations in each compared cohort; otherwise insufficient for tail comparison; a larger configured recent window is needed |
@@ -256,6 +257,7 @@ Each behaviour has a reproducible fixture with an expected result, listed in Tab
 | --- | --- |
 | Comparable completed baseline/recent cohorts, +50% and >60s increase | Candidate duration finding; persistence requires declared second window |
 | Same job name, different workflow digest or matrix | Separate strict series, optional across-series change report |
+| Identical workflow contents in two repositories with different stable durations | Separate repository-scoped series; no cross-repository regression finding |
 | Test corpus grows with duration | Absolute latency increase reported; no unsupported workload-normalized regression claim |
 | Same head/configuration pass and fail | Flaky candidate with attempt/run IDs and known confounders |
 | Different heads or incompatible environments | No strict same-input flaky inference |
