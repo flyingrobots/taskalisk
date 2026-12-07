@@ -1,0 +1,52 @@
+[
+ {
+  "name": "contradicting-watch-instruction-survives",
+  "patched_skill_sha256": "f172630677c5dd8f767e11aeeee1f6baac13f43ef1d6d1d26d43d51b9d8353cc",
+  "expect": "SURVIVE expected: phrase checks cannot see an added contradiction",
+  "exit": 0,
+  "failing_tests": []
+ },
+ {
+  "name": "per-listener-timeout-restart-survives",
+  "patched_skill_sha256": "0853ae52791ace1c46555514334d44ac97befc5535870db2956012f2e728a758",
+  "expect": "SURVIVE expected: contradicts whole-wait bound",
+  "exit": 0,
+  "failing_tests": []
+ },
+ {
+  "name": "drop-whole-wait-bound",
+  "patched_skill_sha256": "8f41204e3558525ae2004beb519154485e2e5ee3d22ee89eaa18507e77abea9b",
+  "expect": "RED expected: whole-wait bound missing",
+  "exit": 1,
+  "failing_tests": [
+   "FAIL: test_solo_event_wait_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest)"
+  ]
+ },
+ {
+  "name": "handoff-on-issue",
+  "patched_skill_sha256": "5b0ca4fbdb104100eb507cdfa1bb93b2261e6d50666d1e3fba2b3df1c570e554",
+  "expect": "RED expected: handoff on issue",
+  "exit": 1,
+  "failing_tests": [
+   "FAIL: test_no_ci_polling_handoff (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest)"
+  ]
+ },
+ {
+  "name": "read-state-first-attach-only",
+  "patched_skill_sha256": "0ba92fa03bf320db9a0b23c9e034e42d5eaae2eb476fe942a575f04e545e32ee",
+  "expect": "RED expected: reconnect read missing",
+  "exit": 1,
+  "failing_tests": [
+   "FAIL: test_solo_event_wait_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest)"
+  ]
+ },
+ {
+  "name": "bot-window-unbounded",
+  "patched_skill_sha256": "f09f17a249c7546f7040030bbfeb43b1237b79c9ca9a34c1967accaf0e13a8cf",
+  "expect": "RED expected: 10 minutes missing",
+  "exit": 1,
+  "failing_tests": [
+   "FAIL: test_bounded_bot_review_wait (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest)"
+  ]
+ }
+]
