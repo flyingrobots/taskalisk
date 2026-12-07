@@ -1,0 +1,35 @@
+--- copy/skills/taskalisk-execute/SKILL.md	2026-12-07 05:21:46
++++ proposed/SKILL.md	2026-12-07 05:21:55
+@@ -135,8 +135,14 @@
+ waits for has already happened on that head, resumes you only after all the
+ head's checks have completed, for a wait on CI, or after the bot has reviewed
+ that head or the bot window has ended, for a wait on the review bot, and bounds
+-its wait: if the bound passes first, it reports to the user. If you are resumed
+-while your wait is still open, repost the handoff and exit without waiting.
++its wait: if the bound passes first, it reports to the user. A handoff that
++waits on both CI and the review bot is resumed only when both have happened.
++A reposted handoff for the same head keeps the first handoff's bound, and a
++second repost for the same head is reported to the user, not resumed. When
++you are resumed, or started fresh from the ledger, read the head's checks and
++reviews once and judge your wait by the same condition; a wait on the review
++bot is over once the bot window has ended, even if the bot has not reviewed.
++If your wait is still open, repost the handoff and exit without waiting.
+ 
+ An agent working alone may instead wait with `gh event listen` and a timeout.
+ It is a GitHub CLI preview command: if `gh event listen --help` fails, or the
+--- copy/tests/test_taskalisk_execute_skill.py	2026-12-07 05:21:46
++++ proposed/test_taskalisk_execute_skill.py	2026-12-07 05:21:55
+@@ -133,7 +133,12 @@
+         s = section(text(), "Review and merge gate")
+         for phrase in ["resumes you only after all the head's checks have completed, for a wait on CI,",
+                        "or after the bot has reviewed that head or the bot window has ended, for a wait on the review bot",
+-                       "If you are resumed while your wait is still open, repost the handoff and exit"]:
++                       "If your wait is still open, repost the handoff and exit without waiting.",
++                       "A handoff that waits on both CI and the review bot is resumed only when both have happened.",
++                       "keeps the first handoff's bound",
++                       "second repost for the same head is reported to the user, not resumed.",
++                       "or started fresh from the ledger, read the head's checks and reviews once",
++                       "a wait on the review bot is over once the bot window has ended, even if the bot has not reviewed."]:
+             with self.subTest(phrase=phrase):
+                 self.assertIn(phrase, s)
+         self.assertNotIn("have completed or the bot window has ended", s)

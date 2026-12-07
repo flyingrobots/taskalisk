@@ -1,0 +1,55 @@
+{
+ "control-old-test-new-text": [
+  "FAILED",
+  "FAILED (failures=1)"
+ ],
+ "golden-proposed": [
+  "FAILED",
+  "FAILED (failures=3)"
+ ],
+ "fo-resumed-worker-waits": [
+  "FAILED",
+  "FAILED (failures=4)"
+ ],
+ "fo-resumed-worker-polls": [
+  "FAILED",
+  "FAILED (failures=4)"
+ ],
+ "fo-drop-without-waiting": [
+  "FAILED",
+  "FAILED (failures=4)"
+ ],
+ "drop-both-wait": [
+  "FAILED",
+  "FAILED (failures=3)"
+ ],
+ "both-wait-either": [
+  "FAILED",
+  "FAILED (failures=3)"
+ ],
+ "drop-aggregate-bound": [
+  "FAILED",
+  "FAILED (failures=5)"
+ ],
+ "repost-fresh-bound": [
+  "FAILED",
+  "FAILED (failures=4)"
+ ],
+ "second-repost-resumed": [
+  "FAILED",
+  "FAILED (failures=4)"
+ ],
+ "drop-fresh-agent": [
+  "FAILED",
+  "FAILED (failures=3)"
+ ],
+ "drop-read-once": [
+  "FAILED",
+  "FAILED (failures=3)"
+ ],
+ "drop-timeout-ends-wait": [
+  "FAILED",
+  "FAILED (failures=3)"
+ ],
+ "restored": true
+}

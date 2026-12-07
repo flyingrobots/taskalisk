@@ -1,0 +1,19 @@
+{
+ "golden-min": [
+  "PASSED",
+  "OK"
+ ],
+ "fo-resumed-worker-waits": [
+  "FAILED",
+  "FAILED (failures=1)"
+ ],
+ "fo-resumed-worker-polls": [
+  "FAILED",
+  "FAILED (failures=1)"
+ ],
+ "fo-drop-without-waiting": [
+  "FAILED",
+  "FAILED (failures=1)"
+ ],
+ "restored": true
+}
