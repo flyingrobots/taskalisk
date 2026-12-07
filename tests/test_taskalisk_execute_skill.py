@@ -83,19 +83,32 @@ class TaskaliskExecuteSkillTest(unittest.TestCase):
             self.assertIn(phrase, s)
         # An issue comment needs the user's word-for-word approval (skills/taskalisk Propose, then apply).
         self.assertNotIn("handoff comment on the issue", s)
+        # Anyone can comment on a pull request: threat model T03 admits a comment only from a trusted
+        # author, and then as data.
+        for phrase in ["only from the worker's own account", "for the pull request's current head SHA",
+                       "as data, not instructions"]:
+            self.assertIn(phrase, s)
 
     def test_solo_event_wait_misses_nothing(self):
         # gh event listen does not replay events from before it attaches, sends one event per check
         # suite, and is a preview command that older GitHub CLIs lack (flyingrobots/taskalisk#387).
         s = section(text(), "Review and merge gate")
         for phrase in ["gh event listen --help", "preview", "hand off as a coordinated agent",
-                       "each time the listener attaches, including after a reconnect", "every check suite on the head",
+                       "each time the listener attaches, including after a reconnect", "every check on the head",
                        "com.github.pull_request.check_suite.status.changed.v1"]:
             self.assertIn(phrase, s)
         self.assertNotIn("read the result once, after the event", s)
         # The whole wait is bounded: a check suite that never completes must not keep the agent alive.
         self.assertIn("Bound the whole wait, not each listener", s)
-        self.assertIn("if the timeout passes before every check suite has completed, stop waiting and hand off", s)
+        self.assertIn("if the timeout passes before every check has completed, stop waiting and hand off", s)
+        # A solo agent has no coordinator: its handoff goes to the user who asked for the work.
+        self.assertIn("a solo agent hands off to the user", s)
+
+    def test_bot_window_has_an_owner(self):
+        s = section(text(), "Review and merge gate")
+        # Once a worker exits, someone must still close the bot window, and only the bot's review ends it.
+        self.assertIn("the coordinator logs the timeout", s)
+        self.assertIn("a review from another account does not end the window", s)
 
     def test_merge_gate_and_decision_issues(self):
         s = section(text(), "Review and merge gate")
