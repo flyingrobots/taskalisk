@@ -1,0 +1,290 @@
+{
+ "decision": "CHANGES_REQUIRED",
+ "repairs": [
+  {
+   "id": "R-11",
+   "findings": [
+    "F-25"
+   ],
+   "type": "TEST",
+   "scope": "THIS_CHANGE",
+   "disposition": "REQUIRED_REPAIR",
+   "edit": "tests/test_taskalisk_execute_skill.py L121, in test_every_listener_misses_nothing: replace the phrase \"reads the checks and reviews for the handoff's head SHA when it attaches\" with \"reads the checks and reviews for the handoff's head SHA when it attaches and again after a reconnect\". No skill text changes.",
+   "audience": "Maintainers relying on the test criterion 8 names; coordinators following later edits of the skill",
+   "acceptance": "The coordinator-skips-reconnect-read mutant (delete 'and again after a reconnect' from the coordinator sentence) fails test_every_listener_misses_nothing on the new phrase; the golden plan passes on the unmutated skill.",
+   "validation": "VALIDATED (scratch copy, mutation calibration): with the edit, golden plan 43 tests OK; the mutant fails 1 test on the new phrase; without the edit the same mutant passes (control). evidence/front_office/r11-validation, scripts/r11_validate.py. Limits: not integrated; no historical RED is possible because the clause exists at the head; RED is by deliberate mutation.",
+   "new_claims": "None: the phrase is copied from the head's skill text (L133-L134, normalised whitespace).",
+   "effort": "5 minutes",
+   "dependencies": "Lands with R-12 in one test-only commit; validated together (evidence/front_office/final-validation).",
+   "note": "Proposed by Holmes (H-F-1) and Moriarty (M-F-1); wording validated by the front office."
+  },
+  {
+   "id": "R-12",
+   "findings": [
+    "F-26",
+    "F-27",
+    "F-24",
+    "F-22"
+   ],
+   "type": "TEST",
+   "scope": "THIS_CHANGE",
+   "disposition": "REQUIRED_REPAIR",
+   "validation": "VALIDATED (scratch copy): golden 46 tests OK on Python 3.9.6 and 3.13.15; 33/33 sweep mutants, 16/16 Moriarty patches, 5/5 checker recheck mutants and the K-R2-1 'on a schedule' mutant fail; coverage 68% of the section, 24 uncovered fragments, none a criterion-named clause (front office and checker each read them). Test file sha256 2348b9c0f96781ea6c6334abb3f3dd1e3b7215150a7e8c66998e199ff365ec8d; its diff matches the checker's recheck2/final-plus-schedule.diff (evidence/front_office/final-validation-4, sweep5). Limits: not integrated; RED by deliberate mutation only; the coverage map treats any string constant of the test file found in the section as asserted.",
+   "edit": "tests/test_taskalisk_execute_skill.py: add three methods: Watson's test_rules_keep_their_polarity (13 polarity-anchored phrases plus 'without CI polling' in the description); test_handoff_and_fallback_keep_their_polarity (3 phrases from the clause sweep); and test_criterion_clauses_keep_their_subjects_and_conditions (the checker's 7 whole-clause phrases, K-R-1, plus 'read the reviews when the listener attaches, again after a reconnect and after each review event'). Exact file and diff: evidence/front_office/final-validation-4/test_taskalisk_execute_skill.proposed.py and proposed-test.diff (R-11 included). No skill text changes. K-R2-1: Watson's first phrase ends '... and no loops that re-query check status on a schedule.'.",
+   "acceptance": "(1) Coverage map (evidence/checker/scripts/k_coverage.py) of the section: every clause that criteria 1-8 name lies inside one asserted phrase, from its subject to its condition; the remaining uncovered text is rationale, gh notes, conjunctions between asserted clauses, F-30's resume disjunction and the merge-gate paragraph. (2) All 33 clause-sweep mutants, all 16 Moriarty patches and the checker's 5 recheck mutants fail. (3) Golden plan passes on Python 3.9 and 3.13.",
+   "note": "Promoted to THIS_CHANGE after the decision check (K-E-1, K-E-2); extended after the clause sweep and again after the recheck (K-R-1). Watson's 13-phrase part independently validated (W-P-1, checker K-X2).",
+   "audience": "Maintainers relying on the tests the criteria name",
+   "new_claims": "None: every phrase is copied from the head text (baseline green).",
+   "effort": "15 minutes"
+  },
+  {
+   "id": "R-13",
+   "findings": [
+    "F-28",
+    "F-29",
+    "F-30"
+   ],
+   "type": "DOC",
+   "scope": "FOLLOW_UP",
+   "disposition": "FOLLOW_UP",
+   "validation": "PROPOSED",
+   "edit": "Watson's W-R-3 (evidence/watson/WATSON_REPAIRS.md): F-30 'resumes you only when what the handoff waits for has happened: every check on that head has completed, if it waits on CI, or the bot window has ended, if it waits on the review bot' (and change the asserted phrase with it); F-28 'If the pull request's head moves away from the handoff's head SHA, before or after the coordinator accepts it, the coordinator stops waiting on that handoff and reports the new head to the user; it resumes no agent on a head the handoff did not name.'; F-29 'A coordinator that cannot listen for events (by the same checks a solo agent makes below) says so in each worker's brief, and its workers hand off to the user as a solo agent would.'",
+   "acceptance": "Fresh reader check of the coordinated paragraph; phrase tests added red first.",
+   "note": "Watson changed the stale-head step from re-dispatch to report, per Stop conditions; PROPOSED, not executed."
+  }
+ ],
+ "errata": [
+  {
+   "id": "E-11",
+   "timestamp": "2026-12-07T12:12:00Z",
+   "original": "Round 3, R-8 acceptance: 'RED: the new test fails on the c946358 text on each of its six phrases' and validation 'VALIDATED (scratch copy, checker K-X3/K-X4 ...)'.",
+   "correction": "R-8's test phrase list asserts the coordinator's attach read but not its reconnect read; RED on each new phrase did not show that removing each clause of the new sentence fails a test. The skill wording was correct; the test list was one clause short (F-25, repaired by R-11).",
+   "reason": "Holmes H-F-1 and Moriarty M-F-1 (executed), confirmed by the front office's own mutant run.",
+   "evidence": "evidence/front_office/fo-coordinator-skips-reconnect-read.out; evidence/moriarty/mutants/coordinator-skips-reconnect-read.patch",
+   "affected_decisions": "Round 3's decision (CHANGES_REQUIRED) is unchanged; round 4's path to READY adds R-11."
+  },
+  {
+   "id": "E-12",
+   "timestamp": "2026-12-07T12:12:00Z",
+   "original": "Holmes H-F-1 rated REQUIRED_REPAIR 'if the front office reads the test name in AC8 as a coverage obligation'.",
+   "correction": "Adopted as REQUIRED_REPAIR on the Test plan sentence, as in round 3's RU-4; recorded here so the conditional wording in the testimony is not read as unresolved.",
+   "reason": "Adjudication RU-3.",
+   "evidence": "evidence/holmes/HOLMES.md",
+   "affected_decisions": "None"
+  },
+  {
+   "id": "E-13",
+   "timestamp": "2026-12-07T12:22:00Z",
+   "original": "RU-4 (first edition): substitutions of a contradicting instruction are the disclosed class, 'consistent with round 3'; F-26 FOLLOW_UP.",
+   "correction": "Round 3 (its E-5 and F-15) treated stop-after-first-event and any-review-ends-window, which replace a criterion-named rule's operative words with contradicting words, as removals. Line adopted, as round 3 drew it: an edit that removes or replaces the operative words of a rule a criterion names, whether with no instruction or a contradicting one, is removal and must be caught; an addition that leaves those words in place is the disclosed contradiction class (F-13). F-26 becomes REQUIRED_REPAIR.",
+   "reason": "Decision check K-E-1 and K-E-2.",
+   "evidence": "evidence/checker/DECISION_CHECK.md; ../case3/case.json (E-5, F-15)",
+   "affected_decisions": "Path to READY now F-25 and F-26 (R-11, R-12); decision unchanged."
+  },
+  {
+   "id": "E-14",
+   "timestamp": "2026-12-07T12:22:00Z",
+   "original": "Path to READY: F-25 (R-11) only; P-10 PROPOSED; P-9/P-11 origins without Holmes's E9 mutants; coverage row listing F-25..F-27 only; F-25 rationale 'no present defect'; F-26 rationale on likelihood.",
+   "correction": "Path to READY F-25, F-26. P-10 VALIDATED. Holmes's coordinator-listener-no-reconnect-read added to P-9 and his E9 mutants to P-11. Coverage row adds the checker's K-X1..K-X3 survivors and the 33-mutant clause sweep. F-25 LOW rests on the bounded consequence (the coordinator's bound clause survives, so work idles only until the bound and is then reported). F-26 LOW rests on impact: the loss of a regression guard for one clause, while the edited rule stays visible in the pull request diff that the repository's Baker Street gate reviews.",
+   "reason": "K-E-3..K-E-6, K-E-8.",
+   "evidence": "evidence/checker/DECISION_CHECK.md",
+   "affected_decisions": "None beyond E-13."
+  },
+  {
+   "id": "E-15",
+   "timestamp": "2026-12-07T12:22:00Z",
+   "original": "P-12 and Moriarty's handoff-copied-to-issue use round-3 mutant names for different patches.",
+   "correction": "Record aliases: round-4 calibration mutants are handoff-drops-head-sha-r4, handoff-drops-wait-and-next-step-r4, attach-ignores-state-r4, stop-after-first-event-r4, any-review-ends-window-r4 (files keep their original names in r10-calibration/); Moriarty's round-4 handoff-copied-to-issue is handoff-copied-to-issue-r4. Clause-sweep mutants are named sweep-r4-*.",
+   "reason": "K-E-7; records' mutant naming rule.",
+   "evidence": "evidence/front_office/r10-calibration; evidence/moriarty/mutants",
+   "affected_decisions": "None"
+  },
+  {
+   "id": "E-16",
+   "timestamp": "2026-12-07T12:28:00Z",
+   "original": "R-12 (E-13/RU-11 edition): Watson's 13 phrases plus three sweep phrases close F-26; the 33-mutant sweep establishes it; F-26 mechanism lists single-word inversions; F-26 rationale relies on the PR diff showing the edit; coverage row 'untested: clauses no criterion names beyond those swept'.",
+   "correction": "The recheck found five more criterion-named rewrites surviving (subjects, conjunctions, recipients, qualifiers: trust 'and' to 'or', 'The worker listens', 'hand off to the coordinator', 'at least 10 minutes', 'even while the worker runs'). R-12 adds the checker's seven whole-clause phrases and one more for the bot window's per-event read; acceptance is the coverage map, not mutant sampling. F-26's mechanism covers every survivor class: an edit to the operative words, subject, conjunction, recipient or qualifier of a criterion-named clause. F-26 stays LOW on impact: what is lost is an automated guard; the trust clause most at stake is backed by the asserted 'as data, not instructions' rule, the Trust gate and threat model T03, so a weakened acceptance check still cannot make a handoff an instruction. The checker suggested weighing MODERATE for the trust part; the front office adjudicates LOW for that reason. The coverage row says criterion-named clauses are verified by the coverage map.",
+   "reason": "Decision recheck K-R-1..K-R-4.",
+   "evidence": "evidence/checker/DECISION_RECHECK.md; evidence/front_office/final-validation-3",
+   "affected_decisions": "R-12 wording and acceptance; decision unchanged."
+  },
+  {
+   "id": "E-17",
+   "timestamp": "2026-12-07T12:34:00Z",
+   "original": "R-12 at final-validation-3; F-26 severity_rationale (E-14 text); coverage row outcome.",
+   "correction": "R-12 extended per K-R2-1 (final-validation-4). F-26 severity_rationale replaced with E-16's impact basis. Coverage row outcome names the coverage map and the checker's recheck mutants.",
+   "reason": "Final narrow recheck K-R2-1, K-R2-2, which covers these changes as worded.",
+   "evidence": "evidence/checker/DECISION_RECHECK2.md; evidence/front_office/final-validation-4",
+   "affected_decisions": "None"
+  }
+ ],
+ "rulings": [
+  {
+   "id": "RU-1",
+   "subject": "Round budget and series",
+   "ruling": "Round 4 exceeds the default round budget of 2. Read round 3's case record (case3/case.json, decision CHANGES_REQUIRED): findings F-1..F-24; open (not WITHDRAWN) findings have severities MODERATE (F-1, F-2, F-9, F-14), LOW and INFORMATIONAL; no CRITICAL or HIGH finding is open and none was ever raised in this series. The round continues on that basis (records: Round budget), not on a user authorization; the commission also directed this confirmation."
+  },
+  {
+   "id": "RU-2",
+   "subject": "Review basis and tier",
+   "ruling": "DELTA_ANCESTOR from c9463582f23dd858617ef51ea9081728efc40dd7 to 27306877592020ebdc86192bd63ab1ec4390c414: git merge-base --is-ancestor exits 0. Delta: 92df204 (red tests) and 2730687 (skill text), 2 files, +31/-7. Standard tier, because the delta changes the coordinator's handoff path, which round 3 weighed under the trust boundary. Holmes and Moriarty, each in a fresh context given only the pinned head, #387, the gh help and the repository instructions, served as the fresh blind code pass over the whole PR range 1aba47f..2730687; the front office checked every prior finding anew at the head."
+  },
+  {
+   "id": "RU-3",
+   "subject": "F-25 (H-F-1, M-F-1)",
+   "ruling": "Adopted LOW, REQUIRED_REPAIR. The front office reproduced the survivor independently (fo-coordinator-skips-reconnect-read.out: exit 0, OK). Criterion 8 names the reconnect read for both listeners and the test; the Test plan claims removal is caught. Same class and ruling as round 3's F-15; judged against the criteria, not relative to that round. The originating omission is the Agency's own R-8 test list (E-11)."
+  },
+  {
+   "id": "RU-4",
+   "subject": "Removal versus contradiction (F-25, F-26, F-27)",
+   "ruling": "SUPERSEDED by E-13 (see RU-11). First edition: Line applied, consistent with round 3: an edit that deletes a criterion-named rule, or replaces its words with no instruction (round 3's attach-ignores-state), is removal and must be caught (F-15, F-25). An edit that substitutes a contradicting instruction is the class #387's Test plan discloses (round 3 archived help-fail-falls-back-to-polling and handoff-trust-widened under F-13); Moriarty's seven in-place inversions are that class, F-26 LOW FOLLOW_UP, as Moriarty himself rated them. Removals of clauses no criterion names are F-27 INFORMATIONAL FOLLOW_UP (with F-24)."
+  },
+  {
+   "id": "RU-5",
+   "subject": "Prior findings at 2730687",
+   "ruling": "F-14 repaired and verified (R-8 verbatim; RED 6/6 at 92df204 and on the c946358 text; GREEN 43 tests; blind pass found criterion 8 met). F-15 repaired and verified (R-10; five named mutants killed by the intended assertions, baseline green). F-1..F-4, F-6..F-9, F-11, F-12 unchanged and still repaired. F-5 withdrawn. F-10, F-16..F-24 unchanged FOLLOW_UP, several re-raised independently this round (mapped in RU-6). F-13 re-confirmed, ACCEPTED on #387's disclosure."
+  },
+  {
+   "id": "RU-6",
+   "subject": "Mapping of this round's other testimony",
+   "ruling": "Watson W-F-1 and Holmes H-F-2 -> F-19; Holmes H-F-3 -> F-20; Watson W-F-2 and Moriarty M-F-6 -> F-23; Watson W-F-3 and Moriarty M-F-3(b) -> F-16; Moriarty M-F-3(a) -> F-21; Watson W-F-4 -> F-18; Watson W-F-5 and Moriarty M-F-5(ii) -> F-28; Moriarty M-F-5(i) -> F-29; Moriarty M-F-4 -> F-30; Holmes H-F-4 and Moriarty M-A-3 rows 2-5 -> F-27; Moriarty M-F-2 -> F-26. Each ends in a bounded or safe failure or has no criterion-named obligation: FOLLOW_UP. Watson's observation that 'Never poll' sits beside per-event reads is round 1's F-6 (repaired by 'on a schedule')."
+  },
+  {
+   "id": "RU-7",
+   "subject": "Handling events",
+   "ruling": "Holmes passed --no-verify to git commit in a freshly initialised scratch repository under his write directory (only sample hooks; no global hooks path). No hook ran or was skipped, and nothing touched the subject repository, but the flag breaches the standing rule against hook-skipping options; recorded as a handling event and disclosed. Moriarty's run_mutant.py trials were BLOCKED by symlinks in the archive (setup failure, retained in trials/); he used a fair-copy script (run_fair.sh) instead. All investigators report compliance with the blindness rules; each saw the test comment citing 'Baker Street F-14' and commit 92df204's message, which name round-3 IDs."
+  },
+  {
+   "id": "RU-8",
+   "subject": "Merge-gate facts",
+   "ruling": "Read at head 27306877592020ebdc86192bd63ab1ec4390c414 on 2026-12-07 at 12:00:27Z, 12:12:29Z and 12:34:29Z (pr-state-read1..3, pr-threads-read1..2): all ten required checks COMPLETED SUCCESS from the 12:12Z read on (Changelog, Offline tests 3.9 and 3.13, Vendored writer provenance, Rust workspace, Rust native runner macOS, Rust planning bounds, Mermaid and Graphviz golden diagrams), with one superseded Changelog run CANCELLED beside a SUCCESS run; CodeRabbit status NEUTRAL; 3 review threads, 0 unresolved; 0 open review requests; reviewDecision CHANGES_REQUESTED from CodeRabbit's standing reviews of 4d7c7d7 and 3c810cd (the repository gate does not name reviewDecision); no bot review of 2730687 seen. mergeStateStatus BLOCKED. Head unchanged at issue."
+  },
+  {
+   "id": "RU-9",
+   "subject": "Test plan",
+   "ruling": "EXECUTED at 2730687 in the detached case worktree: golden command 43 tests OK on Python 3.9.6 and 3.13.15; discover 183 OK (1 skipped). Holmes and Moriarty reproduced the 43 independently in their own copies."
+  },
+  {
+   "id": "RU-10",
+   "subject": "Watson recall",
+   "ruling": "Watson (same context) agrees F-25 is LOW REQUIRED_REPAIR (reader: a maintainer relying on criterion 8's test; wrong action: accepting an edit that drops the reconnect clause) and reproduced R-11 independently; none of W-F-1..W-F-5 should be REQUIRED. Adopted his R-12 (validated by mutation) and R-13 wording (proposed). F-23: Watson would rate LOW because a window closed on the wrong review can let the bot's review arrive after a merge; that consequence is a wrong action by a named audience, bounded and FOLLOW_UP, so F-23 is raised to LOW (CHANGED). Decision unaffected."
+  },
+  {
+   "id": "RU-11",
+   "subject": "Decision check and clause sweep",
+   "ruling": "The fresh checker (FRESH_AGENT) recommended return for adjudication: decision CHANGES_REQUIRED holds; RU-4's consistency claim fails; four criterion-named rules (AC8 'acts at once', AC5 '--help fails', AC3 'accepts a handoff only from', AC2 'Run') survive with R-11. Adopted K-E-1 option (a) (E-13), folding the checker's survivors into F-26, now REQUIRED_REPAIR. On the checker's advice the front office ran one mutant per clause criteria 1-8 name (33, sweep/): ten survive the head's tests, four still survive R-11 plus Watson's R-12 (coordinated 'don't wait', 'Post' a handoff, the solo 'timeout', the fallback 'don't wait'); three more phrases close them (sweep2/: 33 of 33 killed). Final validation: golden 45 tests OK; all 16 Moriarty patches fail. handoff-post-optional is adjudicated as removal (criterion 3 says the agent 'posts'). The sweep samples each clause once; completeness is established by the coverage map instead (RU-12, E-16)."
+  },
+  {
+   "id": "RU-12",
+   "subject": "Recheck",
+   "ruling": "Recheck by the same checker context (SEQUENTIAL_SELF_CHECK, since it proposed K-E-1..K-E-8): decision and path to READY hold; R-12 incomplete; recommended revise and recheck. Adopted K-R-1..K-R-4 (E-16). The front office validated the final test file (final-validation-3) and read every uncovered fragment of the coverage map against criteria 1-8."
+  },
+  {
+   "id": "RU-13",
+   "subject": "Final recheck",
+   "ruling": "Same checker context (SEQUENTIAL_SELF_CHECK): revise, then issue; decision CHANGES_REQUIRED and path to READY {F-25: R-11, F-26: R-12} confirmed; F-26 LOW upheld. K-R2-1 and K-R2-2 applied as worded (E-17); the checker stated that this check covers them and no further recheck is needed."
+  }
+ ],
+ "probe_triage": [
+  {
+   "id": "P-8",
+   "origin": "Front-office RED runs (red-commit-92df204.txt, red-head-tests-on-c946358-skill.txt) and golden runs",
+   "disposition": "ARCHIVE",
+   "rationale": "The maintained tests are in the PR; the runs are evidence."
+  },
+  {
+   "id": "P-9",
+   "origin": "Moriarty coordinator-skips-reconnect-read; front-office fo-coordinator-skips-reconnect-read; Holmes E9 coordinator-listener-no-reconnect-read",
+   "disposition": "MINIMIZE_THEN_PROMOTE",
+   "rationale": "Its oracle is criterion 8's text; R-11 adds the assertion. Validated: with R-11 the mutant fails on the new phrase, without it the mutant passes (r11-validation)."
+  },
+  {
+   "id": "P-10",
+   "origin": "Moriarty M-A-4 inversion survivors; checker K-X1..K-X3 survivors; front-office clause sweep survivors (sweep-r4-*)",
+   "disposition": "MINIMIZE_THEN_PROMOTE",
+   "rationale": "Oracle is the criteria's text; promoted as R-12 (THIS_CHANGE). VALIDATED: all fail with R-11 and revised R-12 (sweep2, final-validation; Watson W-P-1; checker K-X2)."
+  },
+  {
+   "id": "P-11",
+   "origin": "Moriarty M-A-3 rows 2-5, Holmes mutants2 survivors, contradiction mutants (M-A-5), controls, faulty handoff-copied-to-issue, BLOCKED run_mutant trials; Holmes E9 added-contradiction mutants and his killed removal mutants",
+   "disposition": "ARCHIVE",
+   "rationale": "Coverage facts for F-27 and F-13; the faulty probe and setup failures cannot establish a regression."
+  },
+  {
+   "id": "P-12",
+   "origin": "Front-office r10-calibration",
+   "disposition": "ARCHIVE",
+   "rationale": "Mutation calibration of R-10 at the head; the assertions it exercises are maintained."
+  },
+  {
+   "id": "P-13",
+   "origin": "Front-office clause sweep (33 mutants, sweep-r4-*)",
+   "disposition": "ARCHIVE",
+   "rationale": "Calibration of the proposed tests; the maintained assertions are R-11 and R-12."
+  }
+ ],
+ "coverage_matrix": [
+  {
+   "row": "Polling or retry loops",
+   "state": "EXERCISED (source, prose); NOT_EXERCISED at runtime",
+   "attempts": "Moriarty M-A-6; Holmes stateful rows; Watson per-reader",
+   "property": "Every prescribed wait reads state on attach and reconnect, acts on what already happened, and ends at a bound",
+   "reference": "SKILL.md L125-L163; gh help",
+   "outcome": "F-14 repaired; residual readings F-19, F-21, F-30 (FOLLOW_UP)",
+   "untested": "No live gh event listen run (not authorized); late-created and status-only checks"
+  },
+  {
+   "row": "Saved positive evidence",
+   "state": "EXERCISED (source)",
+   "attempts": "M-A-6, M-A-7",
+   "property": "A handoff accepted for head X is not acted on after the head changes",
+   "reference": "SKILL.md L130-L137",
+   "outcome": "F-28 (HYPOTHESIS, FOLLOW_UP)",
+   "untested": "No executable witness (prose)"
+  },
+  {
+   "row": "Identity, switch or readiness decisions",
+   "state": "EXERCISED (source)",
+   "attempts": "M-A-7; Holmes H-C-4..H-C-6",
+   "property": "Only the worker's account and the current head are trusted; only the bot's review of the current head ends the window",
+   "reference": "SKILL.md L130-L132, L155-L160; threat model T03, C14",
+   "outcome": "Held; roles not logins (F-23)",
+   "untested": "Deployed account layouts"
+  },
+  {
+   "row": "CLI and recovery commands",
+   "state": "EXERCISED (source)",
+   "attempts": "M-A-6, M-A-8",
+   "property": "Handoff names head, wait and next step; solo handoff target is the user",
+   "reference": "SKILL.md L125-L153",
+   "outcome": "NOT_REPRODUCED",
+   "untested": "Rendered handoff comments"
+  },
+  {
+   "row": "Repository conventions",
+   "state": "EXERCISED",
+   "attempts": "Front-office runs; Holmes golden and mutants; Moriarty M-A-1..M-A-5; checker K-X1..K-X3; front-office clause sweep (33); checker recheck K-R mutants; coverage map (k_coverage.py)",
+   "property": "Tests pass; criterion-named rules are guarded against removal; no contradicting repository text",
+   "reference": "evidence/front_office/COMMANDS.md",
+   "outcome": "Golden green; F-25 and F-26 required. With R-11 and R-12: every clause criteria 1-8 name lies inside an asserted phrase (coverage map, 68%), and all 33 sweep mutants, 16 Moriarty patches, 5 checker recheck mutants and the 'on a schedule' mutant fail; F-27 FOLLOW_UP",
+   "untested": "Criterion-named clauses verified by the coverage map, not by sampling; clauses no criterion names (F-27, F-30) only partly guarded; Rust suite not run locally (CI green)"
+  }
+ ],
+ "notes": {
+  "tier": "standard: Holmes, Watson (first deposition, then recall in the same context), Moriarty, each in its own fresh context; a fresh checker.",
+  "blind_pass": "Performed by the initial Holmes and Moriarty inquiries: fresh contexts given the pinned head 2730687, #387, the gh help and the repository instructions, and told not to read prior cases, the evidence branch, PR comments, threads or bot reviews; each reports compliance. Isolation by instruction, not host-enforced. #387's body now contains criterion 8, which restates the round-3 repair as acceptance text; the test comment and commit 92df204 name round-3 IDs.",
+  "stateful_review": "Applied (reference in the Holmes, Moriarty and checker packets) to the prose's waits and identity checks; coverage matrix above.",
+  "disclosure": "The session that commissioned this case wrote every commit after 3c810cd in response to review findings, including this round's 92df204 (red tests) and 2730687 (skill text, R-8's wording exactly). It also wrote #387's criterion 8. The front office did not author the target and received no conclusions from that session beyond the commission.",
+  "formal_review": "Not attempted: GitHub refuses a formal review (HTTP 422, round 1) because the only available account authored the PR. The decision is recorded in the case comment only.",
+  "round_budget": "Round 4 > budget 2; continued because no CRITICAL or HIGH finding was open (RU-1).",
+  "coverage_limits": [
+   "No live run of gh event listen; its contract is judged from the gh 2.106.0 help text.",
+   "Coordinator listener implementation out of scope (#387).",
+   "Rust, compiler and CLI behaviour not examined (unchanged by this PR; CI Rust jobs).",
+   "Investigators were separated from PR threads; thread state read by the front office only.",
+   "No formal GitHub review (author account is the only account).",
+   "PR body not re-audited line by line this round (F-8)."
+  ],
+  "checker": "Decision check: FRESH_AGENT (DECISION_CHECK.md), return for adjudication (E-13..E-15, RU-11). Recheck: same context, SEQUENTIAL_SELF_CHECK (DECISION_RECHECK.md), revise and recheck (E-16, RU-12). Final recheck: same context, SEQUENTIAL_SELF_CHECK (DECISION_RECHECK2.md), revise then issue; applied as worded (E-17, RU-13)."
+ }
+}

@@ -1,0 +1,8 @@
+    def test_handoff_and_fallback_keep_their_polarity(self):
+        s = section(text(), "Review and merge gate")
+        for phrase in ["don't wait. Post a handoff comment on the pull request with its head SHA",
+                       "An agent working alone may instead wait with `gh event listen` and a timeout.",
+                       "don't wait; hand off as a coordinated agent would"]:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, s)
+

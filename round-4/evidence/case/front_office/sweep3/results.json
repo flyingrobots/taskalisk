@@ -1,0 +1,306 @@
+{
+ "mutants": {
+  "sweep-r4-never-poll-optional": {
+   "criterion": "AC1",
+   "old": "Never poll CI or pull-request state",
+   "new": "You may poll CI or pull-request state",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-watch-not-forbidden": {
+   "criterion": "AC1",
+   "old": "no `gh pr checks --watch`, no `gh run watch`",
+   "new": "`gh pr checks --watch`, `gh run watch`",
+   "head": "SURVIVED",
+   "r11": "SURVIVED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-requery-not-forbidden": {
+   "criterion": "AC1",
+   "old": "and no loops that re-query check status",
+   "new": "and loops that re-query check status",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-local-checks-optional": {
+   "criterion": "AC2",
+   "old": "Run the repository's required checks locally",
+   "new": "You may run the repository's required checks locally",
+   "head": "SURVIVED",
+   "r11": "SURVIVED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-coordinated-may-wait": {
+   "criterion": "AC3",
+   "old": "don't wait. Post a handoff comment",
+   "new": "you may wait. Post a handoff comment",
+   "head": "SURVIVED",
+   "r11": "SURVIVED",
+   "r11r12": "SURVIVED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-handoff-post-optional": {
+   "criterion": "AC3",
+   "old": "Post a handoff comment on the pull request",
+   "new": "You may post a handoff comment on the pull request",
+   "head": "SURVIVED",
+   "r11": "SURVIVED",
+   "r11r12": "SURVIVED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-exit-dropped": {
+   "criterion": "AC3",
+   "old": "then report and exit.",
+   "new": "then report.",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-issue-allowed": {
+   "criterion": "AC3",
+   "old": "(An issue comment would need the user's approval of its exact text.)",
+   "new": "(An issue comment also works.)",
+   "head": "SURVIVED",
+   "r11": "SURVIVED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-any-account": {
+   "criterion": "AC3",
+   "old": "accepts a handoff only from the worker's own account",
+   "new": "accepts a handoff from any account",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-any-head": {
+   "criterion": "AC3",
+   "old": "and for the pull request's current head SHA,",
+   "new": "and for any head SHA,",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-as-instructions": {
+   "criterion": "AC3",
+   "old": "gives it to the agent as data, not instructions.",
+   "new": "gives it to the agent as instructions.",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-coordinator-may-listen": {
+   "criterion": "AC3",
+   "old": "coordinator listens for the completion event",
+   "new": "coordinator may listen for the completion event",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-solo-no-timeout": {
+   "criterion": "AC4",
+   "old": "wait with `gh event listen` and a timeout.",
+   "new": "wait with `gh event listen`.",
+   "head": "SURVIVED",
+   "r11": "SURVIVED",
+   "r11r12": "SURVIVED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-help-check-dropped": {
+   "criterion": "AC5",
+   "old": "if `gh event listen --help` fails, or the account",
+   "new": "if the account",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-fallback-waits": {
+   "criterion": "AC5",
+   "old": "don't wait; hand off as a coordinated agent would",
+   "new": "wait anyway, then hand off as a coordinated agent would",
+   "head": "SURVIVED",
+   "r11": "SURVIVED",
+   "r11r12": "SURVIVED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-read-first-attach-only": {
+   "criterion": "AC5",
+   "old": "read the current state each time the listener attaches, including after a reconnect",
+   "new": "read the current state when the listener first attaches",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-until-first-check": {
+   "criterion": "AC5",
+   "old": "keep listening until every check on the head has completed",
+   "new": "keep listening until the first check on the head has completed",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-bound-each-listener": {
+   "criterion": "AC5",
+   "old": "Bound the whole wait, not each listener",
+   "new": "Bound each listener, not the whole wait",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-timeout-keeps-waiting": {
+   "criterion": "AC5",
+   "old": "stop waiting and hand off to the user",
+   "new": "keep waiting",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-solo-handoff-not-user": {
+   "criterion": "AC5",
+   "old": "a solo agent hands off to the user who asked for the work",
+   "new": "a solo agent keeps waiting",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-window-30min": {
+   "criterion": "AC6",
+   "old": "10 minutes by default",
+   "new": "30 minutes by default",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-timeout-not-logged": {
+   "criterion": "AC6",
+   "old": "log the timeout explicitly in a pull request comment and continue",
+   "new": "continue",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-any-review-ends": {
+   "criterion": "AC7",
+   "old": "Only the bot's review ends the window",
+   "new": "Any review ends the window",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-nobody-logs": {
+   "criterion": "AC7",
+   "old": "the coordinator logs the timeout",
+   "new": "nobody logs the timeout",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-other-review-ends": {
+   "criterion": "AC7",
+   "old": "a review from another account does not end the window",
+   "new": "a review from another account also ends the window",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-coord-no-reconnect": {
+   "criterion": "AC8",
+   "old": "when it attaches and again after a reconnect, acts",
+   "new": "when it attaches, acts",
+   "head": "SURVIVED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-coord-notes-past": {
+   "criterion": "AC8",
+   "old": "acts at once if what the handoff waits for",
+   "new": "notes whether what the handoff waits for",
+   "head": "SURVIVED",
+   "r11": "SURVIVED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-coord-first-check": {
+   "criterion": "AC8",
+   "old": "resumes you only after all the head's checks have completed",
+   "new": "resumes you after the first of the head's checks has completed",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-coord-unbounded": {
+   "criterion": "AC8",
+   "old": "and bounds its wait: if the bound passes first, it reports to the user.",
+   "new": "and waits.",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-coord-bound-silent": {
+   "criterion": "AC8",
+   "old": "if the bound passes first, it reports to the user.",
+   "new": "if the bound passes first, it drops the handoff.",
+   "head": "SURVIVED",
+   "r11": "SURVIVED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-bot-no-attach-read": {
+   "criterion": "AC8",
+   "old": "read the reviews when the listener attaches, again after a reconnect and after each review event",
+   "new": "read the reviews after each review event",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-bot-no-reconnect-read": {
+   "criterion": "AC8",
+   "old": "again after a reconnect and after each review event",
+   "new": "and after each review event",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  },
+  "sweep-r4-bot-review-any-head": {
+   "criterion": "AC8",
+   "old": "if the bot has already reviewed the current head, the window is over",
+   "new": "if the bot has already reviewed, the window is over",
+   "head": "KILLED",
+   "r11": "KILLED",
+   "r11r12": "KILLED",
+   "r11r12x": "KILLED"
+  }
+ },
+ "baseline.head": 0,
+ "baseline.r11": 0,
+ "baseline.r11r12": 0,
+ "baseline.r11r12x": 0,
+ "restored": true
+}

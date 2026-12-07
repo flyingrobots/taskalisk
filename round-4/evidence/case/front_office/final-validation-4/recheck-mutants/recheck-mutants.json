@@ -1,0 +1,49 @@
+{
+ "baseline": 0,
+ "recheck-r4-trust-and-to-or": {
+  "criterion": "AC3",
+  "old": "only from the worker's own account and for the pull request's",
+  "new": "only from the worker's own account or for the pull request's",
+  "outcome": "FAILED",
+  "assertions": [
+   "AssertionError: \"only from the worker's own account and for the pull request's current head SHA\" not found in \"Before you undraft, get a fre"
+  ]
+ },
+ "recheck-r4-worker-listens": {
+  "criterion": "AC3",
+  "old": "The coordinator listens for the completion event",
+  "new": "The worker listens for the completion event",
+  "outcome": "FAILED",
+  "assertions": [
+   "AssertionError: 'The coordinator listens for the completion event and resumes you' not found in \"Before you undraft, get a fresh-context Bak"
+  ]
+ },
+ "recheck-r4-timeout-handoff-to-coordinator": {
+  "criterion": "AC5",
+  "old": "stop waiting and hand off to the user.",
+  "new": "stop waiting and hand off to the coordinator.",
+  "outcome": "FAILED",
+  "assertions": [
+   "AssertionError: 'stop waiting and hand off to the user.' not found in \"Before you undraft, get a fresh-context Baker Street review: a review"
+  ]
+ },
+ "recheck-r4-window-at-least": {
+  "criterion": "AC6",
+  "old": "10 minutes by default",
+  "new": "at least 10 minutes",
+  "outcome": "FAILED",
+  "assertions": [
+   "AssertionError: 'After undrafting, the review bot gets a bounded window, 10 minutes by default,' not found in \"Before you undraft, get a fre"
+  ]
+ },
+ "recheck-r4-coordinator-logs-always": {
+  "criterion": "AC7",
+  "old": "when the worker has exited, the coordinator logs the timeout",
+  "new": "even while the worker runs, the coordinator logs the timeout",
+  "outcome": "FAILED",
+  "assertions": [
+   "AssertionError: 'If nothing arrives, log the timeout explicitly in a pull request comment and continue; when the worker has exited, the coor"
+  ]
+ },
+ "restored": true
+}

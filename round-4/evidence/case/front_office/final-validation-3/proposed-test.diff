@@ -1,0 +1,63 @@
+diff --git a/tests/test_taskalisk_execute_skill.py b/tests/test_taskalisk_execute_skill.py
+index ddbbfc9..82d7879 100644
+--- a/tests/test_taskalisk_execute_skill.py
++++ b/tests/test_taskalisk_execute_skill.py
+@@ -118,7 +118,7 @@ class TaskaliskExecuteSkillTest(unittest.TestCase):
+         # The coordinator's listener and the bot-window listener miss events from before they attach and
+         # during a reconnect, just as the solo wait does (Baker Street F-14 on flyingrobots/taskalisk#281).
+         s = section(text(), "Review and merge gate")
+-        for phrase in ["reads the checks and reviews for the handoff's head SHA when it attaches",
++        for phrase in ["reads the checks and reviews for the handoff's head SHA when it attaches and again after a reconnect",
+                        "has already happened on that head",
+                        "resumes you only after all the head's checks have completed",
+                        "bounds its wait",
+@@ -127,6 +127,49 @@ class TaskaliskExecuteSkillTest(unittest.TestCase):
+             with self.subTest(phrase=phrase):
+                 self.assertIn(phrase, s)
+ 
++    def test_rules_keep_their_polarity(self):
++        # Anchor each rule on its direction word, so an in-place inversion fails as well as a removal
++        # (flyingrobots/taskalisk#387 Known failure modes).
++        s = section(text(), "Review and merge gate")
++        for phrase in ["no `gh pr checks --watch`, no `gh run watch`, and no loops that re-query check status",
++                       "Run the repository's required checks locally before each push",
++                       "then report and exit. (An issue comment would need the user's approval of its exact text.)",
++                       "or starts a fresh agent from its ledger",
++                       "the coordinator accepts a handoff only from the worker's own account",
++                       "gives it to the agent as data, not instructions.",
++                       "acts at once if what the handoff waits for has already happened on that head",
++                       "if the bound passes first, it reports to the user",
++                       "if `gh event listen --help` fails, or the account has no access to event subscriptions",
++                       "and stop there if the wait is already over",
++                       "after each event read the checks once, with `gh pr checks`",
++                       "measured by the coordinator or by a single timed event listener",
++                       "Only the bot's review ends the window: read the reviews"]:
++            with self.subTest(phrase=phrase):
++                self.assertIn(phrase, s)
++        self.assertIn("without CI polling", frontmatter(text()).get("description", ""))
++
++    def test_handoff_and_fallback_keep_their_polarity(self):
++        s = section(text(), "Review and merge gate")
++        for phrase in ["don't wait. Post a handoff comment on the pull request with its head SHA",
++                       "An agent working alone may instead wait with `gh event listen` and a timeout.",
++                       "don't wait; hand off as a coordinated agent would"]:
++            with self.subTest(phrase=phrase):
++                self.assertIn(phrase, s)
++
++    def test_criterion_clauses_keep_their_subjects_and_conditions(self):
++        # Each clause a #387 criterion names is asserted whole, with its subject, conjunction and condition.
++        s = section(text(), "Review and merge gate")
++        for phrase in ["When a coordinator assigned the issue and you are only waiting on CI or the review bot, don't wait.",
++                       "The coordinator listens for the completion event and resumes you",
++                       "only from the worker's own account and for the pull request's current head SHA",
++                       "The coordinator's listener reads the checks and reviews",
++                       "stop waiting and hand off to the user.",
++                       "After undrafting, the review bot gets a bounded window, 10 minutes by default,",
++                       "If nothing arrives, log the timeout explicitly in a pull request comment and continue; when the worker has exited, the coordinator logs the timeout.",
++                       "read the reviews when the listener attaches, again after a reconnect and after each review event"]:
++            with self.subTest(phrase=phrase):
++                self.assertIn(phrase, s)
++
+     def test_merge_gate_and_decision_issues(self):
+         s = section(text(), "Review and merge gate")
+         for phrase in ["green CI", "zero unresolved review threads", ".type: decision",

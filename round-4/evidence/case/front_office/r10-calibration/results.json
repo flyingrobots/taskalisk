@@ -1,0 +1,37 @@
+{
+ "baseline": {
+  "exit": 0,
+  "failing_tests": []
+ },
+ "handoff-drops-head-sha": {
+  "exit": 1,
+  "failing_tests": [
+   "test_no_ci_polling_handoff"
+  ]
+ },
+ "handoff-drops-wait-and-next-step": {
+  "exit": 1,
+  "failing_tests": [
+   "test_no_ci_polling_handoff"
+  ]
+ },
+ "attach-ignores-state": {
+  "exit": 1,
+  "failing_tests": [
+   "test_solo_event_wait_misses_nothing"
+  ]
+ },
+ "stop-after-first-event": {
+  "exit": 1,
+  "failing_tests": [
+   "test_solo_event_wait_misses_nothing"
+  ]
+ },
+ "any-review-ends-window": {
+  "exit": 1,
+  "failing_tests": [
+   "test_bot_window_has_an_owner"
+  ]
+ },
+ "restored": true
+}

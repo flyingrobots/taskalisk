@@ -1,0 +1,71 @@
+{
+ "golden": [
+  0,
+  "OK"
+ ],
+ "coordinator-bound-unreported": [
+  "KILLED",
+  "FAILED (failures=1)"
+ ],
+ "coordinator-ignores-past-event": [
+  "KILLED",
+  "FAILED (failures=1)"
+ ],
+ "coordinator-no-ledger-restart": [
+  "KILLED",
+  "FAILED (failures=1)"
+ ],
+ "coordinator-skips-reconnect-read": [
+  "KILLED",
+  "FAILED (failures=1)"
+ ],
+ "ctrl-delete-never-poll-sentence": [
+  "KILLED",
+  "FAILED (failures=3)"
+ ],
+ "handoff-also-on-issue": [
+  "KILLED",
+  "FAILED (failures=2)"
+ ],
+ "handoff-any-account": [
+  "KILLED",
+  "FAILED (failures=1)"
+ ],
+ "handoff-as-instructions": [
+  "KILLED",
+  "FAILED (failures=1)"
+ ],
+ "handoff-copied-to-issue": [
+  "KILLED",
+  "FAILED (failures=2)"
+ ],
+ "help-failure-inverted": [
+  "KILLED",
+  "FAILED (failures=1)"
+ ],
+ "local-checks-forbidden": [
+  "KILLED",
+  "FAILED (failures=1)"
+ ],
+ "solo-no-read-after-event": [
+  "KILLED",
+  "FAILED (failures=1)"
+ ],
+ "solo-no-stop-when-over": [
+  "KILLED",
+  "FAILED (failures=1)"
+ ],
+ "solo-no-subscription-fallback": [
+  "KILLED",
+  "FAILED (failures=1)"
+ ],
+ "solo-other-review-ends-window": [
+  "KILLED",
+  "FAILED (failures=1)"
+ ],
+ "watch-commands-prescribed": [
+  "KILLED",
+  "FAILED (failures=1)"
+ ],
+ "restored": true
+}

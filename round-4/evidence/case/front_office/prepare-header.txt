@@ -1,0 +1,1 @@
+python3.13 -m scripts.prepare_header --header case4/header.<role>.input.json --repository case4/subject  (no .bakerstreetrc at subject root: absent)

@@ -1,0 +1,27 @@
+section chars 3640, covered 2433 (66%), phrases 64
+UNCOVERED: , get a
+UNCOVERED: Baker Street review: a reviewer in a
+UNCOVERED: , given the pull request and not the author's conclusions.
+UNCOVERED: work in the context that wrote it. Undraft only when the verdict is `READY`, the acceptance criteria hold and CI is green.
+UNCOVERED: on a schedule.
+UNCOVERED: , so the push is expected to pass the first time.
+UNCOVERED: . Anyone can comment on a pull request, so
+UNCOVERED: , and
+UNCOVERED: or the bot window has ended, and
+UNCOVERED: It is a GitHub CLI
+UNCOVERED: command:
+UNCOVERED: (they work only for pull requests on github.com, and each account has a limited number),
+UNCOVERED: , except that
+UNCOVERED: who asked for the work. The listener does not replay events from before it attached, and it reconnects without delivering the events it missed,
+UNCOVERED: (it prints a status message on every attach),
+UNCOVERED: . Each check suite sends its own `
+UNCOVERED: ` event, so
+UNCOVERED: , and
+UNCOVERED: and after each review event;
+UNCOVERED: , and
+UNCOVERED: Fix each valid finding with a test, reply, and resolve the thread only after the fix. Merge only when all of these hold:
+UNCOVERED: , Baker Street `READY`,
+UNCOVERED: , and no open review request. Record the three results in the merge report; a missing result is a refusal. An issue whose frontmatter says `
+UNCOVERED: ` needs
+UNCOVERED: and a human merge: it is
+UNCOVERED: , and the agent stops at a ready pull request with the decision card.
