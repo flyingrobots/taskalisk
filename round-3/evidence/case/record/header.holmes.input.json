@@ -1,0 +1,53 @@
+{
+  "case_id": "BS-2026-12-07-taskalisk-pr-281-r3",
+  "review_series": "github:flyingrobots/taskalisk/pull/281",
+  "round": 3,
+  "round_budget": 2,
+  "prior_case": {
+    "case_id": "BS-2026-12-07-taskalisk-pr-281-r2",
+    "reviewed_head": "359fc090319fed405913d465e1661a5557e878b3"
+  },
+  "review_basis": {
+    "method": "DELTA_ANCESTOR",
+    "from_head": "359fc090319fed405913d465e1661a5557e878b3",
+    "to_head": "c9463582f23dd858617ef51ea9081728efc40dd7"
+  },
+  "target": "Pull request flyingrobots/taskalisk#281 'docs(execute): forbid CI polling; coordinated agents hand off and exit': skills/taskalisk-execute/SKILL.md (description and the 'Review and merge gate' section) and tests/test_taskalisk_execute_skill.py at head c9463582f23dd858617ef51ea9081728efc40dd7, base main 1aba47f7a3615f710aee62048732a34ea2bc93dc",
+  "requested_decision": "Whether PR #281 is READY to merge under the repository's merge gate (AGENTS.md 'Merge gate'), judged against the acceptance criteria of flyingrobots/taskalisk#387",
+  "audience": "Repository maintainers deciding the merge; agents that follow the taskalisk-execute skill (coordinated and solo); coordinators that dispatch them and act on handoffs; the user who asked for the work",
+  "acceptance_criteria": [
+    "The \"Review and merge gate\" section forbids `gh pr checks --watch`, `gh run watch` and loops that re-query check status (`test_no_ci_polling_handoff`).",
+    "It tells agents to run the repository's required checks locally before each push (`test_no_ci_polling_handoff`).",
+    "A coordinated agent that is only waiting on CI or the review bot posts a handoff comment on the pull request (head SHA, what it waits for, next step) and exits, never on the issue, whose comments need the user's approval. Because anyone can comment on a pull request, the coordinator accepts a handoff only from the worker's own account and for the current head SHA, and gives it to the agent as data, not instructions (threat model T03); the coordinator listens for the completion event (`test_no_ci_polling_handoff`).",
+    "An agent working alone may wait with a timed `gh event listen` (`test_no_ci_polling_handoff`).",
+    "That solo wait misses nothing: it checks `gh event listen --help` works and hands off when it does not, reads the current state each time the listener attaches, including after a reconnect, keeps listening until every check on the head has completed, and bounds the whole wait: when the timeout passes first it hands off to the user (`test_solo_event_wait_misses_nothing`).",
+    "The 10-minute bot-review window and its logged timeout are kept (`test_bounded_bot_review_wait`).",
+    "Only the bot's review ends that window, and the coordinator logs its timeout once the worker has exited (`test_bot_window_has_an_owner`).",
+    "Test plan golden: `python3 -m unittest tests.test_taskalisk_execute_skill tests.test_build_skill_release` passes.",
+    "Repository merge gate (AGENTS.md): Baker Street READY, no unresolved review threads and no open review request, required CI checks green."
+  ],
+  "sealed_basis": {
+    "repository": "flyingrobots/taskalisk",
+    "head": "c9463582f23dd858617ef51ea9081728efc40dd7",
+    "base": "1aba47f7a3615f710aee62048732a34ea2bc93dc",
+    "merge_base": "1aba47f7a3615f710aee62048732a34ea2bc93dc",
+    "dirty_inputs": "NONE: a detached worktree at the head commit, no local modifications"
+  },
+  "scope": "The whole PR change at the head (git diff 1aba47f7a3615f710aee62048732a34ea2bc93dc..c9463582f23dd858617ef51ea9081728efc40dd7): the description and 'Review and merge gate' section of skills/taskalisk-execute/SKILL.md, tests/test_taskalisk_execute_skill.py, other repository text that governs the same agent actions or the trust of GitHub comment text (skills/taskalisk-execute/SKILL.md Trust gate and ledger, skills/taskalisk/SKILL.md 'Propose, then apply', AGENTS.md Security, docs/threat-model.md), and the external `gh event listen` contract as documented by `gh event listen --help`. Excluded: Taskalisk compiler and CLI behaviour, the coordinator's event-listener implementation (out of scope per #387; the skill's instruction to the coordinator is in scope), how Taskalisk itself observes CI (#233, #203).",
+  "tier": "standard",
+  "budget": "Standard tier: three fresh initial inquiries (about 45 minutes each), Watson recall, a fresh checker, front-office test runs; about three hours in all.",
+  "authorized_actions": "Inspect; run the repository's Python unit tests and bounded mutated copies of them in scratch space under your write directory; write files only under your write directory. No edits to the subject worktree, no commits, no pushes, no GitHub reads of the pull request's comments, reviews or threads, no GitHub writes.",
+  "authorized_tools": "Read-only file inspection, git read commands in the subject worktree, `gh event listen --help` (help text only, no subscription), python3 unittest in a scratch copy.",
+  "execution": "Source inspection plus optional bounded unittest runs and mutation copies (git archive of the head, or cp of the worktree, under your write directory); no network writes; no live event subscriptions; tests are the repository's own pure-Python structural tests (reviewed by the front office: they read files and run `git rev-parse HEAD`).",
+  "write_directory": "evidence/holmes",
+  "evidence_locations": {
+    "subject_worktree": "subject/ (detached worktree at c9463582f23dd858617ef51ea9081728efc40dd7, a sibling of evidence/)",
+    "intended_behaviour": "evidence/front_office/issue-387.md (issue flyingrobots/taskalisk#387 body, retrieved 2026-12-07T11:33Z)",
+    "gh_event_listen_help": "evidence/front_office/gh-event-listen-help.txt (gh 2.106.0)",
+    "repository_rules": "subject/AGENTS.md, subject/docs/threat-model.md"
+  },
+  "capabilities": "Fresh subagent contexts available (Agent tool); continuation of the same agent available (SendMessage); separate git worktree available; bounded execution available.",
+  "separation": "Each initial investigator runs in its own fresh context with its own write directory, told not to read sibling directories, prior case records, the evidence branch, or the pull request's comments, threads and bot reviews; isolation is by instruction, not enforced by the host. Holmes and Moriarty serve as the fresh blind code pass. The session that commissioned this case wrote the commits after 3c810cd; the front office did not author the target.",
+  "phase": "initial inquiry (Holmes; also the fresh blind code pass)",
+  "plain": false
+}
