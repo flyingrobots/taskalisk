@@ -132,8 +132,10 @@ An agent working alone may instead wait with `gh event listen` and a timeout.
 It is a GitHub CLI preview command: if `gh event listen --help` fails, or the
 account has no access to event subscriptions, don't wait; hand off as a
 coordinated agent would. The listener does not replay events from before it
-attached, so read the current state once the listener has attached, and stop
-there if the wait is already over. Each check suite sends its own
+attached, and it reconnects without delivering the events it missed, so read
+the current state each time the listener attaches, including after a reconnect
+(it prints a status message on every attach), and stop there if the wait is
+already over. Each check suite sends its own
 `com.github.pull_request.check_suite.status.changed.v1` event, so after each
 event read the checks once, and keep listening until every check suite on the
 head has completed.
