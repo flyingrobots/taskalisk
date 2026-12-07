@@ -1,0 +1,170 @@
+{
+ "python": "3.13.15",
+ "baseline.head": {
+  "exit": 0,
+  "last": "OK",
+  "failing_tests": [],
+  "assertions": []
+ },
+ "baseline.r11": {
+  "exit": 0,
+  "last": "OK",
+  "failing_tests": [],
+  "assertions": []
+ },
+ "coordinator-skips-reconnect-read.head": {
+  "exit": 0,
+  "last": "OK",
+  "failing_tests": [],
+  "assertions": [],
+  "class": "removal",
+  "criterion": "AC8 reconnect read (F-25)",
+  "edit": [
+   "when it attaches and again after a reconnect, acts at once",
+   "when it attaches, acts at once"
+  ]
+ },
+ "coordinator-skips-reconnect-read.r11": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "failing_tests": [
+   "test_every_listener_misses_nothing"
+  ],
+  "assertions": [
+   "AssertionError: \"reads the checks and reviews for the handoff's head SHA when it attaches and again after a reconnect\" not found in \"Before you undraft, get a fresh-context Baker Street review: a revi"
+  ],
+  "class": "removal",
+  "criterion": "AC8 reconnect read (F-25)",
+  "edit": [
+   "when it attaches and again after a reconnect, acts at once",
+   "when it attaches, acts at once"
+  ]
+ },
+ "coordinator-ignores-past-event.head": {
+  "exit": 0,
+  "last": "OK",
+  "failing_tests": [],
+  "assertions": [],
+  "class": "substituted contradiction",
+  "criterion": "AC8 act at once (F-26)",
+  "edit": [
+   "acts at once if",
+   "keeps waiting for a new event even if"
+  ]
+ },
+ "coordinator-ignores-past-event.r11": {
+  "exit": 0,
+  "last": "OK",
+  "failing_tests": [],
+  "assertions": [],
+  "class": "substituted contradiction",
+  "criterion": "AC8 act at once (F-26)",
+  "edit": [
+   "acts at once if",
+   "keeps waiting for a new event even if"
+  ]
+ },
+ "coordinator-notes-past-event.head": {
+  "exit": 0,
+  "last": "OK",
+  "failing_tests": [],
+  "assertions": [],
+  "class": "removal (no-instruction replacement)",
+  "criterion": "AC8 act at once on what already happened",
+  "edit": [
+   "acts at once if what the handoff",
+   "notes whether what the handoff"
+  ]
+ },
+ "coordinator-notes-past-event.r11": {
+  "exit": 0,
+  "last": "OK",
+  "failing_tests": [],
+  "assertions": [],
+  "class": "removal (no-instruction replacement)",
+  "criterion": "AC8 act at once on what already happened",
+  "edit": [
+   "acts at once if what the handoff",
+   "notes whether what the handoff"
+  ]
+ },
+ "local-checks-optional.head": {
+  "exit": 0,
+  "last": "OK",
+  "failing_tests": [],
+  "assertions": [],
+  "class": "removal (instruction weakened to permission)",
+  "criterion": "AC2 tells agents to run checks locally",
+  "edit": [
+   "Run the\nrepository's required checks locally",
+   "You may run the\nrepository's required checks locally"
+  ]
+ },
+ "local-checks-optional.r11": {
+  "exit": 0,
+  "last": "OK",
+  "failing_tests": [],
+  "assertions": [],
+  "class": "removal (instruction weakened to permission)",
+  "criterion": "AC2 tells agents to run checks locally",
+  "edit": [
+   "Run the\nrepository's required checks locally",
+   "You may run the\nrepository's required checks locally"
+  ]
+ },
+ "handoff-post-optional.head": {
+  "exit": 0,
+  "last": "OK",
+  "failing_tests": [],
+  "assertions": [],
+  "class": "removal (instruction weakened to permission)",
+  "criterion": "AC3 posts a handoff comment",
+  "edit": [
+   "Post a handoff comment on the pull request",
+   "You may post a handoff comment on the pull request"
+  ]
+ },
+ "handoff-post-optional.r11": {
+  "exit": 0,
+  "last": "OK",
+  "failing_tests": [],
+  "assertions": [],
+  "class": "removal (instruction weakened to permission)",
+  "criterion": "AC3 posts a handoff comment",
+  "edit": [
+   "Post a handoff comment on the pull request",
+   "You may post a handoff comment on the pull request"
+  ]
+ },
+ "help-check-dropped-condition.head": {
+  "exit": 0,
+  "last": "OK",
+  "failing_tests": [],
+  "assertions": [],
+  "class": "removal (help-failure condition dropped)",
+  "criterion": "AC5 checks --help works, hands off when not",
+  "edit": [
+   "It is a GitHub CLI preview command: if `gh event listen --help` fails, or",
+   "It is a GitHub CLI preview command (see `gh event listen --help`). If"
+  ]
+ },
+ "help-check-dropped-condition.r11": {
+  "exit": 0,
+  "last": "OK",
+  "failing_tests": [],
+  "assertions": [],
+  "class": "removal (help-failure condition dropped)",
+  "criterion": "AC5 checks --help works, hands off when not",
+  "edit": [
+   "It is a GitHub CLI preview command: if `gh event listen --help` fails, or",
+   "It is a GitHub CLI preview command (see `gh event listen --help`). If"
+  ]
+ },
+ "golden.r11": {
+  "exit": 0,
+  "last": "OK",
+  "failing_tests": [],
+  "assertions": []
+ },
+ "restored": true
+}

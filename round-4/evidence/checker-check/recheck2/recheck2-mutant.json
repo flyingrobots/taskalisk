@@ -1,0 +1,8 @@
+{
+ "criterion": "AC1",
+ "old": "re-query check status on a schedule.",
+ "new": "re-query check status more often than once a minute.",
+ "outcome": "SURVIVED",
+ "assertions": [],
+ "restored": true
+}

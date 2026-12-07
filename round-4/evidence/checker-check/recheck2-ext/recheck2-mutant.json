@@ -1,0 +1,10 @@
+{
+ "criterion": "AC1",
+ "old": "re-query check status on a schedule.",
+ "new": "re-query check status more often than once a minute.",
+ "outcome": "FAILED",
+ "assertions": [
+  "AssertionError: 'no `gh pr checks --watch`, no `gh run watch`, and no loops that re-query check status on a schedule.' not found in \"Before "
+ ],
+ "restored": true
+}

@@ -1,0 +1,22 @@
+test_bot_window_has_an_owner (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_bot_window_has_an_owner) ... ok
+test_bounded_bot_review_wait (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_bounded_bot_review_wait) ... ok
+test_coordinator_assignment_and_non_claim (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_coordinator_assignment_and_non_claim) ... ok
+test_coordinator_lessons (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_coordinator_lessons) ... ok
+test_every_listener_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_every_listener_misses_nothing) ... ok
+test_fresh_context_review_gate (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_fresh_context_review_gate) ... ok
+test_frontmatter_has_name_and_description (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_frontmatter_has_name_and_description) ... ok
+test_merge_gate_and_decision_issues (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_merge_gate_and_decision_issues) ... ok
+test_no_ci_polling_handoff (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_no_ci_polling_handoff) ... ok
+test_no_machine_local_paths (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_no_machine_local_paths) ... ok
+test_recompile_after_merge (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_recompile_after_merge) ... ok
+test_required_headings (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_required_headings) ... ok
+test_rules_keep_their_polarity (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_rules_keep_their_polarity) ... ok
+test_solo_event_wait_misses_nothing (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_solo_event_wait_misses_nothing) ... ok
+test_stop_conditions (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_stop_conditions) ... ok
+test_trust_gate_doctrine (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_trust_gate_doctrine) ... ok
+test_worktree_and_draft_pr_before_implementation (tests.test_taskalisk_execute_skill.TaskaliskExecuteSkillTest.test_worktree_and_draft_pr_before_implementation) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 0.002s
+
+OK

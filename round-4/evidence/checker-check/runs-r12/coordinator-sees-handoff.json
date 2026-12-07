@@ -1,0 +1,13 @@
+{
+ "head": {
+  "exit": 0,
+  "assertions": []
+ },
+ "r11r12": {
+  "exit": 1,
+  "assertions": [
+   "AssertionError: \"the coordinator accepts a handoff only from the worker's own account\" not found in \"Before you undraft, get a fresh-context Baker Street review"
+  ]
+ },
+ "restored": true
+}

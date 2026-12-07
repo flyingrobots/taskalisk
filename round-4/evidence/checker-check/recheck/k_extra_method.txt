@@ -1,0 +1,13 @@
+    def test_criterion_clauses_keep_their_subjects_and_conditions(self):
+        # Each clause a #387 criterion names is asserted whole, with its subject, conjunction and condition.
+        s = section(text(), "Review and merge gate")
+        for phrase in ["When a coordinator assigned the issue and you are only waiting on CI or the review bot, don't wait.",
+                       "The coordinator listens for the completion event and resumes you",
+                       "only from the worker's own account and for the pull request's current head SHA",
+                       "The coordinator's listener reads the checks and reviews",
+                       "stop waiting and hand off to the user.",
+                       "After undrafting, the review bot gets a bounded window, 10 minutes by default,",
+                       "If nothing arrives, log the timeout explicitly in a pull request comment and continue; when the worker has exited, the coordinator logs the timeout."]:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, s)
+

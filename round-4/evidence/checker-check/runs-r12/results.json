@@ -1,0 +1,45 @@
+{
+ "golden.r11r12": {
+  "exit": 0,
+  "last": "OK",
+  "failing_tests": [],
+  "assertions": []
+ },
+ "coordinator-notes-past-event.r11r12": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "failing_tests": [
+   "test_rules_keep_their_polarity"
+  ],
+  "assertions": [
+   "AssertionError: 'acts at once if what the handoff waits for has already happened on that head' not found in \"Before you undraft, get a fresh-context Baker Stree"
+  ]
+ },
+ "local-checks-optional.r11r12": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "failing_tests": [
+   "test_rules_keep_their_polarity"
+  ],
+  "assertions": [
+   "AssertionError: \"Run the repository's required checks locally before each push\" not found in \"Before you undraft, get a fresh-context Baker Street review: a rev"
+  ]
+ },
+ "handoff-post-optional.r11r12": {
+  "exit": 0,
+  "last": "OK",
+  "failing_tests": [],
+  "assertions": []
+ },
+ "help-check-dropped-condition.r11r12": {
+  "exit": 1,
+  "last": "FAILED (failures=1)",
+  "failing_tests": [
+   "test_rules_keep_their_polarity"
+  ],
+  "assertions": [
+   "AssertionError: 'if `gh event listen --help` fails, or the account has no access to event subscriptions' not found in \"Before you undraft, get a fresh-context B"
+  ]
+ },
+ "restored": true
+}

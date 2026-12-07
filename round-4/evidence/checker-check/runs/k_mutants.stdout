@@ -1,0 +1,66 @@
+{
+ "python": "3.13.15",
+ "baseline.head": {
+  "exit": 0,
+  "failing_tests": []
+ },
+ "baseline.r11": {
+  "exit": 0,
+  "failing_tests": []
+ },
+ "coordinator-skips-reconnect-read.head": {
+  "exit": 0,
+  "failing_tests": []
+ },
+ "coordinator-skips-reconnect-read.r11": {
+  "exit": 1,
+  "failing_tests": [
+   "test_every_listener_misses_nothing"
+  ]
+ },
+ "coordinator-ignores-past-event.head": {
+  "exit": 0,
+  "failing_tests": []
+ },
+ "coordinator-ignores-past-event.r11": {
+  "exit": 0,
+  "failing_tests": []
+ },
+ "coordinator-notes-past-event.head": {
+  "exit": 0,
+  "failing_tests": []
+ },
+ "coordinator-notes-past-event.r11": {
+  "exit": 0,
+  "failing_tests": []
+ },
+ "local-checks-optional.head": {
+  "exit": 0,
+  "failing_tests": []
+ },
+ "local-checks-optional.r11": {
+  "exit": 0,
+  "failing_tests": []
+ },
+ "handoff-post-optional.head": {
+  "exit": 0,
+  "failing_tests": []
+ },
+ "handoff-post-optional.r11": {
+  "exit": 0,
+  "failing_tests": []
+ },
+ "help-check-dropped-condition.head": {
+  "exit": 0,
+  "failing_tests": []
+ },
+ "help-check-dropped-condition.r11": {
+  "exit": 0,
+  "failing_tests": []
+ },
+ "golden.r11": {
+  "exit": 0,
+  "failing_tests": []
+ },
+ "restored": true
+}

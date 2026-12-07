@@ -1,0 +1,39 @@
+{
+ "baseline": 0,
+ "recheck-r4-trust-and-to-or": {
+  "criterion": "AC3",
+  "old": "only from the worker's own account and for the pull request's",
+  "new": "only from the worker's own account or for the pull request's",
+  "outcome": "SURVIVED",
+  "assertions": []
+ },
+ "recheck-r4-worker-listens": {
+  "criterion": "AC3",
+  "old": "The coordinator listens for the completion event",
+  "new": "The worker listens for the completion event",
+  "outcome": "SURVIVED",
+  "assertions": []
+ },
+ "recheck-r4-timeout-handoff-to-coordinator": {
+  "criterion": "AC5",
+  "old": "stop waiting and hand off to the user.",
+  "new": "stop waiting and hand off to the coordinator.",
+  "outcome": "SURVIVED",
+  "assertions": []
+ },
+ "recheck-r4-window-at-least": {
+  "criterion": "AC6",
+  "old": "10 minutes by default",
+  "new": "at least 10 minutes",
+  "outcome": "SURVIVED",
+  "assertions": []
+ },
+ "recheck-r4-coordinator-logs-always": {
+  "criterion": "AC7",
+  "old": "when the worker has exited, the coordinator logs the timeout",
+  "new": "even while the worker runs, the coordinator logs the timeout",
+  "outcome": "SURVIVED",
+  "assertions": []
+ },
+ "restored": true
+}
