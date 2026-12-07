@@ -1,7 +1,7 @@
 ---
 title: Taskalisk Planning Protocol and plan/1 schema
 summary: Extend RFC 0011 with a formal design-to-execution lifecycle, a versioned taskalisk/plan/1 contract, pre-ratification CI validation, and idempotent GitHub issue materialization.
-type: proposal
+type: decision
 status: draft
 visibility: public
 authors:
@@ -11,7 +11,6 @@ created: 2026-12-06T19:47:00-08:00
 related:
   - flyingrobots/taskalisk#368
   - flyingrobots/taskalisk#264
-  - ./0011-design-documents-as-task-sources.md
 ---
 
 # RFC 0018 · Taskalisk Planning Protocol and `taskalisk/plan/1`
@@ -58,7 +57,7 @@ mindmap
 
 _Figure 1. Topic map for extending RFC 0011 with the Taskalisk Planning Protocol._
 
-The sections below define each pillar and conclude with the decision card for `flyingrobots/taskalisk#368`.
+The sections below define each pillar and conclude with verification, rollout slices, and appendices; the decision card for `flyingrobots/taskalisk#368` lives on PR #369.
 
 ## Executive summary
 
@@ -86,7 +85,7 @@ flowchart LR
   E --> S[11. Verified settlement]
 ```
 
-_Figure 2. End-to-end Taskalisk Planning Protocol connecting RFC 0009, 0011, 0012, and 0017._
+_Figure 1.1. End-to-end Taskalisk Planning Protocol connecting RFC 0009, 0011, 0012, and 0017._
 
 | Step | Event | Result |
 | --- | --- | --- |
@@ -103,7 +102,7 @@ _Figure 2. End-to-end Taskalisk Planning Protocol connecting RFC 0009, 0011, 001
 | 10 | Agents execute via `taskalisk-execute` | Implementation evidence |
 | 11 | Requirements verified | Settlement |
 
-_Table 1. Steps of the Taskalisk Planning Protocol._
+_Table 1.1. Steps of the Taskalisk Planning Protocol._
 
 Validating the implementation plan in Step 5 guarantees that reviewers see the proposed task count, hour budget, critical path, and requirement coverage before ratifying the ADR.
 
@@ -121,7 +120,7 @@ Never put an invariant exclusively in a skill: skills can be ignored or truncate
 | GitHub issue templates (`issue-dag/2`) | Taskalisk |
 | Agent planning procedure | `taskalisk-plan` skill |
 
-_Table 2. Ownership split between Agent Hub and Taskalisk._
+_Table 1.2. Ownership split between Agent Hub and Taskalisk._
 
 This boundary lets documentation standards evolve independently while Taskalisk enforces graph validity, requirement traceability, and safe materialization.
 
@@ -151,7 +150,7 @@ tasks:
       - Identical inputs produce identical report bytes.
 ```
 
-_Listing 1. Illustrative `taskalisk/plan/1` implementation plan linking symbolic task IDs to ADR requirement IDs._
+_Listing 2.1. Illustrative `taskalisk/plan/1` implementation plan linking symbolic task IDs to ADR requirement IDs._
 
 Symbolic task IDs (`report-schema`, `report-generator`) stay stable before GitHub assigns issue numbers, and `satisfies` distinguishes **planned coverage** (every requirement mapped to tasks) from **verified settlement** (acceptance evidence passing on merged PRs).
 
@@ -170,7 +169,7 @@ The commands in Table 3 are proposed conceptual subcommands extending RFC 0011; 
 | `taskalisk plan status` | Show implementation and verification coverage |
 | `taskalisk plan explain` | Trace a task back to its RFC, ADR, ratification PR, and requirements |
 
-_Table 3. Conceptual `taskalisk plan` subcommands._
+_Table 3.1. Conceptual `taskalisk plan` subcommands._
 
 Every write flows through `plan check` and `plan preview` first, preserving RFC 0009's planning-versus-execution separation.
 
@@ -198,23 +197,31 @@ Table 4 records the normative rules proposed for the RFC 0011 extension.
 | DON'T | Delete or rewrite in-flight tasks when an ADR changes |
 | DON'T | Equate closed issues with fulfilled design intent |
 
-_Table 4. Normative rulings for the Taskalisk Planning Protocol._
+_Table 4.1. Normative rulings for the Taskalisk Planning Protocol._
 
 Because GitHub issue creation is not transactional across a graph, `plan apply` must reconcile existing materialized issues by symbolic identity and resume cleanly if interrupted mid-graph.
 
 ## 5. Verification and rollout
 
-Rollout starts with ratifying this extension (`flyingrobots/taskalisk#368`) alongside RFC 0011 (`flyingrobots/taskalisk#264`), followed by separate implementation tasks for:
+Rollout is sequenced into three read-only-first slices, each gated by RED-to-GREEN tests matching Taskalisk's Parley output schemas.
+
+### 5.1 Rollout slices
 
 1. `taskalisk/plan/1` schema parsing and `taskalisk plan check` / `preview` / `diff` (read-only, zero GitHub writes).
 2. Idempotent `taskalisk plan apply` / `reconcile` with partial-failure recovery fixtures.
 3. `taskalisk plan status` / `explain` and the `taskalisk-plan` skill entry point.
 
-Each slice will ship with RED-to-GREEN unit and fixture tests matching Taskalisk's Parley output schemas.
+### 5.2 Verification gates
+
+Each slice must pass RED-to-GREEN unit and fixture tests, and human maintainer ratification on `flyingrobots/taskalisk#368` is required before filing implementation tasks.
 
 ## Appendices
 
+The appendices record key terminology introduced by this RFC and the document colophon.
+
 ### Glossary
+
+Table A.1 defines the terms introduced by the Taskalisk Planning Protocol.
 
 | Term | Meaning |
 | --- | --- |
@@ -224,6 +231,8 @@ Each slice will ship with RED-to-GREEN unit and fixture tests matching Taskalisk
 | Materialization | Idempotent creation/reconciliation of GitHub `issue-dag/2` issues from an authorized plan |
 
 _Table A.1. Glossary of terms introduced by RFC 0018._
+
+These definitions keep static planning coverage distinct from runtime settlement evidence.
 
 ### Colophon
 
