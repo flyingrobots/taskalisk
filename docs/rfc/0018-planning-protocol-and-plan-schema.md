@@ -4,6 +4,7 @@ title: "Taskalisk Planning Protocol and plan/1 schema"
 summary: "Extend RFC 0011 with a formal design-to-execution lifecycle, a versioned taskalisk/plan/1 contract, pre-ratification CI validation, and idempotent GitHub issue materialization."
 type: decision
 visibility: public
+status: draft
 stage: draft
 created: 2026-12-06T19:47:00-08:00
 updated: 2026-12-06T19:55:00-08:00
@@ -79,7 +80,7 @@ _Figure 2. Five explicit relationships in the canonical work graph. Containment,
 
 Never put an invariant exclusively in a skill: skills can be ignored or truncated, whereas a compiler enforces the contract. Under this design, `agent-hub` owns Markdown formatting and base [RFC-TEMPLATE.md](./templates/RFC-TEMPLATE.md) / [ADR-TEMPLATE.md](./templates/ADR-TEMPLATE.md) prose templates, Taskalisk owns the `taskalisk/plan/1` schema, validation, and materialization commands, and the `taskalisk-plan` skill teaches agents how to run the protocol.
 
-Listing 1 illustrates a `taskalisk/plan/1` file (for example `docs/plans/0038-rendering.yaml`) proposing containers, milestones, and tasks with stable symbolic IDs before GitHub assigns issue numbers, while preserving Taskalisk's existing `.children` container contract.
+Listing 1 illustrates a `taskalisk/plan/1` file (for example `docs/plans/0038-rendering.yaml`) proposing containers, milestones, and tasks with stable symbolic IDs before GitHub assigns issue numbers. During materialization, `apply` translates each task's `container` reference into the target container's ordered `.children` list required by `issue-dag/2`, preserving existing `.children` entries during replanning so discovery walks all planned tasks without clobbering prior children. When multiple ADRs feed one plan, `satisfies` qualifies requirement IDs by decision (`ADR-0038:R-001`); single-decision plans may omit the prefix.
 
 ```yaml
 schema: taskalisk/plan/1
@@ -99,7 +100,7 @@ tasks:
     title: Define rendering IR
     container: rendering
     milestone: foundation
-    satisfies: [R-001]
+    satisfies: [ADR-0038:R-001]
     blocked_by: []
     size_hours: 4
   - id: implement-validator
@@ -107,14 +108,14 @@ tasks:
     title: Implement IR validator
     container: rendering
     milestone: foundation
-    satisfies: [R-002]
+    satisfies: [ADR-0038:R-002]
     blocked_by: [define-ir]
     size_hours: 3
 ```
 
-_Listing 1. Illustrative `taskalisk/plan/1` contract proposing containers, milestones, tasks, dependency edges, and requirement links._
+_Listing 1. Illustrative `taskalisk/plan/1` contract proposing containers, milestones, tasks, dependency edges, and decision-scoped requirement links._
 
-Taskalisk exposes eight conceptual `taskalisk plan` subcommands over this contract: `init` (scaffold from profile), `check` (validate graph and planned coverage), `preview` (render GitHub delta read-only), `diff` (compare two plan revisions), `apply` (materialize authorized plan), `reconcile` (detect drift between plan and issues), `status` (implementation vs verification coverage), and `explain` (trace any issue back to its RFC, ADR, and requirements).
+Taskalisk exposes eight conceptual `taskalisk plan` subcommands over this contract while keeping bare `taskalisk plan --repo ...` (live `issue-dag/2` compilation) backward-compatible: `init` (scaffold from profile), `check` (validate graph and planned coverage), `preview` (render GitHub delta read-only), `diff` (compare two plan revisions), `apply` (verify the ratified plan digest and materialize the authorized plan), `reconcile` (detect drift between plan and issues), `status` (implementation vs verification coverage), and `explain` (trace any issue back to its RFC, ADR, and requirements).
 
 ### Proposed requirements
 
@@ -125,7 +126,7 @@ The candidate requirements below define the behavioral contract for review; they
 | R-001 | MUST | Bind each ADR to the exact RFC path and SHA-256 digest it accepts. |
 | R-002 | MUST | Give requirements (`R-NNN`) and planned tasks stable symbolic IDs independent of GitHub issue numbers. |
 | R-003 | MUST | Validate the proposed task graph (acyclic, valid size budgets, 100% planned coverage of `MUST` requirements) in CI before ratification. |
-| R-004 | MUST | Preserve source revision, digest, authorization, and provenance across materialization. |
+| R-004 | MUST | Bind authorization to the exact plan digest/revision checked before ratification; `apply` must verify the plan still matches it and require new authorization for any revision or replan. |
 | R-005 | MUST | Make `taskalisk plan apply` idempotent and recoverable after partial GitHub API failure without creating duplicate issues. |
 | R-006 | MUST | Prevent `taskalisk` dispatch from incompletely materialized or unadopted plans. |
 | R-007 | MUST NOT | Allow an LLM to silently reinterpret accepted requirements or equate a closed issue with verified settlement. |
@@ -157,7 +158,7 @@ Extending RFC 0011 with a versioned YAML contract is preferable because it enfor
 
 ## Impact and risks
 
-Adopting `taskalisk/plan/1` adds a small YAML artifact per multi-task ADR (`docs/plans/NNNN-<slug>.yaml`) and requires a read-only `taskalisk plan check` CI step on RFC/ADR PRs. The primary operational risk is non-transactional GitHub issue creation: if `plan apply` creates 17 of 20 issues and fails, a naive retry would duplicate issues or leak an incomplete DAG into execution. Mitigation requires recording symbolic-ID-to-issue mappings incrementally and holding dispatch until `plan reconcile` confirms the full graph.
+Adopting `taskalisk/plan/1` adds a small YAML artifact per multi-task ADR (`docs/plans/NNNN-<slug>.yaml`) and requires a read-only `taskalisk plan check` CI step on RFC/ADR PRs. The primary operational risk is non-transactional GitHub issue creation: if `plan apply` creates 17 of 20 issues and fails—or creates an issue whose HTTP response is lost before recording its number—a naive retry would duplicate issues or leak an incomplete DAG into execution. Mitigation requires embedding a deterministic creation-identity marker so retries locate already-created issues, recording mappings incrementally, and holding dispatch via `R-006` until `plan reconcile` confirms the full graph.
 
 ## Validation strategy
 
@@ -168,7 +169,7 @@ The proposal is falsified if `plan check` accepts a plan with cyclic dependencie
 Rollout proceeds in three reversible slices after `flyingrobots/taskalisk#368` is ratified alongside RFC 0011 (`flyingrobots/taskalisk#264`):
 
 1. `taskalisk/plan/1` schema parsing and read-only `plan check` / `preview` / `diff`.
-2. Idempotent `plan apply` and `plan reconcile` with partial-failure recovery tests.
+2. Prerequisite `R-006` dispatch gate (blocking partial/unadopted plan tasks from entering the executable frontier until `plan reconcile` confirms the full graph), followed by idempotent `plan apply` and `plan reconcile` with partial-failure and lost-response recovery tests.
 3. `plan status` / `explain` and the `taskalisk-plan` skill entry point.
 
 Because slice 1 is read-only and existing `issue-dag/2` workflows remain untouched, the rollout can be paused or revised at any slice boundary without disrupting active repositories.
@@ -181,7 +182,7 @@ Table 3 lists the remaining design questions to settle before or during ADR rati
 | --- | --- | --- |
 | Q-001 | Should RFC 0018 be merged as a standalone RFC or folded into RFC 0011 once `flyingrobots/taskalisk#264` lands? | No |
 | Q-002 | Should `taskalisk/plan/1` schemas and validators be generated from Wesley SDL or hand-authored in Rust + JSON Schema? | No |
-| Q-003 | What exact marker/receipt stores symbolic-ID-to-issue-number bindings for idempotent `plan apply` recovery? | Yes |
+| Q-003 | What exact marker/creation-identity mechanism stores symbolic-ID-to-issue-number bindings and recovers when GitHub creates an issue whose response is lost? | Yes |
 
 _Table 3. Open questions for reviewers of RFC-0018._
 

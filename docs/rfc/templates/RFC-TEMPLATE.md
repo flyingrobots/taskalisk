@@ -4,6 +4,7 @@ title: "{Short descriptive title}"
 summary: "{One sentence stating the proposed change, who benefits, and why it matters.}"
 type: explanation
 visibility: public
+status: draft
 stage: draft
 created: YYYY-MM-DDTHH:MM:SS-08:00
 related: []
