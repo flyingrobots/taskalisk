@@ -93,17 +93,31 @@ Enrolment, repair, renderer/profile upgrades, and ordinary regeneration remain s
 
 The workflow permission contract is amended to isolate ledger writes from comment writes:
 
-- A dedicated ledger-writing job requires `contents: write` scoped to the protected `refs/heads/taskalisk/views-state` branch (protected against deletion and force-pushes).
+- The ledger-writing jobs require `contents: write` at the job `permissions:` level. Because GitHub Actions `contents: write` is repository-wide for that job's `GITHUB_TOKEN`, restricting writes to `refs/heads/taskalisk/views-state` is enforced by branch protection/rulesets on `main` and all other protected branches, with `refs/heads/taskalisk/views-state` itself protected against deletion and force-pushes.
 - The comment publisher job retains its narrower permissions (`contents: read`, `issues: write`, `pull-requests: read`).
+- Across a multi-target run, the workflow separates into three phases so ledger writes and comment writes never share one token: (1) a preflight + intent job (`contents: write`) that records the batch of publication intents on `refs/heads/taskalisk/views-state`, (2) the comment publisher job (`issues: write`, `contents: read`) that rechecks and updates each approved comment by ID and reads back the published bytes, and (3) a settlement job (`contents: write`) that settles the verified receipts (or `outcome-unknown` / `mismatch` records) onto `refs/heads/taskalisk/views-state`.
 
 ### 7. Subsidiary rulings
 
-- **Enrolment configuration**: `.taskalisk/views/enrollments.json`, versioned and reviewed on the default branch.
+- **Enrolment configuration**: `.taskalisk/views/enrollments.json`, versioned and reviewed on the default branch:
+  ```json
+  {
+    "version": 1,
+    "enrollments": [
+      {
+        "container": "owner/repo#146",
+        "comment_id": 1234567890,
+        "expected_author": "github-actions[bot]"
+      }
+    ]
+  }
+  ```
+  Each entry names the `container` (`owner/repo#N` in the home repository), the immutable integer `comment_id`, and the normalised `expected_author` login.
 - **Initial comment author**: dedicated, explicitly approved enrolment workflow using `GITHUB_TOKEN` (no trust allowlist entry, per [ADR 0005](../decisions/0005-publish-with-the-workflow-token.md)).
 - **Initial evidence**: capture and verify the initial comment in the ledger before admitting its enrolment.
-- **Comment budget**: retain `60,000` overall and `24,000` per section pending live API verification.
-- **`issues: deleted` trigger**: include `deleted` in the workflow `issues` trigger list.
-- **Backstop**: derive the bulk-write guard bound from the reviewed enrolment inventory.
+- **Comment budget (checked 2026-12-06)**: GitHub's REST/GraphQL comment limit is documented as `65,536` characters (`body is too long (maximum is 65536 characters)`). Retain `60,000` overall and `24,000` per section; live API verification of the exact Unicode counting unit (UTF-16 code units vs. Unicode scalar values) remains a pre-production check.
+- **`issues: deleted` trigger (checked 2026-12-06)**: GitHub Actions' `issues` workflow trigger supports `types: [..., deleted]` when the workflow is on the default branch; include `deleted` in the workflow `issues` trigger list.
+- **Backstop**: derive the bulk-write guard bound from the reviewed enrolment inventory in `.taskalisk/views/enrollments.json`.
 
 ## MUST
 

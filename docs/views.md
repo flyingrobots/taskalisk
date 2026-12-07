@@ -68,7 +68,20 @@ by a renderer. The output contract describes the files under
 
 Enrolment is what makes a comment a publication target. It is a separate, approved operation, and regeneration never performs it ([0006](decisions/0006-generated-writes-are-exempt-from-propose-then-apply.md)).
 
-- The enrolment list is `.taskalisk/views/enrollments.json` in the home repository, versioned and reviewed at the default branch. Each entry names the container, the comment's immutable ID and the expected author. It changes only through a reviewed pull request.
+- The enrolment list is `.taskalisk/views/enrollments.json` in the home repository, versioned and reviewed at the default branch. Its schema is:
+  ```json
+  {
+    "version": 1,
+    "enrollments": [
+      {
+        "container": "owner/repo#146",
+        "comment_id": 1234567890,
+        "expected_author": "github-actions[bot]"
+      }
+    ]
+  }
+  ```
+  Each entry names the `container` (`owner/repo#N` in the home repository), the comment's immutable integer `comment_id`, and the normalised `expected_author` login. It changes only through a reviewed pull request.
 - Enrolling a container uses a dedicated, explicitly approved enrolment workflow running with `GITHUB_TOKEN` (no trust allowlist entry, per [0005](decisions/0005-publish-with-the-workflow-token.md)). It creates the comment, captures and verifies the initial comment in the publication ledger before admitting the enrolment, records the comment's ID, and adds one stable link to the issue body. For a new container this makes it the first comment under the body.
 - The body link is the only body edit in this design, and it is a proposed, approved edit like any other.
 
@@ -211,11 +224,13 @@ The writer has two phases. Preflight decides what the run may write and can refu
 
 A refusal in steps 1, 3, 4, 5, 7 (version/divergence) or 8 means zero writes for the run. Drift is cleared only by a separate, explicitly approved, digest-bound repair command (`taskalisk views repair --propose OWNER/REPO#N` followed by `taskalisk views repair --apply <proposal-digest>`), never by a generic `--force` flag.
 
-**Publication, one target at a time:**
+**Publication, batched intents before and settlement after comment writes:**
 
-9. Persist a publication intent on `refs/heads/taskalisk/views-state` binding `previous_body_digest`, `intended_body_digest`, `view_digest`, `renderer`, `profile`, and `run`. Ordinary unchanged runs avoid ledger commits.
-10. Recheck the target comment immediately before writing and update the comment by its ID with the intended text. (GitHub's comment update API offers no body-digest compare-and-swap; rechecking narrows the race window without claiming atomicity.)
-11. Read the comment back, compare it with the intended text, and settle the receipt on `refs/heads/taskalisk/views-state`.
+Because ledger writes (`contents: write`) and comment writes (`issues: write`) run in isolated jobs, the workflow records the batch of publication intents on `refs/heads/taskalisk/views-state` before the comment publisher job runs, updates each approved comment one target at a time in the publisher job, and settles the observed outcomes in a downstream ledger job:
+
+9. In the preflight/intent job, persist a publication intent on `refs/heads/taskalisk/views-state` for every target that will be written, binding `previous_body_digest`, `intended_body_digest`, `view_digest`, `renderer`, `profile`, and `run`. Ordinary unchanged runs avoid ledger commits.
+10. In the comment publisher job, recheck each target comment immediately before writing and update the comment by its ID with the intended text. (GitHub's comment update API offers no body-digest compare-and-swap; rechecking narrows the race window without claiming atomicity.)
+11. Read the comment back, compare it with the intended text, and record the per-target outcome (`unchanged`, `written-and-verified`, `refused`, `failed`, `mismatch`, or `outcome-unknown`) for the settlement job to commit to `refs/heads/taskalisk/views-state`.
 12. Record the outcome:
 
     | Outcome | Meaning |
@@ -276,7 +291,7 @@ Writes made with `GITHUB_TOKEN` do not start workflows. The publisher therefore 
 
 - Hosted as a reusable workflow in `flyingrobots/taskalisk`, called by full SHA from each consumer repository. A consumer's file is about ten lines.
 - Inputs: the `roadmap` reference, the pinned Taskalisk revision, and a flag that marks an explicit reviewed run.
-- Permissions: the comment-publishing job keeps `contents: read`, `issues: write`, `pull-requests: read`. A separate, dedicated ledger-writing job holds `contents: write` scoped to the protected `refs/heads/taskalisk/views-state` branch (protected against deletion and force-pushes) without expanding the comment publisher's authority. Any permission not listed is `none` once a `permissions` block exists.
+- Permissions: the comment-publishing job keeps `contents: read`, `issues: write`, `pull-requests: read`. Dedicated preflight/intent and settlement jobs hold `contents: write` at the job `permissions:` level (which is repository-wide for `GITHUB_TOKEN`) and are constrained to `refs/heads/taskalisk/views-state` by branch protection/rulesets on `main` and all other protected branches, with `refs/heads/taskalisk/views-state` itself protected against deletion and force-pushes. Any permission not listed is `none` once a `permissions` block exists.
 - Guard: the publishing job runs only when the event's pull request is from the same repository. Fork pull requests get a read token and no write path. The job never runs a pull request's code.
 - Build: the approved Rust revision is built from source with locked dependencies ([0008](decisions/0008-build-the-approved-source-revision.md)). The build identity is the full source commit, the lockfile digest, the toolchain, the target and the features. The run records that identity and the digest of the executable it actually ran. A cache entry is used only when its provenance is this trusted workflow; a cache key alone proves nothing. One cold and one warm build are measured when the workflow exists.
 - Concurrency: `group: taskalisk-views-<repository>` with `cancel-in-progress: false`. GitHub then keeps one running run and one pending run; a newer pending run replaces the older one. That eviction is intended: every run recomputes the whole view set from current state.
@@ -339,7 +354,8 @@ The regeneration exemption goes into `AGENTS.md` only after the boundary witness
 
 The design questions from #278 are settled in [ADR 0017](adr/0017-witnessed-view-publication-and-drift-repair.md). Only live platform checks remain before enabling the workflow in production:
 
-- **Comment size and Unicode counting**: verify GitHub's exact server-side comment length limit and counting unit against the real API (retaining `60,000` overall and `24,000` per section in the meantime).
+- **Comment size and Unicode counting**: GitHub's documented limit is `65,536` characters (`body is too long (maximum is 65536 characters)`, checked 2026-12-06); verify the exact server-side Unicode counting unit (UTF-16 code units vs. Unicode scalar values) against the real API before enabling production writes (retaining `60,000` overall and `24,000` per section in the meantime).
+- **`issues: deleted` trigger**: GitHub Actions' `issues` trigger documents `deleted` when the workflow is on the default branch (checked 2026-12-06); verify live delivery/behavior in a test workflow run.
 - **State-branch permissions and recovery**: validate `refs/heads/taskalisk/views-state` branch protection, isolated `contents: write` job permissions, and interrupted-write reconciliation in a live workflow run.
 - **Three-pin limit**: check the three-pin limit against the live repository before `doctor` relies on `roadmap.not_pinned`.
 - **Production API cost**: measure REST and GraphQL call counts and elapsed time on a representative run before enabling the nightly schedule.
