@@ -145,6 +145,17 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.13.11'
+      - name: Require the generated view comment graphs
+        shell: bash
+        # The milestone graphs of views render (flyingrobots/taskalisk#277)
+        # are among the fixtures parsed below; no file at all fails rather
+        # than passing empty. crates/taskalisk/tests/views_render.rs pins
+        # which they are.
+        run: |
+          shopt -s nullglob
+          files=(tests/fixtures/render/views/comments/*.mmd)
+          (( ${#files[@]} > 0 ))
+          printf 'view comment graph %s\n' "${files[@]}"
       - name: Install Mermaid CLI and parse the golden diagrams
         env:
           PUPPETEER_CACHE_DIR: ${{ runner.temp }}/mermaid-browser

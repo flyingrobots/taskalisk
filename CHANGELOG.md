@@ -14,6 +14,16 @@ From flyingrobots/taskalisk#254 on, new entries are written in each pull request
 
 ### Added
 
+- **Container templates and the skill's guide to containers** (flyingrobots/taskalisk#287). The canonical issue templates now include `roadmap`, `milestone`, `release` and `workstream`, each a `.kind: container` with `.children` and no `.blocked_by`, opening with one line that says what it is and what it is not; the release template has a "Scheduled by" section. They are installed in `.github/ISSUE_TEMPLATE/`. `SKILL.md` gains "Containers: ROADMAP, milestones, releases and workstreams" (purpose and children of each, the template and title to file it from, one milestone per task, adding a new task to its milestone, closing a milestone, and previewing with `taskalisk views render`), and `WRITING-TASKS.md` says which container a split uses. The format gains no key: the template and title carry the container's kind. The release template's final frontmatter waits on flyingrobots/taskalisk#230 (flyingrobots/taskalisk#232).
+
+- **ROADMAP and milestone view comments** (flyingrobots/taskalisk#277). `taskalisk views render --roadmap OWNER/REPO#N` compiles the same live plan as `taskalisk plan` and renders the generated comment of the named ROADMAP and of each of its milestones, as `docs/views.md` specifies: the first-line record with its view digest and text hash, the counts, the table board and the status-coloured Mermaid dependency graph. A ROADMAP that is not root, milestones, tasks renders nothing and reports why. Untrusted titles never appear. A comment over its budget degrades or is refused. The command makes no GitHub write. Results use the new `taskalisk.view` 1.0.0 schema. The compiler now records each closed node's close reason (`issue_dag_core::CloseReason`).
+
+- **Empty Outcome warning** (flyingrobots/taskalisk#227). The new `taskalisk.outcome-empty` warns when a task's `## Outcome` section has no letter or digit outside code and HTML. A missing heading still draws only `taskalisk.outcome-missing`. The finding uses the draft schemas `taskalisk.finding` 1.4.0 in `plan` and `taskalisk.doctor.issue` 1.4.0 in `doctor`, on the lines that carry it.
+
+- **Symbol joins in titles** (flyingrobots/taskalisk#226). `taskalisk.title-joins` also reports a title that joins two words with a standalone `&` or `+`. A symbol inside a word, such as `R&D` or `C++`, or touching a code span or inline markup, such as `**A**& B`, does not count. In `plan` output the finding uses the draft schema `taskalisk.finding` 1.3.0 and names the first joiner and its offset in `detail`. The other task-writing warnings stay at 1.2.0.
+
+- **`--human` executor preflight names rejected pull requests and ignored settings** (flyingrobots/taskalisk#251). `taskalisk execute --dry-run --human` now prints a `Rejected pull request OWNER/REPO#N` line for each pull request the planner did not admit, and an `Ignored repository settings` line when the checkout holds `.taskalisk/settings.toml`. The JSON result is unchanged.
+
 - **Deliberately held tasks** (flyingrobots/taskalisk#228). `taskalisk parked` compiles the same live plan as `taskalisk plan` and lists each open, trusted task held by `.status: parked`, `.status: blocked` or an `issue-dag/3` `.deferred` reason. Each task shows the reason exactly as decoded, its recoverable branches and linked pull requests, and whether open prerequisites also hold it. A parked home task with no branch and no linked pull request draws the new `taskalisk.parked-without-work` warning, which `taskalisk.doctor.issue` 1.3.0 also lists with the catalogue. The command makes no GitHub write. Results use the new `taskalisk.parked` 1.0.0 schema.
 
 - **The compiled DAG as build artifacts on every plan** (flyingrobots/taskalisk#234). A plan that is `ok`, live or replayed, writes `dag.json`, `dag.md`, `dag.dot` and `manifest.json` beside its receipt in `.parley/receipts/<run>/`, where retention deletes them with it. `dag.json` (new schema `taskalisk.dag` 1.0.0) is the compiler's graph as data: nodes with their state, declared, reduced and completed edges, waves, frontier, critical path, and a `milestone` that is null until native milestones are observed. `dag.md` is the `--emit-mermaid` diagram and its legend; `dag.dot` draws the same graph for Graphviz; `manifest.json` (new schema `taskalisk.artifact_manifest` 1.0.0) lists each file's size and SHA-256 with the plan's `artifact_hash`. Each file gets a `taskalisk.artifact` 1.0.0 line, and `--human` prints the paths. Every command's successful `--human` run, not only `plan`'s, now ends with `run <id>; receipt at <path>`. A file that cannot be written is `artifact.unwritable`, exit 4. A plan that is not `ok` writes none.
@@ -605,6 +615,17 @@ From flyingrobots/taskalisk#254 on, new entries are written in each pull request
   #57) and of the command line and renderers (#31, #58).
 
 ### Fixed
+
+- **Test fixtures no longer fail on Linux with "Text file busy"** (flyingrobots/taskalisk#289).
+  Fixtures wrote each fake `git-locks`, `gh` or `git` script with `fs::write` and ran it while other test threads
+  spawned processes. Linux refuses to run a file that any process holds open for writing, and a child forked by another
+  thread during the write held it, so opening a Git Locks fixture store failed with `Unavailable`: 85 of 500 runs of
+  `git_locks_reservations` in `rust:1.100.0-bookworm`, and every failure in an instrumented sample was `ExecutableFileBusy`.
+  A short-lived `/bin/sh` now writes every fixture executable, so the test process never opens one. 500 runs: 0 failures.
+
+- **`--human` escapes the bidirectional marks** (flyingrobots/taskalisk#265). U+200E (left-to-right mark), U+200F (right-to-left mark)
+  and U+061C (Arabic letter mark) in issue titles and other GitHub text are now printed as `\u200e`, `\u200f` and `\u061c`,
+  like the overrides and isolates `--human` already escaped. Contributed by @mir-ashiq.
 
 - **`taskalisk parked` shows why a plan does not compile** (flyingrobots/taskalisk#228). On a backlog with invalid frontmatter or an unknown prerequisite it emitted only the summary errors, so `graph.unresolved_prerequisites` counted references it never named and `frontmatter.invalid` pointed at `frontmatter.violation` findings it never printed. It now emits the findings of the compiled graph (`render::lines`: for example `frontmatter.violation`, `prerequisite.unknown`, `issue.untrusted`, `container.excluded`, `graph.cyclic_node`), in JSON and `--human`, before the errors, but not the task-body lint warnings (`taskalisk.*-missing` and similar) that `plan` adds. `parked --help` declares every `taskalisk.finding` version `plan --help` does. The exit status stays 2 and the command still lists nothing.
 

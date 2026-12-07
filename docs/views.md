@@ -1,6 +1,6 @@
 # Views: the generated comment on a container
 
-Reference for the view contract. [ADR 0003](decisions/0003-milestone-and-roadmap-upkeep.md) proposes the views, and ADRs [0004](decisions/0004-views-live-in-a-generated-comment.md) to [0013](decisions/0013-define-the-root-failure-scope-and-board-partition.md) decide where they are published, by whom and under what limits. The exact failure matrix and board predicates were adopted in the [decision rulings](decisions/decision-rulings.md). Status: proposed, not implemented. Nothing here is built yet; each rule names the witness that will show it.
+Reference for the view contract. [ADR 0003](decisions/0003-milestone-and-roadmap-upkeep.md) proposes the views, ADRs [0004](decisions/0004-views-live-in-a-generated-comment.md) to [0013](decisions/0013-define-the-root-failure-scope-and-board-partition.md) decide where they are published, by whom and under what limits, and [ADR 0017](adr/0017-witnessed-view-publication-and-drift-repair.md) establishes the external Git publication ledger, failure precedence, and explicit drift repair. The exact failure matrix and board predicates were adopted in the [decision rulings](decisions/decision-rulings.md). Status: the renderer is implemented as `taskalisk views render` (flyingrobots/taskalisk#277; see [The renderer](#the-renderer-taskalisk-views-render)). Enrolment, the writer, the workflow and the doctor rules are not built yet; each rule names the witness that will show it.
 
 ## Roles and scope
 
@@ -27,10 +27,30 @@ The comment's first line is a machine-readable record:
 - `kind` is `milestone` or `roadmap`.
 - `renderer` and `profile` are stored apart from the digest, so the writer can tell a version change from an input change without another hash.
 - `digest` is the view digest defined below. The visible footer shows its first 16 hex characters.
-- `text` is the SHA-256 of every byte after the record's line. It shows that the comment still holds what the writer last wrote. It is stored in the comment itself, so it catches an ordinary edit and not an editor who also recomputes the hash. Whether the guard needs evidence held outside the comment is an open item.
+- `text` is the SHA-256 of every byte after the record's line. It is supplementary metadata only and is never treated as authentication. Authoritative prior-content evidence lives outside the comment in the Git-backed publication ledger ([ADR 0017](adr/0017-witnessed-view-publication-and-drift-repair.md)), covering the entire comment body including its machine-readable record.
 - The record is the only HTML comment the writer generates.
 
 The footer links to the workflow's status page, a stable address, and says that a failed refresh leaves the previous view in place. A view describes the observation it was rendered from. It does not promise the current state of the world.
+
+## The renderer: `taskalisk views render`
+
+`taskalisk views render --repo . --roadmap OWNER/REPO#N` compiles the same plan as `taskalisk plan` with the same discovery, trust and `--profile` flags, and renders the generated comment of the named ROADMAP and of each of its milestones from that one compile. It writes nothing to GitHub: it is the text a writer would publish. Each comment is one `taskalisk.view` line (1.0.0, [output contract](topics/output/README.md#generated-view-comments)), the ROADMAP's first and then the milestones' in written order; `--human` prints each comment's text.
+
+What is implemented, with its witnesses in `crates/taskalisk/tests/views_render.rs` and the `view_comments` unit tests:
+
+- *Roles and scope* and the topology checks of *Failures*: `roadmap.none`, `roadmap.multiple`, `view.topology`, `milestone.mixed_children`, `milestone.multi_membership`, `view.cross_repo` and `view.unclassified` each refuse the whole run, and no view is printed. A plan that is not `ok` renders nothing and reports the plan's own findings and errors.
+- *The generated comment*: the first-line record, exactly as specified, with `profile` set to the planning profile's identity (for example `taskalisk/cross-repository-pull-requests/1`) and `text` the SHA-256 of every byte after the record's line. The footer shows the first 16 hex characters of the digest.
+- *View inputs and digest*, *Board classification* and *Estimates*, read from the compiler's status, frontier, dispatchable set and close reasons. The compiler now records each closed node's close reason (`issue_dag_core::CloseReason`); nothing is recomputed.
+- *Size and degradation*: budgets counted in Unicode scalar values, the graph, then the board, then the counts dropped whole, the undegraded text in `full_text`, and `view.size` for a comment that still does not fit. A board of more than 20 items is folded in `<details>`.
+- *Board form*, *Escaping* and *Trust*: a Markdown table board and the status-coloured Mermaid graph with the legend of the build artifacts; Markdown cells use the C5 cell encoder and Mermaid labels the status diagram's encoder; an untrusted member shows its identifier and `(untrusted issue)`.
+
+Where this page is silent, the renderer does the following:
+
+- A milestone's graph draws every member, in written order, coloured as the `dag.json` projection colours it, and closed members as `done`; a not-planned member's label starts with `(not planned)`. It draws every declared edge into a member, dotted when the compiler counts the closed prerequisite as complete, and each prerequisite outside the milestone as a node labelled with its identifier and state only, the inputs the digest covers.
+- A child repeated within one container is selected once, at its first place.
+- A declared secret's value is redacted from the titles before rendering and hashing, as the build artifacts redact theirs. A comment whose rendered text still spells a secret's value is refused alone with `view.secret`, a code this page does not list.
+- The ROADMAP's comment holds its totals (the counts section) and a table of its milestones (the board section). It has no graph.
+- The footer links to the repository's Actions page, `https://github.com/OWNER/REPO/actions`, because the workflow and its file name do not exist yet. The workflow issue should replace it with the workflow's own status page.
 
 ## Local build artifacts
 
@@ -48,8 +68,21 @@ by a renderer. The output contract describes the files under
 
 Enrolment is what makes a comment a publication target. It is a separate, approved operation, and regeneration never performs it ([0006](decisions/0006-generated-writes-are-exempt-from-propose-then-apply.md)).
 
-- The enrolment list is a file in the home repository, read at the default branch. Each entry names the container, the comment's immutable ID and the expected author. It changes only through a reviewed pull request. The file's path and format are set by the implementation issue.
-- Enrolling a container creates its comment, records the comment's ID, and adds one stable link to the issue body. For a new container this makes it the first comment under the body.
+- The enrolment list is `.taskalisk/views/enrollments.json` in the home repository, versioned and reviewed at the default branch. Its schema is:
+  ```json
+  {
+    "version": 1,
+    "enrollments": [
+      {
+        "container": "owner/repo#146",
+        "comment_id": 1234567890,
+        "expected_author": "github-actions[bot]"
+      }
+    ]
+  }
+  ```
+  Each entry names the `container` (`owner/repo#N` in the home repository), the comment's immutable integer `comment_id`, and the normalised `expected_author` login. It changes only through a reviewed pull request.
+- Enrolling a container uses a dedicated, explicitly approved enrolment workflow running with `GITHUB_TOKEN` (no trust allowlist entry, per [0005](decisions/0005-publish-with-the-workflow-token.md)). It creates the comment, captures and verifies the initial comment in the publication ledger before admitting the enrolment, records the comment's ID, and adds one stable link to the issue body. For a new container this makes it the first comment under the body.
 - The body link is the only body edit in this design, and it is a proposed, approved edit like any other.
 
 A target is valid only when all four identities match: the repository, the parent issue, the comment ID and the author. A marker, a matching record or the shared bot author alone never identifies a target. A deleted or missing comment is not recreated and not rebound to another comment.
@@ -164,15 +197,19 @@ The board is a Markdown table in v1, and the status-coloured Mermaid dependency 
 
 ## Write protocol
 
-The writer has two phases. Preflight decides what the run may write and can refuse the whole run. Publication then writes one comment at a time and reports each outcome.
+The writer has two phases. Preflight decides what the run may write and can refuse the whole run. Publication then writes one comment at a time using a write-ahead intent and reconciliation protocol backed by the durable Git ledger on `refs/heads/taskalisk/views-state` ([ADR 0017](adr/0017-witnessed-view-publication-and-drift-repair.md)).
 
 **Preflight, before the first mutation:**
 
-1. Compile once. Every view in the run is rendered from this one observation set.
-2. Check the basis and the hierarchy. A failure here is global (see *Failures*).
-3. Check every enrolled target's identity. A failure here is global.
-4. Read each target comment and its record. A comment whose record or sections cannot be parsed, that uses an unknown protocol, carries a renderer newer than the binary's, or is over budget after degradation is refused as a whole. The writer never downgrades, migrates, recreates or rebinds it. This refusal is local.
-5. Classify every remaining target, comparing the stored `renderer` and `profile` before the digest:
+1. Reconcile any interrupted or `outcome-unknown` publication intent recorded in `refs/heads/taskalisk/views-state` before attempting new writes. If reconciliation observes neither the previous nor intended body digest (unexpected mutation) or cannot observe the comment, refuse the run.
+2. Compile once. Every view in the run is rendered from this one observation set.
+3. Check the basis and the hierarchy. A failure here is global (see *Failures*).
+4. Check every enrolled target's identity. A failure here is global.
+5. Read each enrolled target comment (its full body bytes) and compare its digest against the external publication ledger's last verified `body_digest`.
+   - If required prior-content evidence is missing from the ledger (`view.unverified`), refuse the run globally.
+   - If the observed full-body digest differs from the ledger's last verified digest (`view.drifted`), refuse the run globally. Independently established drift takes precedence over presentation defects, even when the edit also broke the machine-readable record or sections.
+6. Parse each target comment and its record. Once external ledger evidence confirms the observed bytes match the previously authorized bytes, a comment whose record or sections cannot be parsed, that uses an unknown protocol, carries a renderer newer than the binary's, or is over budget after degradation is refused locally (`view.malformed`, `view.version`, `view.size`). The writer never downgrades, migrates, recreates or rebinds it.
+7. Classify every remaining target, comparing the stored `renderer` and `profile` before the digest:
 
    | Renderer or profile | Inputs | Result |
    | --- | --- | --- |
@@ -180,19 +217,21 @@ The writer has two phases. Preflight decides what the run may write and can refu
    | Unchanged | Changed | Write |
    | Changed | Unchanged | Needs an explicit reviewed run; otherwise the run writes nothing |
    | Changed | Changed | Needs an explicit reviewed run; otherwise the run writes nothing |
-   | Unchanged | Unchanged, but the rendered text differs from the stored text | Refuse; the run writes nothing |
+   | Unchanged | Unchanged, but the rendered text differs from the stored text | Refuse (`view.divergence`); the run writes nothing |
 
-   A version change needs the explicit run whether or not the inputs changed too, so an input change cannot carry a renderer upgrade through ([0007](decisions/0007-the-bulk-write-guard-classifies-changes.md), amended). The last row does not say why the bytes differ: a human edit, another workflow, corruption and nondeterminism all look the same.
-6. Check drift. A comment whose record parses, and whose bytes do not match its own `text` hash, was altered after the writer last wrote it. Ordinary publishing stops: the run writes nothing. The explicit reviewed run is for version changes only ([0007](decisions/0007-the-bulk-write-guard-classifies-changes.md)); it does not clear drift or the last row of the table above. How either is cleared is an open item. So is the scope of this step: an edit that breaks a section is both unparseable under step 4, which is local, and drift under this step, which stops the run.
-7. Apply the backstop. Count the comments the run would write, not their sections. If the count exceeds the configured bound, the run writes nothing. The bound is set from a dated inventory of the enrolled targets, not chosen in advance. A locally refused target is never removed from the count to bring a run under the bound.
+   A version change needs the explicit run whether or not the inputs changed too, so an input change cannot carry a renderer upgrade through ([0007](decisions/0007-the-bulk-write-guard-classifies-changes.md), amended). `view.divergence` (identical rendering inputs and identities producing different output) indicates potential renderer nondeterminism and must be investigated and fixed rather than cleared by repair.
+8. Apply the backstop. Count the comments the run would write, not their sections. The bound is derived from the reviewed enrolment inventory in `.taskalisk/views/enrollments.json`. If the count exceeds the bound, the run writes nothing. A locally refused target is never removed from the count to bring a run under the bound.
 
-A refusal in steps 2, 3, 5 or 7 means zero writes for the run. So does step 6 as written, subject to the open item on its scope.
+A refusal in steps 1, 3, 4, 5, 7 (version/divergence) or 8 means zero writes for the run. Drift is cleared only by a separate, explicitly approved, digest-bound repair command (`taskalisk views repair --propose OWNER/REPO#N` followed by `taskalisk views repair --apply <proposal-digest>`), never by a generic `--force` flag.
 
-**Publication, one target at a time:**
+**Publication, batched intents before and settlement after comment writes:**
 
-8. Update the comment by its ID with the intended text.
-9. Read it back and compare it with the intended text.
-10. Record the outcome:
+Because ledger writes (`contents: write`) and comment writes (`issues: write`) run in isolated jobs, the workflow records the batch of publication intents on `refs/heads/taskalisk/views-state` before the comment publisher job runs, updates each approved comment one target at a time in the publisher job, and settles the observed outcomes in a downstream ledger job:
+
+9. In the preflight/intent job, persist a publication intent on `refs/heads/taskalisk/views-state` for every target that will be written, binding `previous_body_digest`, `intended_body_digest`, `view_digest`, `renderer`, `profile`, and `run`. Ordinary unchanged runs avoid ledger commits.
+10. In the comment publisher job, recheck each target comment immediately before writing and update the comment by its ID with the intended text. (GitHub's comment update API offers no body-digest compare-and-swap; rechecking narrows the race window without claiming atomicity.)
+11. Read the comment back, compare it with the intended text, and record the per-target outcome (`unchanged`, `written-and-verified`, `refused`, `failed`, `mismatch`, or `outcome-unknown`) for the settlement job to commit to `refs/heads/taskalisk/views-state`.
+12. Record the outcome:
 
     | Outcome | Meaning |
     | --- | --- |
@@ -203,12 +242,12 @@ A refusal in steps 2, 3, 5 or 7 means zero writes for the run. So does step 6 as
     | `mismatch` | The update was accepted, but the read-back differs from the intended text |
     | `outcome-unknown` | The request timed out or its response was lost |
 
-11. On `outcome-unknown`, observe the comment again before any retry. Never retry a write blind. If the run ends before the outcome is known, it ends unsuccessful and reports the target as unknown.
-12. On `mismatch`, do not write again. Report both texts in the job summary.
+13. On `outcome-unknown`, observe the comment again (and reconcile against the recorded intent on the next run) before any retry. Never retry a write blind. If the run ends before the outcome is known, it ends unsuccessful and reports the target as unknown.
+14. On `mismatch`, do not write again. Report both texts in the job summary.
 
 GitHub offers no transaction across comments. The zero-write guarantee belongs to preflight. After publication starts, a failure can leave some comments written and others not. The run reports every target's outcome, is marked unsuccessful if any target ended `refused`, `failed`, `mismatch` or `outcome-unknown`, and never claims atomicity. The intended outputs of a run share one compile, but the comments visible at one moment can come from different runs.
 
-The update in step 8 is the only step that writes. Rate limits are measured against the real API before the job is enabled; the fake `gh` is not evidence for production cost.
+The update in step 10 is the only step that writes to GitHub comments. Rate limits are measured against the real API before the job is enabled; the fake `gh` is not evidence for production cost.
 
 ## Failures
 
@@ -223,9 +262,11 @@ The scope of a failure depends on what failed. A semantic, authority or guard fa
 | A member that no board rule classifies, including an unrecognised close reason | The run writes nothing | `view.unclassified` |
 | A target whose repository, parent, comment ID or author does not match, a missing target, or an ambiguous enrolment | The run writes nothing | `view.identity` |
 | A renderer or profile change without an explicit reviewed run | The run writes nothing | `view.upgrade` |
-| Rendered text differs with every identity unchanged, or a comment does not match its `text` hash | The run writes nothing, as written; the scope for an edited comment is an open item | `view.divergence`, `view.drifted` |
+| Missing prior-content evidence in the publication ledger, or an unresolved interrupted publication | The run writes nothing | `view.unverified` |
+| Observed comment bytes differ from the ledger's last verified digest (takes precedence over presentation defects) | The run writes nothing; requires `taskalisk views repair` | `view.drifted` |
+| Rendered text differs with every identity and input unchanged | The run writes nothing; investigate and fix the renderer | `view.divergence` |
 | The backstop count is exceeded | The run writes nothing | `view.bulk` |
-| A known enrolled comment is malformed, uses an unknown protocol, has a renderer newer than the binary's, or is over budget after degradation | That comment is refused; valid peers may publish; the run is unsuccessful | `view.malformed`, `view.version`, `view.size` |
+| A known enrolled comment whose bytes match the ledger is malformed, uses an unknown protocol, has a renderer newer than the binary's, or is over budget after degradation | That comment is refused; valid peers may publish; the run is unsuccessful | `view.malformed`, `view.version`, `view.size` |
 | An API or network failure after preflight | Earlier writes may remain; each outcome is recorded | Per-target outcome |
 | An untrusted member | Its identifier is shown, without its title | None |
 
@@ -237,7 +278,7 @@ A failing view is reported, never silently absent. A run that is refused in pref
 
 | Event | Why it matters |
 | --- | --- |
-| `issues`: opened, edited, closed, reopened, transferred, and deleted if GitHub delivers it | Membership, state, body edits, identity |
+| `issues`: opened, edited, closed, reopened, transferred, and deleted | Membership, state, body edits, identity |
 | `pull_request`: opened, edited, reopened, ready for review, converted to draft, closed | Linked pull requests drive S2 status |
 | `workflow_dispatch` | Manual reconciliation, the explicit reviewed run, and the hook for other writers |
 | `schedule` (nightly) | Catches events that were not delivered; best effort, since scheduled runs can be delayed |
@@ -250,7 +291,7 @@ Writes made with `GITHUB_TOKEN` do not start workflows. The publisher therefore 
 
 - Hosted as a reusable workflow in `flyingrobots/taskalisk`, called by full SHA from each consumer repository. A consumer's file is about ten lines.
 - Inputs: the `roadmap` reference, the pinned Taskalisk revision, and a flag that marks an explicit reviewed run.
-- Permissions: `contents: read`, `issues: write`, `pull-requests: read`. Any permission not listed is `none` once a `permissions` block exists.
+- Permissions: the comment-publishing job keeps `contents: read`, `issues: write`, `pull-requests: read`. Dedicated preflight/intent and settlement jobs hold `contents: write` at the job `permissions:` level (which is repository-wide for `GITHUB_TOKEN`) and are constrained to `refs/heads/taskalisk/views-state` by branch protection/rulesets on `main` and all other protected branches, with `refs/heads/taskalisk/views-state` itself protected against deletion and force-pushes. Any permission not listed is `none` once a `permissions` block exists.
 - Guard: the publishing job runs only when the event's pull request is from the same repository. Fork pull requests get a read token and no write path. The job never runs a pull request's code.
 - Build: the approved Rust revision is built from source with locked dependencies ([0008](decisions/0008-build-the-approved-source-revision.md)). The build identity is the full source commit, the lockfile digest, the toolchain, the target and the features. The run records that identity and the digest of the executable it actually ran. A cache entry is used only when its provenance is this trusted workflow; a cache key alone proves nothing. One cold and one warm build are measured when the workflow exists.
 - Concurrency: `group: taskalisk-views-<repository>` with `cancel-in-progress: false`. GitHub then keeps one running run and one pending run; a newer pending run replaces the older one. That eviction is intended: every run recomputes the whole view set from current state.
@@ -278,7 +319,8 @@ The doctor is not built. Its rules are specified here, and they reuse the valida
 | `view.topology` | The root holds a task directly |
 | `view.identity` | An enrolled target is missing, or its repository, parent, ID or author does not match |
 | `view.stale` | A comment's digest differs from the digest of its current inputs |
-| `view.drifted` | A comment's bytes differ from its recorded `text` hash, which means something edited it |
+| `view.drifted` | A comment's bytes differ from the publication ledger's last verified digest, which means something edited it |
+| `view.unverified` | Prior-content evidence in the publication ledger is missing or cannot be verified |
 | `view.malformed` | A comment's record or sections cannot be parsed |
 | `view.size` | A section or the comment is at its budget |
 | `view.version` | A comment's renderer is newer than the binary's |
@@ -288,39 +330,32 @@ Stale, drifted and unverified are different states, and the doctor reports them 
 
 ## Acceptance witnesses
 
-Each witness is a test or a recorded live check, named when it is implemented. None has run.
+Each witness is a test or a recorded live check, named when it is implemented. The renderer's witnesses are implemented in `crates/taskalisk/tests/views_render.rs`; the rest have not run.
 
-- A membership change without a dependency change: affected views change, and the planning result is unchanged. Planning means the frontier, the ranking and the batch.
+- A membership change without a dependency change: affected views change, and the planning result is unchanged. Planning means the frontier, the ranking and the batch. Implemented: `a_membership_change_changes_the_affected_views_and_not_the_plan`.
 - A second sync with no input change writes nothing.
-- Every board overlap above, an empty milestone, and unique membership.
+- Every board overlap above, an empty milestone, and unique membership. Implemented: `each_member_is_in_exactly_one_column_by_the_first_rule_that_applies`, `the_roadmap_and_its_milestones_render_as_the_golden_comments`, `a_task_in_two_milestones_is_refused`.
 - Wrong repository, wrong parent, wrong comment ID and wrong author are each refused, and so are an ambiguous enrolment and a deleted target. None is rebound.
 - A run of the publisher leaves every issue body and every human-authored comment byte for byte unchanged.
 - The four combinations of version change and input change behave as the preflight table says.
-- A comment edited by hand is never overwritten by an ordinary run. Whether the run's other comments still publish waits on the open item about precedence.
-- One comment whose record cannot be parsed is refused while two valid peers publish, and the run is unsuccessful. This is the rule as written; the open item on precedence may change it.
+- A comment edited by hand is never overwritten by an ordinary run; independently established drift causes global preflight refusal and requires `taskalisk views repair`.
+- One comment whose bytes match the publication ledger but whose record cannot be parsed is refused locally while two valid peers publish, and the run is unsuccessful.
 - An update whose read-back differs ends `mismatch`, and a lost response that is never resolved ends `outcome-unknown`; each makes the run unsuccessful.
-- A topology error, a missing required prerequisite, an identity failure and a guard refusal each produce zero writes.
+- A topology error, a missing required prerequisite, an identity failure and a guard refusal each produce zero writes. The renderer's part, a topology error rendering no view, is implemented: the `*_is_refused` tests.
 - The first target is written and the second request fails or is lost: the run reports both, and the unknown outcome is observed before any retry.
-- A long comment stays within budget by degrading, or is refused.
+- A long comment stays within budget by degrading, or is refused. Implemented: `a_graph_over_its_section_budget_is_dropped_whole`, `a_board_over_budget_goes_after_the_graph`, `a_comment_that_cannot_fit_is_refused` (unit tests in `crates/taskalisk/src/view_comments.rs`).
 - A pull request changes the sync code: the workflow still runs the pinned revision, and the run records the executable's digest.
 - Rate limits: a representative real run is measured for REST and GraphQL calls and elapsed time before the job is enabled.
-- Mermaid: the constructs that Taskalisk emits, including titles with quotes, brackets and backticks, render on GitHub.
+- Mermaid: the constructs that Taskalisk emits, including titles with quotes, brackets and backticks, render on GitHub. The golden milestone graphs (`tests/fixtures/render/views/comments/*.mmd`) parse with the CI-pinned mermaid-cli; a live render on GitHub is still owed.
 
 The regeneration exemption goes into `AGENTS.md` only after the boundary witnesses pass. Until then it is not in force.
 
-## Open items
+## Remaining live checks before production enablement
 
-Three points are not settled by any decision, and the implementation must not guess them:
+The design questions from #278 are settled in [ADR 0017](adr/0017-witnessed-view-publication-and-drift-repair.md). Only live platform checks remain before enabling the workflow in production:
 
-- **Clearing drift and divergence.** A drifted comment, or one whose text differs with every identity unchanged, stops the run. No decision says what clears it: a person deleting the comment and enrolling again, a separate approved operation, or something else. Until one is decided, one such comment stops every view, as the rules are written.
-- **Precedence between an unparseable comment and drift.** The [decision rulings](decisions/decision-rulings.md) (section 3) refuse a comment with malformed sections alone, and let its peers publish. The `text` hash on this page treats any edited byte as drift, which stops the run. Two cases therefore have two answers: an edit that breaks the record, which as written gets the milder result, and an edit that breaks a section and leaves the record intact, which matches both rules. An edit that leaves both parseable is drift only. Which result each case gets is undecided.
-- **Where drift evidence is held.** The rulings (section 5) say a self-reported digest alone is not enough for the guard. The `text` hash is self-reported. Whether the writer must keep prior-content evidence outside the comment, and where, is undecided.
-
-The rest are checks and details:
-
-- Who creates the comment at enrolment and writes it first, and what the degraded forms look like.
-- The three-pin limit, checked against the live repository before the doctor relies on it.
-- The enrolment file's path and format.
-- GitHub's limit for a comment and its counting unit, checked against the real API.
-- The `issues: deleted` event, checked against GitHub's current workflow reference before the workflow is written.
-- The backstop bound, set from a dated inventory of enrolled targets.
+- **Comment size and Unicode counting**: GitHub's documented limit is `65,536` characters (`body is too long (maximum is 65536 characters)`, checked 2026-12-06); verify the exact server-side Unicode counting unit (UTF-16 code units vs. Unicode scalar values) against the real API before enabling production writes (retaining `60,000` overall and `24,000` per section in the meantime).
+- **`issues: deleted` trigger**: GitHub Actions' `issues` trigger documents `deleted` when the workflow is on the default branch (checked 2026-12-06); verify live delivery/behavior in a test workflow run.
+- **State-branch permissions and recovery**: validate `refs/heads/taskalisk/views-state` branch protection, isolated `contents: write` job permissions, and interrupted-write reconciliation in a live workflow run.
+- **Three-pin limit**: check the three-pin limit against the live repository before `doctor` relies on `roadmap.not_pinned`.
+- **Production API cost**: measure REST and GraphQL call counts and elapsed time on a representative run before enabling the nightly schedule.

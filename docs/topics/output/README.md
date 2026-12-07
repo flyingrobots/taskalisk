@@ -18,6 +18,7 @@ For the operator procedure and a worked name-reuse example, see [Validate retire
 | `plan` | GitHub issues, edit history, pull requests, permissions, CODEOWNERS and local branches, or a saved bundle or evaluation record | the plan's build artifacts when the plan is `ok` (see *Build artifacts*); a bundle and record when capture is requested |
 | `edit` | the live inputs to `plan` | one child issue's `.blocked_by` |
 | [`parked`](#deliberately-held-tasks) | the live inputs to `plan` | nothing |
+| [`views render --roadmap OWNER/REPO#N`](#generated-view-comments) | the live inputs to `plan` | nothing |
 | `create --repo OWNER/REPO --title TITLE --body-file FILE` | a local task draft | nothing |
 | `create ... --approve DIGEST` | the same draft and the GitHub writer's access | a new issue and its self ID |
 | `doctor` | GitHub observations for the home repository or `--repo OWNER/NAME` | nothing |
@@ -49,7 +50,7 @@ Put `settings.toml` in the operator directory. It must contain at least one `[[a
 
 Read the exact issue body you intend to approve. Calculate the SHA-256 over that text after changing CRLF and CR line endings to LF. Pass `--approved-body OWNER/REPO#N=SHA256` to compare the reviewed body with GitHub: that digest is the approval, and a matching body selects the issue. `--approve OWNER/REPO#N` approves nothing by itself; without a digest it only changes the exclusion reason from `approval-required` to `approval-digest-required`. A mismatch is excluded as `needs-reapproval` and requires a new approval. Use `--ack-unmodeled OWNER/REPO#N` for an open home issue deliberately kept outside the graph.
 
-The `taskalisk.preflight` result carries the normal plan's artifact hash, its planning profile, the observed main commit, the candidate tasks, and the reason for each exclusion. A trusted draft with a live task lease is in flight. A trusted draft whose lease has expired or is absent is stalled. `rejected_pull_requests` lists every linked pull request the planner did not admit: one whose head is not a branch of the home repository, such as a fork, and one whose author is not trusted. A rejected pull request never makes its issue in flight or stalled. `ignored_repository_settings` is true when the checkout contains `.taskalisk/settings.toml`; that file is never read. The dry run performs no GitHub writes and launches no agents. Its `sandbox` field is `configured`: the operator settings name the sandbox and its broker. The dry run creates no task checkout, so the runner verifies the sandbox against each task's own checkout at launch.
+The `taskalisk.preflight` result carries the normal plan's artifact hash, its planning profile, the observed main commit, the candidate tasks, and the reason for each exclusion. A trusted draft with a live task lease is in flight. A trusted draft whose lease has expired or is absent is stalled. `rejected_pull_requests` lists every linked pull request the planner did not admit: one whose head is not a branch of the home repository, such as a fork, and one whose author is not trusted. A rejected pull request never makes its issue in flight or stalled. `ignored_repository_settings` is true when the checkout contains `.taskalisk/settings.toml`; that file is never read. With `--human`, each rejected pull request prints as `Rejected pull request OWNER/REPO#N`, and an ignored settings file prints as `Ignored repository settings in .taskalisk/settings.toml`. The dry run performs no GitHub writes and launches no agents. Its `sandbox` field is `configured`: the operator settings name the sandbox and its broker. The dry run creates no task checkout, so the runner verifies the sandbox against each task's own checkout at launch.
 
 Main is green only when every one of these holds for the commit at the tip of `main`. The check runs for that commit are listed completely, there is at least one, and every one completed with conclusion `success`; a skipped, neutral, cancelled, failed or unfinished run fails the check. The combined commit status has no statuses, or every status is `success`. Every check that a ruleset or classic branch protection requires on `main` has a successful run or status, from the same GitHub App when the requirement names one. The tip of `main` is unchanged when read again at the end. Any refusal below exits non-zero and reports no candidates.
 
@@ -127,7 +128,7 @@ A `taskalisk.plan` result for this profile uses schema 1.2.0. It names the selec
 
 Use `--profile issue-dag-planning/4` to plan, edit, or run live diagnostics with version-four documents. The same capture and replay commands apply. Both mixed-format profiles use the home repository's pull request inventory. If the backlog has in-flight pull requests in other task repositories, capture with the current default `taskalisk plan --capture-bundle` before relabelling any issues. Compare that capture with `taskalisk compare-plans --from-bundle FILE --before taskalisk/cross-repository-pull-requests/1 --after issue-dag-planning/4`.
 
-A plan under the version-four profile uses schema 1.3.0 and lists all three admitted formats. A `doctor.issue` row containing `format.L5` uses schema 1.3.0.
+A plan under the version-four profile uses schema 1.3.0 and lists all three admitted formats. A `doctor.issue` row containing `format.L5` uses schema 1.3.0. A row containing `taskalisk.outcome-empty` uses schema 1.4.0.
 
 ### Estimated critical path
 
@@ -206,6 +207,51 @@ then reports the plan's errors and exits 2. It does not emit the task-body
 lint warnings (`taskalisk.*-missing` and similar) that `plan` adds.
 `parked --help` declares every `taskalisk.finding` version `plan --help` does.
 
+## Generated view comments
+
+Run `taskalisk views render --repo . --roadmap OWNER/REPO#N --human` to print
+the generated comment of the named ROADMAP and of each of its milestones,
+as [views.md](../../views.md) specifies. The command compiles the same plan as
+`taskalisk plan` with the same discovery, trust and `--profile` flags, and it
+makes no GitHub write. A plan view, replay, capture or alias flag is a usage
+error (exit 3), and so is `--roadmap` on any other command.
+
+The result is one `taskalisk.view` line (1.0.0) per comment: the ROADMAP's
+first, then each milestone's in the ROADMAP's written order. Each line names
+the plan's `artifact_hash` and `planning_profile`, and has these fields:
+
+- `container` and `kind` (`roadmap` or `milestone`).
+- `renderer`, `profile`, `digest` and `text_sha256`: the values of the
+  comment's first-line record. `digest` is the view digest, over the view's
+  inputs only; `text_sha256` covers every byte after the record's line.
+- `text`: the comment, record first. `--human` prints it, each control or
+  bidirectional character escaped as `\uXXXX`.
+- `characters`, `degraded` and `full_text`: the comment's length in Unicode
+  scalar values, the sections dropped to stay within the 60,000-character
+  budget (`graph`, then `board`, then `counts`), and the undegraded text when
+  any was dropped.
+- `counts` and `estimate`: the partition of the view's members by board
+  column (`members = done + not_planned + open`) and the open estimate.
+- `board` for a milestone: each member and its column, by column then
+  written order. `milestones` for the ROADMAP: each milestone's state, counts
+  and estimate. The other is null.
+
+A ROADMAP whose shape is not root, milestones, tasks, or that cannot be
+classified, renders nothing. The run reports each refusal as an error with
+the code of [views.md](../../views.md#failures) (`roadmap.none`,
+`roadmap.multiple`, `view.topology`, `milestone.mixed_children`,
+`milestone.multi_membership`, `view.cross_repo`, `view.unclassified`), with
+the issue it concerns in `detail`, and exits 2. A comment still over budget
+after degradation is refused alone (`view.size`); the other views are
+printed, and the run exits 2. A plan that is not `ok` renders nothing and
+reports its findings and errors, as `parked` does.
+
+A declared secret's value (a token variable that `gh help environment`
+names) is redacted from the titles before any comment is rendered and
+hashed, so each comment matches its own record. A comment whose rendered
+text still spells a secret's value is refused alone (`view.secret`) and is
+not printed.
+
 ## Create a task issue
 
 Run `taskalisk create --repo OWNER/REPO --title TITLE --body-file FILE --human`
@@ -236,19 +282,20 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.node` | 1.0.0, 1.1.0 with qualified PR identities | `node` | node in Wave 1 or later |
 | `taskalisk.wave` | 1.0.0 | `wave` | wave, with its ids in rank order |
 | `taskalisk.edge` | 1.0.0 | `edge` | edge of the reduced graph, with its evidence |
-| `taskalisk.finding` | 1.0.0, 1.1.0 with qualified PR identities, 1.2.0 for task-writing warnings | `finding` | thing a reader must see (codes below) |
+| `taskalisk.finding` | 1.0.0, 1.1.0 with qualified PR identities, 1.2.0 for task-writing warnings, 1.3.0 for a title join with its `detail`, 1.4.0 for an empty Outcome | `finding` | thing a reader must see (codes below) |
 | `taskalisk.create` | 1.0.0 | `create` | exact draft and approval digest, or the completed issue reference |
 | `taskalisk.artifact` | 1.0.0 | `artifact` | build artifact an `ok` plan wrote beside its receipt: `dag.json`, `dag.md`, `dag.dot`, then `manifest.json` (see *Build artifacts*) |
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 2.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
-| `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships), 1.2.0 (`format.V13`), 1.3.0 (`format.L5`) | `doctor.issue` | Rust `doctor` subject, with its findings |
+| `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships), 1.2.0 (`format.V13`), 1.3.0 (`format.L5`), 1.4.0 (`taskalisk.outcome-empty`) | `doctor.issue` | Rust `doctor` subject, with its findings |
 | `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes, 1.2.0 with hold conflict changes | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
 | `taskalisk.repository_alias_destination` | 1.0.0 | `repository_alias_destination` | live `plan --alias-settings FILE --check-alias-destination ISSUE` run, after the plan's results (see *Check live destination policy*) |
 | `taskalisk.preflight` | 1.0.0 | `preflight` | `execute --dry-run` run: its candidates and exclusions (see *Executor preflight*) |
 | `taskalisk.parked` | 1.0.0 | `parked` | `parked` run: its held tasks and warnings (see *Deliberately held tasks*) |
+| `taskalisk.view` | 1.0.0 | `view` | generated comment of a `views render` run (see *Generated view comments*) |
 
 Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning` lines on stderr;
 discovery is `parley.command` and `parley.schema`; a usage error is `parley.startup.failed`.
@@ -372,8 +419,11 @@ it can carry is a trusted issue's frontmatter line in a `frontmatter.violation`.
 
 Plan also reports task-writing warnings under the issue's `subject`. These
 findings use schema 1.2.0 and carry `severity: warning`. The checks look for
-missing Outcome, Scope or Acceptance headings, multiple Outcome sentences or
-items, and title conjunctions. Replay checks the retained body. Its bundle
+missing Outcome, Scope or Acceptance headings, an empty Outcome section,
+multiple Outcome sentences or items, and title joins (`and`, `;`, `&` or `+`). A `taskalisk.title-joins`
+finding uses schema 1.3.0 and names the joiner and its offset in `detail`. A
+`taskalisk.outcome-empty` finding uses schema 1.4.0.
+Replay checks the retained body. Its bundle
 contains no title. The warnings leave dependency edges, rank, dispatch batch,
 the plan artifact hash and exit status unchanged.
 

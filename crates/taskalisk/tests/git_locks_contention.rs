@@ -15,6 +15,8 @@ use serde_json::Value;
 use taskalisk::claim_authority::AttemptId;
 use taskalisk::git_locks_reservations::{Clock, GitLocksStore, ReservationError, ReserveFailure};
 
+mod fixture_executable;
+
 const RACE_DIR: &str = "TASKALISK_TEST_RACE_DIR";
 const RACE_WORKER: &str = "TASKALISK_TEST_RACE_WORKER";
 const SAME_TASK: &str = "example/taskalisk#12";
@@ -395,8 +397,6 @@ fn edited_tree(authority: &Path, base: &str, add: Option<&str>, remove: Option<&
 /// path index entry. `move-to` names one tree and is used once;
 /// `alternate` names two trees and moves between them on every lookup.
 fn ref_moving_git(authority: &Path) -> (PathBuf, std::ffi::OsString) {
-    use std::os::unix::fs::PermissionsExt;
-
     let helper = authority.with_file_name("git-shim");
     std::fs::create_dir(&helper).expect("shim directory");
     let real = std::env::split_paths(&utilities())
@@ -405,7 +405,7 @@ fn ref_moving_git(authority: &Path) -> (PathBuf, std::ffi::OsString) {
         .expect("absolute fixture git");
     std::fs::write(helper.join("real-git"), format!("{}\n", real.display())).expect("git path");
     let shim = helper.join("git");
-    std::fs::write(
+    fixture_executable::write(
         &shim,
         concat!(
             "#!/bin/sh\nhelper=${0%/*}\n",
@@ -425,10 +425,8 @@ fn ref_moving_git(authority: &Path) -> (PathBuf, std::ffi::OsString) {
             "      printf 'x' >> \"$helper/moves\"\n",
             "    fi ;;\nesac\nexec \"$git\" \"$@\"\n",
         ),
-    )
-    .expect("write Git shim");
-    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o700))
-        .expect("executable shim");
+        0o700,
+    );
     let path = std::env::join_paths(
         std::iter::once(helper.clone()).chain(std::env::split_paths(&utilities())),
     )

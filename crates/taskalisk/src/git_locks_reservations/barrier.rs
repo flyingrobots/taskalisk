@@ -42,8 +42,23 @@ pub(super) struct Barrier {
     file: File,
     path: PathBuf,
     directory: File,
-    guard: Option<File>,
+    guard: Option<Guard>,
     removed: bool,
+}
+
+/// The locked per-task guard file. Dropping it unlocks the file before
+/// closing it. A `flock` lock belongs to the open file description, and a
+/// child that another thread forks keeps a duplicate descriptor until it
+/// runs exec, so closing ours alone could leave the task locked and refuse
+/// the successor with `RecoveryRequired`. Unlocking through any duplicate
+/// releases the lock for all of them (flyingrobots/taskalisk#382).
+struct Guard(File);
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        // A failed unlock leaves the close to release the lock, as before.
+        let _ = self.0.unlock();
+    }
 }
 
 impl Barrier {
@@ -81,6 +96,7 @@ impl Barrier {
             fs::TryLockError::WouldBlock => ReservationError::RecoveryRequired,
             fs::TryLockError::Error(_) => ReservationError::Unavailable,
         })?;
+        let guard = Guard(guard);
         let encoded = serde_json::to_vec(&Intent {
             format: FORMAT.to_owned(),
             task: task.to_string(),
@@ -254,6 +270,45 @@ mod tests {
         first
             .clear()
             .expect("repeat original cleanup without deleting successor");
+        assert_eq!(pending_attempt(&store, &task), Ok(Some(next_attempt)));
+    }
+
+    /// A child forked by another thread holds a duplicate of every open
+    /// descriptor until it runs exec, and a `flock` lock belongs to the open
+    /// file description. Here a child holds a duplicate of the guard for the
+    /// whole cleanup: its stdout is the guard, and it lives until its stdin
+    /// closes.
+    #[test]
+    fn a_process_holding_the_released_guard_cannot_block_the_successor() {
+        use std::process::{Command, Stdio};
+
+        let store = scratch_store();
+        let identity = store_identity(&store).expect("scratch directory identity");
+        let task = IssueRef::parse("example/taskalisk#15").expect("canonical task");
+        let mut first = Barrier::acquire(&store, identity, &task, AttemptId::from_bytes([1; 16]))
+            .expect("first intent");
+        let duplicate = first
+            .guard
+            .as_ref()
+            .expect("held guard")
+            .0
+            .try_clone()
+            .expect("duplicate the guard descriptor");
+        let mut holder = Command::new("/bin/cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::from(duplicate))
+            .spawn()
+            .expect("a process holding the guard");
+        first.clear().expect("positive original cleanup");
+        let next_attempt = AttemptId::from_bytes([2; 16]);
+        let successor = Barrier::acquire(&store, identity, &task, next_attempt);
+        drop(holder.stdin.take());
+        assert!(holder.wait().expect("the holder exits").success());
+        assert!(
+            successor.is_ok(),
+            "successor while another process held the released guard: {:?}",
+            successor.err()
+        );
         assert_eq!(pending_attempt(&store, &task), Ok(Some(next_attempt)));
     }
 

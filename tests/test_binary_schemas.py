@@ -61,6 +61,80 @@ class ReleasedSchemas(unittest.TestCase):
         self.assertFalse(pe.validate_line(line, pl.ALL_SCHEMAS).ok)
 
 
+class TitleJoinDetail(unittest.TestCase):
+    """flyingrobots/taskalisk#226: a title-joins finding at 1.3.0 names its joiner and offset."""
+
+    @staticmethod
+    def line(**overrides):
+        line = {"event": "finding", "t": 0, "seq": 1, "run": "r", "code": "taskalisk.title-joins",
+                "subject": "o/r#1", "severity": "warning", "message": "m",
+                "detail": {"joiner": "&", "offset": 6},
+                "_schema": {"id": "taskalisk.finding", "version": "1.3.0"}}
+        line.update(overrides)
+        return line
+
+    def test_a_title_join_with_its_joiner_and_offset_validates(self):
+        for joiner in ["and", ";", "&", "+"]:
+            with self.subTest(joiner=joiner):
+                result = pe.validate_line(self.line(detail={"joiner": joiner, "offset": 0}), pl.ALL_SCHEMAS)
+                self.assertTrue(result.ok, (result.errors, result.unsupported))
+
+    def test_a_title_join_without_its_detail_does_not_validate(self):
+        line = self.line()
+        del line["detail"]
+        self.assertFalse(pe.validate_line(line, pl.ALL_SCHEMAS).ok)
+
+    def test_a_detail_naming_another_joiner_or_a_negative_offset_does_not_validate(self):
+        for detail in [{"joiner": "or", "offset": 1}, {"joiner": "&", "offset": -1},
+                       {"joiner": "&"}, {"joiner": "&", "offset": 1, "title": "A & B"}]:
+            with self.subTest(detail=detail):
+                self.assertFalse(pe.validate_line(self.line(detail=detail), pl.ALL_SCHEMAS).ok)
+
+    def test_another_task_writing_warning_at_1_3_0_needs_no_detail(self):
+        line = self.line(code="taskalisk.scope-missing")
+        del line["detail"]
+        result = pe.validate_line(line, pl.ALL_SCHEMAS)
+        self.assertTrue(result.ok, (result.errors, result.unsupported))
+
+    def test_another_task_writing_warning_carrying_a_detail_does_not_validate(self):
+        self.assertFalse(pe.validate_line(self.line(code="taskalisk.scope-missing"), pl.ALL_SCHEMAS).ok)
+
+
+class OutcomeEmpty(unittest.TestCase):
+    """flyingrobots/taskalisk#227: the new code is listed by finding 1.4.0 and doctor.issue 1.4.0 only."""
+
+    FINDING = {"event": "finding", "t": 0, "seq": 1, "run": "r", "code": "taskalisk.outcome-empty",
+               "subject": "o/r#1", "severity": "warning", "message": "m"}
+    ISSUE = {"event": "doctor.issue", "t": 0, "seq": 1, "run": "r", "subject": "o/r#1", "errors": 0,
+             "warnings": 1, "findings": [{"code": "taskalisk.outcome-empty", "severity": "warning",
+                                          "family": "body", "message": "m"}]}
+
+    def check(self, line, schema_id, version):
+        line = dict(line, _schema={"id": schema_id, "version": version})
+        return pe.validate_line(line, pl.ALL_SCHEMAS)
+
+    def test_an_empty_outcome_validates_at_the_new_versions(self):
+        for line, schema_id in [(self.FINDING, "taskalisk.finding"), (self.ISSUE, "taskalisk.doctor.issue")]:
+            with self.subTest(schema=schema_id):
+                result = self.check(line, schema_id, "1.4.0")
+                self.assertTrue(result.ok, (result.errors, result.unsupported))
+
+    def test_an_empty_outcome_does_not_validate_at_the_earlier_versions(self):
+        for line, schema_id, version in [(self.FINDING, "taskalisk.finding", "1.3.0"),
+                                         (self.ISSUE, "taskalisk.doctor.issue", "1.3.0")]:
+            with self.subTest(schema=schema_id):
+                result = self.check(line, schema_id, version)
+                self.assertFalse(result.ok)
+                self.assertEqual(result.unsupported, None)
+
+    def test_a_title_join_at_finding_1_4_0_still_needs_its_detail(self):
+        line = dict(self.FINDING, code="taskalisk.title-joins")
+        self.assertFalse(self.check(line, "taskalisk.finding", "1.4.0").ok)
+        line["detail"] = {"joiner": "+", "offset": 2}
+        result = self.check(line, "taskalisk.finding", "1.4.0")
+        self.assertTrue(result.ok, (result.errors, result.unsupported))
+
+
 class BinarySchemas(unittest.TestCase):
     def test_batch_projection_presence_follows_resource_claims(self):
         for holds, meters, projection, valid in [

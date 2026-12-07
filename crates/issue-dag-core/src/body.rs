@@ -31,10 +31,15 @@
 //!   `taskalisk.outcome-sentences`. So `e.g. a block` and `v1.2` do not end
 //!   a sentence, and two paragraphs (separated by a blank line, a code block
 //!   or anything else that ends a `CommonMark` paragraph) are two sentences.
+//!   An Outcome section with no sentence at all, so no letter or digit
+//!   outside code and HTML, is `taskalisk.outcome-empty`
+//!   (flyingrobots/taskalisk#227).
 //! - **The title**, when given, is read as inline Markdown and joins two
-//!   things when, outside code spans, it holds a `;` or the word `and` (any
-//!   ASCII case) between two other words. The observation bundle records no
-//!   titles, so a caller without one passes `None` and this check is skipped.
+//!   things when, outside code spans, it holds a `;`, the word `and` (any
+//!   ASCII case) between two other words, or a standalone `&` or `+` between
+//!   two words ([`crate::title_join`], flyingrobots/taskalisk#226). The
+//!   observation bundle records no titles, so a caller without one passes
+//!   `None` and this check is skipped.
 //!
 //! Only a valid document of `.kind: task` is checked: a container, a body
 //! without a document, and an invalid document have no body warnings, as an
@@ -46,6 +51,7 @@ use pulldown_cmark::{Event, HeadingLevel, Parser, Tag, TagEnd};
 use crate::finding::{Code, Finding, Severity};
 use crate::record::Kind;
 use crate::reference::IssueRef;
+use crate::title_join::title_join;
 use crate::{FormatVersion, Judgement, admit_through};
 
 /// Declares [`BodyWarning`], its code and message, its list
@@ -96,6 +102,9 @@ body_warnings! {
     /// No `## Acceptance` heading.
     AcceptanceMissing => "taskalisk.acceptance-missing",
         "the body has no `## Acceptance` heading (exact text, level 2)",
+    /// The Outcome section holds no sentence.
+    OutcomeEmpty => "taskalisk.outcome-empty",
+        "the Outcome section holds no sentence: it has no letter or digit outside code and HTML",
     /// The Outcome section has more than one list item.
     OutcomeItems => "taskalisk.outcome-items",
         "the Outcome section has more than one list item: the task may carry more than one outcome",
@@ -108,10 +117,10 @@ body_warnings! {
     /// No `## Scope` heading.
     ScopeMissing => "taskalisk.scope-missing",
         "the body has no `## Scope` heading (exact text, level 2)",
-    /// The title joins two things with `and` or a semicolon.
+    /// The title joins two things with `and`, a semicolon, `&` or `+`.
     TitleJoins => "taskalisk.title-joins",
-        "the title joins two things with \"and\" or a semicolon: the task may carry more than one \
-         outcome",
+        "the title joins two things with \"and\", `;`, `&` or `+`: the task may carry more than \
+         one outcome",
 }
 
 /// The body warnings of the issue at `address`, sorted by code.
@@ -153,6 +162,11 @@ pub fn body_warnings_through(
     match reading.outcome {
         None => found.push(BodyWarning::OutcomeMissing),
         Some(shape) => {
+            // A paragraph or item counts no sentence exactly when it has no
+            // letter or digit, so no sentence anywhere is an empty section.
+            if shape.prose_sentences == 0 && shape.most_item_sentences == 0 {
+                found.push(BodyWarning::OutcomeEmpty);
+            }
             if shape.items > 1 {
                 found.push(BodyWarning::OutcomeItems);
             }
@@ -161,7 +175,7 @@ pub fn body_warnings_through(
             }
         }
     }
-    if title.is_some_and(joins_two) {
+    if title.and_then(title_join).is_some() {
         found.push(BodyWarning::TitleJoins);
     }
     let mut findings: Vec<Finding> = found
@@ -330,23 +344,6 @@ impl Outline {
     }
 }
 
-/// The rendered text of inline Markdown, each code span a space; code blocks
-/// and HTML add no text.
-fn plain_text(markdown: &str) -> String {
-    let mut out = String::new();
-    let mut in_code = false;
-    for event in Parser::new(markdown) {
-        match event {
-            Event::Start(Tag::CodeBlock(_)) => in_code = true,
-            Event::End(TagEnd::CodeBlock) => in_code = false,
-            Event::Text(text) if !in_code => out.push_str(&text),
-            Event::Code(_) | Event::SoftBreak | Event::HardBreak | Event::End(_) => out.push(' '),
-            _ => {}
-        }
-    }
-    out
-}
-
 /// The number of sentences in a paragraph or an item, its code already
 /// removed: zero when it has no letter or digit, otherwise one more than its
 /// sentence ends.
@@ -375,16 +372,4 @@ fn sentences(text: &str) -> usize {
         }
     }
     ends + 1
-}
-
-/// Whether a title joins two things: a `;`, or the word `and` between two
-/// other words, outside inline code.
-fn joins_two(title: &str) -> bool {
-    let title = plain_text(title);
-    let words: Vec<&str> = title.split_whitespace().collect();
-    title.contains(';')
-        || words.len() >= 3
-            && words[1..words.len() - 1]
-                .iter()
-                .any(|w| w.eq_ignore_ascii_case("and"))
 }
