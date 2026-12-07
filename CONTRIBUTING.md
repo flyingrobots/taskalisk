@@ -4,6 +4,7 @@ Thank you for helping. Taskalisk plans its own work, so contributions follow the
 
 ## Before you start
 
+- Read [GLOSSARY.md](GLOSSARY.md) for how Taskalisk defines tasks, containers, milestones, workstreams, and completion evidence.
 - Every open issue carries `issue-dag/2` frontmatter. File a new issue from one of the templates in `.github/ISSUE_TEMPLATE/`, and set its `.id` to the number GitHub assigns.
 - Build with `cargo build --release --locked -p taskalisk` and pick work from `target/release/taskalisk plan --repo . --human`.
 
