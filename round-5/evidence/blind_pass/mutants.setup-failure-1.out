@@ -1,0 +1,7 @@
+control-identity	SURVIVED	ran=19	failed=[]
+Traceback (most recent call last):
+  File "round-5/evidence/blind_pass/copy/../mutants.py", line 58, in <module>
+    assert ORIG.count(old) == 1, (name, ORIG.count(old))
+           ^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('coordinator-never-acts-at-once', 0)
+exit=1
