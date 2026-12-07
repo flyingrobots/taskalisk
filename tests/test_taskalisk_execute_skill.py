@@ -81,6 +81,16 @@ class TaskaliskExecuteSkillTest(unittest.TestCase):
                        "handoff comment", "listens for the completion event", "gh event listen"]:
             self.assertIn(phrase, s)
 
+    def test_solo_event_wait_misses_nothing(self):
+        # gh event listen does not replay events from before it attaches, sends one event per check
+        # suite, and is a preview command that older GitHub CLIs lack (flyingrobots/taskalisk#387).
+        s = section(text(), "Review and merge gate")
+        for phrase in ["gh event listen --help", "preview", "hand off as a coordinated agent",
+                       "once the listener has attached", "every check suite on the head",
+                       "com.github.pull_request.check_suite.status.changed.v1"]:
+            self.assertIn(phrase, s)
+        self.assertNotIn("read the result once, after the event", s)
+
     def test_merge_gate_and_decision_issues(self):
         s = section(text(), "Review and merge gate")
         for phrase in ["green CI", "zero unresolved review threads", ".type: decision",
