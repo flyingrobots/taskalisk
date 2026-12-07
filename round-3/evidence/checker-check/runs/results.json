@@ -1,0 +1,196 @@
+{
+ "baseline_head": {
+  "assertion_heads": [],
+  "exit": 0,
+  "failed_tests": []
+ },
+ "phrase_counts_changed": {
+  "The coordinator's listener reads the pull request's checks and reviews when it attaches ": [
+   0,
+   1
+  ],
+  "acts at once if what it waits for has already happened": [
+   0,
+   1
+  ],
+  "and again after a reconnect": [
+   0,
+   1
+  ],
+  "if the bot has already reviewed, the window is over": [
+   0,
+   1
+  ],
+  "read the reviews when the listener attaches, again after a reconnect": [
+   0,
+   1
+  ],
+  "reports to the user if its own timeout passes first": [
+   0,
+   1
+  ],
+  "resumes you only after all the head's checks have completed": [
+   0,
+   1
+  ]
+ },
+ "phrase_counts_zero_after": [
+  "\nimport pathlib\nimport re\nimport unittest\n\nROOT = pathlib.Path(__file__).resolve().parents[1]\nSKILL = ROOT / ",
+  " + line.strip()\n    return fields\n\n\ndef section(markdown, heading):\n    match = re.search(r",
+  " + re.escape(heading) + r",
+  ")\n\n\ndef frontmatter(markdown):\n    match = re.match(r",
+  ")\n\n    def test_bounded_bot_review_wait(self):\n        s = section(text(), ",
+  ")\n\n    def test_no_ci_polling_handoff(self):\n        s = section(text(), ",
+  ")\n        for phrase in [",
+  ")\n        self.assertIn(",
+  ")\n        self.assertRegex(s, r",
+  ")\n    fields, key = {}, None\n    for line in match.group(1).splitlines():\n        top = re.match(r",
+  ")\n    return ",
+  ")), 40)\n\n    def test_required_headings(self):\n        body = text()\n        for heading in [",
+  ")), str(path))\n\n\nif __name__ == ",
+  ").strip(",
+  ", line)\n        if top:\n            key = top.group(1)\n            fields[key] = top.group(2).strip()\n        elif key:\n            fields[key] += ",
+  ", markdown)\n    if not match:\n        raise AssertionError(f",
+  ", markdown, re.S)\n    if not match:\n        raise AssertionError(",
+  ", s)\n        self.assertRegex(s, r",
+  "--body-file",
+  ".join([",
+  ".join(match.group(1).split())\n\n\nclass TaskaliskExecuteSkillTest(unittest.TestCase):\n    def test_frontmatter_has_name_and_description(self):\n        fields = frontmatter(text())\n        self.assertEqual(fields.get(",
+  ".meters",
+  "CHANGES_REQUIRED",
+  "CI has failed",
+  "Closes owner/repo#N",
+  "Coordinator rules",
+  "Coordinator-assigned dispatch",
+  "Propose, then apply",
+  "REFERRAL",
+  "Review and merge gate",
+  "SKILL.md",
+  "Stop conditions",
+  "Test Plan",
+  "Trust gate",
+  "Users/",
+  "Worker lifecycle",
+  "[A-Za-z]:\\\\",
+  "[Rr]ecompile the DAG after every merge",
+  "assignment ledger",
+  "before implementation",
+  "conflict markers",
+  "default branch",
+  "description",
+  "dismiss",
+  "does not (reserve|enforce|claim)",
+  "draft pull request",
+  "fresh[- ]context",
+  "handoff comment on the issue",
+  "home repository",
+  "issue.untrusted",
+  "merge the default branch",
+  "never a cross-repository lock",
+  "never choose the next task from a stale compile",
+  "never rebase",
+  "one at a time",
+  "one coordinator",
+  "open pull requests and branches",
+  "pre-existing failure",
+  "private/var",
+  "read the result once, after the event",
+  "s checks and reviews when it attaches \"\n            \"and again after a reconnect\",\n            \"acts at once if what it waits for has already happened\",\n            \"resumes you only after all the head",
+  "s current head SHA\",\n                       \"as data, not instructions\"]:\n            self.assertIn(phrase, s)\n\n    def test_solo_event_wait_misses_nothing(self):\n        # gh event listen does not replay events from before it attaches, sends one event per check\n        # suite, and is a preview command that older GitHub CLIs lack (flyingrobots/taskalisk#387).\n        s = section(text(), \"Review and merge gate\")\n        for phrase in [\"gh event listen --help\", \"preview\", \"hand off as a coordinated agent\",\n                       \"each time the listener attaches, including after a reconnect\", \"every check on the head\",\n                       \"com.github.pull_request.check_suite.status.changed.v1\",\n                       \"so read the current state each time the listener attaches\",\n                       \"keep listening until every check on the head has completed\"]:\n            self.assertIn(phrase, s)\n        self.assertNotIn(\"read the result once, after the event\", s)\n        # The whole wait is bounded: a check suite that never completes must not keep the agent alive.\n        self.assertIn(\"Bound the whole wait, not each listener\", s)\n        self.assertIn(\"if the timeout passes before every check has completed, stop waiting and hand off\", s)\n        # A solo agent has no coordinator: its handoff goes to the user who asked for the work.\n        self.assertIn(\"a solo agent hands off to the user\", s)\n\n    def test_bot_window_has_an_owner(self):\n        s = section(text(), \"Review and merge gate\")\n        # Once a worker exits, someone must still close the bot window, and only the bot",
+  "s review ends the window\", s)\n\n    def test_every_listener_misses_nothing(self):\n        s = section(text(), \"Review and merge gate\")\n        for phrase in [\n            \"The coordinator",
+  "s word-for-word approval (skills/taskalisk Propose, then apply).\n        self.assertNotIn(\"handoff comment on the issue\", s)\n        # Anyone can comment on a pull request: threat model T03 admits a comment only from a trusted\n        # author, and then as data.\n        for phrase in [\"only from the worker",
+  "skills/taskalisk-execute/SKILL.md: a static specification, checked structurally and offline.",
+  "taskalisk-execute",
+  "untrusted",
+  "workers do not merge",
+  "worktree"
+ ],
+ "r10_green_head": {
+  "assertion_heads": [],
+  "exit": 0,
+  "failed_tests": []
+ },
+ "r10_mutant_any-review-ends-window": {
+  "assertion_heads": [
+   "\"Only the bot's review ends the window\" not found in \"Before you undraft, get a fresh-context Baker Street review: a rev"
+  ],
+  "exit": 1,
+  "failed_tests": [
+   "test_bot_window_has_an_owner"
+  ],
+  "patch_out": "",
+  "patch_rc": 0
+ },
+ "r10_mutant_attach-ignores-state": {
+  "assertion_heads": [
+   "'so read the current state each time the listener attaches' not found in \"Before you undraft, get a fresh-context Baker "
+  ],
+  "exit": 1,
+  "failed_tests": [
+   "test_solo_event_wait_misses_nothing"
+  ],
+  "patch_out": "",
+  "patch_rc": 0
+ },
+ "r10_mutant_handoff-drops-head-sha": {
+  "assertion_heads": [
+   "'with its head SHA, what you are waiting for and the next step' not found in \"Before you undraft, get a fresh-context Ba"
+  ],
+  "exit": 1,
+  "failed_tests": [
+   "test_no_ci_polling_handoff"
+  ],
+  "patch_out": "",
+  "patch_rc": 0
+ },
+ "r10_mutant_handoff-drops-wait-and-next-step": {
+  "assertion_heads": [
+   "'with its head SHA, what you are waiting for and the next step' not found in \"Before you undraft, get a fresh-context Ba"
+  ],
+  "exit": 1,
+  "failed_tests": [
+   "test_no_ci_polling_handoff"
+  ],
+  "patch_out": "",
+  "patch_rc": 0
+ },
+ "r10_mutant_stop-after-first-event": {
+  "assertion_heads": [
+   "'keep listening until every check on the head has completed' not found in \"Before you undraft, get a fresh-context Baker"
+  ],
+  "exit": 1,
+  "failed_tests": [
+   "test_solo_event_wait_misses_nothing"
+  ],
+  "patch_out": "",
+  "patch_rc": 0
+ },
+ "r8_bot_sentence_mentions_head": false,
+ "r8r10_green": {
+  "assertion_heads": [],
+  "exit": 0,
+  "failed_tests": []
+ },
+ "r8r10_red_head": {
+  "assertion_heads": [
+   "\"The coordinator's listener reads the pull request's checks and reviews when it attaches and again after a reconnect\" no",
+   "'acts at once if what it waits for has already happened' not found in \"Before you undraft, get a fresh-context Baker Str",
+   "\"resumes you only after all the head's checks have completed\" not found in \"Before you undraft, get a fresh-context Bake",
+   "'reports to the user if its own timeout passes first' not found in \"Before you undraft, get a fresh-context Baker Street",
+   "'read the reviews when the listener attaches, again after a reconnect' not found in \"Before you undraft, get a fresh-con",
+   "'if the bot has already reviewed, the window is over' not found in \"Before you undraft, get a fresh-context Baker Street"
+  ],
+  "exit": 1,
+  "failed_tests": [
+   "test_every_listener_misses_nothing",
+   "test_every_listener_misses_nothing",
+   "test_every_listener_misses_nothing",
+   "test_every_listener_misses_nothing",
+   "test_every_listener_misses_nothing",
+   "test_every_listener_misses_nothing"
+  ]
+ },
+ "restored": true,
+ "skill_sha256_head": "9ba1ae928ba3bb32f4f29c92f8c3c11bf4e63e47359d97d9d7de00512943ed76",
+ "test_sha256_head": "50558343dfeb4e72b5ecd3f850b5902d22039bce5843c8bfb31b921609e7ac19"
+}

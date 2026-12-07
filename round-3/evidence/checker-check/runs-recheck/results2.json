@@ -1,0 +1,39 @@
+{
+ "r8-any-review-ends-window": {
+  "exit": 1,
+  "failed_tests": [
+   "test_bot_window_has_an_owner"
+  ],
+  "assertion_heads": [
+   "\"Only the bot's review ends the window\" not found in \"Before you undraft, get a fresh-context Baker Street review: a rev"
+  ]
+ },
+ "r8-bot-review-not-bound-to-head": {
+  "exit": 1,
+  "failed_tests": [
+   "test_every_listener_misses_nothing"
+  ],
+  "assertion_heads": [
+   "'if the bot has already reviewed the current head, the window is over' not found in \"Before you undraft, get a fresh-con"
+  ]
+ },
+ "r8-coord-not-bound-to-head": {
+  "exit": 1,
+  "failed_tests": [
+   "test_every_listener_misses_nothing"
+  ],
+  "assertion_heads": [
+   "'has already happened on that head' not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewe"
+  ]
+ },
+ "r8-coord-unbounded": {
+  "exit": 1,
+  "failed_tests": [
+   "test_every_listener_misses_nothing"
+  ],
+  "assertion_heads": [
+   "'bounds its wait' not found in \"Before you undraft, get a fresh-context Baker Street review: a reviewer in a different c"
+  ]
+ },
+ "restored": true
+}
