@@ -1,0 +1,147 @@
+{
+ "finding_updates": {
+  "F-33": {
+   "decision_relevance": "Criterion 8 asks that the listeners 'are bounded'; each coordinator wait is. Criterion 5's 'bounds the whole wait' is written for the solo wait only, so no criterion requires an aggregate bound. Candidate triggers that need no coordinator defect (Watson recall, W-E-1): (i) a worker waiting on the bot is correctly resumed after the window ends with no bot review, misjudges its wait as still open because no bot review exists, and reposts; the coordinator finds the window ended and resumes it at once, without end; (ii) a head on which every workflow is skipped never has checks (with F-34). Both need the worker to judge its wait differently from the coordinator (F-36): the rule the worker reads ends a bot wait when 'the bot window has ended', and the coordinator logs that timeout on the pull request (L162-L164), and L135-L138 ends a bot wait when the window has ended. The round-5 head gave a resumed worker with an open wait no instruction at all; round 6 narrows spurious resumes. Hypothesis: cannot be a required repair; the uncertainty does not bear on whether a criterion is met, so FOLLOW_UP rather than INVESTIGATE.",
+   "prevalence": "UNKNOWN; candidate triggers (i) bot window ended without a bot review and a worker that misjudges its wait (F-36), (ii) a head with every workflow skipped (F-34)",
+   "round6": "Raised by the blind pass; Watson's first deposition reached the same cycle from the same source (W-O-1, INFORMATIONAL), corrected in recall (W-E-1): a loop needs no coordinator defect, only a worker that misjudges its wait. First edition said 'No identified trigger at this head' (E-20)."
+  },
+  "F-36": {
+   "round6": "Raised by Watson's first deposition. Enabling condition of F-33's candidate triggers (Watson recall)."
+  },
+  "F-32": {
+   "mechanism": "test_resume_matches_what_the_handoff_waits_for asserts 'If you are resumed while your wait is still open, repost the handoff and exit', stopping before 'without waiting'. Edits after 'exit' survive the suite: replacing 'without waiting' with 'after waiting for it to close' or with ', or re-query check status until it closes', and removing 'without waiting'. The test's own comment says 'a resumed worker whose wait is still open must not wait again' (L131-L132), which the assertions do not enforce (checker K6-O-1).",
+   "decision_relevance": "Every word of criterion 9 (#387, added 2026-12-07T12:59:03Z)'s rule ('a worker resumed while its wait is still open reposts the handoff and exits') is asserted, and removal or replacement of 'repost', 'exit', 'still open' and the resume branches is killed (blind pass M-A-1; checker Table 2). The survivors replace or remove 'without waiting', words criterion 9 does not name; under E-13's line (an edit that removes or replaces the operative words of a criterion-named rule is removal) none is a removal, and the resulting text still satisfies criterion 9 as written. Fails the adverse-consequence rule for a required repair: (a) no criterion violated; (b) no audience takes a wrong action at this head; (c) no integrity loss, and L120 still forbids polling. FOLLOW_UP; does not withhold READY.",
+   "disclosure": "UNDISCLOSED to maintainers; the test comment at L131-L132 states the intent as if covered (K6-O-1)"
+  },
+  "F-34": {
+   "origin": "INTRODUCED",
+   "round6": "Raised by the blind pass. The predicate wording was introduced by this PR (round-4 text; absent from the base SKILL.md), earlier than the round-6 delta; origin INTRODUCED (first edition said PRE_EXISTING, E-21)."
+  }
+ },
+ "repairs": [
+  {
+   "id": "R-15",
+   "findings": [
+    "F-32",
+    "F-36",
+    "F-38"
+   ],
+   "type": "TEST",
+   "scope": "FOLLOW_UP",
+   "disposition": "FOLLOW_UP",
+   "edit": "Watson W-R-1a (minimal): extend the asserted phrase to '...repost the handoff and exit without waiting.'. Or take it with R-16 as Watson's W-R-1 (evidence/watson/recall/proposed/r15-r16.diff), which also says the worker reads the head's checks and reviews once and judges by the same condition, and names a fresh agent started from the ledger.",
+   "acceptance": "The three fo-mutants and the two blind-pass survivors fail; golden passes.",
+   "validation": "VALIDATED in scratch by Watson (not integrated): with W-R-1a the three fo-mutants fail and golden passes on 3.9.6; W-R-1 golden 47 OK on 3.9.6 and 3.13.15 and 13 of 13 mutants fail on the expected test. Wording not checked by a fresh reader."
+  },
+  {
+   "id": "R-16",
+   "findings": [
+    "F-33",
+    "F-37"
+   ],
+   "type": "DOC",
+   "scope": "FOLLOW_UP",
+   "disposition": "FOLLOW_UP",
+   "edit": "Watson W-R-1: a handoff waiting on both CI and the bot resumes only when both have happened; a reposted handoff for the same head keeps the first handoff's bound, and a second repost for the same head reports to the user; a bot wait is over once the window has ended. With phrase assertions.",
+   "acceptance": "Phrase assertions calibrated by mutants removing each sentence (Watson's recall/out3).",
+   "validation": "VALIDATED in scratch by Watson as part of W-R-1 (not integrated); the head's current test fails on the new text, so the test changes with it."
+  },
+  {
+   "id": "R-17",
+   "findings": [
+    "F-34"
+   ],
+   "type": "DOC",
+   "scope": "FOLLOW_UP",
+   "disposition": "FOLLOW_UP",
+   "validation": "PROPOSED",
+   "edit": "Establish what `gh pr checks` prints and returns for a head with no check suites; if the trigger holds, require that at least one check has registered, or that the repository has no CI (and say so).",
+   "acceptance": "Observed gh behaviour recorded; phrase assertion if text changes."
+  },
+  {
+   "id": "R-18",
+   "findings": [
+    "F-35"
+   ],
+   "type": "DOC",
+   "scope": "FOLLOW_UP",
+   "disposition": "FOLLOW_UP",
+   "validation": "PROPOSED",
+   "edit": "Add a pointer from 'Coordinator rules' to the handoff duties in 'Review and merge gate'.",
+   "acceptance": "Optional."
+  }
+ ],
+ "probes": [
+  {
+   "id": "P-15",
+   "origin": "Blind-pass mutants.py: six killed condition and removal mutants (W-P-1)",
+   "disposition": "ARCHIVE",
+   "rationale": "Calibration of the maintained test; not runner-form records."
+  },
+  {
+   "id": "P-16",
+   "origin": "Round-6 replay of round 4's 55 mutants at 614ed9f (replay/results.json: 50 KILLED, 5 APPLY_FAILED; replay/results-supplement.json: the five re-applied, four by git apply -C1, one renamed coordinator-bound-unreported-r6-text)",
+   "disposition": "ARCHIVE",
+   "rationale": "Regression evidence for F-25/F-26 (W-P-4)."
+  },
+  {
+   "id": "P-17",
+   "origin": "Blind-pass survivors resumed-worker-waits, resumed-worker-polls; fo-mutants fo-resumed-worker-waits, fo-resumed-worker-polls, fo-drop-without-waiting (W-P-2)",
+   "disposition": "MINIMIZE_THEN_PROMOTE",
+   "rationale": "Into test_resume_matches_what_the_handoff_waits_for via R-15; the oracle follows from the skill's rule ('exit without waiting') read with #387's Outcome (agents do not wait on CI), not from criterion 9's words; validated in scratch by Watson and independently by the checker (kpromote); FOLLOW_UP scope, not integrated; does not bear on the decision."
+  },
+  {
+   "id": "P-18",
+   "origin": "Blind-pass resume-negated-prefix (W-P-3)",
+   "disposition": "ARCHIVE",
+   "rationale": "Control for the disclosed limit (F-13, F-31)."
+  },
+  {
+   "id": "P-19",
+   "origin": "Watson recall validation runs, including one faulty run and two setup failures (W-P-5, W-P-6)",
+   "disposition": "ARCHIVE",
+   "rationale": "Calibration of proposals; faulty and setup runs labelled, no product result."
+  }
+ ],
+ "errata": [
+  {
+   "id": "E-20",
+   "timestamp": "2026-12-07T13:24:00Z (estimate: written after Watson's recall at about 13:23Z, before the decision check)",
+   "original": "Round-6 first edition: F-33 decision_relevance 'No identified trigger at this head'; P-15 archived the survivors; R-17 disposition INVESTIGATE; P-16 '55 of 55' resting on outputs not in results.json; F-32 said every survivor adds words.",
+   "correction": "F-33 names Watson's candidate triggers (still HYPOTHESIS, FOLLOW_UP); survivors are P-17 MINIMIZE_THEN_PROMOTE; R-17 FOLLOW_UP; replay/results-supplement.json records the five re-applications and renames the rebased mutant coordinator-bound-unreported-r6-text; F-32 distinguishes the removal of 'without waiting'.",
+   "reason": "Watson recall (WATSON_REPAIRS.md) and its erratum W-E-1.",
+   "evidence": "evidence/watson/WATSON_REPAIRS.md",
+   "affected_decisions": "None: dispositions unchanged except R-17's label."
+  },
+  {
+   "id": "E-21",
+   "timestamp": "2026-12-07T13:40:00Z",
+   "original": "Round-6 edition 2: no decision statement; notes.checker carried round 5's text; F-34 origin PRE_EXISTING; F-32 and RU-22 said the survivors add words; P-17 attributed its oracle to criterion 9; E-20's timestamp later than the check; checker artifacts not in evidence locations.",
+   "correction": "Applied the decision check's seven record fixes as worded (evidence/checker/DECISION_CHECK.md), with merge-gate facts read at 13:33:43Z added to the decision statement; K6-O-1 folded into F-32.",
+   "reason": "Decision check (FRESH_AGENT).",
+   "evidence": "evidence/checker/DECISION_CHECK.md",
+   "affected_decisions": "None."
+  }
+ ],
+ "rulings": [
+  {
+   "id": "RU-23",
+   "subject": "Watson recall",
+   "ruling": "Adopted Watson's corrections (E-20). Watson agrees no finding requires a repair and none is CRITICAL or HIGH. W-R-1 / W-R-1a are recorded as R-15 / R-16 FOLLOW_UP, validated only in scratch; they are not integrated and are not required for READY."
+  },
+  {
+   "id": "RU-22a",
+   "subject": "Correction to RU-22",
+   "ruling": "RU-22's 'survivors add words after it' for F-32 is superseded: the survivors replace or remove 'without waiting', words criterion 9 does not name (E-21). Disposition unchanged."
+  },
+  {
+   "id": "RU-24",
+   "subject": "Merge-gate facts at 614ed9f",
+   "ruling": "Read at 13:33:43Z (pr-state-read2.json, pr-threads-read2.json, coderabbit-check-614ed9f.json): CI: ten workflow checks COMPLETED SUCCESS (Changelog x2, Offline tests 3.9 and 3.13, Vendored writer provenance, Rust workspace, Rust native runner macOS, Rust planning bounds, Mermaid and Graphviz golden diagrams); the CodeRabbit check is NEUTRAL, 'Review rate limited', so CodeRabbit has not reviewed 614ed9f; main has no branch protection (HTTP 404), so no check is formally required. Review threads: 4, all resolved, 0 unresolved; CodeRabbit's ac6adea thread (F-30) was replied to and resolved by the commissioning session with the fix 614ed9f and its test, which this case verifies (F-30 repaired); CodeRabbit has not replied. Open review requests: 0. GitHub reviewDecision CHANGES_REQUESTED (CodeRabbit's review of ac6adea still stands) and mergeStateStatus BLOCKED; mergeable MERGEABLE."
+  }
+ ],
+ "final_notes": {
+  "checker": "Decision check: FRESH_AGENT (evidence/checker/DECISION_CHECK.md): recommendation revise then issue; READY holds for the Baker Street component; seven record fixes, none changing a severity, disposition or the decision, applied (E-21). Recheck of the applied wording and the added gate facts: same context (evidence/checker/DECISION_RECHECK.md).",
+  "decision_statement": "READY (Baker Street component, merge-gate item 1, at 614ed9fb7bd53f1e47adf187060e27913d923878): no CRITICAL or HIGH finding, no REQUIRED_REPAIR or INVESTIGATE obligation, path to READY empty; 18 batched follow-ups. Merge-gate facts at 13:33:43Z: workflow CI green (ten checks); 0 unresolved review threads; 0 open review requests; CodeRabbit did not review 614ed9f (rate limited) and its CHANGES_REQUESTED review of ac6adea still stands, so GitHub reports reviewDecision CHANGES_REQUESTED and mergeStateStatus BLOCKED. Re-read the gate before merging. Coverage limits: no live `gh event listen` or `gh pr checks` run (F-34's trigger unobserved); coordinator implementation out of scope; agent behaviour behind F-33, F-36 and F-38 unobserved; the blind pass is one context in two roles; isolation by instruction. Valid only for the recorded artifacts, environment, and examined scope."
+ }
+}

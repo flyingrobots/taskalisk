@@ -1,0 +1,30 @@
+{
+ "note": "Supplement to results.json (which records 50 KILLED, 5 APPLY_FAILED). Five re-applications at 614ed9f; results.json is preserved unchanged.",
+ "mutants": {
+  "moriarty-coordinator-ignores-past-event": [
+   "KILLED",
+   "git apply -C1 (same patch bytes, less context)",
+   "replay/moriarty-coordinator-ignores-past-event.C1.out"
+  ],
+  "moriarty-coordinator-skips-reconnect-read": [
+   "KILLED",
+   "git apply -C1",
+   "replay/moriarty-coordinator-skips-reconnect-read.C1.out"
+  ],
+  "moriarty-help-failure-inverted": [
+   "KILLED",
+   "git apply -C1",
+   "replay/moriarty-help-failure-inverted.C1.out"
+  ],
+  "moriarty-solo-no-subscription-fallback": [
+   "KILLED",
+   "git apply -C1",
+   "replay/moriarty-solo-no-subscription-fallback.C1.out"
+  ],
+  "coordinator-bound-unreported-r6-text": [
+   "KILLED",
+   "new name (different patch): text replacement 'if the bound passes first, it reports to the user.' -> 'if the bound passes first, it drops the handoff silently.' at 614ed9f",
+   "replay/moriarty-coordinator-bound-unreported.rebased.out"
+  ]
+ }
+}

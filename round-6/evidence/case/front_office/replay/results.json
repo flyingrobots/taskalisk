@@ -1,0 +1,231 @@
+{
+ "mutants": {
+  "sweep-r4-never-poll-optional": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "sweep-r4-watch-not-forbidden": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "sweep-r4-requery-not-forbidden": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "sweep-r4-local-checks-optional": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "sweep-r4-coordinated-may-wait": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "sweep-r4-handoff-post-optional": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "sweep-r4-exit-dropped": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "sweep-r4-issue-allowed": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "sweep-r4-any-account": [
+   "KILLED",
+   "FAILED (failures=3)"
+  ],
+  "sweep-r4-any-head": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "sweep-r4-as-instructions": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "sweep-r4-coordinator-may-listen": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "sweep-r4-solo-no-timeout": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "sweep-r4-help-check-dropped": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "sweep-r4-fallback-waits": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "sweep-r4-read-first-attach-only": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "sweep-r4-until-first-check": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "sweep-r4-bound-each-listener": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "sweep-r4-timeout-keeps-waiting": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "sweep-r4-solo-handoff-not-user": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "sweep-r4-window-30min": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "sweep-r4-timeout-not-logged": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "sweep-r4-any-review-ends": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "sweep-r4-nobody-logs": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "sweep-r4-other-review-ends": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "sweep-r4-coord-no-reconnect": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "sweep-r4-coord-notes-past": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "sweep-r4-coord-first-check": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "sweep-r4-coord-unbounded": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "sweep-r4-coord-bound-silent": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "sweep-r4-bot-no-attach-read": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "sweep-r4-bot-no-reconnect-read": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "sweep-r4-bot-review-any-head": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "recheck-r4-trust-and-to-or": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "recheck-r4-worker-listens": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "recheck-r4-timeout-handoff-to-coordinator": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "recheck-r4-window-at-least": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "recheck-r4-coordinator-logs-always": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "recheck2-r4-requery-rate-limited": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "moriarty-coordinator-bound-unreported": [
+   "APPLY_FAILED",
+   "error: patch failed: skills/taskalisk-execute/SKILL.md:134\nerror: skills/taskalisk-execute/SKILL.md: patch does not apply"
+  ],
+  "moriarty-coordinator-ignores-past-event": [
+   "APPLY_FAILED",
+   "error: patch failed: skills/taskalisk-execute/SKILL.md:131\nerror: skills/taskalisk-execute/SKILL.md: patch does not apply"
+  ],
+  "moriarty-coordinator-no-ledger-restart": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "moriarty-coordinator-skips-reconnect-read": [
+   "APPLY_FAILED",
+   "error: patch failed: skills/taskalisk-execute/SKILL.md:131\nerror: skills/taskalisk-execute/SKILL.md: patch does not apply"
+  ],
+  "moriarty-ctrl-delete-never-poll-sentence": [
+   "KILLED",
+   "FAILED (failures=3)"
+  ],
+  "moriarty-handoff-also-on-issue": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "moriarty-handoff-any-account": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "moriarty-handoff-as-instructions": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "moriarty-handoff-copied-to-issue": [
+   "KILLED",
+   "FAILED (failures=2)"
+  ],
+  "moriarty-help-failure-inverted": [
+   "APPLY_FAILED",
+   "error: patch failed: skills/taskalisk-execute/SKILL.md:137\nerror: skills/taskalisk-execute/SKILL.md: patch does not apply"
+  ],
+  "moriarty-local-checks-forbidden": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "moriarty-solo-no-read-after-event": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "moriarty-solo-no-stop-when-over": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "moriarty-solo-no-subscription-fallback": [
+   "APPLY_FAILED",
+   "error: patch failed: skills/taskalisk-execute/SKILL.md:137\nerror: skills/taskalisk-execute/SKILL.md: patch does not apply"
+  ],
+  "moriarty-solo-other-review-ends-window": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ],
+  "moriarty-watch-commands-prescribed": [
+   "KILLED",
+   "FAILED (failures=1)"
+  ]
+ },
+ "golden": [
+  0,
+  "OK"
+ ],
+ "restored": true,
+ "count": 55,
+ "killed": 50
+}
