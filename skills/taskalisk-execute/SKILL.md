@@ -126,9 +126,17 @@ When a coordinator assigned the issue and you are only waiting on CI or the
 review bot, don't wait. Post a handoff comment on the issue with the pull
 request, head SHA, what you are waiting for and the next step, then report and
 exit. The coordinator listens for the completion event and resumes you, or
-starts a fresh agent from the handoff. An agent working alone may instead wait
-with one `gh event listen` and a timeout, and read the result once, after the
-event.
+starts a fresh agent from the handoff.
+
+An agent working alone may instead wait with `gh event listen` and a timeout.
+It is a GitHub CLI preview command: if `gh event listen --help` fails, or the
+account has no access to event subscriptions, don't wait; hand off as a
+coordinated agent would. The listener does not replay events from before it
+attached, so read the current state once the listener has attached, and stop
+there if the wait is already over. Each check suite sends its own
+`com.github.pull_request.check_suite.status.changed.v1` event, so after each
+event read the checks once, and keep listening until every check suite on the
+head has completed.
 
 After undrafting, the review bot gets a bounded window, 10 minutes by default,
 measured by the coordinator or by a single timed event listener. If nothing
