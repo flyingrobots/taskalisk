@@ -127,6 +127,17 @@ class TaskaliskExecuteSkillTest(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, s)
 
+    def test_resume_matches_what_the_handoff_waits_for(self):
+        # A worker waiting only on the review bot must not be resumed because CI went green, and a resumed
+        # worker whose wait is still open must not wait again (CodeRabbit on flyingrobots/taskalisk#281).
+        s = section(text(), "Review and merge gate")
+        for phrase in ["resumes you only after all the head's checks have completed, for a wait on CI,",
+                       "or after the bot has reviewed that head or the bot window has ended, for a wait on the review bot",
+                       "If you are resumed while your wait is still open, repost the handoff and exit"]:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, s)
+        self.assertNotIn("have completed or the bot window has ended", s)
+
     def test_rules_keep_their_polarity(self):
         # Anchor each rule on its direction word, so an in-place inversion fails as well as a removal
         # (flyingrobots/taskalisk#387 Known failure modes).
