@@ -23,6 +23,10 @@ use super::observer::read_output;
 use super::snapshot::Snapshot;
 use super::{ReservationError, in_task_namespace, task_job, wrapper_args};
 
+mod renewal;
+
+pub use renewal::RenewalError;
+
 const READY: &str = "taskalisk-reserved-v1";
 const WAIT: Duration = Duration::from_secs(5);
 const MAX_LIFECYCLE_LINE: u64 = 64 * 1024;
