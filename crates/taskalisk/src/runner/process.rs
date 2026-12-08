@@ -453,6 +453,24 @@ done"#,
     }
 
     #[test]
+    fn a_run_cancelled_before_launch_spawns_no_process() {
+        // The agent path does not exist: any spawn attempt would fail with
+        // NotFound, so Interrupted shows that no spawn was attempted.
+        let outcome = supervise_agent(
+            Path::new("/nonexistent/taskalisk-agent"),
+            &[],
+            &[],
+            Duration::from_secs(2),
+            None,
+            &|| true,
+        );
+        assert!(
+            matches!(outcome, Err(ref error) if error.kind() == std::io::ErrorKind::Interrupted),
+            "{outcome:?}"
+        );
+    }
+
+    #[test]
     fn a_normal_exit_preserves_the_status() {
         let mut command = Command::new("/bin/sh");
         command.args(["-c", "exit 23"]);

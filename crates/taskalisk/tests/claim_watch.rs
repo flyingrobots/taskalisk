@@ -758,7 +758,7 @@ fn await_gone(pid: u32) {
 /// descendant is running, and returns how the watch stopped.
 fn watched_worker(
     grant: Grant,
-    lose: impl FnOnce(&ScriptedIssue, &ScriptedAcquisition) + Send,
+    lose: impl FnOnce(&ScriptedIssue, &ScriptedAcquisition, u32) + Send,
 ) -> StopReason {
     let directory = tempfile::tempdir().expect("fixture directory");
     let worktree = tempfile::tempdir().expect("fixture worktree");
@@ -796,7 +796,7 @@ fn watched_worker(
                 thread::sleep(Duration::from_millis(5));
             };
             let reads = source.reads();
-            lose(&source, &control);
+            lose(&source, &control, child);
             (child, reads)
         });
         let supervised = watch
@@ -831,31 +831,31 @@ fn watched_worker(
 #[test]
 fn the_worker_group_stops_when_renewal_is_missed() {
     let lease = POLICY.stop_margin + Duration::from_millis(1500);
-    let stopped = watched_worker(Grant::new(Instant::now(), lease), |_, _| ());
+    let stopped = watched_worker(Grant::new(Instant::now(), lease), |_, _, _| ());
     assert_eq!(stopped, StopReason::DeadlinePassed);
 }
 
 #[test]
 fn the_worker_group_stops_when_the_issue_closes() {
-    let stopped = watched_worker(long_grant(), |source, _| source.close());
+    let stopped = watched_worker(long_grant(), |source, _, _| source.close());
     assert_eq!(stopped, StopReason::Ineligible(Ineligible::Closed));
 }
 
 #[test]
 fn the_worker_group_stops_when_the_approval_digest_changes() {
-    let stopped = watched_worker(long_grant(), |source, _| source.edit_body());
+    let stopped = watched_worker(long_grant(), |source, _, _| source.edit_body());
     assert_eq!(stopped, StopReason::Ineligible(Ineligible::ApprovalChanged));
 }
 
 #[test]
 fn the_worker_group_stops_when_the_issue_is_transferred() {
-    let stopped = watched_worker(long_grant(), |source, _| source.transfer());
+    let stopped = watched_worker(long_grant(), |source, _, _| source.transfer());
     assert_eq!(stopped, StopReason::Ineligible(Ineligible::Transferred));
 }
 
 #[test]
 fn the_worker_group_stops_when_the_acquisition_is_lost() {
-    let stopped = watched_worker(long_grant(), |_, acquisition| {
+    let stopped = watched_worker(long_grant(), |_, acquisition, _| {
         acquisition.set(Ownership::Lost);
     });
     assert_eq!(stopped, StopReason::AcquisitionLost);
@@ -863,10 +863,95 @@ fn the_worker_group_stops_when_the_acquisition_is_lost() {
 
 #[test]
 fn the_worker_group_stops_when_a_running_read_hangs() {
-    let stopped = watched_worker(long_grant(), |source, _| {
-        *source.delay.lock().expect("scripted delay") = Duration::from_secs(2);
+    // The read hangs for longer than the stop bound, so only hang
+    // detection, not the read returning, can stop the worker in time.
+    let hang = Duration::from_secs(3);
+    let bound = POLICY.poll_interval + POLICY.read_deadline + Duration::from_millis(500);
+    let stopped = watched_worker(long_grant(), |source, _, child| {
+        *source.delay.lock().expect("scripted delay") = hang;
+        let hung_at = Instant::now();
+        while alive(child) {
+            assert!(
+                hung_at.elapsed() < bound,
+                "the worker was still running {:?} into a hung read",
+                hung_at.elapsed()
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            hung_at.elapsed() < hang,
+            "the worker outlived the hung read"
+        );
     });
     assert_eq!(stopped, StopReason::Unavailable(Unavailable::ReadDeadline));
+}
+
+#[test]
+fn a_check_that_outlasts_the_local_deadline_admits_nothing() {
+    // The reads finish within their read deadline, but the local lease
+    // deadline passes while they run: the effect must not start.
+    let source = ScriptedIssue::new();
+    *source.delay.lock().expect("scripted delay") = Duration::from_millis(600);
+    let mut acquisition = ScriptedAcquisition::current();
+    let policy = Policy {
+        read_deadline: Duration::from_secs(2),
+        ..POLICY
+    };
+    let watch = ClaimWatch::new(
+        Expected::start(issue(), APPROVED),
+        &source,
+        &mut acquisition,
+        Grant::new(
+            Instant::now(),
+            policy.stop_margin + Duration::from_millis(200),
+        ),
+        policy,
+    );
+    assert_eq!(
+        watch.guard(Effect::ForgeWrite, || panic!("a write after the deadline")),
+        Err(StopReason::DeadlinePassed)
+    );
+    assert_eq!(watch.admitted(), [] as [Effect; 0]);
+}
+
+#[test]
+fn a_renewal_never_moves_the_deadline_earlier() {
+    let source = ScriptedIssue::new();
+    let mut acquisition = ScriptedAcquisition::current();
+    let watch = ClaimWatch::new(
+        Expected::start(issue(), APPROVED),
+        &source,
+        &mut acquisition,
+        long_grant(),
+        POLICY,
+    );
+    // A renewal whose deadline falls before the current one.
+    watch.renewed(Grant::new(
+        Instant::now(),
+        POLICY.stop_margin + Duration::from_millis(50),
+    ));
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(watch.guard(Effect::Setup, || ()), Ok(()));
+}
+
+#[test]
+fn an_authority_lease_without_a_revision_is_unavailable() {
+    // A snapshot that reports a lease but no store revision is
+    // inconsistent: it cannot confirm or refute the acquisition.
+    let subject = Subject::local(
+        ScopeId::from_bytes([1; 16]),
+        StoreId::from_bytes([2; 16]),
+        issue(),
+    );
+    let ours = AcquisitionId::from_backend_handle(b"ours").expect("acquisition");
+    let mut authority = ObservedAuthority(Observation::available(
+        subject.clone(),
+        1_000,
+        None,
+        Some(Lease::new(ours.clone(), 2_000)),
+    ));
+    let mut acquisition = AuthorityAcquisition::new(&mut authority, subject, ours);
+    assert_eq!(acquisition.confirm(far()), Ownership::Unavailable);
 }
 
 #[test]
