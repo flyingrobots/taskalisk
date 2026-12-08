@@ -1,6 +1,6 @@
 //! Native macOS isolation for an agent using a trusted local broker.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 use std::fs;
@@ -49,6 +49,13 @@ pub struct SeatbeltGrant {
 pub struct SeatbeltSandbox<'a> {
     broker: &'a dyn SeatbeltBroker,
     tools: BTreeSet<PathBuf>,
+    /// Configured and canonical basenames, each with the canonical executables it names.
+    names: BTreeMap<OsString, BTreeSet<PathBuf>>,
+    /// PATH entries: configured tool directories, then canonical ones.
+    directories: Vec<PathBuf>,
+    /// Symbolic links from configured aliases to their tools, in resolved directories.
+    /// Seatbelt needs their metadata to follow them; it never executes them.
+    links: BTreeSet<PathBuf>,
     tool_path: OsString,
     read_only_files: BTreeSet<PathBuf>,
     model: Option<&'a CodexModelEndpoint>,
@@ -76,24 +83,53 @@ impl<'a> SeatbeltSandbox<'a> {
         broker: &'a dyn SeatbeltBroker,
         tools: impl IntoIterator<Item = PathBuf>,
     ) -> io::Result<Self> {
-        let tools = tools
-            .into_iter()
-            .map(|tool| {
-                if !tool.is_absolute() {
-                    return Err(refused("Seatbelt tools must have absolute paths"));
-                }
-                let tool = tool.canonicalize()?;
-                if !tool.is_file() {
-                    return Err(refused("Seatbelt tools must be regular files"));
-                }
-                Ok(tool)
-            })
-            .collect::<io::Result<BTreeSet<_>>>()?;
-        let tool_path = std::env::join_paths(tools.iter().filter_map(|tool| tool.parent()))
+        let mut canonical_tools = BTreeSet::new();
+        let mut names: BTreeMap<OsString, BTreeSet<PathBuf>> = BTreeMap::new();
+        let mut configured_directories = Vec::new();
+        let mut links = BTreeSet::new();
+        for configured in tools {
+            if !configured.is_absolute() {
+                return Err(refused("Seatbelt tools must have absolute paths"));
+            }
+            let tool = configured.canonicalize()?;
+            if !tool.is_file() {
+                return Err(refused("Seatbelt tools must be regular files"));
+            }
+            // A configured alias keeps its name and directory. Admission and
+            // execution use only the canonical executable.
+            for name in [configured.file_name(), tool.file_name()]
+                .into_iter()
+                .flatten()
+            {
+                names
+                    .entry(name.to_owned())
+                    .or_default()
+                    .insert(tool.clone());
+            }
+            if let Some(directory) = configured.parent() {
+                configured_directories.push(directory.to_owned());
+            }
+            links.extend(alias_links(&configured)?);
+            canonical_tools.insert(tool);
+        }
+        let mut directories: Vec<PathBuf> = Vec::new();
+        for directory in configured_directories
+            .iter()
+            .map(PathBuf::as_path)
+            .chain(canonical_tools.iter().filter_map(|tool| tool.parent()))
+        {
+            if !directories.iter().any(|known| known == directory) {
+                directories.push(directory.to_owned());
+            }
+        }
+        let tool_path = std::env::join_paths(&directories)
             .map_err(|_| refused("Seatbelt tool directories must be valid PATH entries"))?;
         Ok(Self {
             broker,
-            tools,
+            tools: canonical_tools,
+            names,
+            directories,
+            links,
             tool_path,
             read_only_files: BTreeSet::new(),
             model: None,
@@ -149,10 +185,7 @@ impl<'a> SeatbeltSandbox<'a> {
         if path.parent()? != Path::new("") {
             return None;
         }
-        let mut matches = self
-            .tools
-            .iter()
-            .filter(|tool| tool.file_name() == Some(requested));
+        let mut matches = self.names.get(requested)?.iter();
         let tool = matches.next()?;
         matches.next().is_none().then_some(tool.as_path())
     }
@@ -179,6 +212,14 @@ impl<'a> SeatbeltSandbox<'a> {
                 "(allow process-exec file-read* file-map-executable (literal (param \"{key}\")))"
             );
             add_parameter(&mut parameters, &key, tool);
+        }
+        for (index, link) in self.links.iter().enumerate() {
+            let key = format!("ALIAS{index}");
+            let _ = writeln!(
+                source,
+                "(allow file-read-metadata (literal (param \"{key}\")))"
+            );
+            add_parameter(&mut parameters, &key, link);
         }
         for (index, file) in self.read_only_files.iter().enumerate() {
             let key = format!("DATA{index}");
@@ -248,6 +289,8 @@ impl AgentSandbox for SeatbeltSandbox<'_> {
             .tools
             .iter()
             .chain(&self.read_only_files)
+            .chain(&self.directories)
+            .chain(&self.links)
             .map(PathBuf::as_path)
             .chain([ENV, TEST, SEATBELT].map(Path::new))
         {
@@ -401,6 +444,30 @@ fn verify_git_layout(worktree: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Lists each symbolic link on the way from a configured tool path to its
+/// executable, with the link's directory resolved as Seatbelt sees it.
+fn alias_links(configured: &Path) -> io::Result<Vec<PathBuf>> {
+    // Bounded like the kernel's own symbolic link limit.
+    const LIMIT: usize = 32;
+    let mut links = Vec::new();
+    let mut path = configured.to_owned();
+    for _ in 0..LIMIT {
+        let (Some(directory), Some(name)) = (path.parent(), path.file_name()) else {
+            return Ok(links);
+        };
+        let directory = directory.canonicalize()?;
+        let link = directory.join(name);
+        if !fs::symlink_metadata(&link)?.file_type().is_symlink() {
+            return Ok(links);
+        }
+        path = directory.join(fs::read_link(&link)?);
+        links.push(link);
+    }
+    Err(refused(
+        "Seatbelt tool aliases must resolve within the link limit",
+    ))
 }
 
 fn add_parameter(args: &mut Vec<OsString>, key: &str, path: &Path) {

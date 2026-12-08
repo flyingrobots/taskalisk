@@ -158,7 +158,8 @@ jobs:
       - name: Run the native Seatbelt and credential fixtures
         run: |
           cargo test -p taskalisk --locked --test runner_seatbelt -- --ignored \
-            --skip sandboxed_socket_fixture --skip confined_model_client_fixture --skip usable_agent_fixture
+            --skip sandboxed_socket_fixture --skip confined_model_client_fixture --skip usable_agent_fixture \
+            --skip alias_agent_fixture
           cargo test -p taskalisk --locked --test runner_host_broker -- --ignored --skip confined_broker_client
 
   rust-performance:

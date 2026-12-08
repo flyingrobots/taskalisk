@@ -1,0 +1,2 @@
+panicked at crates/taskalisk/tests/runner_seatbelt.rs:908:10:
+find the configured alias on PATH: Os { code: 2, kind: NotFound, message: "No such file or directory" }
