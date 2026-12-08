@@ -17,6 +17,7 @@ mod aliases;
 pub mod artifacts;
 mod budget_plan;
 pub mod claim_authority;
+pub mod claim_journal;
 pub mod claim_watch;
 pub mod cli;
 mod compare;

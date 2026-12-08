@@ -21,4 +21,4 @@ The receipt reports `observed_at` in milliseconds on the authority’s clock. It
 
 Offline replay verifies a historical explanation. Launch requires fresh eligibility, the current task and resource grants, and the executor’s live admission checks. [ADR 0015](../../decisions/0015-task-claiming.md)
 
-On one host, the task and resource grants come from one Git Locks reservation. [Same-host task reservations](../claims/README.md) describes that adapter and links the evidence for the same-host rollout gate's one-owner, sibling and atomic-resource cases.
+On one host, the task and resource grants come from one Git Locks reservation. [Same-host task reservations](../claims/README.md) describes that adapter and links the evidence for the same-host rollout gate's one-owner, sibling and atomic-resource cases. Across hosts, the [coordinated claim journal](../claims/journal.md) keeps claims on signed, fast-forward-only Git refs and links the evidence for its race, refusal and lost-reply cases.

@@ -1,0 +1,6 @@
+# Automatic CodeRabbit reviews are off during the 2026-12-08 deadline push.
+# Pull requests merged meanwhile carry a "NEEDS REVIEW POST-DEADLINE" comment.
+# Re-enable by deleting this file or setting auto_review.enabled to true.
+reviews:
+  auto_review:
+    enabled: false
