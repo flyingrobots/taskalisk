@@ -1130,8 +1130,8 @@ fn unreadable_evidence_is_unverified() {
 
 /// Pins current behaviour (Baker Street F-3 on flyingrobots/taskalisk#406):
 /// a write that becomes visible only after its intent was closed with a
-/// `failed` receipt is refused as drift, though Taskalisk made it. The
-/// docs disclose this; it may change after the owner rules.
+/// `failed` receipt is refused as drift, though Taskalisk made it, as ADR
+/// 0017's Amendment, item 2, records.
 #[test]
 fn a_write_visible_after_a_failed_receipt_is_refused_as_drift() {
     let scratch = Scratch::new("late-write");

@@ -30,8 +30,8 @@
 //! verified. If the write it recorded as not visible shows up later, the
 //! next intent sees a body that is not the verified one and is refused as
 //! drift, although Taskalisk made the write: a late write is treated as an
-//! unauthorized change and needs repair. This fails closed; the owner may
-//! rule otherwise.
+//! unauthorized change and needs repair. This fails closed, as ADR 0017's
+//! Amendment, item 2, records.
 //!
 //! Within one open [`Ledger`], every read is fast-forward-only: each
 //! operation re-reads the branch and refuses
@@ -53,9 +53,10 @@
 //! replaces a target's log, erasing a `mismatch` receipt or an open intent,
 //! and this module cannot tell. The guarantees here hold only while
 //! Taskalisk alone writes the branch. Checking the branch against an
-//! earlier run's tip or the remote's, pushing it, and the ruleset that
-//! restricts updates to `refs/heads/taskalisk/views-state` belong to the
-//! publisher (flyingrobots/taskalisk#279).
+//! earlier run's tip or the remote's, and a ruleset that restricts updates
+//! to `refs/heads/taskalisk/views-state`, are not yet assigned to any
+//! issue; the owner's ruling of 2026-12-07 (M2) requires them before
+//! automatic publication.
 //!
 //! This module only reads and writes the local state branch. Fetching and
 //! pushing it, the comment preflight and the comment writes belong to the
