@@ -1452,3 +1452,36 @@ fn the_review_names_a_receipt_exactly_when_current_or_stale() {
         }
     }
 }
+
+/// flyingrobots/taskalisk#313: a `taskalisk.review_receipt` 1.1.0, which
+/// also declares the review's scope and open findings, is a decision for
+/// the gate like a 1.0.0, and `--help` declares both versions.
+#[test]
+fn a_1_1_0_receipt_is_a_decision_and_help_declares_both_versions() {
+    let object = json!({
+        "_schema": {"id": "taskalisk.review_receipt", "version": "1.1.0"},
+        "pull_request": PR, "head": HEAD, "decision": "READY",
+        "scope": "full", "open_findings": 0,
+    });
+    let body = format!("<!-- taskalisk.review_receipt -->\n```json\n{object}\n```\n");
+    let gate = with(ready(), |g| {
+        g["comments"] = json!([comment("reviewer", &body)]);
+    });
+    let result = report(&gate);
+    assert_eq!(result["review"]["status"], "current", "{result}");
+    assert_eq!(result["review"]["decision"], "READY", "{result}");
+    let fixture = Fixture::new(&state(&ready()));
+    let run = fixture.gate(&["--help"]);
+    let versions: Vec<Value> = run
+        .stdout()
+        .into_iter()
+        .filter(|l| l["event"] == "schema" && l["id"] == "taskalisk.review_receipt")
+        .map(|l| l["version"].clone())
+        .collect();
+    assert_eq!(
+        versions,
+        [json!("1.0.0"), json!("1.1.0")],
+        "{}",
+        run.explain()
+    );
+}

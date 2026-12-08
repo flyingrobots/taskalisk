@@ -222,7 +222,7 @@ impl Run {
             .collect();
         assert_eq!(results.len(), 1, "{}", self.explain());
         let result = results.into_iter().next().expect("one result");
-        let expected = if result["admitted"] == true { 0 } else { 1 };
+        let expected = i32::from(result["admitted"] != true);
         assert_eq!(self.status(), expected, "{}", self.explain());
         result
     }
@@ -431,10 +431,13 @@ fn a_receipt_that_declares_no_scope_is_refused() {
     assert_eq!(result["review"]["scope"], Value::Null, "{result}");
 }
 
+/// A change to the fake pull request.
+type Change = Box<dyn Fn(&mut Value)>;
+
 /// Every other gate input that is short refuses, each with its own code.
 #[test]
 fn each_short_gate_input_has_its_refusal() {
-    let cases: [(&str, Box<dyn Fn(&mut Value)>); 8] = [
+    let cases: [(&str, Change); 8] = [
         (
             "review_not_current",
             Box::new(|g| {
@@ -512,14 +515,15 @@ fn a_roster_member_without_write_permission_never_satisfies_the_roster() {
     assert_eq!(result["roster"][0]["status"], "missing", "{result}");
 }
 
-/// The expected head is required and must be a full lowercase SHA.
+/// The expected head is required and must be a full lowercase SHA: an
+/// abbreviated or uppercase one could name a commit the check is not on.
 #[test]
 fn a_missing_or_short_head_is_a_usage_error() {
     let fixture = Fixture::new(&state(&admissible()));
     for args in [
         vec![PR],
         vec![PR, "--head", "1111111"],
-        vec![PR, "--head", &HEAD.to_uppercase()],
+        vec![PR, "--head", &"A".repeat(40)],
     ] {
         let run = fixture.admit(&args);
         assert_eq!(run.status(), 3, "{args:?}: {}", run.explain());

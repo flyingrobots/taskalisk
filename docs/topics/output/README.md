@@ -30,6 +30,7 @@ For the operator procedure and a worked name-reuse example, see [Validate retire
 | `budget-plan --from-bundle FILE --catalog FILE [--order ISSUE,ISSUE]` | one saved observation bundle and one budget catalog | nothing |
 | `execute --dry-run --config-dir DIR` | a live plan, current main check runs, git-locks inventory and operator settings | nothing |
 | [`gate OWNER/REPO#N [--trust LOGIN]`](#merge-gate-report) | one pull request's head, threads, review requests, comments and head checks, its base branch's required checks, and the permission of each review receipt's author | nothing |
+| [`admit OWNER/REPO#N --head SHA [--require-reviewer LOGIN] [--check NAME] [--trust LOGIN]`](#merge-admission) | what `gate` reads, and the head once more | nothing |
 
 Name the command before its flags. The legacy `--from-github`, `--add-edge`
 and `--remove-edge` forms still select a command. Use a command's `--help`
@@ -102,7 +103,7 @@ With `--human` the line prints as one sentence that starts `Merge gate of OWNER/
 
 #### Review receipts
 
-The review decision is read only from a review receipt, never from prose or from GitHub's review state. A reviewer records its decision for one head as a pull request comment that holds a [`taskalisk.review_receipt` 1.0.0](../../../skills/taskalisk/schemas/taskalisk.review_receipt.schema.json) object, laid out exactly so:
+The review decision is read only from a review receipt, never from prose or from GitHub's review state. A reviewer records its decision for one head as a pull request comment that holds a [`taskalisk.review_receipt` 1.0.0](../../../skills/taskalisk/schemas/taskalisk.review_receipt.schema.json) or [1.1.0](../../../skills/taskalisk/schemas/taskalisk.review_receipt.v1.1.0.schema.json) object, laid out exactly so:
 
 1. The comment's first line is `<!-- taskalisk.review_receipt -->`. Nothing may come before it, not even a blank line.
 2. The second line is ```` ```json ````.
@@ -122,7 +123,7 @@ Baker Street reviewed this head.
 
 _Listing 1. A review receipt comment._
 
-The object has exactly these four members, each once: a key repeated at any depth makes the receipt malformed, because JSON readers disagree on which copy counts. `_schema` is exactly `{"id": "taskalisk.review_receipt", "version": "1.0.0"}`. `pull_request` names the pull request read, compared without regard to case. `head` is the full lowercase head SHA the review covers, and `decision` is one of `READY`, `CHANGES_REQUIRED`, `INVESTIGATION_REQUIRED`, `BLOCKED` or `REFERRAL`. A comment holds the marker when it has an HTML comment anywhere whose text is `taskalisk.review_receipt`, in any case or spacing; a comment without one is not a receipt. A comment that holds the marker other than on its first line, after a blank line, a space, a byte order mark or a heading, or without the spaces, is malformed, never ignored as prose: it may hold a decision the command cannot read. Of the comments that hold the marker, whoever wrote them:
+A 1.0.0 object has exactly these four members, each once: a key repeated at any depth makes the receipt malformed, because JSON readers disagree on which copy counts. `_schema` is exactly `{"id": "taskalisk.review_receipt", "version": "1.0.0"}`. A 1.1.0 object has the same members with `"version": "1.1.0"`, and two more (flyingrobots/taskalisk#313). `scope` is `full` when the review covered the complete candidate at the head, or `delta` when it covered only the change since an earlier review. `open_findings` is a whole number: the findings that are not yet adjudicated, either fixed with a test or answered and accepted. `taskalisk gate` reads either version as a decision, but only a 1.1.0 receipt with scope `full` and `open_findings: 0` can admit a candidate (see *Merge admission*). `pull_request` names the pull request read, compared without regard to case. `head` is the full lowercase head SHA the review covers, and `decision` is one of `READY`, `CHANGES_REQUIRED`, `INVESTIGATION_REQUIRED`, `BLOCKED` or `REFERRAL`. A comment holds the marker when it has an HTML comment anywhere whose text is `taskalisk.review_receipt`, in any case or spacing; a comment without one is not a receipt. A comment that holds the marker other than on its first line, after a blank line, a space, a byte order mark or a heading, or without the spaces, is malformed, never ignored as prose: it may hold a decision the command cannot read. Of the comments that hold the marker, whoever wrote them:
 
 - a hidden (minimized) comment is counted in `hidden_receipts` and ignored;
 - one that holds anything else, names another pull request, or holds another decision is counted in `malformed_receipts` and ignored;
@@ -133,6 +134,52 @@ Such an ignored comment may still hold a newer decision. When a trusted author (
 Anyone can comment on a pull request (threat model T03), so a receipt counts only when its author has `write`, `maintain` or `admin` permission on the repository, or is named with `--trust LOGIN`; a named login is never looked up. A bot counts only when named as `--trust NAME[bot]` or `--trust app/NAME`, which name the same bot and never a person called `NAME`; a deleted account never counts. Any other receipt is counted in `untrusted_receipts` and ignored. A permission that cannot be read fails the run; it is never read as untrusted. A receipt from the pull request's own author counts, and `self_receipt` says so: binding a gate to a reviewer other than the author is threat model C12, which flyingrobots/taskalisk#14 owes, so the operator checks it. `taskalisk gate --help` prints both schemas.
 
 On macOS, an agent in a progress-enabled runner session uses `taskalisk progress COMMIT` to report the full current head SHA of its approved draft. The broker chooses the draft from the grant and checks its current state. A confirmed comment produces a receipt step and exits 0. A definitive refusal or an unconfirmed write exits 2 with a distinct error code. Check the draft before repeating an unconfirmed write.
+
+### Merge admission
+
+`taskalisk admit OWNER/REPO#N --head SHA` decides merge admission for one pull request at one candidate head (flyingrobots/taskalisk#313). A trusted required check runs it for the head commit it reports on. The check fails unless the review evidence covers the complete candidate. Passing CI, no open review request and a merge-ready pull request are not enough on their own. Pull request #161 was undrafted fourteen seconds before its merge, before the full-candidate review had arrived, and admission refuses that case. The command reads what `taskalisk gate` reads, with the same trust rules, read limits and errors (Table 2). It then reads the head once more. It writes nothing to GitHub and never merges. It exits 0 when it admits the candidate and 1 when it refuses, with one `taskalisk.merge_admission` 1.0.0 result line either way. Any read that fails exits 2 with no result. A required check that cannot get its evidence therefore fails closed.
+
+| Flag | Meaning |
+| --- | --- |
+| `--head SHA` | Required. The candidate: the full lowercase SHA of the commit the check is published on. Evidence read for any other head is refused. |
+| `--require-reviewer LOGIN` | Repeatable. The required-review roster. Each named reviewer must have their own receipt for the head: trusted by the rules in *Review receipts*, the latest of theirs, `READY`, scope `full`, with `open_findings: 0`. Another account's receipt never stands in for one. |
+| `--check NAME` | Repeatable. A check that does not count toward `ci`: the admission check's own name. Its run is still in progress while it reads, and the base branch may require it, so without this it would refuse itself as pending. |
+| `--trust LOGIN` | As for `gate`: a receipt author trusted without a permission read. |
+
+_Table 4. The flags of `taskalisk admit`._
+
+The candidate is admitted only when `refusals` is empty, and then `admitted` is true. The refusals, in the order they are reported:
+
+| Refusal | When |
+| --- | --- |
+| `head_mismatch` | The pull request's head is not `--head`: the check runs for a commit that is no longer the candidate. |
+| `head_moved` | The head read again after every other read (`head_now`) is not the head the evidence was read at. |
+| `not_open`, `draft` | The pull request is closed or merged, or is a draft. |
+| `review_not_current` | The latest trusted receipt is not for the head, or the review is `missing` or `unsettled`. |
+| `review_not_ready` | That receipt's decision is not `READY`. |
+| `review_scope_undeclared` | That receipt is a 1.0.0 receipt and declares no scope. |
+| `review_delta_only` | That receipt's scope is `delta`: it covers only the change since an earlier review, never the complete candidate. A delta `READY` posted after a full `READY` for the same head is the latest decision, so it refuses too. |
+| `review_findings_open` | That receipt reports findings that are not yet adjudicated. |
+| `required_review_pending` | A roster member's own review does not admit the head. The member's `roster` entry says why. |
+| `ci_untrusted` | The head is in another repository (threat model C13). |
+| `ci_not_passed` | `ci`, computed as `gate` computes it without the checks named with `--check`, is not `passed`. |
+| `unresolved_threads`, `open_review_requests` | A review thread is unresolved, or a review request is open. |
+| `conflicting` | GitHub reports the pull request as conflicting. `unknown` mergeability does not refuse, because GitHub itself refuses a conflicting merge. |
+
+_Table 5. The refusals of a merge admission._
+
+The result also carries:
+
+- `pull_request`, `expected_head`, `head` and `head_now`;
+- `state`, `draft` and `ci_trusted`;
+- `review`, which holds the gate's review with the receipt's `scope` and `open_findings`;
+- `roster`, one entry per `--require-reviewer`, with `satisfied`;
+- `unresolved_threads`, `open_review_requests`, `mergeable`, `ci` and `required_missing`;
+- `ignored_checks`, the names given with `--check`, sorted.
+
+When evidence is unavailable, the result says how. A receipt that has not arrived is `missing`. A receipt for an earlier head is `stale`. A later receipt that cannot be read leaves the review `unsettled`. Each of these refuses. With `--human` the line prints as one sentence that starts `Merge admission of OWNER/REPO#N at SHA: admitted` or `: refused (CODES)`.
+
+Admission is evidence bound to one head. It is not a merge. GitHub enforces it only when the base branch requires the check and the workflow that runs it is trusted. The workflow must come from the base branch and never from the pull request's head, for example a `pull_request_target` workflow that does not check out the head. It must also pass the pull request's head SHA as `--head` and publish its status on that SHA. A push makes a new head, which has no admission until the check runs again. Re-run the check whenever a receipt, review request or thread changes, because its last result for the head is what GitHub reads. Enable the check in a staging repository before any rollout. This repository does not require it yet.
 
 ### Batch lock arguments
 
@@ -407,6 +454,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.preflight` | 1.0.0 | `preflight` | `execute --dry-run` run: its candidates and exclusions (see *Executor preflight*) |
 | `taskalisk.parked` | 1.0.0 | `parked` | `parked` run: its held tasks and warnings (see *Deliberately held tasks*) |
 | `taskalisk.merge_gate` | 1.0.0 | `merge_gate` | `gate` run: one pull request's merge-gate inputs at its exact head (see *Merge gate report*) |
+| `taskalisk.merge_admission` | 1.0.0 | `merge_admission` | `admit` run: whether the review evidence, the roster and CI cover the complete candidate at the expected head (see *Merge admission*) |
 | `taskalisk.view` | 1.0.0 | `view` | generated comment of a `views render` run (see *Generated view comments*) |
 
 Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning` lines on stderr;

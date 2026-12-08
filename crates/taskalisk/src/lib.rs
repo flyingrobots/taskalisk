@@ -14,6 +14,7 @@
 //! from it, which `plan` writes beside its receipt (flyingrobots/taskalisk#234,
 //! flyingrobots/taskalisk#236).
 
+mod admit;
 mod aliases;
 pub mod artifacts;
 mod budget_plan;

@@ -24,14 +24,16 @@ use crate::parley::{self, Run, Start, StartupFailure, schema_ref, schemas};
 
 mod receipt;
 
-use receipt::Receipt;
+pub use receipt::Receipt;
 
 pub const COMMAND: &str = "gate";
 const RESULT: (&str, &str) = ("taskalisk.merge_gate", "1.0.0");
 const SCHEMA: &str =
     include_str!("../../../skills/taskalisk/schemas/taskalisk.merge_gate.schema.json");
-const RECEIPT_SCHEMA: &str =
+pub const RECEIPT_SCHEMA: &str =
     include_str!("../../../skills/taskalisk/schemas/taskalisk.review_receipt.schema.json");
+pub const RECEIPT_SCHEMA_1_1: &str =
+    include_str!("../../../skills/taskalisk/schemas/taskalisk.review_receipt.v1.1.0.schema.json");
 const ERROR_SCHEMA: &str = include_str!("../schemas/parley.error.schema.json");
 const STARTUP_SCHEMA: &str = include_str!("../schemas/parley.startup.failed.schema.json");
 const INTENT: &str = "Report the merge-gate inputs of one pull request at its exact head: the review receipt for that head, unresolved threads, open review requests, checks, mergeability and whether CI ran. Evidence, never authorization to merge";
@@ -39,9 +41,9 @@ const INTENT: &str = "Report the merge-gate inputs of one pull request at its ex
 /// The permissions that trust a receipt's author (threat model C1).
 const TRUSTED_PERMISSIONS: [&str; 3] = ["write", "maintain", "admin"];
 
-struct Request {
-    pull_request: IssueRef,
-    trust: Vec<String>,
+pub struct Request {
+    pub pull_request: IssueRef,
+    pub trust: Vec<String>,
 }
 
 fn parse(args: &[String]) -> Result<Option<Request>, StartupFailure> {
@@ -111,10 +113,11 @@ pub fn describe(run: &mut Run<'_>, include_errors: bool) {
     let output = [
         (RESULT, SCHEMA),
         (receipt, RECEIPT_SCHEMA),
+        ((receipt.0, "1.1.0"), RECEIPT_SCHEMA_1_1),
         (schemas::ERROR, ERROR_SCHEMA),
         (schemas::STARTUP_FAILED, STARTUP_SCHEMA),
     ];
-    for ((id, version), text) in output.into_iter().take(if include_errors { 4 } else { 2 }) {
+    for ((id, version), text) in output.into_iter().take(if include_errors { 5 } else { 3 }) {
         let schema = serde_json::from_str::<Value>(text).unwrap_or_default();
         run.describe(
             json!({"event": "schema", "id": id, "version": version, "schema": schema}),
@@ -187,7 +190,7 @@ fn gate(run: &mut Run<'_>, request: &Request) {
         Ok(observed) => observed,
         Err(error) => return failed(run, &error),
     };
-    let review = match review(&forge, request, &observed) {
+    let review = match review(&forge, request, &observed, None) {
         Ok(review) => review,
         Err(error) => return failed(run, &error),
     };
@@ -215,7 +218,7 @@ fn gate(run: &mut Run<'_>, request: &Request) {
     run.result(line(reference, &observed, review));
 }
 
-fn failed(run: &mut Run<'_>, error: &GhError) {
+pub fn failed(run: &mut Run<'_>, error: &GhError) {
     if let GhError::ListLimitReached { source, limit } = error {
         return run.error(
             error.code(),
@@ -240,7 +243,7 @@ struct Trust<'a> {
     permissions: BTreeMap<String, bool>,
 }
 
-fn identity(login: &str, bot: bool) -> Identity {
+pub fn identity(login: &str, bot: bool) -> Identity {
     Identity::of(&Actor {
         login: login.to_owned(),
         actor_type: if bot { "Bot" } else { "User" }.to_owned(),
@@ -271,11 +274,11 @@ impl Trust<'_> {
 
 /// The receipt reported: its content, its author's login, and whether that
 /// author is a bot.
-type Chosen = (Receipt, String, bool);
+pub type Chosen = (Receipt, String, bool);
 
-struct Review {
-    status: &'static str,
-    receipt: Option<Chosen>,
+pub struct Review {
+    pub status: &'static str,
+    pub receipt: Option<Chosen>,
     untrusted: u64,
     malformed: u64,
     hidden: u64,
@@ -288,10 +291,13 @@ struct Review {
 /// be read as a decision (hidden, malformed or edited), the review is
 /// `unsettled`: that comment may hold a newer decision, so the older one is
 /// not reported. Such a comment from an untrusted author changes nothing.
-fn review(
+/// With `only`, every other author's comments are skipped: the review of
+/// one required reviewer (flyingrobots/taskalisk#313).
+pub fn review(
     forge: &GhForge,
     request: &Request,
     observed: &PullRequestGate,
+    only: Option<&Identity>,
 ) -> Result<Review, GhError> {
     let mut trust = Trust {
         forge,
@@ -306,6 +312,12 @@ fn review(
     let mut trusted: Vec<(usize, Chosen)> = Vec::new();
     let mut unreadable = Vec::new();
     for (index, comment) in observed.comments.iter().enumerate() {
+        if let Some(who) = only {
+            let author = comment.author.as_deref().map(|l| identity(l, comment.bot));
+            if author.as_ref() != Some(who) {
+                continue;
+            }
+        }
         let parsed = receipt::parse(&comment.body, &request.pull_request);
         if parsed == receipt::Parsed::NotReceipt {
             continue;
@@ -426,7 +438,7 @@ fn ci(observed: &PullRequestGate, checks: &[&HeadCheck], missing: &[String]) -> 
     }
 }
 
-fn line(reference: &IssueRef, observed: &PullRequestGate, review: Review) -> Value {
+pub fn line(reference: &IssueRef, observed: &PullRequestGate, review: Review) -> Value {
     let runs = latest(&observed.checks);
     let missing: Vec<String> = observed
         .required

@@ -202,6 +202,11 @@ threat model C12, owed by flyingrobots/taskalisk#14.
 Cite the result line, with its head, in the merge report. The line is
 evidence, never authorization: `authorizes_merge` is always `false`, and the
 merge stays your decision.
+Post receipts as `taskalisk.review_receipt` 1.1.0, which adds the review's
+`scope` (`full` or `delta`) and its `open_findings`. In a repository whose
+base branch requires the `taskalisk admit OWNER/REPO#N --head SHA` check,
+only a full `READY` for the exact head with `open_findings: 0` admits it. A
+delta review never does (flyingrobots/taskalisk#313).
 
 ## Stop conditions
 
