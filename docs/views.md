@@ -75,6 +75,17 @@ descendants over the edges of `dag.json`, never the drawing. Every other
 node and every arrow that leaves the network is dimmed; no node moves.
 Escape, or an empty search, restores the full view.
 
+`dag.html` also has four filter buttons (flyingrobots/taskalisk#238): All,
+Open Frontier, Closed Issues and Critical Path. Each lights exactly the set
+`dag.json` records for it: its `frontier`, its nodes whose `state` is
+`done`, or its `critical_path`. The page reads the sets and computes none.
+Every other node, and every arrow with an end outside the set, is dimmed;
+no node moves. The buttons are toggle buttons (`aria-pressed`), one
+pressed at a time; pressing the pressed filter again returns to All, and a
+live region announces how many issues are shown. A filter combines with a
+chosen search result: an issue stays lit only when it is in both the
+filter's set and the chosen network.
+
 ## Enrolment
 
 Enrolment is what makes a comment a publication target. It is a separate, approved operation, and regeneration never performs it ([0006](decisions/0006-generated-writes-are-exempt-from-propose-then-apply.md)).
