@@ -1,0 +1,294 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.merge_gate/1.0.0",
+  "title": "Taskalisk merge gate report",
+  "description": "The merge-gate inputs of one pull request, every one observed at the same head SHA. The line is evidence for the operator, never authorization to merge: authorizes_merge is always false.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "_schema",
+    "pull_request",
+    "pull_request_author",
+    "head",
+    "base",
+    "state",
+    "draft",
+    "cross_repository",
+    "ci_trusted",
+    "authorizes_merge",
+    "review",
+    "unresolved_threads",
+    "open_review_requests",
+    "mergeable",
+    "ci",
+    "checks",
+    "required_missing"
+  ],
+  "properties": {
+    "event": {
+      "const": "merge_gate"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "POSIX time in milliseconds (Parley spec 1.3)."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The run's single counter (Parley spec 1.3)."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The execution this line belongs to (Parley spec 2.1)."
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "taskalisk.merge_gate"
+        },
+        "version": {
+          "const": "1.0.0",
+          "description": "Full validation is against the schema for this exact id and version (Parley spec 4.5)."
+        }
+      }
+    },
+    "pull_request": {
+      "type": "string",
+      "pattern": "^[^/#\\s]+/[^/#\\s]+#[1-9][0-9]*$",
+      "description": "The pull request, owner/repo#N."
+    },
+    "pull_request_author": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "description": "The pull request's author; a bot as name[bot]; null for a deleted account."
+    },
+    "head": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "The head SHA every other field was observed at; read again after the other reads, and unchanged."
+    },
+    "base": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The base branch, whose rules name the required checks."
+    },
+    "state": {
+      "enum": [
+        "open",
+        "closed",
+        "merged"
+      ]
+    },
+    "draft": {
+      "type": "boolean"
+    },
+    "cross_repository": {
+      "type": "boolean",
+      "description": "Whether the head is in another repository, such as a fork. CI of such a head runs that repository's workflow files (threat model C13)."
+    },
+    "ci_trusted": {
+      "type": "boolean",
+      "description": "False when cross_repository is true: CI of a head in another repository runs that repository's workflow files, so its ci does not count (threat model C13)."
+    },
+    "authorizes_merge": {
+      "const": false,
+      "description": "Always false: the report is evidence, never authorization."
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "decision",
+        "receipt_head",
+        "reviewer",
+        "self_receipt",
+        "untrusted_receipts",
+        "malformed_receipts",
+        "hidden_receipts",
+        "edited_receipts"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "current",
+            "stale",
+            "missing",
+            "unsettled"
+          ],
+          "description": "current: a trusted review receipt names this head; stale: the latest trusted receipt names another head; missing: no trusted receipt; unsettled: a trusted author posted a hidden, malformed or edited receipt after the receipt that would be reported, so it may hold a newer decision. Only status current with decision READY meets the Baker Street condition of the merge gate; a stale review's decision is for another head."
+        },
+        "decision": {
+          "enum": [
+            "READY",
+            "CHANGES_REQUIRED",
+            "INVESTIGATION_REQUIRED",
+            "BLOCKED",
+            "REFERRAL",
+            null
+          ],
+          "description": "The decision of the receipt reported; null exactly when the review is missing or unsettled."
+        },
+        "receipt_head": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{40}$",
+          "description": "The head the reported receipt names; null exactly when the review is missing or unsettled."
+        },
+        "reviewer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "The login that posted the reported receipt, a bot as name[bot]; null exactly when the review is missing or unsettled."
+        },
+        "self_receipt": {
+          "type": "boolean",
+          "description": "Whether the reported receipt's author is the pull request's author. Such a receipt still counts; the operator decides (threat model C12, owed by flyingrobots/taskalisk#14)."
+        },
+        "untrusted_receipts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Shown, unedited, well-formed receipts ignored because their author is not trusted: a person without write, maintain or admin permission who was not named with --trust, a bot not named with --trust, or a deleted account."
+        },
+        "malformed_receipts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Shown comments, by any author, that hold the receipt marker but are not laid out as a receipt, or whose receipt does not parse, names another pull request, or holds an unknown decision."
+        },
+        "hidden_receipts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Comments, by any author, that hold the receipt marker and are hidden (minimized); never read further."
+        },
+        "edited_receipts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Shown, well-formed receipts, by any author, that were edited after they were posted; an edited receipt is never a decision."
+        }
+      },
+      "if": {
+        "properties": {
+          "status": {
+            "enum": [
+              "missing",
+              "unsettled"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "decision": {
+            "const": null
+          },
+          "receipt_head": {
+            "const": null
+          },
+          "reviewer": {
+            "const": null
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "decision": {
+            "type": "string"
+          },
+          "receipt_head": {
+            "type": "string"
+          },
+          "reviewer": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "unresolved_threads": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "open_review_requests": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "mergeable": {
+      "enum": [
+        "mergeable",
+        "conflicting",
+        "unknown"
+      ]
+    },
+    "ci": {
+      "enum": [
+        "not_started",
+        "pending",
+        "passed",
+        "failed"
+      ],
+      "description": "Computed from the latest run of each check. not_started: none of the gating checks has reported for the head, as when GitHub starts no pull_request run on a conflicting pull request; failed: a gating check failed; pending: a gating check is not complete, waits for action, or a required check has not reported; passed: every gating check passed. The gating checks are the required ones; when the base branch requires none, they are the check runs, so a commit status alone never makes ci pass and with no check run reported ci is not_started."
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "kind",
+          "required",
+          "state"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "check_run",
+              "status"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "passed",
+              "pending",
+              "failed"
+            ]
+          }
+        }
+      },
+      "description": "The latest run of each check run and status context reported for the head, in the order GitHub first listed each."
+    },
+    "required_missing": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Required checks with no report for the head, sorted."
+    }
+  }
+}
