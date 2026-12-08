@@ -4,7 +4,9 @@
 //! The command reads and reports; it never merges and never authorizes a
 //! merge. The review decision comes from a review receipt pinned to a head
 //! SHA ([`receipt`]), never from prose, and counts only when its author has
-//! write permission or is named with `--trust` (threat model C1, T03). The
+//! write permission or is named with `--trust` (threat model C1, T03), and
+//! never when it was edited or is hidden. CI is judged on the latest run of
+//! each check, and is not trusted for a head in another repository (C13). The
 //! head is read again after every other read; a head that moved is an
 //! error, because the inputs then belong to no single head.
 
@@ -12,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::Path;
 
-use issue_dag_core::{IssueRef, Repo};
+use issue_dag_core::{Actor, Identity, IssueRef, Repo};
 use issue_dag_gh::{CheckKind, CheckState, GhError, GhForge, HeadCheck, PullRequestGate};
 use serde_json::{Value, json};
 
@@ -219,11 +221,19 @@ fn failed(run: &mut Run<'_>, error: &GhError) {
 
 /// Whether the author of a receipt is trusted: named with `--trust`, or,
 /// for a person, holding write permission or more. A bot is trusted only
-/// when named, and a deleted account never.
+/// when named (`NAME[bot]` or `app/NAME`, rule AD4), and a deleted account
+/// never.
 struct Trust<'a> {
     forge: &'a GhForge,
-    allowlist: &'a [String],
+    allowlist: Vec<Identity>,
     permissions: BTreeMap<String, bool>,
+}
+
+fn identity(login: &str, bot: bool) -> Identity {
+    Identity::of(&Actor {
+        login: login.to_owned(),
+        actor_type: if bot { "Bot" } else { "User" }.to_owned(),
+    })
 }
 
 impl Trust<'_> {
@@ -231,30 +241,38 @@ impl Trust<'_> {
         let Some(login) = author else {
             return Ok(false);
         };
-        let key = login.to_ascii_lowercase();
-        if self.allowlist.contains(&key) {
+        let who = identity(login, bot);
+        if self.allowlist.contains(&who) {
             return Ok(true);
         }
-        if bot {
+        if who.bot {
             return Ok(false);
         }
-        if let Some(known) = self.permissions.get(&key) {
+        if let Some(known) = self.permissions.get(&who.name) {
             return Ok(*known);
         }
         let permission = self.forge.collaborator_permission(login)?;
         let known = permission.is_some_and(|p| TRUSTED_PERMISSIONS.contains(&p.as_str()));
-        self.permissions.insert(key, known);
+        self.permissions.insert(who.name, known);
         Ok(known)
     }
 }
 
+/// The receipt reported: its content, its author's login, and whether that
+/// author is a bot.
+type Chosen = (Receipt, String, bool);
+
 struct Review {
     status: &'static str,
-    receipt: Option<(Receipt, String)>,
+    receipt: Option<Chosen>,
     untrusted: u64,
     malformed: u64,
+    hidden: u64,
+    edited: u64,
 }
 
+/// The review: of the receipts that are shown, unedited, well formed and by
+/// a trusted author, the latest for the head, else the latest.
 fn review(
     forge: &GhForge,
     request: &Request,
@@ -262,27 +280,43 @@ fn review(
 ) -> Result<Review, GhError> {
     let mut trust = Trust {
         forge,
-        allowlist: &request.trust,
+        allowlist: request
+            .trust
+            .iter()
+            .map(|entry| Identity::of_entry(entry))
+            .collect(),
         permissions: BTreeMap::new(),
     };
-    let (mut untrusted, mut malformed) = (0, 0);
+    let (mut untrusted, mut malformed, mut hidden, mut edited) = (0, 0, 0, 0);
     let mut trusted = Vec::new();
     for comment in &observed.comments {
-        match receipt::parse(&comment.body, &request.pull_request) {
-            receipt::Parsed::NotReceipt => {}
-            receipt::Parsed::Malformed => malformed += 1,
-            receipt::Parsed::Receipt(found) => {
-                if trust.trusted(comment.author.as_deref(), comment.bot)? {
-                    trusted.push((found, comment.author.clone().unwrap_or_default()));
-                } else {
-                    untrusted += 1;
-                }
-            }
+        let parsed = receipt::parse(&comment.body, &request.pull_request);
+        if parsed == receipt::Parsed::NotReceipt {
+            continue;
+        }
+        if comment.hidden {
+            hidden += 1;
+            continue;
+        }
+        let receipt::Parsed::Receipt(found) = parsed else {
+            malformed += 1;
+            continue;
+        };
+        if comment.edited {
+            edited += 1;
+        } else if trust.trusted(comment.author.as_deref(), comment.bot)? {
+            trusted.push((
+                found,
+                comment.author.clone().unwrap_or_default(),
+                comment.bot,
+            ));
+        } else {
+            untrusted += 1;
         }
     }
     let current = trusted
         .iter()
-        .rposition(|(found, _)| found.head == observed.head);
+        .rposition(|(found, _, _)| found.head == observed.head);
     let (status, chosen) = match current {
         Some(index) => ("current", Some(trusted.swap_remove(index))),
         None => trusted
@@ -294,6 +328,8 @@ fn review(
         receipt: chosen,
         untrusted,
         malformed,
+        hidden,
+        edited,
     })
 }
 
@@ -311,21 +347,47 @@ fn is_required(required: &BTreeSet<(String, Option<u64>)>, check: &HeadCheck) ->
         .any(|(name, app)| *name == check.name && (app.is_none() || *app == check.app))
 }
 
-/// CI at the head: `not_started` with no report at all; otherwise the
-/// worst state of the gating checks, a required check with no report
-/// counting as pending. The gating checks are the required ones, or every
-/// reported check when the base branch requires none.
-fn ci(observed: &PullRequestGate, missing: &[String]) -> &'static str {
-    if observed.checks.is_empty() {
-        return "not_started";
+/// The latest run of each check (by kind, name and app), in the order
+/// GitHub first listed each check. A run that has not started is later
+/// than any that has; of two equally late runs, the one listed later wins.
+fn latest(checks: &[HeadCheck]) -> Vec<&HeadCheck> {
+    let mut chosen: Vec<&HeadCheck> = Vec::new();
+    for run in checks {
+        let same = chosen
+            .iter()
+            .position(|c| c.kind == run.kind && c.name == run.name && c.app == run.app);
+        match same {
+            None => chosen.push(run),
+            Some(index) => {
+                let later = match (&run.at, &chosen[index].at) {
+                    (None, _) => true,
+                    (Some(_), None) => false,
+                    (Some(this), Some(that)) => this >= that,
+                };
+                if later {
+                    chosen[index] = run;
+                }
+            }
+        }
     }
-    let gating = observed
-        .checks
+    chosen
+}
+
+/// CI at the head, from the latest run of each check. The gating checks are
+/// the required ones, or every reported check when the base branch requires
+/// none. `not_started` when no gating check reported; otherwise the worst
+/// gating state, a required check with no report counting as pending.
+fn ci(observed: &PullRequestGate, checks: &[&HeadCheck], missing: &[String]) -> &'static str {
+    let gating: Vec<CheckState> = checks
         .iter()
         .filter(|check| observed.required.is_empty() || is_required(&observed.required, check))
-        .map(|check| check.state);
+        .map(|check| check.state)
+        .collect();
+    if gating.is_empty() {
+        return "not_started";
+    }
     let missing = missing.iter().map(|_| CheckState::Pending);
-    match gating.chain(missing).max() {
+    match gating.into_iter().chain(missing).max() {
         Some(CheckState::Failed) => "failed",
         Some(CheckState::Pending) => "pending",
         Some(CheckState::Passed) | None => "passed",
@@ -333,12 +395,12 @@ fn ci(observed: &PullRequestGate, missing: &[String]) -> &'static str {
 }
 
 fn line(reference: &IssueRef, observed: &PullRequestGate, review: Review) -> Value {
+    let runs = latest(&observed.checks);
     let missing: Vec<String> = observed
         .required
         .iter()
         .filter(|(name, app)| {
-            !observed
-                .checks
+            !runs
                 .iter()
                 .any(|check| check.name == *name && (app.is_none() || *app == check.app))
         })
@@ -346,8 +408,7 @@ fn line(reference: &IssueRef, observed: &PullRequestGate, review: Review) -> Val
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let checks: Vec<Value> = observed
-        .checks
+    let checks: Vec<Value> = runs
         .iter()
         .map(|check| {
             json!({
@@ -361,31 +422,44 @@ fn line(reference: &IssueRef, observed: &PullRequestGate, review: Review) -> Val
             })
         })
         .collect();
+    let author = observed
+        .author
+        .as_deref()
+        .map(|login| identity(login, login.ends_with("[bot]")));
+    let self_receipt = review
+        .receipt
+        .as_ref()
+        .is_some_and(|(_, login, bot)| author.as_ref() == Some(&identity(login, *bot)));
     let (decision, receipt_head, reviewer) = review.receipt.map_or(
         (Value::Null, Value::Null, Value::Null),
-        |(found, author)| (json!(found.decision), json!(found.head), json!(author)),
+        |(found, login, _)| (json!(found.decision), json!(found.head), json!(login)),
     );
     json!({
         "event": "merge_gate",
         "pull_request": reference.to_string(),
+        "pull_request_author": observed.author,
         "head": observed.head,
         "base": observed.base,
         "state": observed.state.to_ascii_lowercase(),
         "draft": observed.draft,
         "cross_repository": observed.cross_repository,
+        "ci_trusted": !observed.cross_repository,
         "authorizes_merge": false,
         "review": {
             "status": review.status,
             "decision": decision,
             "receipt_head": receipt_head,
             "reviewer": reviewer,
+            "self_receipt": self_receipt,
             "untrusted_receipts": review.untrusted,
             "malformed_receipts": review.malformed,
+            "hidden_receipts": review.hidden,
+            "edited_receipts": review.edited,
         },
         "unresolved_threads": observed.unresolved_threads,
         "open_review_requests": observed.open_review_requests,
         "mergeable": observed.mergeable.to_ascii_lowercase(),
-        "ci": ci(observed, &missing),
+        "ci": ci(observed, &runs, &missing),
         "checks": checks,
         "required_missing": missing,
         "_schema": schema_ref(RESULT),
@@ -413,13 +487,18 @@ pub fn prose(line: &Value) -> String {
         .map(hs)
         .collect();
     format!(
-        "Merge gate of {} at {} (evidence, not authorization): review {decision}; {} unresolved threads; {} open review requests; {}; ci {}; required checks missing: {}.",
+        "Merge gate of {} at {} (evidence, not authorization): review {decision}; {} unresolved threads; {} open review requests; {}; ci {}{}; required checks missing: {}.",
         hs(&line["pull_request"]),
         hs(&line["head"]),
         hs(&line["unresolved_threads"]),
         hs(&line["open_review_requests"]),
         hs(&line["mergeable"]),
         hs(&line["ci"]),
+        if line["ci_trusted"] == false {
+            " (not counted: the head is in another repository)"
+        } else {
+            ""
+        },
         if missing.is_empty() {
             "none".to_owned()
         } else {

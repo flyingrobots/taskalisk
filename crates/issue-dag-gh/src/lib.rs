@@ -61,7 +61,9 @@ pub use alias_effects::{
     PreparedAliasEdit,
 };
 pub use error::GhError;
-pub use gate::{CheckKind, CheckState, GATE_PAGE, GateComment, HeadCheck, PullRequestGate};
+pub use gate::{
+    CheckKind, CheckState, GATE_COMMENT_CAP, GATE_PAGE, GateComment, HeadCheck, PullRequestGate,
+};
 use read::Label;
 pub use read::{CODEOWNERS_PATHS, EDIT_HISTORY_QUERY};
 pub use repository_aliases::{LiveAliasError, LiveAliasPlan};

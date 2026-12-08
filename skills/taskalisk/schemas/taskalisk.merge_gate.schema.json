@@ -12,11 +12,13 @@
     "run",
     "_schema",
     "pull_request",
+    "pull_request_author",
     "head",
     "base",
     "state",
     "draft",
     "cross_repository",
+    "ci_trusted",
     "authorizes_merge",
     "review",
     "unresolved_threads",
@@ -67,6 +69,14 @@
       "pattern": "^[^/#\\s]+/[^/#\\s]+#[1-9][0-9]*$",
       "description": "The pull request, owner/repo#N."
     },
+    "pull_request_author": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "description": "The pull request's author; a bot as name[bot]; null for a deleted account."
+    },
     "head": {
       "type": "string",
       "pattern": "^[0-9a-f]{40}$",
@@ -91,6 +101,10 @@
       "type": "boolean",
       "description": "Whether the head is in another repository, such as a fork. CI of such a head runs that repository's workflow files (threat model C13)."
     },
+    "ci_trusted": {
+      "type": "boolean",
+      "description": "False when cross_repository is true: CI of a head in another repository runs that repository's workflow files, so its ci does not count (threat model C13)."
+    },
     "authorizes_merge": {
       "const": false,
       "description": "Always false: the report is evidence, never authorization."
@@ -103,8 +117,11 @@
         "decision",
         "receipt_head",
         "reviewer",
+        "self_receipt",
         "untrusted_receipts",
-        "malformed_receipts"
+        "malformed_receipts",
+        "hidden_receipts",
+        "edited_receipts"
       ],
       "properties": {
         "status": {
@@ -124,7 +141,7 @@
             "REFERRAL",
             null
           ],
-          "description": "The decision of the receipt reported; null when the review is missing."
+          "description": "The decision of the receipt reported; null exactly when the review is missing."
         },
         "receipt_head": {
           "type": [
@@ -132,7 +149,7 @@
             "null"
           ],
           "pattern": "^[0-9a-f]{40}$",
-          "description": "The head the reported receipt names."
+          "description": "The head the reported receipt names; null exactly when the review is missing."
         },
         "reviewer": {
           "type": [
@@ -140,17 +157,64 @@
             "null"
           ],
           "minLength": 1,
-          "description": "The login that posted the reported receipt; a bot as name[bot]."
+          "description": "The login that posted the reported receipt, a bot as name[bot]; null exactly when the review is missing."
+        },
+        "self_receipt": {
+          "type": "boolean",
+          "description": "Whether the reported receipt's author is the pull request's author. Such a receipt still counts; the operator decides (threat model C12, owed by flyingrobots/taskalisk#14)."
         },
         "untrusted_receipts": {
           "type": "integer",
           "minimum": 0,
-          "description": "Receipts ignored because their author has no write permission and was not named with --trust."
+          "description": "Shown, unedited, well-formed receipts ignored because their author is not trusted: a person without write, maintain or admin permission who was not named with --trust, a bot not named with --trust, or a deleted account."
         },
         "malformed_receipts": {
           "type": "integer",
           "minimum": 0,
-          "description": "Comments with the receipt marker whose receipt does not parse, names another pull request, or holds an unknown decision."
+          "description": "Shown comments, by any author, that start with the receipt marker but whose receipt does not parse, names another pull request, or holds an unknown decision."
+        },
+        "hidden_receipts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Comments, by any author, that start with the receipt marker and are hidden (minimized); never read further."
+        },
+        "edited_receipts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Shown, well-formed receipts, by any author, that were edited after they were posted; an edited receipt is never a decision."
+        }
+      },
+      "if": {
+        "properties": {
+          "status": {
+            "const": "missing"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "decision": {
+            "const": null
+          },
+          "receipt_head": {
+            "const": null
+          },
+          "reviewer": {
+            "const": null
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "decision": {
+            "type": "string"
+          },
+          "receipt_head": {
+            "type": "string"
+          },
+          "reviewer": {
+            "type": "string"
+          }
         }
       }
     },
@@ -176,7 +240,7 @@
         "passed",
         "failed"
       ],
-      "description": "not_started: no check or status reported for the head (GitHub starts no pull_request run on a conflicting pull request); failed: a gating check failed; pending: a gating check is not complete or has not reported; passed: every gating check passed. The gating checks are the required ones, or every reported check when the base branch requires none."
+      "description": "Computed from the latest run of each check. not_started: none of the gating checks has reported for the head, as when GitHub starts no pull_request run on a conflicting pull request; failed: a gating check failed; pending: a gating check is not complete, waits for action, or a required check has not reported; passed: every gating check passed. The gating checks are the required ones, or every reported check when the base branch requires none."
     },
     "checks": {
       "type": "array",
@@ -212,7 +276,7 @@
           }
         }
       },
-      "description": "Each check and status context reported for the head, in the order GitHub listed them."
+      "description": "The latest run of each check run and status context reported for the head, in the order GitHub first listed each."
     },
     "required_missing": {
       "type": "array",

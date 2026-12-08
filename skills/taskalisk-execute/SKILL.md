@@ -166,22 +166,28 @@ only after the fix.
 
 Merge only when all of these hold: green CI, Baker Street `READY`, zero
 unresolved review threads, and no open review request. Record the three results
-in the merge report; a missing result is a refusal.
+in the merge report; a missing result is a refusal. An issue whose
+frontmatter says `.type: decision` needs human sign-off and a human merge: it
+is never auto-merged, and the agent stops at a ready pull request with the
+decision card.
 
 Read the gate with `taskalisk gate OWNER/REPO#N`, not by hand. Its one
 `taskalisk.merge_gate` result line reports every input at the pull request's
 exact head: the review decision from a review receipt for that head (`review`;
 `stale` when the receipt names an older head), `unresolved_threads`,
-`open_review_requests`, each check, `mergeable`, and `ci`. A conflicting pull
-request gets no run, so it reports `ci: not_started`, never `pending`: merge
-`main` into the branch first. The reviewer records its decision as a review
-receipt comment pinned to the head it reviewed (the receipt format is in the
-output reference); prose is never read as a decision. Cite the result line,
-with its head, in the merge report. The line is evidence, never authorization:
-`authorizes_merge` is always `false`, and the merge stays your decision. An issue whose
-frontmatter says `.type: decision` needs human sign-off and a human merge: it
-is never auto-merged, and the agent stops at a ready pull request with the
-decision card.
+`open_review_requests`, the latest run of each check, `mergeable`, and `ci`.
+`ci: not_started` means no gating check has reported for the head yet, which
+is what GitHub's missing run on a conflicting pull request looks like; on
+`mergeable: conflicting`, merge `main` into the branch first, whatever `ci`
+says. CI of a fork head does not count (`ci_trusted: false`, threat model C13).
+The reviewer records its decision as a review receipt comment pinned to the
+head it reviewed (the receipt format is in the output reference); prose is
+never read as a decision, and an edited or hidden receipt is ignored, so a
+changed decision is a new receipt. `self_receipt: true` means the pull
+request's author wrote the receipt: check that a fresh-context reviewer did.
+Cite the result line, with its head, in the merge report. The line is
+evidence, never authorization: `authorizes_merge` is always `false`, and the
+merge stays your decision.
 
 ## Stop conditions
 

@@ -1,11 +1,13 @@
 //! The merge-gate read of one pull request (flyingrobots/taskalisk#256):
-//! its head, state, mergeability, review requests, review threads,
-//! comments and the checks of its head commit, in one GraphQL query, then
-//! the checks its base branch requires.
+//! its head, author, state, mergeability, review requests and review
+//! threads in one GraphQL query; its comments page by page; the checks of
+//! its head commit, read by SHA; then the checks its base branch requires.
 //!
 //! Every list is bounded and fails closed: a list GitHub says is longer
-//! than the page read is a [`GhError`], never a shorter answer (threat model
-//! C15). The checks must be those of the head the pull request reports.
+//! than the pages read is a [`GhError`], never a shorter answer (threat
+//! model C15). The checks must be those of the head the pull request
+//! reports. They are read by SHA rather than from the pull request's commit
+//! list, which GitHub caps at 250 commits.
 
 use std::collections::BTreeSet;
 
@@ -19,7 +21,15 @@ use crate::run::Runner;
 /// The page size of each list the gate reads.
 pub const GATE_PAGE: usize = 100;
 
-const QUERY: &str = "query TaskaliskMergeGate($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number state isDraft isCrossRepository headRefOid baseRefName mergeable reviewRequests{totalCount} reviewThreads(first:100){totalCount nodes{isResolved}} comments(last:100){totalCount nodes{author{login __typename} body}} commits(last:1){nodes{commit{oid statusCheckRollup{contexts(first:100){totalCount nodes{__typename ... on CheckRun{name status conclusion checkSuite{app{databaseId}}} ... on StatusContext{context state}}}}}}}}}}";
+/// The most comments the gate reads: ten pages. A pull request with more
+/// fails closed.
+pub const GATE_COMMENT_CAP: usize = 1000;
+
+const QUERY: &str = "query TaskaliskMergeGate($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number author{login __typename} state isDraft isCrossRepository headRefOid baseRefName mergeable reviewRequests{totalCount} reviewThreads(first:100){totalCount nodes{isResolved}}}}}";
+
+const COMMENTS_QUERY: &str = "query TaskaliskMergeGateComments($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){comments(first:100,after:$after){totalCount pageInfo{hasNextPage endCursor} nodes{author{login __typename} body isMinimized lastEditedAt}}}}}";
+
+const CHECKS_QUERY: &str = "query TaskaliskMergeGateChecks($owner:String!,$name:String!,$oid:GitObjectID!){repository(owner:$owner,name:$name){object(oid:$oid){... on Commit{oid statusCheckRollup{contexts(first:100){totalCount nodes{__typename ... on CheckRun{name status conclusion startedAt completedAt checkSuite{app{databaseId}}} ... on StatusContext{context state createdAt}}}}}}}}";
 
 const HEAD_QUERY: &str = "query TaskaliskMergeGateHead($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid}}}";
 
@@ -33,10 +43,14 @@ pub struct GateComment {
     pub bot: bool,
     /// The comment's body, as GitHub returned it.
     pub body: String,
+    /// Whether the comment is hidden (minimized).
+    pub hidden: bool,
+    /// Whether the comment was edited after it was posted.
+    pub edited: bool,
 }
 
 /// What kind of report a check of the head is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CheckKind {
     /// A check run, published by an app.
     CheckRun,
@@ -50,13 +64,15 @@ pub enum CheckState {
     /// Completed with success, or neutral or skipped, which GitHub counts
     /// as passing a required check.
     Passed,
-    /// Not completed yet: queued, in progress, waiting, pending or expected.
+    /// Not completed yet: queued, in progress, waiting, pending or
+    /// expected, or completed as `ACTION_REQUIRED`, which waits for someone
+    /// to act.
     Pending,
     /// Completed with any other conclusion, or a failed or errored status.
     Failed,
 }
 
-/// One check reported for the head commit.
+/// One run of a check reported for the head commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeadCheck {
     /// The check run's name or the status context.
@@ -67,6 +83,9 @@ pub struct HeadCheck {
     pub kind: CheckKind,
     /// Where it stands.
     pub state: CheckState,
+    /// When the run started (a status: when it was created), as GitHub's
+    /// ISO 8601 UTC text; `None` for a run that has not started.
+    pub at: Option<String>,
 }
 
 /// The merge-gate inputs of one pull request, as read.
@@ -74,6 +93,8 @@ pub struct HeadCheck {
 pub struct PullRequestGate {
     /// The head commit SHA every other input belongs to.
     pub head: String,
+    /// The pull request's author, as [`GateComment::author`] writes it.
+    pub author: Option<String>,
     /// The base branch.
     pub base: String,
     /// `OPEN`, `CLOSED` or `MERGED`.
@@ -90,15 +111,16 @@ pub struct PullRequestGate {
     pub unresolved_threads: u64,
     /// The comments, oldest first.
     pub comments: Vec<GateComment>,
-    /// The checks of the head commit; empty when no run reported one.
+    /// Every run of every check of the head commit, as GitHub lists them;
+    /// empty when no run reported one.
     pub checks: Vec<HeadCheck>,
     /// The checks the base branch requires, each with the app that must
     /// publish it when one is named.
     pub required: BTreeSet<(String, Option<u64>)>,
 }
 
-fn gate_args(query: &str, repo: &Repo, number: u64) -> Vec<String> {
-    args(&[
+fn query_args(query: &str, repo: &Repo, extra: &[String]) -> Vec<String> {
+    let mut argv = args(&[
         "api",
         "graphql",
         "-f",
@@ -107,9 +129,13 @@ fn gate_args(query: &str, repo: &Repo, number: u64) -> Vec<String> {
         &format!("owner={}", repo.owner()),
         "-f",
         &format!("name={}", repo.name()),
-        "-F",
-        &format!("number={number}"),
-    ])
+    ]);
+    argv.extend(extra.iter().cloned());
+    argv
+}
+
+fn number_arg(number: u64) -> Vec<String> {
+    args(&["-F", &format!("number={number}")])
 }
 
 fn is_sha(text: &str) -> bool {
@@ -119,13 +145,15 @@ fn is_sha(text: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn pull_request<'v>(source: &str, data: &'v Value) -> Result<&'v Value, GhError> {
-    if !graphql_errors(source, data)?.is_empty() {
-        return Err(GhError::invalid(
-            source,
-            "the pull request query returned errors",
-        ));
+fn read(runner: &Runner, source: &str, argv: &[String]) -> Result<Value, GhError> {
+    let data = json(source, &runner.run_strict(source, argv)?)?;
+    if !graphql_errors(source, &data)?.is_empty() {
+        return Err(GhError::invalid(source, "the query returned errors"));
     }
+    Ok(data)
+}
+
+fn pull_request<'v>(source: &str, data: &'v Value) -> Result<&'v Value, GhError> {
     data.pointer("/data/repository/pullRequest")
         .filter(|pull| pull.is_object())
         .ok_or_else(|| GhError::invalid(source, "the pull request was not found"))
@@ -139,25 +167,34 @@ fn head_of(source: &str, pull: &Value) -> Result<String, GhError> {
         .ok_or_else(|| GhError::invalid(source, "the pull request has no readable head SHA"))
 }
 
-/// The nodes of a connection, refused when GitHub counts more than it
-/// returned.
-fn complete<'v>(source: &str, connection: &'v Value, what: &str) -> Result<&'v [Value], GhError> {
-    let nodes = connection["nodes"]
-        .as_array()
-        .ok_or_else(|| GhError::invalid(source, format!("{what} has no node list")))?;
-    let total = connection["totalCount"]
+fn total(source: &str, connection: &Value, what: &str) -> Result<u64, GhError> {
+    connection["totalCount"]
         .as_u64()
-        .ok_or_else(|| GhError::invalid(source, format!("{what} has no total count")))?;
-    if u64::try_from(nodes.len()).ok() != Some(total) {
+        .ok_or_else(|| GhError::invalid(source, format!("{what} has no total count")))
+}
+
+fn nodes<'v>(source: &str, connection: &'v Value, what: &str) -> Result<&'v [Value], GhError> {
+    connection["nodes"]
+        .as_array()
+        .map(Vec::as_slice)
+        .ok_or_else(|| GhError::invalid(source, format!("{what} has no node list")))
+}
+
+/// The nodes of a one-page connection, refused when GitHub counts more
+/// than it returned.
+fn complete<'v>(source: &str, connection: &'v Value, what: &str) -> Result<&'v [Value], GhError> {
+    let listed = nodes(source, connection, what)?;
+    let count = total(source, connection, what)?;
+    if u64::try_from(listed.len()).ok() != Some(count) {
         return Err(GhError::invalid(
             source,
             format!(
-                "{what} lists {} of {total}; the read is bounded at {GATE_PAGE}",
-                nodes.len()
+                "{what} lists {} of {count}; the read is bounded at {GATE_PAGE}",
+                listed.len()
             ),
         ));
     }
-    Ok(nodes)
+    Ok(listed)
 }
 
 fn text<'v>(source: &str, value: &'v Value, what: &str) -> Result<&'v str, GhError> {
@@ -166,22 +203,44 @@ fn text<'v>(source: &str, value: &'v Value, what: &str) -> Result<&'v str, GhErr
         .ok_or_else(|| GhError::invalid(source, format!("{what} is not a string")))
 }
 
+fn optional_text(source: &str, value: &Value, what: &str) -> Result<Option<String>, GhError> {
+    match value {
+        Value::Null => Ok(None),
+        Value::String(text) => Ok(Some(text.clone())),
+        _ => Err(GhError::invalid(source, format!("{what} is not a string"))),
+    }
+}
+
+/// An actor's login, a bot's written `name[bot]`, and whether it is a bot;
+/// `None` for a deleted account.
+fn actor(source: &str, actor: &Value, what: &str) -> Result<(Option<String>, bool), GhError> {
+    if actor.is_null() {
+        return Ok((None, false));
+    }
+    let login = text(source, &actor["login"], what)?;
+    let bot = text(source, &actor["__typename"], what)? == "Bot";
+    let login = if bot && !login.ends_with("[bot]") {
+        format!("{login}[bot]")
+    } else {
+        login.to_owned()
+    };
+    Ok((Some(login), bot))
+}
+
 fn comment(source: &str, node: &Value) -> Result<GateComment, GhError> {
     let body = text(source, &node["body"], "a comment body")?.to_owned();
-    let (author, bot) = match &node["author"] {
-        Value::Null => (None, false),
-        author => {
-            let login = text(source, &author["login"], "a comment author")?;
-            let bot = text(source, &author["__typename"], "a comment author type")? == "Bot";
-            let login = if bot && !login.ends_with("[bot]") {
-                format!("{login}[bot]")
-            } else {
-                login.to_owned()
-            };
-            (Some(login), bot)
-        }
-    };
-    Ok(GateComment { author, bot, body })
+    let (author, bot) = actor(source, &node["author"], "a comment author")?;
+    let hidden = node["isMinimized"]
+        .as_bool()
+        .ok_or_else(|| GhError::invalid(source, "a comment has no minimized flag"))?;
+    let edited = optional_text(source, &node["lastEditedAt"], "a comment's edit time")?.is_some();
+    Ok(GateComment {
+        author,
+        bot,
+        body,
+        hidden,
+        edited,
+    })
 }
 
 fn check(source: &str, node: &Value) -> Result<HeadCheck, GhError> {
@@ -190,6 +249,7 @@ fn check(source: &str, node: &Value) -> Result<HeadCheck, GhError> {
             let name = text(source, &node["name"], "a check run name")?.to_owned();
             let state = match (node["status"].as_str(), node["conclusion"].as_str()) {
                 (Some("COMPLETED"), Some("SUCCESS" | "NEUTRAL" | "SKIPPED")) => CheckState::Passed,
+                (Some("COMPLETED"), Some("ACTION_REQUIRED")) => CheckState::Pending,
                 (Some("COMPLETED"), Some(_)) => CheckState::Failed,
                 (Some("COMPLETED"), None) => {
                     return Err(GhError::invalid(
@@ -211,6 +271,7 @@ fn check(source: &str, node: &Value) -> Result<HeadCheck, GhError> {
                 app,
                 kind: CheckKind::CheckRun,
                 state,
+                at: optional_text(source, &node["startedAt"], "a check run's start")?,
             })
         }
         Some("StatusContext") => {
@@ -231,12 +292,92 @@ fn check(source: &str, node: &Value) -> Result<HeadCheck, GhError> {
                 app: None,
                 kind: CheckKind::Status,
                 state,
+                at: optional_text(source, &node["createdAt"], "a status's creation")?,
             })
         }
         _ => Err(GhError::invalid(
             source,
             "a check of the head is of an unknown kind",
         )),
+    }
+}
+
+/// Every comment, page by page, up to [`GATE_COMMENT_CAP`].
+fn comments(runner: &Runner, repo: &Repo, number: u64) -> Result<Vec<GateComment>, GhError> {
+    let source = format!("gh api graphql (comments of {repo}#{number})");
+    let source = source.as_str();
+    let mut read_so_far = Vec::new();
+    let mut after: Option<String> = None;
+    let mut count = None;
+    loop {
+        let mut extra = number_arg(number);
+        if let Some(cursor) = &after {
+            extra.extend(args(&["-f", &format!("after={cursor}")]));
+        }
+        let data = read(runner, source, &query_args(COMMENTS_QUERY, repo, &extra))?;
+        let connection = &pull_request(source, &data)?["comments"];
+        let page_total = total(source, connection, "the comments")?;
+        if usize::try_from(page_total).map_or(true, |n| n > GATE_COMMENT_CAP) {
+            return Err(GhError::invalid(
+                source,
+                format!("{page_total} comments; the read is bounded at {GATE_COMMENT_CAP}"),
+            ));
+        }
+        if count.replace(page_total).is_some_and(|c| c != page_total) {
+            return Err(GhError::invalid(
+                source,
+                "the comment count changed during the read",
+            ));
+        }
+        for node in nodes(source, connection, "the comments")? {
+            read_so_far.push(comment(source, node)?);
+        }
+        let more = connection["pageInfo"]["hasNextPage"]
+            .as_bool()
+            .ok_or_else(|| GhError::invalid(source, "the comments have no page information"))?;
+        if !more {
+            break;
+        }
+        let cursor = connection["pageInfo"]["endCursor"]
+            .as_str()
+            .filter(|cursor| !cursor.is_empty() && after.as_deref() != Some(*cursor))
+            .ok_or_else(|| GhError::invalid(source, "the comments have no next cursor"))?;
+        if read_so_far.len() >= GATE_COMMENT_CAP {
+            return Err(GhError::invalid(
+                source,
+                format!("more than {GATE_COMMENT_CAP} comments"),
+            ));
+        }
+        after = Some(cursor.to_owned());
+    }
+    if u64::try_from(read_so_far.len()).ok() != count {
+        return Err(GhError::invalid(source, "incomplete comment list"));
+    }
+    Ok(read_so_far)
+}
+
+/// Every run of every check of commit `head`, read by SHA.
+fn checks(runner: &Runner, repo: &Repo, head: &str) -> Result<Vec<HeadCheck>, GhError> {
+    let source = format!("gh api graphql (checks of {repo}@{head})");
+    let source = source.as_str();
+    let extra = args(&["-f", &format!("oid={head}")]);
+    let data = read(runner, source, &query_args(CHECKS_QUERY, repo, &extra))?;
+    let commit = data
+        .pointer("/data/repository/object")
+        .filter(|commit| commit.is_object())
+        .ok_or_else(|| GhError::invalid(source, "the head commit was not found"))?;
+    if commit["oid"].as_str() != Some(head) {
+        return Err(GhError::invalid(
+            source,
+            "the checks read belong to another commit than the head",
+        ));
+    }
+    match &commit["statusCheckRollup"] {
+        Value::Null => Ok(Vec::new()),
+        rollup => complete(source, &rollup["contexts"], "the checks of the head")?
+            .iter()
+            .map(|node| check(source, node))
+            .collect(),
     }
 }
 
@@ -248,9 +389,10 @@ pub fn pull_request_gate(
 ) -> Result<PullRequestGate, GhError> {
     let source = format!("gh api graphql (merge gate of {repo}#{number})");
     let source = source.as_str();
-    let data = json(
+    let data = read(
+        runner,
         source,
-        &runner.run_strict(source, &gate_args(QUERY, repo, number))?,
+        &query_args(QUERY, repo, &number_arg(number)),
     )?;
     let pull = pull_request(source, &data)?;
     let head = head_of(source, pull)?;
@@ -266,9 +408,8 @@ pub fn pull_request_gate(
             .as_bool()
             .ok_or_else(|| GhError::invalid(source, format!("{key} is not a boolean")))
     };
-    let threads = complete(source, &pull["reviewThreads"], "the review threads")?;
     let mut unresolved = 0;
-    for thread in threads {
+    for thread in complete(source, &pull["reviewThreads"], "the review threads")? {
         match thread["isResolved"].as_bool() {
             Some(true) => {}
             Some(false) => unresolved += 1,
@@ -280,32 +421,9 @@ pub fn pull_request_gate(
             }
         }
     }
-    let comments = complete(source, &pull["comments"], "the comments")?
-        .iter()
-        .map(|node| comment(source, node))
-        .collect::<Result<Vec<_>, _>>()?;
-    let commits = pull["commits"]["nodes"]
-        .as_array()
-        .filter(|nodes| nodes.len() == 1)
-        .ok_or_else(|| GhError::invalid(source, "the head commit was not returned"))?;
-    let commit = &commits[0]["commit"];
-    if commit["oid"].as_str() != Some(head.as_str()) {
-        return Err(GhError::invalid(
-            source,
-            "the checks read belong to another commit than the head",
-        ));
-    }
-    let checks = match &commit["statusCheckRollup"] {
-        Value::Null => Vec::new(),
-        rollup => complete(source, &rollup["contexts"], "the checks of the head")?
-            .iter()
-            .map(|node| check(source, node))
-            .collect::<Result<Vec<_>, _>>()?,
-    };
+    let (author, _) = actor(source, &pull["author"], "the pull request's author")?;
     let base = text(source, &pull["baseRefName"], "the base branch")?.to_owned();
-    let required = required_checks(runner, repo, &base)?;
-    Ok(PullRequestGate {
-        head,
+    let gate = PullRequestGate {
         state: word("state", &["OPEN", "CLOSED", "MERGED"])?,
         draft: flag("isDraft")?,
         cross_repository: flag("isCrossRepository")?,
@@ -314,20 +432,24 @@ pub fn pull_request_gate(
             .as_u64()
             .ok_or_else(|| GhError::invalid(source, "the review requests have no count"))?,
         unresolved_threads: unresolved,
-        comments,
-        checks,
-        required,
+        comments: comments(runner, repo, number)?,
+        checks: checks(runner, repo, &head)?,
+        required: required_checks(runner, repo, &base)?,
+        author,
         base,
-    })
+        head,
+    };
+    Ok(gate)
 }
 
 /// Read the current head SHA of pull request `number` of `repo` alone.
 pub fn pull_request_head(runner: &Runner, repo: &Repo, number: u64) -> Result<String, GhError> {
     let source = format!("gh api graphql (head of {repo}#{number})");
     let source = source.as_str();
-    let data = json(
+    let data = read(
+        runner,
         source,
-        &runner.run_strict(source, &gate_args(HEAD_QUERY, repo, number))?,
+        &query_args(HEAD_QUERY, repo, &number_arg(number)),
     )?;
     head_of(source, pull_request(source, &data)?)
 }

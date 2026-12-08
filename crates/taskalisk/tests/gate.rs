@@ -477,7 +477,7 @@ fn a_failed_run_superseded_by_a_passing_run_passes() {
         );
         for contexts in [
             json!([earlier.clone(), later.clone()]),
-            json!([later.clone(), earlier.clone()]),
+            json!([later, earlier]),
         ] {
             let gate = with(ready(), |g| g["contexts"] = contexts.clone());
             let result = report(&gate);
