@@ -135,7 +135,11 @@ pub fn secrets(env: &[(OsString, OsString)]) -> Vec<String> {
 /// secret parameter inside a URL, no home directory, one line, bounded.
 pub fn scrub(text: &str, secrets: &[String]) -> String {
     let mut text = text.to_owned();
-    for secret in secrets {
+    // Longest first: a value that contains another is removed whole before
+    // the shorter value can leave a fragment of it behind.
+    let mut ordered: Vec<&String> = secrets.iter().collect();
+    ordered.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+    for secret in ordered {
         text = text.replace(secret.as_str(), "[redacted]");
     }
     let mut text = text
