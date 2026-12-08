@@ -241,6 +241,32 @@ fn preflight(line: &Value) -> String {
     if line["ignored_repository_settings"] == true {
         lines.push("Ignored repository settings in .taskalisk/settings.toml".to_owned());
     }
+    for item in line["unpushed_branches"].as_array().into_iter().flatten() {
+        let commits = item["commits"].as_u64().unwrap_or_default();
+        lines.push(format!(
+            "Unpushed branch {}: {commits} commit{} on no remote",
+            hs(&item["branch"]),
+            if commits == 1 { "" } else { "s" }
+        ));
+    }
+    for item in line["stale_worktrees"].as_array().into_iter().flatten() {
+        let branch = if item["branch"].is_string() {
+            format!("branch {}", hs(&item["branch"]))
+        } else {
+            "detached".to_owned()
+        };
+        let reasons: Vec<_> = item["reasons"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(hs)
+            .collect();
+        lines.push(format!(
+            "Stale worktree {} ({branch}): {}",
+            hs(&item["path"]),
+            reasons.join(", ")
+        ));
+    }
     lines.join("\n")
 }
 

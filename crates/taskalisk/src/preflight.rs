@@ -6,10 +6,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use issue_dag_core::{
-    Graph, IssueRef, Node, NodeStatus, Observations, Observed, Outcome, PlanningProfile, Repo,
-    plan_with_profile,
+    Checkout, Graph, IssueRef, Node, NodeStatus, Observations, Observed, Outcome, PlanningProfile,
+    Repo, Worktree, plan_with_profile,
 };
 use issue_dag_gh::{GhForge, repository_of};
+use issue_dag_git::GitRepository;
 use serde_json::{Value, json};
 
 use crate::cli::{self, SECRETS, TOOL, VERSION};
@@ -105,7 +106,7 @@ fn parse(args: &[String]) -> Result<Option<Options>, StartupFailure> {
 }
 
 fn effects() -> Value {
-    json!({"reads": ["GitHub", "local branches", "operator settings", "git locks inventory"],
+    json!({"reads": ["GitHub", "local branches", "local worktrees", "operator settings", "git locks inventory"],
         "writes": [], "network": true, "idempotent": true})
 }
 
@@ -227,6 +228,10 @@ const LOCKS: Failure = Failure::new(
     "preflight.leases",
     "the lock inventory could not be verified",
 );
+const LOCAL: Failure = Failure::new(
+    "preflight.local",
+    "local branches and worktrees could not be read",
+);
 
 fn preflight(run: &mut Run<'_>, cwd: &Path, options: &Options) -> Result<Value, Failure> {
     let repo_dir = cwd.join(options.repo.as_deref().unwrap_or_else(|| Path::new(".")));
@@ -294,6 +299,12 @@ fn preflight(run: &mut Run<'_>, cwd: &Path, options: &Options) -> Result<Value, 
     );
     let main = forge.green_main().map_err(|_| MAIN)?.ok_or(MAIN)?;
     let leases = leases(repo_dir)?;
+    run.step(
+        "read local branches and worktrees",
+        "report work that exists only here; nothing is deleted, pruned or pushed",
+        None,
+    );
+    let (unpushed_branches, stale_worktrees) = local_recovery(&repository)?;
     production_sandbox(&settings)
         .map_err(|reason| SANDBOX.with(json!({"reason": reason, "artifact_hash": artifact})))?;
     let batch: Vec<_> = plan["batch"]
@@ -314,7 +325,57 @@ fn preflight(run: &mut Run<'_>, cwd: &Path, options: &Options) -> Result<Value, 
         "artifact_hash": artifact, "main_sha": main, "planning_profile": profile.id(),
         "selected": selection.selected, "excluded": selection.excluded,
         "rejected_pull_requests": selection.rejected_pull_requests,
-        "ignored_repository_settings": settings.ignored_repository_settings, "sandbox": "configured"}))
+        "ignored_repository_settings": settings.ignored_repository_settings, "sandbox": "configured",
+        "unpushed_branches": unpushed_branches, "stale_worktrees": stale_worktrees}))
+}
+
+/// The home checkout's work that exists nowhere else
+/// (flyingrobots/taskalisk#259): local branches with commits no remote
+/// holds, and registered worktrees whose directory or branch is gone. Read
+/// only; the operator decides what to recover or clean.
+fn local_recovery(repository: &GitRepository) -> Result<(Vec<Value>, Vec<Value>), Failure> {
+    let unpushed = repository
+        .read_unpushed_branches()
+        .map_err(|_| LOCAL)?
+        .into_iter()
+        .map(|(branch, commits)| json!({"branch": branch, "commits": commits}))
+        .collect();
+    let branches: BTreeSet<String> = repository
+        .read_branch_names()
+        .map_err(|_| LOCAL)?
+        .into_iter()
+        .collect();
+    let worktrees = repository.read_worktrees().map_err(|_| LOCAL)?;
+    Ok((unpushed, stale_worktrees(&worktrees, &branches)))
+}
+
+/// Each worktree whose directory is missing or whose checked-out branch is
+/// not among `branches`, in path order, its path with the home directory as
+/// `~`.
+fn stale_worktrees(worktrees: &[Worktree], branches: &BTreeSet<String>) -> Vec<Value> {
+    let mut stale: Vec<(String, Value)> = worktrees
+        .iter()
+        .filter_map(|worktree| {
+            let branch = match &worktree.checkout {
+                Checkout::Branch(name) => Some(name.as_str()),
+                Checkout::Detached | Checkout::Bare => None,
+            };
+            let mut reasons = Vec::new();
+            if !worktree.path_exists {
+                reasons.push("directory-missing");
+            }
+            if branch.is_some_and(|name| !branches.contains(name)) {
+                reasons.push("branch-missing");
+            }
+            let path = cli::home_as_tilde(&worktree.path);
+            (!reasons.is_empty()).then(|| {
+                let row = json!({"path": path, "branch": branch, "reasons": reasons});
+                (path, row)
+            })
+        })
+        .collect();
+    stale.sort_by(|a, b| a.0.cmp(&b.0));
+    stale.into_iter().map(|(_, row)| row).collect()
 }
 
 struct Selection {
@@ -467,4 +528,47 @@ fn leases(repo: &Path) -> Result<BTreeSet<IssueRef>, Failure> {
         };
         LOCKS.with(json!({"reason": reason}))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use issue_dag_core::{Checkout, Worktree};
+    use serde_json::json;
+
+    use super::stale_worktrees;
+
+    fn worktree(path: &str, exists: bool, checkout: Checkout) -> Worktree {
+        Worktree {
+            path: path.to_owned(),
+            path_exists: exists,
+            head: None,
+            checkout,
+            locked: false,
+            prunable: !exists,
+            dirty: None,
+        }
+    }
+
+    // flyingrobots/taskalisk#259: a healthy worktree is not reported; a
+    // detached one reports no branch; one can be missing on both counts.
+    #[test]
+    fn reports_missing_directories_and_branches_in_path_order() {
+        let branches: BTreeSet<String> = ["main".to_owned()].into();
+        let worktrees = [
+            worktree("/w/main", true, Checkout::Branch("main".to_owned())),
+            worktree("/w/z-both", false, Checkout::Branch("gone".to_owned())),
+            worktree("/w/detached", false, Checkout::Detached),
+            worktree("/w/bare", true, Checkout::Bare),
+        ];
+        assert_eq!(
+            json!(stale_worktrees(&worktrees, &branches)),
+            json!([
+                {"path": "/w/detached", "branch": null, "reasons": ["directory-missing"]},
+                {"path": "/w/z-both", "branch": "gone",
+                    "reasons": ["directory-missing", "branch-missing"]},
+            ])
+        );
+    }
 }

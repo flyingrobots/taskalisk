@@ -1474,6 +1474,180 @@ fn executor_dry_run_human_output_names_rejected_pull_requests_and_ignored_settin
     assert!(!text.contains("{\""), "no JSON on stdout under --human");
 }
 
+/// Runs git for a fixture repository: unsigned, as a fixed author.
+fn fixture_git(dir: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .current_dir(dir)
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .env("GIT_AUTHOR_NAME", "Fixture")
+        .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
+        .env("GIT_COMMITTER_NAME", "Fixture")
+        .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
+        .stdin(Stdio::null())
+        .output()
+        .expect("git runs");
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).expect("UTF-8")
+}
+
+/// An executor fixture whose home checkout pushed `main` to `origin` and
+/// then left work behind (flyingrobots/taskalisk#259): `local-only` has a
+/// commit no remote holds, the worktree `removed` lost its directory, and
+/// the worktree `orphaned` lost its branch `deleted`. Every other branch
+/// sits on the pushed `main`.
+fn recovery_fixture() -> Fixture {
+    let fixture = executor_fixture(|_| {}, None);
+    let repo = fixture.repo();
+    fixture_git(&fixture.dir, &["init", "-q", "--bare", "origin.git"]);
+    fixture_git(&repo, &["remote", "add", "origin", "../origin.git"]);
+    fixture_git(&repo, &["push", "-q", "origin", "main"]);
+    fixture_git(&repo, &["checkout", "-q", "-b", "local-only"]);
+    fixture_git(&repo, &["commit", "-q", "--allow-empty", "-m", "local"]);
+    fixture_git(&repo, &["checkout", "-q", "main"]);
+    fixture_git(
+        &repo,
+        &["worktree", "add", "-q", "-b", "kept", "../removed"],
+    );
+    fs::remove_dir_all(fixture.dir.join("removed")).expect("remove the fixture's own worktree");
+    fixture_git(
+        &repo,
+        &["worktree", "add", "-q", "-b", "deleted", "../orphaned"],
+    );
+    fixture_git(&repo, &["update-ref", "-d", "refs/heads/deleted"]);
+    fixture
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn executor_dry_run_reports_unpushed_branches_and_stale_worktrees() {
+    let fixture = recovery_fixture();
+    let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let result = of(&lines, "taskalisk.preflight")[0];
+    assert_eq!(
+        result["unpushed_branches"],
+        json!([{"branch": "local-only", "commits": 1}]),
+        "{}",
+        run.explain()
+    );
+    let at = |name: &str| fixture.dir.join(name).to_str().expect("UTF-8").to_owned();
+    assert_eq!(
+        result["stale_worktrees"],
+        json!([
+            {"path": at("orphaned"), "branch": "deleted", "reasons": ["branch-missing"]},
+            {"path": at("removed"), "branch": "kept", "reasons": ["directory-missing"]},
+        ]),
+        "{}",
+        run.explain()
+    );
+
+    let human = fixture.run_in(
+        "repo",
+        &[
+            "execute",
+            "--dry-run",
+            "--config-dir",
+            "../operator",
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+            "--human",
+        ],
+    );
+    assert_eq!(human.status(), 0, "{}", human.explain());
+    let text = human.text();
+    for expected in [
+        "Unpushed branch local-only: 1 commit on no remote".to_owned(),
+        format!(
+            "Stale worktree {} (branch deleted): branch-missing",
+            at("orphaned")
+        ),
+        format!(
+            "Stale worktree {} (branch kept): directory-missing",
+            at("removed")
+        ),
+    ] {
+        assert!(
+            text.lines().any(|line| line == expected),
+            "{expected}\n{text}"
+        );
+    }
+}
+
+/// Every file under `dir`, with its contents, in path order.
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut files = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        for entry in fs::read_dir(&next).expect("a fixture directory") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                let contents = fs::read(&path).expect("a fixture file");
+                files.push((path, contents));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+/// The refs, the worktree records and every file of the home checkout, its
+/// remaining linked worktree and its remote.
+fn recovery_state(fixture: &Fixture) -> (String, String, Vec<(PathBuf, Vec<u8>)>) {
+    let repo = fixture.repo();
+    let refs = fixture_git(&repo, &["for-each-ref"]);
+    let worktrees = fixture_git(&repo, &["worktree", "list", "--porcelain"]);
+    let files = ["repo", "orphaned", "origin.git"]
+        .iter()
+        .flat_map(|name| tree(&fixture.dir.join(name)))
+        .collect();
+    (refs, worktrees, files)
+}
+
+// flyingrobots/taskalisk#259: the report reads and never repairs. The run
+// starts outside the checkout, so its receipt lands elsewhere too.
+#[test]
+fn executor_dry_run_changes_no_ref_worktree_or_file() {
+    let fixture = recovery_fixture();
+    let before = recovery_state(&fixture);
+    let run = fixture.run_in(
+        "elsewhere",
+        &[
+            "execute",
+            "--dry-run",
+            "--repo",
+            "../repo",
+            "--config-dir",
+            "../operator",
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+        ],
+    );
+    assert_ready(&run, true);
+    if cfg!(target_os = "macos") {
+        let lines = run.stdout();
+        let result = of(&lines, "taskalisk.preflight")[0];
+        assert_eq!(
+            result["unpushed_branches"].as_array().map(Vec::len),
+            Some(1),
+            "{}",
+            run.explain()
+        );
+    }
+    assert_only_github_reads(&fixture);
+    assert!(
+        before == recovery_state(&fixture),
+        "the run changed the checkout"
+    );
+}
+
 #[test]
 fn executor_refuses_execution_and_any_operator_sandbox_override() {
     let fixture = executor_fixture(|_| {}, None);
