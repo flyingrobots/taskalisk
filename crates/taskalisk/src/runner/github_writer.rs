@@ -741,6 +741,118 @@ mod tests {
         }
     }
 
+    /// What one progress write left behind: the writer's classification and
+    /// the fixture's call log, one `attempt` line per POST the client sent.
+    #[derive(Debug)]
+    enum Progressed {
+        Written,
+        Refused,
+        Unconfirmed,
+    }
+
+    /// Runs one progress write against `post`, the shell branch that answers
+    /// the comment POST, and returns its classification with the call log.
+    /// `on_head` runs in the shell after the approved draft head is read,
+    /// the last request before the POST.
+    fn progress_write(on_head: &str, post: &str) -> (Progressed, String) {
+        const COMMIT: &str = "abcdef0123456789abcdef0123456789abcdef01";
+        let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("fixture issue");
+        let fixture = tempfile::tempdir().expect("fixture directory");
+        let curl = fixture.path().join("fixture-curl");
+        let script = PROGRESS_CURL
+            .replace("ON_HEAD", on_head)
+            .replace("ON_POST", post);
+        fs::write(&curl, script).expect("write HTTP fixture");
+        fs::set_permissions(&curl, fs::Permissions::from_mode(0o700))
+            .expect("make fixture executable");
+        let credential = GitHubWriteCredential::new(
+            curl,
+            "ghs_fixture".into(),
+            BTreeMap::from([(
+                Repo::of(&issue),
+                NonZeroU64::new(89).expect("fixture repository"),
+            )]),
+            Instant::now() + Duration::from_secs(3600),
+            NonZeroU64::new(123).expect("fixture app"),
+        );
+        let writer = ScopedGitHubDraftWriter {
+            credential: &credential,
+            policy_token: "fixture_policy",
+        };
+        let result = writer.post_progress_before(
+            &issue,
+            NonZeroU32::new(161).expect("fixture draft"),
+            "task/13-runner",
+            COMMIT,
+            credential.expires_at,
+            &|| false,
+        );
+        let progressed = match result {
+            Ok(()) => Progressed::Written,
+            Err(ProgressWriteFailure::Refused(_)) => Progressed::Refused,
+            Err(ProgressWriteFailure::Unconfirmed(_)) => Progressed::Unconfirmed,
+        };
+        let log = fs::read_to_string(fixture.path().join("writes")).unwrap_or_default();
+        (progressed, log)
+    }
+
+    /// The HTTP client cannot launch for the POST, so no request was sent and
+    /// GitHub holds no comment: the write is refused, never unconfirmed, and
+    /// the call log records zero attempts.
+    #[test]
+    fn a_progress_write_that_never_sends_is_refused() {
+        let (progressed, log) = progress_write(r#"/bin/chmod 000 "$0""#, "");
+        assert!(matches!(progressed, Progressed::Refused), "{progressed:?}");
+        assert_eq!(log, "", "the POST was attempted");
+    }
+
+    /// The POST reached the client and its result was lost, so GitHub may
+    /// hold the comment: the write is unconfirmed and the call log records
+    /// exactly one attempt.
+    #[test]
+    fn a_progress_write_whose_result_is_lost_is_unconfirmed() {
+        for post in ["exit 76", r#"printf '%s\n502' '{"message":"late"}'"#] {
+            let (progressed, log) = progress_write(":", post);
+            assert!(
+                matches!(progressed, Progressed::Unconfirmed),
+                "{progressed:?} after {post}"
+            );
+            assert_eq!(log, "attempt\n", "after {post}");
+        }
+    }
+
+    /// The witness can tell success apart: a confirmed comment is written
+    /// once.
+    #[test]
+    fn a_confirmed_progress_write_succeeds_after_one_attempt() {
+        let (progressed, log) = progress_write(
+            ":",
+            r#"printf '%s\n201' '{"id":5,"body":"abcdef0123456789abcdef0123456789abcdef01"}'"#,
+        );
+        assert!(matches!(progressed, Progressed::Written), "{progressed:?}");
+        assert_eq!(log, "attempt\n");
+    }
+
+    /// Answers the verification reads and the draft head read, then logs
+    /// each comment POST before `ON_POST` answers it.
+    const PROGRESS_CURL: &str = r#"#!/bin/sh
+root=${0%/*}
+request=$(/bin/cat)
+rules='[{"type":"pull_request","ruleset_id":7,"parameters":{"require_code_owner_review":true}},{"type":"required_signatures","ruleset_id":7}]'
+case "$request" in
+*'/rules/branches/main?'*) printf '%s\n200' "$rules" ;;
+*'/rulesets/7?'*)
+    printf '{"id":7,"target":"branch","enforcement":"active","bypass_actors":[],"rules":%s}\n200' "$rules" ;;
+*'/pulls/161"'*)
+    ON_HEAD
+    printf '%s\n200' '{"number":161,"draft":true,"state":"open","head":{"ref":"task/13-runner","sha":"abcdef0123456789abcdef0123456789abcdef01","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}},"base":{"ref":"main","repo":{"id":89,"full_name":"flyingrobots/taskalisk"}}}' ;;
+*'/issues/161/comments"'*)
+    printf 'attempt\n' >> "$root/writes"
+    ON_POST ;;
+*) exit 76 ;;
+esac
+"#;
+
     /// Answers the verification reads, then holds the POST on the `release`
     /// FIFO after announcing it on the `started` FIFO.
     const FIXTURE_CURL: &str = r#"#!/bin/sh
