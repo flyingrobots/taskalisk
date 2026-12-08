@@ -56,11 +56,13 @@ fn check_ref(reference: &str) -> Result<(), GitError> {
     Ok(())
 }
 
-/// Refuses a file name that is not one plain path component.
+/// Refuses a file name that is not one plain path component, or that a
+/// checkout must never meet: any dot file (`.git` in any case,
+/// `.gitmodules`) and `.git`'s NTFS short name `GIT~1`.
 fn check_name(name: &str) -> Result<(), GitError> {
     if name.is_empty()
-        || name == "."
-        || name == ".."
+        || name.starts_with('.')
+        || name.eq_ignore_ascii_case("git~1")
         || name.contains('/')
         || name.chars().any(char::is_control)
     {
@@ -107,12 +109,31 @@ impl GitRepository {
     /// or its output cannot be read.
     pub fn read_ref(&self, reference: &str) -> Result<Option<String>, GitError> {
         check_ref(reference)?;
+        let at = self.at();
+        // `for-each-ref` omits a dangling symbolic ref, which would read as
+        // absent; `symbolic-ref --quiet` exits 0 for any symbolic ref and 1
+        // for one that is not symbolic or does not exist.
+        let symbolic = ["symbolic-ref", "--quiet", reference];
+        match git(at, &symbolic) {
+            Ok(target) => {
+                return Err(GitError::Unreadable {
+                    command: super::command_line(at, &symbolic),
+                    why: format!(
+                        "{reference} is a symbolic ref to {}",
+                        String::from_utf8_lossy(&target).trim_end()
+                    ),
+                });
+            }
+            Err(GitError::Failed {
+                status: Some(1), ..
+            }) => {}
+            Err(other) => return Err(other),
+        }
         let args = [
             "for-each-ref",
             "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(symref)",
             reference,
         ];
-        let at = self.at();
         let out = text(at, &args, git(at, &args)?)?;
         for line in out.lines() {
             let fields: Vec<&str> = line.split('\0').collect();
