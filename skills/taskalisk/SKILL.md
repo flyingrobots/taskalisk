@@ -525,7 +525,9 @@ Every plan that is `ok` also writes the compiled DAG beside its receipt, in
 `.parley/receipts/<run>/`: `dag.json` (schema `taskalisk.dag`: nodes with
 their state, declared and reduced edges, waves, frontier, critical path),
 `dag.md` (the status-coloured Mermaid diagram and its legend, the same text
-as `--emit-mermaid`), `dag.dot` (Graphviz) and `manifest.json` (schema
+as `--emit-mermaid`), `dag.dot` (Graphviz), `dag.html` (a self-contained
+page that draws the diagram offline, nodes grouped by milestone, each a link
+to its issue; open it in a browser) and `manifest.json` (schema
 `taskalisk.artifact_manifest`: each file's kind, path, bytes and SHA-256,
 the plan's `artifact_hash` and the receipt). Read the paths from the
 `taskalisk.artifact` lines, or from `--human`, which prints each path and

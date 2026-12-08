@@ -553,7 +553,7 @@ document, like the Python, which checks prerequisites before cycles, is `unresol
 ## Build artifacts
 
 Every `plan` whose plan is `ok`, live or replayed, writes the compiled DAG
-as four files into the run's own directory beside its receipt,
+as five files into the run's own directory beside its receipt,
 `.parley/receipts/<run>/` (flyingrobots/taskalisk#234). A plan that is not
 `ok` writes none (doctrine 4). `edit` and `plan --explain` write none, and
 their receipts declare none.
@@ -563,6 +563,7 @@ their receipts declare none.
 | `dag.json` | `graph` | `taskalisk.dag` 1.0.0 | the compiled graph as data: nodes with their state, declared, reduced, redundant and completed edges, waves, frontier, critical path, and each node's milestone |
 | `dag.md` | `mermaid` | none | the status-coloured Mermaid diagram in a `mermaid` fence, then its legend: the same diagram as the `--emit-mermaid` line's `text` |
 | `dag.dot` | `dot` | none | the same graph for Graphviz: a cluster per wave, each node with its state as `class` and that state's colours, dotted edges from completed prerequisites |
+| `dag.html` | `html` | none | a self-contained page that draws the status diagram as an SVG with the vendored Pele 1.13.0, its nodes grouped by milestone, each linked to its issue; it holds `dag.json` whole in its data block and loads nothing (flyingrobots/taskalisk#236, see *The viewer*) |
 | `manifest.json` | `manifest` | `taskalisk.artifact_manifest` 1.0.0 | the run, the plan's `artifact_hash`, the receipt's path, and each other file's kind, path, bytes and SHA-256; every path is relative to the manifest |
 
 _Table 2. The build artifacts of a plan, in the order they are written._
@@ -570,7 +571,7 @@ _Table 2. The build artifacts of a plan, in the order they are written._
 Each file gets one `taskalisk.artifact` line, after the findings and
 before any `rendering` line, with the file's `kind`, absolute `path`,
 `bytes` and `sha256`. `plan --help` describes the line's schema and both
-file schemas. The receipt head's `effects.writes` names the four files.
+file schemas. The receipt head's `effects.writes` names the five files.
 
 - **Where, and why there.** The files go where `--capture-bundle` writes its
   bundle. `.parley/.gitignore` keeps them out of git and is checked before
@@ -582,9 +583,9 @@ file schemas. The receipt head's `effects.writes` names the four files.
   field is copied from the result lines, and each node's `state` is the
   class the status-coloured diagram gives it. `dag.md` and `dag.dot` are
   drawn from `dag.json` alone, so they agree with it on nodes, edges and
-  states. No renderer recomputes readiness, rank or the critical path. The
-  planned HTML viewer (flyingrobots/taskalisk#236) is to read `dag.json` and
-  the manifest.
+  states. No renderer recomputes readiness, rank or the critical path,
+  `dag.html` included: its script reads every state, link and group from
+  its data block.
 - **Order.** `nodes` lists the open nodes wave by wave in rank order, then
   the completed prerequisites by repository and number. A completed
   prerequisite has state `done` and null `title`, `url`, `status`, `wave`,
@@ -600,8 +601,8 @@ file schemas. The receipt head's `effects.writes` names the four files.
 - **Paths.** The `taskalisk.artifact` line's `path` is absolute and
   machine-local, as the receipt path is. Never copy it into tracked or
   published text (doctrine 7). The manifest holds relative paths only.
-- **Determinism.** The same plan gives byte-identical `dag.json`, `dag.md`
-  and `dag.dot`; the manifest names the run, so its bytes are the run's.
+- **Determinism.** The same plan gives byte-identical `dag.json`, `dag.md`,
+  `dag.dot` and `dag.html`; the manifest names the run, so its bytes are the run's.
 - **Failure.** A file that cannot be written is `artifact.unwritable` on
   stderr and exit 4, never a silent skip. The files written before it stay,
   each with its line; the later ones are not attempted. The plan's result
@@ -609,6 +610,46 @@ file schemas. The receipt head's `effects.writes` names the four files.
 - **Secrets.** A declared secret's value is redacted from the graph before
   any file is written, as from every line. The receipt step `wrote the plan's
   build artifacts` lists the JSON Pointers redacted.
+
+### The viewer
+
+`dag.html` (flyingrobots/taskalisk#236) is one file to open in a browser,
+from `file://`, offline. Its code is `crates/taskalisk/src/artifacts/viewer.rs`
+and the template beside it, `crates/taskalisk/src/artifacts/viewer/`.
+
+- **Self-contained.** The page inlines Pele 1.13.0 (MIT;
+  `crates/taskalisk/vendor/pele/`, its SHA-256 and its tarball's recorded in
+  `RELEASE`, the full licence in `LICENSE` and in the page), its style, its
+  script and a data block. A content security policy sets `default-src`,
+  `connect-src`, `form-action` and `base-uri` to `'none'` and allows only
+  the page's two inline scripts, by hash: the page makes no request, and a
+  load it attempted would be refused. CI's provenance job compares the
+  vendored file with the published release.
+- **What it draws.** Pele draws `dag.md`'s status diagram, line for line
+  (nodes, edges, links, classes), with the nodes regrouped: one group per
+  repository and milestone, named `owner/repo: milestone`, one group named
+  `No milestone`, and inside a group one per wave. A group draws no edge.
+  While every `milestone` is null, every node is in `No milestone`.
+- **The data block.** `<script type="application/json" id="dag-data">`
+  holds `graph` (`dag.json` whole), `diagram` (the Mermaid text Pele
+  draws), `groups` (each `key` and `label`), `nodes` (each node's `id`, its
+  `key` in the diagram, `state`, canonical `url` and `group`), `legend` and
+  `pele` (version and SHA-256). It is not a versioned schema: read
+  `dag.json` instead.
+- **Reading it.** Each node is a link to its issue,
+  `https://github.com/OWNER/REPO/issues/N`, made from the issue reference
+  and never from display metadata, opening in a new tab with
+  `rel="noopener"`. Each state has a mark beside its colour, listed in the
+  legend: done (grey, dashed), open frontier (green), work in progress
+  with a draft pull request (blue), active (teal), in review (purple),
+  blocked (dark grey), parked or deferred (yellow). The page follows the
+  reader's light or dark theme; its legend text meets WCAG AA contrast in
+  both. Drag or the arrow keys pan, the wheel or `+` and `-` zoom, `0` or
+  *Fit all* fits the diagram; Tab moves from issue to issue.
+- **Titles.** No title reaches the markup. In the data block, `<`, `>`,
+  `&` and the line separators are `\u` escapes; in the diagram, labels are
+  the status diagram's (C5), which Pele escapes again as SVG text. The
+  script sets text as text or attribute values only.
 
 ## Human output and discovery
 

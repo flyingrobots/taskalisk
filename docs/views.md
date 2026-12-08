@@ -56,7 +56,8 @@ Where this page is silent, the renderer does the following:
 
 Every `plan` whose plan is `ok` writes the compiled DAG as local files beside
 its receipt: `dag.json`, `dag.md` (the status-coloured Mermaid diagram and
-its legend), `dag.dot` and `manifest.json`, under `.parley/receipts/<run>/`
+its legend), `dag.dot`, `dag.html` (a self-contained viewer of the same
+diagram, flyingrobots/taskalisk#236) and `manifest.json`, under `.parley/receipts/<run>/`
 (flyingrobots/taskalisk#234). They are not views in the sense of this page.
 Nothing publishes them, and [0004](decisions/0004-views-live-in-a-generated-comment.md)
 still governs what is published. A published view can be rendered from the

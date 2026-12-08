@@ -243,6 +243,25 @@ label is an HTML label, and links are built from the issue reference. Tests:
 `no_artifact_holds_the_title_of_an_untrusted_issue` in
 `crates/taskalisk/tests/cli.rs`.
 
+`dag.html` (flyingrobots/taskalisk#236) is a new rendering surface: a page
+that runs third-party script over GitHub text. Its controls: no title
+reaches the markup (the data block escapes `<`, `>`, `&` and the line
+separators, and the diagram carries the status diagram's labels, which
+Pele escapes again as SVG text); the viewer's script sets text only as
+text or attribute values; links are built from the issue reference, limited
+to `https://github.com/`, and open with `rel="noopener"`; a content security
+policy forbids every load and allows only the page's two inline scripts by
+hash; and the vendored Pele is pinned by SHA-256 and compared with its
+published release in CI. Tests: `a_title_holding_a_script_end_tag_stays_text`,
+`random_titles_never_add_an_element`,
+`the_page_loads_nothing_and_runs_only_its_own_scripts` and
+`the_vendored_pele_matches_its_recorded_release` in
+`crates/taskalisk/tests/viewer.rs`, the browser tests in
+`crates/taskalisk/tests/viewer_browser.rs` (CI's `viewer` job), and
+`no_artifact_holds_the_title_of_an_untrusted_issue` above, which reads
+`dag.html` too. A supply-chain change to Pele is a reviewed change to the
+vendored file and its digest; the page never fetches a script.
+
 ### C6. Executable settings come only from the operator — planned (#13, #14)
 
 Agent `argv`, gate commands and trust lists are read from the operator's

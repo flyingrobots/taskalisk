@@ -313,3 +313,35 @@ fn an_empty_graph_says_so_quietly() {
     let html = html.first().expect("the page marks its html element");
     assert_eq!(attribute(html, "data-viewer"), Some("empty"), "{html}");
 }
+
+/// The witness works: the same browser reports a console message, a script
+/// the policy does not allow and a load it forbids, so a quiet log above
+/// means the page made no request and logged nothing.
+#[test]
+#[ignore = "needs TASKALISK_TEST_CHROME"]
+fn the_log_shows_a_console_message_a_refused_script_and_a_refused_load() {
+    let (_, page) = fixture_page("golden-plan-rich--every-status");
+    let tampered = page.replacen(
+        "<main>",
+        r#"<main><img src="https://example.com/pixel.png"><script>console.log("planted")</script>"#,
+        1,
+    );
+    assert_ne!(tampered, page, "the page has a main element");
+    let loaded = load(&tampered);
+    let refused = complaints(&loaded.log).join("\n");
+    assert!(refused.contains("example.com/pixel.png"), "{}", loaded.log);
+    assert!(
+        refused.contains("Executing inline script violates"),
+        "{}",
+        loaded.log
+    );
+    // Without a policy, the planted script runs and its message is logged.
+    let loaded = load("<!doctype html><script>console.log(\"planted\")</script>");
+    assert!(
+        complaints(&loaded.log)
+            .iter()
+            .any(|l| l.contains("planted")),
+        "{}",
+        loaded.log
+    );
+}
