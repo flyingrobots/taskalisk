@@ -386,7 +386,7 @@ fn no_worktree_launch_or_forge_write_starts_after_the_claim_is_lost() {
         let refused = watch.guard(effect, || *started.lock().expect("effect flag") = true);
         assert_eq!(refused, Err(StopReason::AcquisitionLost), "{effect:?}");
         assert!(!*started.lock().expect("effect flag"), "{effect:?} started");
-        assert!(watch.admitted().is_empty());
+        assert_eq!(watch.admitted(), [] as [Effect; 0]);
     }
 }
 
@@ -507,7 +507,7 @@ fn the_local_deadline_counts_from_the_grant_request_less_the_stop_margin() {
 fn effects_stop_at_the_local_deadline_unless_a_renewal_is_confirmed() {
     let source = ScriptedIssue::new();
     let mut acquisition = ScriptedAcquisition::current();
-    let lease = POLICY.stop_margin + Duration::from_millis(300);
+    let lease = POLICY.stop_margin + Duration::from_millis(600);
     let watch = ClaimWatch::new(
         Expected::start(issue(), APPROVED),
         &source,
@@ -516,15 +516,15 @@ fn effects_stop_at_the_local_deadline_unless_a_renewal_is_confirmed() {
         POLICY,
     );
     assert_eq!(watch.guard(Effect::Setup, || ()), Ok(()));
-    thread::sleep(Duration::from_millis(150));
+    thread::sleep(Duration::from_millis(300));
     watch.renewed(Grant::new(Instant::now(), lease));
-    thread::sleep(Duration::from_millis(200));
+    thread::sleep(Duration::from_millis(400));
     assert_eq!(
         watch.guard(Effect::Setup, || ()),
         Ok(()),
         "the confirmed renewal moved the deadline"
     );
-    thread::sleep(Duration::from_millis(300));
+    thread::sleep(Duration::from_millis(600));
     assert_eq!(
         watch.guard(Effect::ForgeWrite, || panic!("a write after the deadline")),
         Err(StopReason::DeadlinePassed)
@@ -800,7 +800,7 @@ fn watched_worker(
 
 #[test]
 fn the_worker_group_stops_when_renewal_is_missed() {
-    let lease = POLICY.stop_margin + Duration::from_millis(700);
+    let lease = POLICY.stop_margin + Duration::from_millis(1500);
     let stopped = watched_worker(Grant::new(Instant::now(), lease), |_, _| ());
     assert_eq!(stopped, StopReason::DeadlinePassed);
 }
@@ -881,7 +881,7 @@ fn a_launch_after_loss_starts_no_agent_process() {
             .is_empty(),
         "no probe or agent was prepared"
     );
-    assert!(watch.admitted().is_empty());
+    assert_eq!(watch.admitted(), [] as [Effect; 0]);
 }
 
 #[test]
