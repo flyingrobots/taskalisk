@@ -33,8 +33,12 @@ use taskalisk::runner::{
     SandboxCommand, SandboxOperation,
 };
 
-const APPROVED: &str = "6f1ed002ab5595859014ebf0951522d9f6f4a9a5d3c1e8b7a6f4b9c2d1e0f3a4";
-const EDITED: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+/// The approved issue body, and the SHA-256 of its text (C9).
+const BODY: &str = "## Outcome\n\nThe executor stops a task.\n";
+const APPROVED: &str = "2fa062c6089711df0c10cbc2849f5816b4819255cac5982e8d8b85aa6aa0178d";
+/// The same body as a CRLF editor saves it: still the approved body.
+const CRLF_BODY: &str = "## Outcome\r\n\r\nThe executor stops a task.\r\n";
+const EDITED: &str = "## Outcome\n\nThe executor stops a task, and more.\n";
 
 /// Short test cadence. The ADR values are checked separately.
 const POLICY: Policy = Policy {
@@ -61,7 +65,7 @@ fn open_issue() -> IssueReading {
     IssueReading {
         address: issue(),
         state: IssueState::Open,
-        body_sha256: APPROVED.to_owned(),
+        body: BODY.to_owned(),
     }
 }
 
@@ -110,7 +114,7 @@ impl ScriptedIssue {
 
     fn edit_body(&self) {
         self.set_issue(Some(IssueReading {
-            body_sha256: EDITED.to_owned(),
+            body: EDITED.to_owned(),
             ..open_issue()
         }));
     }
@@ -155,13 +159,18 @@ impl ScriptedAcquisition {
 }
 
 impl Acquisition for ScriptedAcquisition {
-    fn confirm(&mut self) -> Ownership {
+    fn confirm(&mut self, _deadline: Instant) -> Ownership {
         *self.0.lock().expect("scripted ownership")
     }
 }
 
 fn long_grant() -> Grant {
     Grant::new(Instant::now(), Duration::from_secs(60))
+}
+
+/// A confirmation deadline no fixture reaches.
+fn far() -> Instant {
+    Instant::now() + Duration::from_secs(60)
 }
 
 // Fixtures: start and resume phases, closed or transferred issues, and an
@@ -247,6 +256,27 @@ fn an_approval_mismatch_is_ineligible_in_start_and_resume() {
             Check::Ineligible(Ineligible::ApprovalChanged),
             "{expected:?}"
         );
+    }
+}
+
+#[test]
+fn a_body_saved_with_other_line_endings_still_matches_its_approved_digest() {
+    // C9 hashes the body after turning CRLF and lone CR into LF, as
+    // `execute --dry-run` does when it reports the digest to approve.
+    let old_mac = BODY.replace('\n', "\r");
+    for body in [CRLF_BODY, old_mac.as_str()] {
+        for expected in both_phases() {
+            let source = ScriptedIssue::new();
+            source.set_issue(Some(IssueReading {
+                body: body.to_owned(),
+                ..open_issue()
+            }));
+            assert_eq!(
+                check(&expected, &source, POLICY.read_deadline),
+                Check::Eligible,
+                "{body:?} {expected:?}"
+            );
+        }
     }
 }
 
@@ -626,7 +656,7 @@ fn an_authority_acquisition_is_current_only_for_the_exact_live_lease() {
         let mut authority = ObservedAuthority(observation.clone());
         let mut acquisition =
             AuthorityAcquisition::new(&mut authority, subject.clone(), ours.clone());
-        assert_eq!(acquisition.confirm(), ownership, "{observation:?}");
+        assert_eq!(acquisition.confirm(far()), ownership, "{observation:?}");
     }
 }
 

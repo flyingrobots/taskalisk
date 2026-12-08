@@ -126,8 +126,8 @@ pub struct IssueReading {
     pub address: IssueRef,
     /// Open or closed.
     pub state: IssueState,
-    /// Lowercase hex SHA-256 of the current body.
-    pub body_sha256: String,
+    /// The current body text.
+    pub body: String,
 }
 
 /// A fresh read of the expected draft pull request.
@@ -241,7 +241,7 @@ pub fn check(
     if issue.state != IssueState::Open {
         return No(Ineligible::Closed);
     }
-    if issue.body_sha256 != expected.approved_body_sha256 {
+    if crate::sha256::hex(issue.body.as_bytes()) != expected.approved_body_sha256 {
         return No(Ineligible::ApprovalChanged);
     }
     let Some(draft) = &expected.draft else {
@@ -283,7 +283,7 @@ pub enum Ownership {
 pub trait Acquisition {
     /// Confirms the exact acquisition against its authority now. Never
     /// answers [`Ownership::Current`] from an earlier observation.
-    fn confirm(&mut self) -> Ownership;
+    fn confirm(&mut self, deadline: Instant) -> Ownership;
 }
 
 /// An acquisition confirmed through a claim [`Authority`].
@@ -305,7 +305,7 @@ impl<'a, A: Authority> AuthorityAcquisition<'a, A> {
 }
 
 impl<A: Authority> Acquisition for AuthorityAcquisition<'_, A> {
-    fn confirm(&mut self) -> Ownership {
+    fn confirm(&mut self, _deadline: Instant) -> Ownership {
         match self.authority.observe(&self.subject) {
             Observation::Available {
                 revision: None,
@@ -344,7 +344,7 @@ impl<'a> GitLocksAcquisition<'a> {
 }
 
 impl Acquisition for GitLocksAcquisition<'_> {
-    fn confirm(&mut self) -> Ownership {
+    fn confirm(&mut self, _deadline: Instant) -> Ownership {
         match self.store.verify_current(self.reservation) {
             Ok(()) => Ownership::Current,
             Err(ReservationError::Unavailable) => Ownership::Unavailable,
@@ -582,7 +582,10 @@ impl<'a> ClaimWatch<'a> {
             Check::Ineligible(reason) => return Err(StopReason::Ineligible(reason)),
             Check::Unavailable(reason) => return Err(StopReason::Unavailable(reason)),
         }
-        match state.acquisition.confirm() {
+        match state
+            .acquisition
+            .confirm(started + self.policy.read_deadline)
+        {
             Ownership::Current => {}
             Ownership::Lost => return Err(StopReason::AcquisitionLost),
             Ownership::Unavailable => {

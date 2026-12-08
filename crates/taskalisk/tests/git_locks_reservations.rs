@@ -1206,12 +1206,14 @@ fn a_watched_git_locks_acquisition_is_current_until_its_reservation_is_released(
         )
         .expect("task grant");
     assert_eq!(
-        GitLocksAcquisition::new(&backend, &mut claim).confirm(),
+        GitLocksAcquisition::new(&backend, &mut claim)
+            .confirm(Instant::now() + Duration::from_secs(5)),
         Ownership::Current
     );
     claim.release().expect("guarded task release");
     assert_eq!(
-        GitLocksAcquisition::new(&backend, &mut claim).confirm(),
+        GitLocksAcquisition::new(&backend, &mut claim)
+            .confirm(Instant::now() + Duration::from_secs(5)),
         Ownership::Lost,
         "a released reservation no longer authorizes the run"
     );

@@ -631,6 +631,49 @@ fn verification_gives_up_when_the_ref_moves_on_every_read() {
 
 #[test]
 #[ignore = "requires the pinned Git Locks 0.9.0 executable and access to process state"]
+fn a_watched_store_read_that_runs_out_of_time_is_unavailable_not_lost() {
+    use taskalisk::claim_watch::{Acquisition, GitLocksAcquisition, Ownership};
+
+    let mut fixture = granted_behind_a_moving_ref();
+    let first = edited_tree(
+        &fixture.authority,
+        &fixture.granted,
+        Some("fixture/a"),
+        None,
+    );
+    let second = edited_tree(
+        &fixture.authority,
+        &fixture.granted,
+        Some("fixture/b"),
+        None,
+    );
+    std::fs::write(
+        fixture.helper.join("alternate"),
+        format!("{first}\n{second}\n"),
+    )
+    .expect("arm a move on every read");
+    // As in verification_gives_up_when_the_ref_moves_on_every_read, the
+    // operation deadline passes on the injected clock while the store still
+    // holds the grant: the read ran out of time, it did not see a loss.
+    let moves_log = fixture.helper.join("moves");
+    let clock = fixture.clock.clone();
+    let finished = std::sync::Arc::new(AtomicBool::new(false));
+    let verification_done = std::sync::Arc::clone(&finished);
+    let helper = std::thread::spawn(move || {
+        if wait_for_moves(&moves_log, 3, &verification_done) {
+            clock.advance(Duration::from_secs(6));
+        }
+    });
+    let ownership = GitLocksAcquisition::new(&fixture.backend, &mut fixture.reservation)
+        .confirm(Instant::now() + Duration::from_secs(5));
+    finished.store(true, Ordering::SeqCst);
+    helper.join().expect("clock advancer");
+    assert_eq!(ownership, Ownership::Unavailable);
+    fixture.release();
+}
+
+#[test]
+#[ignore = "requires the pinned Git Locks 0.9.0 executable and access to process state"]
 fn an_undefined_meter_is_refused_without_a_grant() {
     let bin = pinned_client();
     let authority = scratch_store(&bin);
