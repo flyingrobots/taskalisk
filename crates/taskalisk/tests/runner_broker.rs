@@ -390,3 +390,132 @@ fn broker_provider_keeps_the_original_checkout_and_refuses_readiness_after_repla
     });
     assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
 }
+
+/// The control protocol carries durations in whole milliseconds, so both
+/// sides accept exactly the durations it can encode: one millisecond or more,
+/// with no fraction of a millisecond. A sub-millisecond cap or request is
+/// refused before any socket traffic, never rounded into a value the other
+/// side would judge differently.
+#[test]
+fn broker_service_accepts_only_whole_millisecond_caps() {
+    let fixture = tempfile::tempdir_in("/tmp").expect("private socket directory");
+    let worktree = fixture.path().join("worktree");
+    fs::create_dir(&worktree).expect("fixture worktree");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("task");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
+    let approved = AgentTarget {
+        issue: &issue,
+        worktree: &worktree,
+        repositories: &repositories,
+    };
+    let provider = FixtureGrantProvider {
+        socket: fixture.path().join("data.sock"),
+        grants: AtomicUsize::new(0),
+    };
+    assert!(UnixSeatbeltBrokerService::new(&approved, &provider, Duration::from_millis(1)).is_ok());
+    for cap in [
+        Duration::ZERO,
+        Duration::from_micros(999),
+        Duration::from_micros(1_500),
+        Duration::from_nanos(2_000_001),
+    ] {
+        let Err(error) = UnixSeatbeltBrokerService::new(&approved, &provider, cap) else {
+            panic!("broker service accepted an unencodable cap of {cap:?}");
+        };
+        assert_eq!(
+            error.kind(),
+            ErrorKind::PermissionDenied,
+            "{cap:?}: {error}"
+        );
+    }
+}
+
+#[test]
+fn broker_client_refuses_unencodable_timeouts_before_contacting_the_broker() {
+    let fixture = tempfile::tempdir_in("/tmp").expect("private socket directory");
+    fs::set_permissions(fixture.path(), fs::Permissions::from_mode(0o700))
+        .expect("private broker directory");
+    let control = fixture.path().join("control.sock");
+    let listener = UnixListener::bind(&control).expect("control listener");
+    listener
+        .set_nonblocking(true)
+        .expect("observe connections without blocking");
+    let worktree = fixture.path().join("worktree");
+    fs::create_dir(&worktree).expect("fixture worktree");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("task");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
+    let target = AgentTarget {
+        issue: &issue,
+        worktree: &worktree,
+        repositories: &repositories,
+    };
+    let client = UnixSeatbeltBroker::new(&control).expect("client");
+    for timeout in [
+        Duration::ZERO,
+        Duration::from_micros(999),
+        Duration::from_micros(1_500),
+        Duration::from_nanos(2_000_001),
+    ] {
+        let Err(error) = client.grant(&target, timeout) else {
+            panic!("broker client sent an unencodable timeout of {timeout:?}");
+        };
+        assert_eq!(error.kind(), ErrorKind::InvalidData, "{timeout:?}: {error}");
+        assert_eq!(
+            listener
+                .accept()
+                .expect_err("no request reaches the broker")
+                .kind(),
+            ErrorKind::WouldBlock,
+            "{timeout:?}",
+        );
+    }
+}
+
+#[test]
+fn broker_grants_a_request_at_the_smallest_accepted_duration() {
+    let fixture = tempfile::tempdir_in("/tmp").expect("private socket directory");
+    fs::set_permissions(fixture.path(), fs::Permissions::from_mode(0o700))
+        .expect("private broker directory");
+    let control = fixture.path().join("control.sock");
+    let data = fixture.path().join("data.sock");
+    let worktree = fixture.path().join("worktree");
+    fs::create_dir(&worktree).expect("fixture worktree");
+    let listener = UnixListener::bind(&control).expect("control listener");
+    listener
+        .set_nonblocking(true)
+        .expect("bounded fixture accept");
+    let _data_listener = UnixListener::bind(&data).expect("data listener");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("task");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
+    let approved = AgentTarget {
+        issue: &issue,
+        worktree: &worktree,
+        repositories: &repositories,
+    };
+    let provider = FixtureGrantProvider {
+        socket: data,
+        grants: AtomicUsize::new(0),
+    };
+    let smallest = Duration::from_millis(1);
+    let service = UnixSeatbeltBrokerService::new(&approved, &provider, smallest)
+        .expect("the smallest encodable cap is accepted");
+    let client = UnixSeatbeltBroker::new(&control).expect("client");
+
+    thread::scope(|thread| {
+        let server = thread.spawn(|| {
+            for admitted in [true, false] {
+                let result = serve_control_request(&service, &listener);
+                assert_eq!(result.is_ok(), admitted, "{result:?}");
+            }
+        });
+        client
+            .grant(&approved, smallest)
+            .expect("a request equal to the smallest cap is granted");
+        let Err(error) = client.grant(&approved, smallest + Duration::from_millis(1)) else {
+            panic!("one millisecond over the cap was granted");
+        };
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied, "{error}");
+        server.join().expect("serve both fixture requests");
+    });
+    assert_eq!(provider.grants.load(Ordering::Relaxed), 1);
+}
