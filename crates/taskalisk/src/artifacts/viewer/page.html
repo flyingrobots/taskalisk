@@ -20,6 +20,12 @@
 </div>
 <p id="search-status" role="status"></p>
 </form>
+<div id="filters" class="filters" role="group" aria-label="Filter the diagram" aria-describedby="filter-help">
+<button type="button" id="filter-all" aria-pressed="true">All</button>
+<button type="button" id="filter-frontier" aria-pressed="false">Open Frontier</button>
+<button type="button" id="filter-closed" aria-pressed="false">Closed Issues</button>
+<button type="button" id="filter-critical" aria-pressed="false">Critical Path</button>
+</div>
 <div class="controls" role="toolbar" aria-label="Diagram view">
 <button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in (+)">+</button>
 <button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out (-)">&minus;</button>
@@ -31,8 +37,10 @@
 <div id="diagram"></div>
 </div>
 <p id="status" role="status"></p>
+<p id="filter-status" role="status"></p>
 <p id="keys" class="keys">Drag or use the arrow keys to pan, the wheel or + and &minus; to zoom, 0 to fit all. Tab moves from issue to issue; Enter opens one in a new tab.</p>
 <p id="search-help" class="keys">Find an issue (/ moves there) searches references, titles, repositories and milestones. The up and down arrows move through the matches and Enter shows the chosen issue with its prerequisites and dependents, dimming the rest; Escape clears the search and shows everything.</p>
+<p id="filter-help" class="keys">The filter buttons light the open frontier, the closed issues or the critical path as the plan records them, dimming the rest; press a lit filter again, or All, to show everything. A filter and a search combine: an issue stays lit only when both keep it.</p>
 </main>
 <aside aria-labelledby="legend-title">
 <h2 id="legend-title">Legend</h2>
