@@ -121,6 +121,15 @@ pub enum RunError {
     /// The run's containment unit could not confirm that every supervised
     /// descendant stopped. The run's slot stays held for the runner's lifetime.
     TeardownUnconfirmed(io::Error),
+    /// The run failed, and its private runtime could not be removed either.
+    /// Both failures are kept: `run` is the run's own error and `cleanup` is
+    /// the removal failure.
+    CleanupFailed {
+        /// The error the run returned before cleanup.
+        run: Box<RunError>,
+        /// The private runtime cleanup failure.
+        cleanup: io::Error,
+    },
 }
 
 impl From<io::Error> for RunError {
