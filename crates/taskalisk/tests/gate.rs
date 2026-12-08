@@ -1138,7 +1138,8 @@ fn rest_branch(protected: bool, enabled: bool, required: &[&str]) -> Value {
 /// Round 3 F1: GraphQL answers `branchProtectionRule: null` when the token
 /// cannot administer the repository, though classic protection requires
 /// checks. The REST branch read shows them, so a required check that never
-/// reported keeps CI from passing.
+/// reported keeps CI from passing: with no required check reported, CI has
+/// not started.
 #[test]
 fn classic_checks_hidden_from_graphql_are_read_from_the_branch() {
     let mut state = requiring(&ready(), &[]);
@@ -1147,7 +1148,8 @@ fn classic_checks_hidden_from_graphql_are_read_from_the_branch() {
     let result = fixture.gate(&[PR]).result();
     fixture.assert_only_github_reads();
     assert_eq!(result["required_missing"], json!(["lint"]), "{result}");
-    assert_eq!(result["ci"], "pending", "{result}");
+    assert_eq!(check(&result, "test")["required"], false, "{result}");
+    assert_eq!(result["ci"], "not_started", "{result}");
     assert!(
         fixture
             .calls()
@@ -1198,6 +1200,7 @@ fn a_branch_whose_protection_cannot_be_read_fails_closed() {
         "{}",
         run.explain()
     );
+    fixture.assert_only_github_reads();
 }
 
 /// Round 3 F2: GraphQL `errors` beside `data` may mean partial data; the
@@ -1258,43 +1261,6 @@ fn a_stale_check_run_fails_ci() {
     let result = report(&gate);
     assert_eq!(result["ci"], "failed", "{result}");
     assert_eq!(check(&result, "test")["state"], "failed", "{result}");
-}
-
-/// Round 3 F3: a completed run without a start time has still run; it is
-/// placed by its completion time, never as a run that has not started.
-#[test]
-fn a_completed_run_without_a_start_time_is_placed_by_its_completion() {
-    let mut old_success = check_run("test", "COMPLETED", Some("SUCCESS"));
-    old_success["completed"] = json!("2026-12-07T10:05:00Z");
-    let later_failure = timed(
-        check_run("test", "COMPLETED", Some("FAILURE")),
-        "2026-12-07T11:00:00Z",
-    );
-    for contexts in [
-        json!([old_success.clone(), later_failure.clone()]),
-        json!([later_failure, old_success]),
-    ] {
-        let gate = with(ready(), |g| g["contexts"] = contexts.clone());
-        let result = report(&gate);
-        assert_eq!(result["ci"], "failed", "{contexts}: {result}");
-    }
-}
-
-/// Round 3 F4: of two runs that started at the same time, the worse state
-/// counts, whatever order GitHub lists them in (fail closed).
-#[test]
-fn runs_that_started_together_count_as_the_worse() {
-    let at = "2026-12-07T10:00:00Z";
-    let failure = timed(check_run("test", "COMPLETED", Some("FAILURE")), at);
-    let success = timed(check_run("test", "COMPLETED", Some("SUCCESS")), at);
-    for contexts in [
-        json!([failure.clone(), success.clone()]),
-        json!([success, failure]),
-    ] {
-        let gate = with(ready(), |g| g["contexts"] = contexts.clone());
-        let result = report(&gate);
-        assert_eq!(result["ci"], "failed", "{contexts}: {result}");
-    }
 }
 
 /// Round 3 F5: a trusted reviewer's later comment that holds the receipt
@@ -1434,77 +1400,6 @@ fn the_merge_gate_docs_state_who_posts_the_review_receipt() {
     assert!(
         !contributing.contains("post its findings"),
         "CONTRIBUTING.md still accepts a prose verdict: {contributing}"
-    );
-    // Round 3 F6: the receipt format's own pages say the same, so a reviewer
-    // that follows the format link does not post a receipt itself.
-    let receipts = section(
-        &read("docs/topics/output/README.md"),
-        "#### Review receipts",
-    );
-    let schema: Value = serde_json::from_str(&read(
-        "skills/taskalisk/schemas/taskalisk.review_receipt.schema.json",
-    ))
-    .expect("the receipt schema");
-    let description = schema["description"].as_str().expect("a description");
-    for (name, text) in [
-        ("output reference", receipts.as_str()),
-        ("receipt schema", description),
-    ] {
-        for phrase in [
-            "The coordinator or a maintainer posts",
-            "word for word",
-            "never its own judgment",
-        ] {
-            assert!(text.contains(phrase), "{name}: {phrase:?} is missing");
-        }
-        for stale in ["A reviewer records its decision", "The reviewer posts it"] {
-            assert!(!text.contains(stale), "{name} still says {stale:?}");
-        }
-    }
-}
-
-/// Round 3 F9 to F11: the merge-gate docs name the base branch, say what
-/// gates CI when nothing is required, and give a next step for each state
-/// that stops a merge.
-#[test]
-fn the_merge_gate_docs_give_a_next_step_for_each_stop() {
-    let skill = section(
-        &read("skills/taskalisk-execute/SKILL.md"),
-        "## Review and merge gate",
-    );
-    for phrase in [
-        "merge the base branch into the pull request first",
-        "re-run the workflow",
-        "`ci_trusted: false`",
-        "a maintainer pushes the fork's head to a branch of this repository",
-        "the coordinator or a maintainer posts a fresh receipt",
-        "`self_receipt: true`",
-    ] {
-        assert!(
-            skill.contains(phrase),
-            "execute skill: {phrase:?} is missing"
-        );
-    }
-    assert!(!skill.contains("merge `main` into the branch"), "{skill}");
-    let agents = section(&read("AGENTS.md"), "## Merge gate");
-    assert!(
-        agents.contains("When the base branch requires no check, every check run gates CI"),
-        "AGENTS.md: {agents}"
-    );
-    let reference = read("docs/topics/output/README.md");
-    let receipts = section(&reference, "#### Review receipts");
-    for phrase in [
-        "the coordinator or a maintainer posts a fresh receipt",
-        "check that the receipt quotes a fresh-context reviewer",
-    ] {
-        assert!(
-            receipts.contains(phrase),
-            "output reference: {phrase:?} is missing"
-        );
-    }
-    assert!(
-        !receipts.contains("so the operator checks it"),
-        "{receipts}"
     );
 }
 

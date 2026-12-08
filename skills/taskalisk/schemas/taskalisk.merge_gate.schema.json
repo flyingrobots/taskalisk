@@ -172,12 +172,12 @@
         "malformed_receipts": {
           "type": "integer",
           "minimum": 0,
-          "description": "Shown comments, by any author, that start with the receipt marker but whose receipt does not parse, names another pull request, or holds an unknown decision."
+          "description": "Shown comments, by any author, that hold the receipt marker but are not laid out as a receipt, or whose receipt does not parse, names another pull request, or holds an unknown decision."
         },
         "hidden_receipts": {
           "type": "integer",
           "minimum": 0,
-          "description": "Comments, by any author, that start with the receipt marker and are hidden (minimized); never read further."
+          "description": "Comments, by any author, that hold the receipt marker and are hidden (minimized); never read further."
         },
         "edited_receipts": {
           "type": "integer",

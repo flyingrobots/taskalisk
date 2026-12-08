@@ -319,7 +319,9 @@ fn classic_checks(
         .ok_or_else(|| GhError::invalid(source, "branch protection is unavailable"))?;
     match rule["requiresStatusChecks"].as_bool() {
         Some(false) => Ok(BTreeSet::new()),
-        None if rule.is_null() => Ok(BTreeSet::new()),
+        // GraphQL answers null both for no rule and for a rule the token
+        // cannot administer, so the branch itself says which (C15).
+        None if rule.is_null() => branch_checks(runner, repo, branch),
         Some(true) => {
             let mut classic = BTreeSet::new();
             insert_required_checks(
@@ -346,6 +348,74 @@ fn classic_checks(
         }
         None => Err(GhError::invalid(source, "branch protection is unavailable")),
     }
+}
+
+/// The checks the classic protection of `branch` requires, as the REST
+/// branch read shows them to a token that cannot administer the
+/// repository: none unless `protection.enabled`. `protected` alone is no
+/// answer, since a ruleset also makes a branch protected.
+fn branch_checks(
+    runner: &Runner,
+    repo: &Repo,
+    branch: &str,
+) -> Result<BTreeSet<CheckContext>, GhError> {
+    let path = format!("repos/{repo}/branches/{branch}");
+    let source = format!("gh api {path}");
+    let source = source.as_str();
+    let data = json(source, &runner.run_strict(source, &args(&["api", &path]))?)?;
+    let protection = &data["protection"];
+    match protection["enabled"].as_bool() {
+        Some(false) => return Ok(BTreeSet::new()),
+        Some(true) => {}
+        None => {
+            return Err(GhError::invalid(
+                source,
+                "the branch does not say whether its protection is enabled",
+            ));
+        }
+    }
+    let status = &protection["required_status_checks"];
+    match status["enforcement_level"].as_str() {
+        Some("off") => return Ok(BTreeSet::new()),
+        Some(_) => {}
+        None => {
+            return Err(GhError::invalid(
+                source,
+                "the branch protection has no required status checks",
+            ));
+        }
+    }
+    let mut classic = BTreeSet::new();
+    let checks = status["checks"]
+        .as_array()
+        .ok_or_else(|| GhError::invalid(source, "expected a list of required checks"))?;
+    for check in checks {
+        let context = check["context"]
+            .as_str()
+            .filter(|context| !context.is_empty())
+            .ok_or_else(|| GhError::invalid(source, "required check has no context name"))?;
+        let app =
+            match &check["app_id"] {
+                Value::Null => None,
+                id => Some(id.as_u64().filter(|id| *id > 0).ok_or_else(|| {
+                    GhError::invalid(source, "required check publisher is invalid")
+                })?),
+            };
+        classic.insert((context.to_owned(), app));
+    }
+    let contexts = status["contexts"]
+        .as_array()
+        .ok_or_else(|| GhError::invalid(source, "branch protection has no context list"))?;
+    for name in contexts {
+        let name = name
+            .as_str()
+            .filter(|name| !name.is_empty())
+            .ok_or_else(|| GhError::invalid(source, "required check has no context name"))?;
+        if !classic.iter().any(|(context, _)| context == name) {
+            classic.insert((name.to_owned(), None));
+        }
+    }
+    Ok(classic)
 }
 
 #[derive(Clone, Copy)]

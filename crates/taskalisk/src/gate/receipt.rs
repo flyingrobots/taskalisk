@@ -4,10 +4,12 @@
 //!
 //! The comment's first line is exactly [`MARKER`]; the next is a fence that
 //! opens a JSON block holding the receipt object, which ends at the next
-//! fence; prose may follow. A comment that does not start with the marker
-//! is not a receipt, however it quotes one. A comment that starts with it
-//! but whose receipt is not exactly the schema's object, or names another
-//! pull request, is malformed and never a decision.
+//! fence; prose may follow. A comment that holds the marker anywhere (in
+//! any case or spacing) but is not exactly that layout, whose receipt is
+//! not exactly the schema's object, or that names another pull request, is
+//! malformed and never a decision: it may hold a decision the command
+//! cannot read (fail closed). A comment without the marker is not a
+//! receipt.
 
 use issue_dag_core::IssueRef;
 use serde_json::Value;
@@ -36,9 +38,10 @@ pub struct Receipt {
 /// What one comment is.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Parsed {
-    /// No marker on the first line.
+    /// No marker anywhere.
     NotReceipt,
-    /// The marker, with no well-formed receipt for this pull request.
+    /// The marker somewhere, with no well-formed receipt for this pull
+    /// request.
     Malformed,
     /// A well-formed receipt for this pull request.
     Receipt(Receipt),
@@ -51,11 +54,28 @@ fn is_sha(text: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+/// Whether `body` holds the marker anywhere: an HTML comment whose text is
+/// `taskalisk.review_receipt`, in any case and with any spacing.
+fn holds_marker(body: &str) -> bool {
+    const NAME: &str = "taskalisk.review_receipt";
+    body.match_indices("<!--").any(|(at, open)| {
+        let inside = body[at + open.len()..].trim_start();
+        inside
+            .get(..NAME.len())
+            .is_some_and(|name| name.eq_ignore_ascii_case(NAME))
+            && inside[NAME.len()..].trim_start().starts_with("-->")
+    })
+}
+
 /// Read one comment `body` as a receipt for `pull_request`.
 pub fn parse(body: &str, pull_request: &IssueRef) -> Parsed {
     let mut lines = body.lines().map(str::trim_end);
     if lines.next() != Some(MARKER) {
-        return Parsed::NotReceipt;
+        return if holds_marker(body) {
+            Parsed::Malformed
+        } else {
+            Parsed::NotReceipt
+        };
     }
     if lines.next() != Some("```json") {
         return Parsed::Malformed;

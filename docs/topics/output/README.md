@@ -70,7 +70,7 @@ _Table 1. The executor preflight's refusals. Each one exits non-zero before any 
 
 `taskalisk gate OWNER/REPO#N` reports the merge-gate inputs of one pull request, each observed at the same head SHA. It reads and reports; it never merges, and its result is evidence for the operator, never authorization: `authorizes_merge` is always `false`. It reads GitHub only, and makes no GitHub write.
 
-One GraphQL query reads the pull request's head, author, base branch, state, draft flag, whether the head is in another repository, mergeability, open review requests and review threads. Further queries read its comments, page by page, and the checks and statuses of the head commit, by its SHA: the pull request's own commit list stops at 250 commits, so it is never used to find the head. The command then reads the checks the base branch requires (its active rulesets and classic branch protection, as `execute --dry-run` reads them for `main`) and the permission of each review receipt's author, and reads the head again last. Threads and head checks are read in one page of 100, and comments up to 1,000 in pages of 100. Run the command once, right before a merge; it is a snapshot, never something to poll. Every error below exits 2 and reports no result:
+One GraphQL query reads the pull request's head, author, base branch, state, draft flag, whether the head is in another repository, mergeability, open review requests and review threads. Further queries read its comments, page by page, and the checks and statuses of the head commit, by its SHA: the pull request's own commit list stops at 250 commits, so it is never used to find the head. The command then reads the checks the base branch requires (its active rulesets and classic branch protection, as `execute --dry-run` reads them for `main`; when GraphQL shows no classic rule, which it also does to a token that cannot administer the repository, the REST branch read says whether classic protection is enabled and which checks it requires, and a branch whose protection neither can read fails the run) and the permission of each review receipt's author, and reads the head again last. Threads and head checks are read in one page of 100, and comments up to 1,000 in pages of 100. Run the command once, right before a merge; it is a snapshot, never something to poll. Every error below exits 2 and reports no result:
 
 | Error code | When |
 | --- | --- |
@@ -108,7 +108,7 @@ The review decision is read only from a review receipt, never from prose or from
 3. The lines that follow, up to the first line that is ```` ``` ````, are one JSON object. That fence line must exist.
 4. Anything after it is prose and is not read.
 
-Lines end in LF or CRLF, and trailing blanks on a line are ignored. Any other layout of a comment that starts with the marker is malformed.
+Lines end in LF or CRLF, and trailing blanks on a line are ignored. Any other layout of a comment that holds the marker is malformed.
 
 ````markdown
 <!-- taskalisk.review_receipt -->
@@ -121,7 +121,7 @@ Baker Street reviewed this head.
 
 _Listing 1. A review receipt comment._
 
-The object has exactly these four members, each once: a key repeated at any depth makes the receipt malformed, because JSON readers disagree on which copy counts. `_schema` is exactly `{"id": "taskalisk.review_receipt", "version": "1.0.0"}`. `pull_request` names the pull request read, compared without regard to case. `head` is the full lowercase head SHA the review covers, and `decision` is one of `READY`, `CHANGES_REQUIRED`, `INVESTIGATION_REQUIRED`, `BLOCKED` or `REFERRAL`. A comment that does not start with the marker line is not a receipt, even when it quotes one. Of the comments that start with it, whoever wrote them:
+The object has exactly these four members, each once: a key repeated at any depth makes the receipt malformed, because JSON readers disagree on which copy counts. `_schema` is exactly `{"id": "taskalisk.review_receipt", "version": "1.0.0"}`. `pull_request` names the pull request read, compared without regard to case. `head` is the full lowercase head SHA the review covers, and `decision` is one of `READY`, `CHANGES_REQUIRED`, `INVESTIGATION_REQUIRED`, `BLOCKED` or `REFERRAL`. A comment holds the marker when it has an HTML comment anywhere whose text is `taskalisk.review_receipt`, in any case or spacing; a comment without one is not a receipt. A comment that holds the marker other than on its first line, after a blank line, a space, a byte order mark or a heading, or without the spaces, is malformed, never ignored as prose: it may hold a decision the command cannot read. Of the comments that hold the marker, whoever wrote them:
 
 - a hidden (minimized) comment is counted in `hidden_receipts` and ignored;
 - one that holds anything else, names another pull request, or holds another decision is counted in `malformed_receipts` and ignored;
