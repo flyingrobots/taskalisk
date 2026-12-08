@@ -185,14 +185,20 @@ fn nodes<'v>(source: &str, connection: &'v Value, what: &str) -> Result<&'v [Val
 fn complete<'v>(source: &str, connection: &'v Value, what: &str) -> Result<&'v [Value], GhError> {
     let listed = nodes(source, connection, what)?;
     let count = total(source, connection, what)?;
-    if u64::try_from(listed.len()).ok() != Some(count) {
-        return Err(GhError::invalid(
-            source,
-            format!(
-                "{what} lists {} of {count}; the read is bounded at {GATE_PAGE}",
-                listed.len()
-            ),
-        ));
+    match u64::try_from(listed.len()).ok() {
+        Some(n) if n == count => {}
+        Some(n) if n < count => {
+            return Err(GhError::ListLimitReached {
+                source: source.to_owned(),
+                limit: GATE_PAGE,
+            });
+        }
+        _ => {
+            return Err(GhError::invalid(
+                source,
+                format!("{what} lists {} of {count}", listed.len()),
+            ));
+        }
     }
     Ok(listed)
 }
@@ -318,10 +324,10 @@ fn comments(runner: &Runner, repo: &Repo, number: u64) -> Result<Vec<GateComment
         let connection = &pull_request(source, &data)?["comments"];
         let page_total = total(source, connection, "the comments")?;
         if usize::try_from(page_total).map_or(true, |n| n > GATE_COMMENT_CAP) {
-            return Err(GhError::invalid(
-                source,
-                format!("{page_total} comments; the read is bounded at {GATE_COMMENT_CAP}"),
-            ));
+            return Err(GhError::ListLimitReached {
+                source: source.to_owned(),
+                limit: GATE_COMMENT_CAP,
+            });
         }
         if count.replace(page_total).is_some_and(|c| c != page_total) {
             return Err(GhError::invalid(
@@ -343,10 +349,10 @@ fn comments(runner: &Runner, repo: &Repo, number: u64) -> Result<Vec<GateComment
             .filter(|cursor| !cursor.is_empty() && after.as_deref() != Some(*cursor))
             .ok_or_else(|| GhError::invalid(source, "the comments have no next cursor"))?;
         if read_so_far.len() >= GATE_COMMENT_CAP {
-            return Err(GhError::invalid(
-                source,
-                format!("more than {GATE_COMMENT_CAP} comments"),
-            ));
+            return Err(GhError::ListLimitReached {
+                source: source.to_owned(),
+                limit: GATE_COMMENT_CAP,
+            });
         }
         after = Some(cursor.to_owned());
     }

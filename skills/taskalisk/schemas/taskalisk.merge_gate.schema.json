@@ -128,9 +128,10 @@
           "enum": [
             "current",
             "stale",
-            "missing"
+            "missing",
+            "unsettled"
           ],
-          "description": "current: a trusted review receipt names this head; stale: the latest trusted receipt names another head; missing: no trusted receipt."
+          "description": "current: a trusted review receipt names this head; stale: the latest trusted receipt names another head; missing: no trusted receipt; unsettled: a trusted author posted a hidden, malformed or edited receipt after the receipt that would be reported, so it may hold a newer decision. Only status current with decision READY meets the Baker Street condition of the merge gate; a stale review's decision is for another head."
         },
         "decision": {
           "enum": [
@@ -141,7 +142,7 @@
             "REFERRAL",
             null
           ],
-          "description": "The decision of the receipt reported; null exactly when the review is missing."
+          "description": "The decision of the receipt reported; null exactly when the review is missing or unsettled."
         },
         "receipt_head": {
           "type": [
@@ -149,7 +150,7 @@
             "null"
           ],
           "pattern": "^[0-9a-f]{40}$",
-          "description": "The head the reported receipt names; null exactly when the review is missing."
+          "description": "The head the reported receipt names; null exactly when the review is missing or unsettled."
         },
         "reviewer": {
           "type": [
@@ -157,7 +158,7 @@
             "null"
           ],
           "minLength": 1,
-          "description": "The login that posted the reported receipt, a bot as name[bot]; null exactly when the review is missing."
+          "description": "The login that posted the reported receipt, a bot as name[bot]; null exactly when the review is missing or unsettled."
         },
         "self_receipt": {
           "type": "boolean",
@@ -187,7 +188,10 @@
       "if": {
         "properties": {
           "status": {
-            "const": "missing"
+            "enum": [
+              "missing",
+              "unsettled"
+            ]
           }
         }
       },

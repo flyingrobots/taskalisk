@@ -171,11 +171,18 @@ frontmatter says `.type: decision` needs human sign-off and a human merge: it
 is never auto-merged, and the agent stops at a ready pull request with the
 decision card.
 
-Read the gate with `taskalisk gate OWNER/REPO#N`, not by hand. Its one
-`taskalisk.merge_gate` result line reports every input at the pull request's
-exact head: the review decision from a review receipt for that head (`review`;
-`stale` when the receipt names an older head), `unresolved_threads`,
-`open_review_requests`, the latest run of each check, `mergeable`, and `ci`.
+Read the gate with `taskalisk gate OWNER/REPO#N`, not by hand. Run it once,
+right before you merge, and never in a loop: it is a snapshot, not a wait. Its
+one `taskalisk.merge_gate` result line reports every input at the pull
+request's exact head: the review decision from a review receipt for that head
+(`review`), `unresolved_threads`, `open_review_requests`, the latest run of
+each check, `mergeable`, and `ci`. Only `review.status: current` with
+`review.decision: READY` meets the Baker Street condition. A `stale` review
+names an older head, so its decision does not count; `missing` has none; and
+`unsettled` means a trusted reviewer posted a later receipt that cannot be read
+(edited, hidden or malformed), so ask for a fresh receipt. `mergeable: unknown`
+means GitHub has not computed mergeability yet: do not merge; run the gate once
+more later.
 `ci: not_started` means no gating check has reported for the head yet, which
 is what GitHub's missing run on a conflicting pull request looks like; on
 `mergeable: conflicting`, merge `main` into the branch first, whatever `ci`

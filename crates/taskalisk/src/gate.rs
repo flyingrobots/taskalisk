@@ -180,7 +180,7 @@ fn gate(run: &mut Run<'_>, request: &Request) {
     let number = u64::from(reference.number());
     run.step(
         "read the pull request's merge-gate inputs",
-        "one query reads the head, threads, review requests, comments and the head's checks; the base branch's rules name the required checks",
+        "one query reads the head, author, threads and review requests; further queries read the comments page by page and the head commit's checks by SHA; the base branch's rulesets and classic protection name the required checks",
         Some(json!({"pull_request": reference.to_string()})),
     );
     let observed = match forge.pull_request_gate(number) {
@@ -216,6 +216,17 @@ fn gate(run: &mut Run<'_>, request: &Request) {
 }
 
 fn failed(run: &mut Run<'_>, error: &GhError) {
+    if let GhError::ListLimitReached { source, limit } = error {
+        return run.error(
+            error.code(),
+            &cli::one_sentence(&format!(
+                "{source}: the list is longer than the {limit} the gate reads; nothing was reported from a partial read"
+            )),
+            Some("read this pull request's gate by hand; the command reports only complete lists"),
+            Some(false),
+            Some(json!({"source": source, "limit": limit, "phase": "discovery"})),
+        );
+    }
     cli::Failure::gh(error).report(run);
 }
 
@@ -272,7 +283,11 @@ struct Review {
 }
 
 /// The review: of the receipts that are shown, unedited, well formed and by
-/// a trusted author, the latest for the head, else the latest.
+/// a trusted author, the latest for the head, else the latest. When a
+/// trusted author posted a marker comment after that receipt which cannot
+/// be read as a decision (hidden, malformed or edited), the review is
+/// `unsettled`: that comment may hold a newer decision, so the older one is
+/// not reported. Such a comment from an untrusted author changes nothing.
 fn review(
     forge: &GhForge,
     request: &Request,
@@ -288,41 +303,51 @@ fn review(
         permissions: BTreeMap::new(),
     };
     let (mut untrusted, mut malformed, mut hidden, mut edited) = (0, 0, 0, 0);
-    let mut trusted = Vec::new();
-    for comment in &observed.comments {
+    let mut trusted: Vec<(usize, Chosen)> = Vec::new();
+    let mut unreadable = Vec::new();
+    for (index, comment) in observed.comments.iter().enumerate() {
         let parsed = receipt::parse(&comment.body, &request.pull_request);
         if parsed == receipt::Parsed::NotReceipt {
             continue;
         }
         if comment.hidden {
             hidden += 1;
+            unreadable.push((index, comment));
             continue;
         }
         let receipt::Parsed::Receipt(found) = parsed else {
             malformed += 1;
+            unreadable.push((index, comment));
             continue;
         };
         if comment.edited {
             edited += 1;
+            unreadable.push((index, comment));
         } else if trust.trusted(comment.author.as_deref(), comment.bot)? {
-            trusted.push((
-                found,
-                comment.author.clone().unwrap_or_default(),
-                comment.bot,
-            ));
+            let author = comment.author.clone().unwrap_or_default();
+            trusted.push((index, (found, author, comment.bot)));
         } else {
             untrusted += 1;
         }
     }
     let current = trusted
         .iter()
-        .rposition(|(found, _, _)| found.head == observed.head);
-    let (status, chosen) = match current {
+        .rposition(|(_, (found, _, _))| found.head == observed.head);
+    let (mut status, mut chosen) = match current {
         Some(index) => ("current", Some(trusted.swap_remove(index))),
         None => trusted
             .pop()
             .map_or(("missing", None), |latest| ("stale", Some(latest))),
     };
+    if let Some((at, _)) = chosen {
+        for (index, comment) in unreadable {
+            if index > at && trust.trusted(comment.author.as_deref(), comment.bot)? {
+                (status, chosen) = ("unsettled", None);
+                break;
+            }
+        }
+    }
+    let chosen = chosen.map(|(_, receipt)| receipt);
     Ok(Review {
         status,
         receipt: chosen,
@@ -472,6 +497,9 @@ pub fn prose(line: &Value) -> String {
     let review = &line["review"];
     let decision = match review["status"].as_str() {
         Some("missing") => "no trusted review receipt".to_owned(),
+        Some("unsettled") => {
+            "unsettled: a trusted reviewer's later receipt cannot be read".to_owned()
+        }
         _ => format!(
             "{} {} by {} for {}",
             hs(&review["status"]),
