@@ -1,0 +1,569 @@
+//! The view publication ledger on `refs/heads/taskalisk/views-state` over a
+//! real temporary repository (flyingrobots/taskalisk#378, ADR 0017
+//! sections 3 and 4): initial capture, a write-ahead intent, settlement,
+//! no commit for an unchanged run, reconciliation of the four
+//! interrupted-write states, and fast-forward-only updates. Nothing here
+//! talks to GitHub or pushes a ref anywhere.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use issue_dag_git::GitRepository;
+use taskalisk::views_ledger::{
+    CommentIdentity, Digest, IntentDecision, Ledger, LedgerEntry, LedgerError, Observation,
+    ProfileIdentity, Publication, PublicationOutcome, RendererIdentity, RunIdentity, STATE_REF,
+    Settlement, classify,
+};
+
+/// A directory that is removed when the test ends.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(label: &str) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let base = std::env::temp_dir().join(format!(
+            "taskalisk-views-ledger-{label}-{}-{n}",
+            std::process::id()
+        ));
+        if base.exists() {
+            fs::remove_dir_all(&base).expect("clear a stale scratch directory");
+        }
+        fs::create_dir_all(&base).expect("create a scratch directory");
+        Self(base.canonicalize().expect("canonical scratch path"))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Runs git for the fixture, isolated from the caller's configuration.
+fn git(dir: &Path, args: &[&str]) -> String {
+    git_with_input(dir, args, None)
+}
+
+fn git_with_input(dir: &Path, args: &[&str], input: Option<&[u8]>) -> String {
+    use std::io::Write as _;
+    use std::process::Stdio;
+    let mut command = Command::new("git");
+    for (name, _) in std::env::vars_os() {
+        if name.as_encoded_bytes().starts_with(b"GIT_") {
+            command.env_remove(name);
+        }
+    }
+    let mut child = command
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c",
+            "init.defaultBranch=main",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_AUTHOR_NAME", "Fixture")
+        .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
+        .env("GIT_COMMITTER_NAME", "Fixture")
+        .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run git");
+    let mut stdin = child.stdin.take().expect("stdin");
+    if let Some(input) = input {
+        stdin.write_all(input).expect("write stdin");
+    }
+    drop(stdin);
+    let output = child.wait_with_output().expect("wait for git");
+    assert!(
+        output.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .expect("utf-8")
+        .trim()
+        .to_owned()
+}
+
+/// A consumer repository with one commit on `main`, opened.
+fn fixture(scratch: &Scratch) -> (PathBuf, GitRepository) {
+    let repo = scratch.0.join("repo");
+    fs::create_dir(&repo).expect("create repo dir");
+    git(&repo, &["init", "-q"]);
+    fs::write(repo.join("README.md"), "consumer\n").expect("write");
+    git(&repo, &["add", "README.md"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    let opened = GitRepository::open(&repo).expect("open");
+    (repo, opened)
+}
+
+fn target(comment_id: u64) -> CommentIdentity {
+    CommentIdentity::new("owner/repo", 146, comment_id, "github-actions[bot]").expect("target")
+}
+
+fn publication(target: CommentIdentity, run: &str) -> Publication {
+    Publication {
+        target,
+        view_digest: Digest::of(b"view inputs"),
+        renderer: RendererIdentity::new(1),
+        profile: ProfileIdentity::new("taskalisk/cross-repository-pull-requests/1"),
+        run: RunIdentity::new(run),
+    }
+}
+
+/// The number of commits on the state branch.
+fn ledger_commits(repo: &Path) -> usize {
+    let tip = git(repo, &["for-each-ref", "--format=%(objectname)", STATE_REF]);
+    if tip.is_empty() {
+        return 0;
+    }
+    git(repo, &["rev-list", "--count", &tip])
+        .parse()
+        .expect("a count")
+}
+
+fn state_tip(repo: &Path) -> String {
+    git(repo, &["rev-parse", STATE_REF])
+}
+
+/// Body digests: the prior comment, the intended one, and an edit.
+fn bodies() -> (Digest, Digest, Digest) {
+    (
+        Digest::of(b"<!-- taskalisk:view v1 --> previous body"),
+        Digest::of(b"<!-- taskalisk:view v1 --> intended body"),
+        Digest::of(b"edited by someone else"),
+    )
+}
+
+/// A ledger with the target captured at `previous` and an intent towards
+/// `intended` recorded and not settled.
+fn interrupted(repo: &GitRepository) -> (Digest, Digest, Digest) {
+    let (previous, intended, other) = bodies();
+    let mut ledger = Ledger::open(repo).expect("open");
+    ledger
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    assert_eq!(
+        ledger
+            .record_intent(&publication(target(1), "run-1"), Some(&previous), &intended)
+            .expect("intent"),
+        IntentDecision::Recorded
+    );
+    (previous, intended, other)
+}
+
+#[test]
+fn golden_intent_then_settlement_then_unchanged_rerun_commits_twice_then_never() {
+    let scratch = Scratch::new("golden");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, intended, _) = bodies();
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+
+    let mut ledger = Ledger::open(&opened).expect("open");
+    ledger
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("initial capture");
+    let captured = ledger_commits(&repo);
+    assert_eq!(captured, 1, "the initial capture is the first commit");
+
+    // Run 1: intent, then settlement through observation.
+    let first = publication(target(1), "run-1");
+    assert_eq!(
+        ledger
+            .record_intent(&first, Some(&previous), &intended)
+            .expect("intent"),
+        IntentDecision::Recorded
+    );
+    assert_eq!(
+        ledger.settle(&first.target, Some(&intended)).expect("settle"),
+        Settlement::Settled
+    );
+    assert_eq!(ledger_commits(&repo) - captured, 2);
+
+    // Run 2, a fresh process: nothing changed, so nothing is committed.
+    let tip = state_tip(&repo);
+    let mut again = Ledger::open(&opened).expect("reopen");
+    let second = publication(target(1), "run-2");
+    assert_eq!(
+        again.settle(&second.target, Some(&intended)).expect("nothing pending"),
+        Settlement::NothingPending
+    );
+    assert_eq!(
+        again
+            .record_intent(&second, Some(&intended), &intended)
+            .expect("unchanged"),
+        IntentDecision::Unchanged
+    );
+    assert_eq!(state_tip(&repo), tip, "an unchanged run makes no commit");
+    assert_eq!(ledger_commits(&repo) - captured, 2);
+
+    // The settled receipt binds every field ADR 0017 names.
+    let log = again.log(&first.target).expect("log");
+    assert_eq!(log.verified(), Some(&intended));
+    assert_eq!(log.pending(), None);
+    let Some(LedgerEntry::Receipt(receipt)) = log.entries().last() else {
+        panic!("the last entry is not a receipt: {:?}", log.entries());
+    };
+    assert_eq!(receipt.target, first.target);
+    assert_eq!(receipt.previous_body_digest, previous);
+    assert_eq!(receipt.intended_body_digest, intended);
+    assert_eq!(receipt.observed_body_digest, Some(intended.clone()));
+    assert_eq!(receipt.view_digest, first.view_digest);
+    assert_eq!(receipt.renderer, first.renderer);
+    assert_eq!(receipt.profile, first.profile);
+    assert_eq!(receipt.run, first.run);
+    assert_eq!(receipt.outcome, PublicationOutcome::WrittenAndVerified);
+
+    // The consumer's branch, index and work tree are never touched.
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(&repo, &["symbolic-ref", "HEAD"]), "refs/heads/main");
+    assert_eq!(git(&repo, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn the_ledger_file_is_one_json_log_per_target() {
+    let scratch = Scratch::new("layout");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, _, _) = bodies();
+    let mut ledger = Ledger::open(&opened).expect("open");
+    ledger
+        .capture(&publication(target(1234), "run-0"), &previous)
+        .expect("capture");
+    let tree = git(&repo, &["ls-tree", "--name-only", STATE_REF]);
+    assert_eq!(tree, "owner~repo~146~1234.json");
+    let text = git(&repo, &["show", &format!("{STATE_REF}:owner~repo~146~1234.json")]);
+    let json: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(json["version"], 1);
+    assert_eq!(json["target"]["repository"], "owner/repo");
+    assert_eq!(json["target"]["issue"], 146);
+    assert_eq!(json["target"]["comment_id"], 1234);
+    assert_eq!(json["target"]["expected_author"], "github-actions[bot]");
+    assert_eq!(json["entries"][0]["receipt"]["outcome"], "captured");
+}
+
+#[test]
+fn a_captured_target_is_never_captured_again() {
+    let scratch = Scratch::new("recapture");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, _, other) = bodies();
+    let mut ledger = Ledger::open(&opened).expect("open");
+    ledger
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    let tip = state_tip(&repo);
+    let refused = ledger.capture(&publication(target(1), "run-1"), &other);
+    assert!(
+        matches!(refused, Err(LedgerError::Recapture { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(state_tip(&repo), tip);
+}
+
+#[test]
+fn classify_maps_the_four_observations() {
+    let (previous, intended, other) = bodies();
+    assert_eq!(
+        classify(&previous, &intended, Some(&previous)),
+        Observation::Previous
+    );
+    assert_eq!(
+        classify(&previous, &intended, Some(&intended)),
+        Observation::Intended
+    );
+    assert_eq!(
+        classify(&previous, &intended, Some(&other)),
+        Observation::Neither
+    );
+    assert_eq!(
+        classify(&previous, &intended, None),
+        Observation::CannotObserve
+    );
+}
+
+#[test]
+fn reconcile_previous_closes_the_intent_and_keeps_the_previous_baseline() {
+    let scratch = Scratch::new("reconcile-previous");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, intended, _) = interrupted(&opened);
+    let before = ledger_commits(&repo);
+    let mut next_run = Ledger::open(&opened).expect("open");
+    assert_eq!(
+        next_run.settle(&target(1), Some(&previous)).expect("reconcile"),
+        Settlement::NotVisible
+    );
+    assert_eq!(ledger_commits(&repo), before + 1);
+    let log = next_run.log(&target(1)).expect("log");
+    assert_eq!(log.verified(), Some(&previous));
+    assert_eq!(log.pending(), None);
+    let Some(LedgerEntry::Receipt(receipt)) = log.entries().last() else {
+        panic!("no receipt");
+    };
+    assert_eq!(receipt.outcome, PublicationOutcome::Failed);
+    assert_eq!(receipt.observed_body_digest, Some(previous.clone()));
+    // A new publication may now be attempted.
+    assert_eq!(
+        next_run
+            .record_intent(&publication(target(1), "run-2"), Some(&previous), &intended)
+            .expect("new intent"),
+        IntentDecision::Recorded
+    );
+}
+
+#[test]
+fn reconcile_intended_settles_through_observation() {
+    let scratch = Scratch::new("reconcile-intended");
+    let (repo, opened) = fixture(&scratch);
+    let (_, intended, _) = interrupted(&opened);
+    let before = ledger_commits(&repo);
+    let mut next_run = Ledger::open(&opened).expect("open");
+    assert_eq!(
+        next_run.settle(&target(1), Some(&intended)).expect("reconcile"),
+        Settlement::Settled
+    );
+    assert_eq!(ledger_commits(&repo), before + 1);
+    let log = next_run.log(&target(1)).expect("log");
+    assert_eq!(log.verified(), Some(&intended));
+    assert_eq!(log.pending(), None);
+    let Some(LedgerEntry::Receipt(receipt)) = log.entries().last() else {
+        panic!("no receipt");
+    };
+    assert_eq!(receipt.outcome, PublicationOutcome::WrittenAndVerified);
+    assert_eq!(receipt.run, RunIdentity::new("run-1"), "the intent's run");
+}
+
+#[test]
+fn reconcile_neither_records_the_mismatch_and_refuses_as_drift() {
+    let scratch = Scratch::new("reconcile-neither");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, intended, other) = interrupted(&opened);
+    let before = ledger_commits(&repo);
+    let mut next_run = Ledger::open(&opened).expect("open");
+    let refused = next_run.settle(&target(1), Some(&other));
+    assert!(
+        matches!(&refused, Err(LedgerError::Drifted { observed, .. }) if *observed == other),
+        "{refused:?}"
+    );
+    assert_eq!(refused.unwrap_err().finding(), Some("view.drifted"));
+    assert_eq!(ledger_commits(&repo), before + 1, "the mismatch is evidence");
+    let log = next_run.log(&target(1)).expect("log");
+    assert_eq!(log.pending(), None);
+    let Some(LedgerEntry::Receipt(receipt)) = log.entries().last() else {
+        panic!("no receipt");
+    };
+    assert_eq!(receipt.outcome, PublicationOutcome::Mismatch);
+    assert_eq!(receipt.observed_body_digest, Some(other.clone()));
+
+    // The drift is never adopted: every later write is refused, whatever
+    // the comment shows, and a repeated settlement commits nothing.
+    let tip = state_tip(&repo);
+    for observed in [&previous, &intended, &other] {
+        let refused =
+            next_run.record_intent(&publication(target(1), "run-2"), Some(observed), &intended);
+        assert!(
+            matches!(refused, Err(LedgerError::Drifted { .. })),
+            "{refused:?}"
+        );
+    }
+    assert!(matches!(
+        next_run.settle(&target(1), Some(&other)),
+        Err(LedgerError::Drifted { .. })
+    ));
+    assert_eq!(state_tip(&repo), tip);
+}
+
+#[test]
+fn reconcile_cannot_observe_keeps_the_intent_open_and_refuses_as_unverified() {
+    let scratch = Scratch::new("reconcile-unknown");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, intended, _) = interrupted(&opened);
+    let tip = state_tip(&repo);
+    let mut next_run = Ledger::open(&opened).expect("open");
+    let refused = next_run.settle(&target(1), None);
+    assert!(
+        matches!(&refused, Err(LedgerError::Unverified { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(refused.unwrap_err().finding(), Some("view.unverified"));
+    assert_eq!(state_tip(&repo), tip, "an unknown outcome commits nothing");
+    let log = next_run.log(&target(1)).expect("log");
+    assert!(log.pending().is_some(), "the outcome remains unknown");
+    assert_eq!(log.verified(), Some(&previous));
+    // No new publication is attempted while the intent is open.
+    let refused =
+        next_run.record_intent(&publication(target(1), "run-2"), Some(&previous), &intended);
+    assert!(
+        matches!(refused, Err(LedgerError::Unverified { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(state_tip(&repo), tip);
+}
+
+#[test]
+fn an_intent_is_refused_unless_the_observed_body_is_the_verified_one() {
+    let scratch = Scratch::new("preflight");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, intended, other) = bodies();
+    let mut ledger = Ledger::open(&opened).expect("open");
+    ledger
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    let tip = state_tip(&repo);
+    let drifted = ledger.record_intent(&publication(target(1), "run-1"), Some(&other), &intended);
+    assert!(
+        matches!(&drifted, Err(LedgerError::Drifted { verified, observed, .. })
+            if *verified == previous && *observed == other),
+        "{drifted:?}"
+    );
+    let unobserved = ledger.record_intent(&publication(target(1), "run-1"), None, &intended);
+    assert!(
+        matches!(unobserved, Err(LedgerError::Unverified { .. })),
+        "{unobserved:?}"
+    );
+    assert_eq!(state_tip(&repo), tip);
+}
+
+#[test]
+fn a_missing_state_branch_is_unverified() {
+    let scratch = Scratch::new("missing-branch");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, intended, _) = bodies();
+    let mut ledger = Ledger::open(&opened).expect("open");
+    for refused in [
+        ledger
+            .record_intent(&publication(target(1), "run-1"), Some(&previous), &intended)
+            .map(|_| ()),
+        ledger.settle(&target(1), Some(&previous)).map(|_| ()),
+        ledger.log(&target(1)).map(|_| ()),
+    ] {
+        let error = refused.expect_err("refused");
+        assert!(matches!(error, LedgerError::Unverified { .. }), "{error:?}");
+        assert_eq!(error.finding(), Some("view.unverified"));
+    }
+    assert_eq!(ledger_commits(&repo), 0, "nothing is created");
+}
+
+#[test]
+fn a_target_without_evidence_is_unverified() {
+    let scratch = Scratch::new("missing-target");
+    let (_repo, opened) = fixture(&scratch);
+    let (previous, intended, _) = bodies();
+    let mut ledger = Ledger::open(&opened).expect("open");
+    ledger
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    let refused = ledger.record_intent(&publication(target(2), "run-1"), Some(&previous), &intended);
+    assert!(
+        matches!(refused, Err(LedgerError::Unverified { .. })),
+        "{refused:?}"
+    );
+}
+
+/// Replaces the target's file on the state branch with `bytes`, as a
+/// fast-forward commit someone else made.
+fn overwrite_log(repo: &Path, bytes: &[u8]) {
+    let tip = state_tip(repo);
+    let blob = git_with_input(repo, &["hash-object", "-w", "--stdin"], Some(bytes));
+    let entry = format!("100644 blob {blob}\towner~repo~146~1.json\n");
+    let tree = git_with_input(repo, &["mktree"], Some(entry.as_bytes()));
+    let commit = git(repo, &["commit-tree", &tree, "-p", &tip, "-m", "tamper"]);
+    git(repo, &["update-ref", STATE_REF, &commit, &tip]);
+}
+
+#[test]
+fn a_corrupted_receipt_log_is_unverified() {
+    let scratch = Scratch::new("corrupt");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, intended, _) = bodies();
+    let mut ledger = Ledger::open(&opened).expect("open");
+    ledger
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    let original = git(&repo, &["show", &format!("{STATE_REF}:owner~repo~146~1.json")]);
+    let corruptions = [
+        b"{not json".to_vec(),
+        b"{}".to_vec(),
+        original.replace("captured", "invented").into_bytes(),
+        original.replace("\"issue\": 146", "\"issue\": 147").into_bytes(),
+        original.replace(&previous.to_string(), "not-a-digest").into_bytes(),
+        format!("{original}{original}").into_bytes(),
+    ];
+    for corrupt in corruptions {
+        overwrite_log(&repo, &corrupt);
+        let tip = state_tip(&repo);
+        let refused =
+            ledger.record_intent(&publication(target(1), "run-1"), Some(&previous), &intended);
+        assert!(
+            matches!(refused, Err(LedgerError::Unverified { .. })),
+            "{:?}: {refused:?}",
+            String::from_utf8_lossy(&corrupt)
+        );
+        assert_eq!(state_tip(&repo), tip);
+    }
+}
+
+#[test]
+fn a_rewritten_state_branch_is_refused_as_non_fast_forward() {
+    let scratch = Scratch::new("rewritten");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, intended, _) = bodies();
+    let mut ledger = Ledger::open(&opened).expect("open");
+    ledger
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    // Someone force-moves the branch to an unrelated history.
+    let forged = git(
+        &repo,
+        &[
+            "commit-tree",
+            &git(&repo, &["rev-parse", "HEAD^{tree}"]),
+            "-m",
+            "forged",
+        ],
+    );
+    git(&repo, &["update-ref", STATE_REF, &forged]);
+    let refused = ledger.record_intent(&publication(target(1), "run-1"), Some(&previous), &intended);
+    let error = refused.expect_err("refused");
+    assert!(
+        matches!(error, LedgerError::NotFastForward { .. }),
+        "{error:?}"
+    );
+    assert_eq!(error.finding(), Some("view.unverified"));
+    assert_eq!(state_tip(&repo), forged, "the ledger never moves it back");
+}
+
+#[test]
+fn a_competing_fast_forward_is_read_and_built_on() {
+    let scratch = Scratch::new("competing");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, intended, _) = bodies();
+    let mut ledger = Ledger::open(&opened).expect("open");
+    ledger
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    let mut theirs = Ledger::open(&opened).expect("open a second writer");
+    let mut ours = Ledger::open(&opened).expect("open a third writer");
+    theirs
+        .capture(&publication(target(2), "run-a"), &previous)
+        .expect("their capture");
+    let after_theirs = state_tip(&repo);
+    assert_eq!(
+        ours.record_intent(&publication(target(1), "run-b"), Some(&previous), &intended)
+            .expect("our intent on top of theirs"),
+        IntentDecision::Recorded
+    );
+    assert_eq!(
+        git(&repo, &["rev-parse", &format!("{STATE_REF}^")]),
+        after_theirs,
+        "our commit's parent is their commit, never a sibling"
+    );
+    assert!(ours.log(&target(2)).expect("their target").verified().is_some());
+}
