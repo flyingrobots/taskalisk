@@ -245,6 +245,12 @@ fn lines(bytes: &[u8]) -> Vec<Value> {
 /// Every line validates against the exact schema it names, by the vendored
 /// writer's checker (`tests/validate_lines.py`).
 fn assert_valid(lines: &[Value]) {
+    let (ok, problems) = validate(lines);
+    assert!(ok, "lines do not validate:\n{problems}");
+}
+
+/// Whether every line validates, by the vendored checker, and what it said.
+fn validate(lines: &[Value]) -> (bool, String) {
     let mut child = Command::new("python3")
         .current_dir(root().join("tests"))
         .arg("validate_lines.py")
@@ -256,11 +262,10 @@ fn assert_valid(lines: &[Value]) {
     std::io::Write::write_all(child.stdin.as_mut().expect("stdin"), text.as_bytes())
         .expect("the lines are written");
     let out = child.wait_with_output().expect("the validator ends");
-    assert!(
+    (
         out.status.success(),
-        "lines do not validate:\n{}",
-        String::from_utf8_lossy(&out.stdout)
-    );
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
 }
 
 /// Run `gate o/r#5` on `gate` and return its result.
@@ -1059,4 +1064,173 @@ fn a_base_branch_that_cannot_be_put_in_a_path_is_refused() {
         "{:?}",
         fixture.calls()
     );
+}
+
+/// Decision F-2 (fail closed): when the base branch requires no checks,
+/// commit statuses alone never make CI pass. A conflicting pull request
+/// with one third-party `SUCCESS` status and no check run is `not_started`.
+#[test]
+fn with_nothing_required_statuses_alone_are_not_started() {
+    let gate = with(ready(), |g| {
+        g["mergeable"] = json!("CONFLICTING");
+        g["contexts"] = json!([{"kind": "status", "name": "third-party", "state": "SUCCESS"}]);
+    });
+    let fixture = Fixture::new(&requiring(&gate, &[]));
+    let result = fixture.gate(&[PR]).result();
+    fixture.assert_only_github_reads();
+    assert_eq!(result["ci"], "not_started", "{result}");
+    assert_eq!(result["required_missing"], json!([]), "{result}");
+    assert_eq!(check(&result, "third-party")["state"], "passed", "{result}");
+}
+
+/// With nothing required, the check runs gate CI, and a status does not
+/// change their verdict either way.
+#[test]
+fn with_nothing_required_the_check_runs_gate_ci() {
+    for (status, run, expected) in [
+        ("FAILURE", "SUCCESS", "passed"),
+        ("SUCCESS", "FAILURE", "failed"),
+    ] {
+        let gate = with(ready(), |g| {
+            g["contexts"] = json!([
+                {"kind": "status", "name": "third-party", "state": status},
+                check_run("lint", "COMPLETED", Some(run)),
+            ]);
+        });
+        let fixture = Fixture::new(&requiring(&gate, &[]));
+        let result = fixture.gate(&[PR]).result();
+        assert_eq!(result["ci"], expected, "{status} {run}: {result}");
+    }
+}
+
+/// The text of the section of `markdown` under the heading line `heading`,
+/// up to the next heading of that level, with whitespace runs collapsed.
+fn section(markdown: &str, heading: &str) -> String {
+    let start = markdown
+        .find(&format!("\n{heading}\n"))
+        .unwrap_or_else(|| panic!("no section {heading}"))
+        + heading.len()
+        + 2;
+    let level = heading.split(' ').next().unwrap_or_default();
+    let rest = &markdown[start..];
+    let end = rest.find(&format!("\n{level} ")).unwrap_or(rest.len());
+    rest[..end].split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn read(path: &str) -> String {
+    fs::read_to_string(root().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+/// Moved from `tests/test_taskalisk_execute_skill.py` (this PR's cases):
+/// the execute skill's merge gate cites the gate's result line, says it is
+/// evidence, names the one passing review, and says when to run it.
+#[test]
+fn the_execute_skill_merge_gate_cites_the_result_line() {
+    let s = section(
+        &read("skills/taskalisk-execute/SKILL.md"),
+        "## Review and merge gate",
+    );
+    for phrase in [
+        "taskalisk gate OWNER/REPO#N",
+        "`taskalisk.merge_gate`",
+        "review receipt",
+        "exact head",
+        "`ci: not_started`",
+        "evidence, never authorization",
+        "Only `review.status: current` with `review.decision: READY` meets the Baker Street condition",
+        "`stale`",
+        "`unsettled`",
+        "once, right before you merge",
+        "`mergeable: unknown`",
+    ] {
+        assert!(s.contains(phrase), "{phrase:?} is not in the section");
+    }
+}
+
+/// Decision F-10a (policy B): the coordinator posts the fresh-context
+/// reviewer's decision word for word as the review receipt; a prose-only
+/// verdict no longer satisfies the gate; `self_receipt: true` is expected
+/// and is not by itself a refusal; reviewer-bound identity is C12, owed by
+/// #14. The execute skill and AGENTS.md say so, and CONTRIBUTING.md no
+/// longer accepts a prose verdict.
+#[test]
+fn the_merge_gate_docs_state_who_posts_the_review_receipt() {
+    let skill = section(
+        &read("skills/taskalisk-execute/SKILL.md"),
+        "## Review and merge gate",
+    );
+    let agents = section(&read("AGENTS.md"), "## Merge gate");
+    for (name, text) in [("execute skill", &skill), ("AGENTS.md", &agents)] {
+        for phrase in [
+            "The coordinator posts the review receipt",
+            "word for word",
+            "never its own judgment",
+            "A prose-only verdict no longer satisfies `taskalisk gate`",
+            "`self_receipt: true` is expected",
+            "does not by itself refuse a merge",
+            "C12",
+            "flyingrobots/taskalisk#14",
+        ] {
+            assert!(text.contains(phrase), "{name}: {phrase:?} is missing");
+        }
+    }
+    let contributing = section(&read("CONTRIBUTING.md"), "## The merge gate");
+    assert!(
+        contributing.contains("review receipt"),
+        "CONTRIBUTING.md: {contributing}"
+    );
+    assert!(
+        !contributing.contains("post its findings"),
+        "CONTRIBUTING.md still accepts a prose verdict: {contributing}"
+    );
+}
+
+/// A `taskalisk.merge_gate` line whose review is `review`.
+fn merge_gate_line(review: &Value) -> Value {
+    json!({
+        "event": "merge_gate", "t": 0, "seq": 1, "run": "r", "pull_request": PR,
+        "pull_request_author": "a", "head": HEAD, "base": "main", "state": "open",
+        "draft": false, "cross_repository": false, "ci_trusted": true,
+        "authorizes_merge": false, "review": review, "unresolved_threads": 0,
+        "open_review_requests": 0, "mergeable": "mergeable", "ci": "passed",
+        "checks": [], "required_missing": [],
+        "_schema": {"id": "taskalisk.merge_gate", "version": "1.0.0"},
+    })
+}
+
+fn review_of(status: &str, named: bool) -> Value {
+    let named = |value: Value| if named { value } else { Value::Null };
+    json!({
+        "status": status, "decision": named(json!("READY")), "receipt_head": named(json!(HEAD)),
+        "reviewer": named(json!("r")), "self_receipt": false, "untrusted_receipts": 0,
+        "malformed_receipts": 0, "hidden_receipts": 0, "edited_receipts": 0,
+    })
+}
+
+/// Moved from `tests/test_binary_schemas.py` (this PR's cases): the review
+/// names a receipt exactly when its status is `current` or `stale`.
+#[test]
+fn the_review_names_a_receipt_exactly_when_current_or_stale() {
+    for status in ["current", "stale"] {
+        assert_valid(&[merge_gate_line(&review_of(status, true))]);
+        for key in ["decision", "receipt_head", "reviewer"] {
+            let mut review = review_of(status, true);
+            review[key] = Value::Null;
+            assert!(
+                !validate(&[merge_gate_line(&review)]).0,
+                "{status} without {key}"
+            );
+        }
+    }
+    for status in ["missing", "unsettled"] {
+        assert_valid(&[merge_gate_line(&review_of(status, false))]);
+        for key in ["decision", "receipt_head", "reviewer"] {
+            let mut review = review_of(status, false);
+            review[key] = review_of("current", true)[key].clone();
+            assert!(
+                !validate(&[merge_gate_line(&review)]).0,
+                "{status} with {key}"
+            );
+        }
+    }
 }
