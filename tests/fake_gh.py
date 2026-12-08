@@ -49,6 +49,18 @@ State shape:
    "repository_identity_after_pr_list": {"owner/repo": {"full_name": str, "id": int}},
    "private_repositories": ["owner/repo", ...],       # exist, but the token cannot see them: every lookup in them answers 404
    "fail_paths": {"users/owner": str, ...},           # these API paths fail with this text
+   "pull_gate": {"owner/repo#N": {"head": sha, "moved_head": sha, "commit": sha, "state": "OPEN"|"CLOSED"|"MERGED",
+                                  "draft": bool, "cross_repository": bool, "base": str,
+                                  "mergeable": "MERGEABLE"|"CONFLICTING"|"UNKNOWN", "review_requests": int,
+                                  "threads": [bool, ...], "threads_total": int,      # isResolved of each review thread
+                                  "comments": [{"author": str|null, "type": "User"|"Bot", "body": str}],
+                                  "comments_total": int,
+                                  "contexts": null | [{"kind": "check_run", "name": str, "status": str,
+                                                       "conclusion": str|null, "app": int|null}
+                                                      | {"kind": "status", "name": str, "state": str}],
+                                  "contexts_total": int}},
+                                                      # the merge-gate GraphQL read; "moved_head" answers the head reread
+   "pull_gate_rules": {"owner/repo": {"branch": [rule, ...]}},  # rules/branches/<branch>?per_page=100
    "record_env": [str, ...]}                          # appends these variables' values, JSON, to $FAKE_GH_LOG.env
 """
 import json, os, re, sys
@@ -155,6 +167,9 @@ def graphql(state, args):
     if query.startswith("query TaskaliskIssueMetadata("):
         graphql_issue_metadata(state, query, variables)
         return
+    if query.startswith("query TaskaliskMergeGate(") or query.startswith("query TaskaliskMergeGateHead("):
+        graphql_merge_gate(state, query, variables)
+        return
     connection = re.search(r"\buserContentEdits\s*\(([^()]*)\)", query)
     first = re.search(r"\bfirst\s*:\s*(-?[0-9]+)(?=[\s,]|$)", connection[1]) if connection else None
     if first is None:
@@ -210,6 +225,57 @@ def graphql(state, args):
     issue = graphql_history_page(state, key, requested, variables.get("after"))
     print(json.dumps({"data": {"repository": {"issue": issue}}}))
 
+
+def graphql_merge_gate(state, query, variables):
+    """The merge-gate read of one pull request (`pull_gate`), or its head alone. With "moved_head",
+    the head-only reread answers that head: the head moved during the read."""
+    key = f"{variables['owner']}/{variables['name']}#{variables['number']}".lower()
+    gate = state.get("pull_gate", {}).get(key)
+    if gate is None:
+        print(json.dumps({"data": {"repository": {"pullRequest": None}},
+                          "errors": [{"type": "NOT_FOUND", "path": ["repository", "pullRequest"],
+                                      "message": "Could not resolve to a PullRequest"}]}))
+        sys.exit(1)
+    if query.startswith("query TaskaliskMergeGateHead("):
+        print(json.dumps({"data": {"repository": {"pullRequest": {
+            "headRefOid": gate.get("moved_head", gate["head"])}}}}))
+        return
+    threads = gate.get("threads", [])
+    comments = gate.get("comments", [])
+    contexts = gate.get("contexts")
+
+    def author(comment):
+        if comment.get("author") is None:
+            return None
+        return {"login": comment["author"], "__typename": comment.get("type", "User")}
+
+    def context(item):
+        if item["kind"] == "status":
+            return {"__typename": "StatusContext", "context": item["name"], "state": item["state"]}
+        app = item.get("app")
+        return {"__typename": "CheckRun", "name": item["name"], "status": item["status"],
+                "conclusion": item.get("conclusion"),
+                "checkSuite": {"app": None if app is None else {"databaseId": app}}}
+
+    rollup = None if contexts is None else {"contexts": {
+        "totalCount": gate.get("contexts_total", len(contexts)),
+        "nodes": [context(c) for c in contexts]}}
+    print(json.dumps({"data": {"repository": {"pullRequest": {
+        "number": int(variables["number"]),
+        "state": gate.get("state", "OPEN"),
+        "isDraft": gate.get("draft", False),
+        "isCrossRepository": gate.get("cross_repository", False),
+        "headRefOid": gate["head"],
+        "baseRefName": gate.get("base", "main"),
+        "mergeable": gate.get("mergeable", "MERGEABLE"),
+        "reviewRequests": {"totalCount": gate.get("review_requests", 0)},
+        "reviewThreads": {"totalCount": gate.get("threads_total", len(threads)),
+                          "nodes": [{"isResolved": resolved} for resolved in threads]},
+        "comments": {"totalCount": gate.get("comments_total", len(comments)),
+                     "nodes": [{"author": author(c), "body": c["body"]} for c in comments]},
+        "commits": {"nodes": [{"commit": {"oid": gate.get("commit", gate["head"]),
+                                          "statusCheckRollup": rollup}}]},
+    }}}}))
 
 def graphql_issue_metadata(state, query, variables):
     rows = {}
@@ -409,6 +475,11 @@ def main(argv):
         if ruleset is None:
             fail("gh: Not Found (HTTP 404)")
         print(json.dumps(ruleset))
+        return
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/rules/branches/([^?]+)\?per_page=100", path)
+    if m and m.group(1).lower() in state.get("pull_gate_rules", {}):
+        # The active rules of a pull request's base branch, for the merge-gate read.
+        print(json.dumps([state["pull_gate_rules"][m.group(1).lower()].get(m.group(2), [])]))
         return
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/rules/branches/main", path)
     if m:
