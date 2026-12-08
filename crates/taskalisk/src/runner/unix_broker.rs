@@ -404,15 +404,33 @@ pub(super) fn write_frame(
     value: &impl Serialize,
     started: Instant,
 ) -> io::Result<()> {
+    write_encoded(stream, &encode_frame(value)?, started)
+}
+
+/// Encode one newline-terminated frame. A frame above the limit is an
+/// `ErrorKind::FileTooLarge` error, so a caller can answer with a typed
+/// result instead of sending part of it.
+pub(super) fn encode_frame(value: &impl Serialize) -> io::Result<Vec<u8>> {
     let mut frame =
         serde_json::to_vec(value).map_err(|_| invalid("could not encode broker frame"))?;
     frame.push(b'\n');
     if frame.len() > BROKER_FRAME_LIMIT {
-        return Err(invalid("broker frame exceeds the limit"));
+        return Err(io::Error::new(
+            io::ErrorKind::FileTooLarge,
+            "broker frame exceeds the limit",
+        ));
     }
+    Ok(frame)
+}
+
+pub(super) fn write_encoded(
+    stream: &mut UnixStream,
+    frame: &[u8],
+    started: Instant,
+) -> io::Result<()> {
     let deadline = started + REPLY_TIMEOUT;
     stream.set_nonblocking(true)?;
-    let mut pending = frame.as_slice();
+    let mut pending = frame;
     while !pending.is_empty() {
         remaining(deadline)?;
         match stream.write(pending) {
