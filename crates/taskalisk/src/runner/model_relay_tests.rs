@@ -356,6 +356,7 @@ fn native_codex_completes_a_turn_through_the_host_relay() {
                 max_concurrent_agents: NonZeroUsize::MIN,
                 seatbelt: None,
                 github_broker: None,
+                disk: None,
                 ignored_repository_settings: false,
             });
             let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("task identity");

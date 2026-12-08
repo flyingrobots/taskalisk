@@ -259,6 +259,103 @@ fn progress_distinguishes_missing_grant_from_an_unreachable_socket() {
     );
 }
 
+/// `progress --help` emits one schema document for every pair its command
+/// line advertises, each document pins that exact pair, and every line
+/// validates under the pinned Parley checker (#294).
+#[test]
+fn progress_help_emits_and_validates_every_advertised_schema() {
+    let worktree = tempfile::tempdir().expect("task directory");
+    let output = Command::new(env!("CARGO_BIN_EXE_taskalisk"))
+        .args(["progress", "--help"])
+        .current_dir(worktree.path())
+        .env_remove("TASKALISK_BROKER_SOCKET")
+        .output()
+        .expect("invoke progress help");
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let lines: Vec<serde_json::Value> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("structured Parley line"))
+        .collect();
+    let command = lines
+        .iter()
+        .find(|line| line["event"] == "command")
+        .expect("a command line");
+    assert_eq!(command["name"], "progress", "{command}");
+    let advertised: BTreeSet<(String, String)> = command["emits"]
+        .as_array()
+        .expect("emits")
+        .iter()
+        .map(schema_pair)
+        .collect();
+    for (id, version) in [
+        ("parley.receipt.step", "1.0.0"),
+        ("parley.error", "2.0.0"),
+        ("parley.startup.failed", "1.0.0"),
+    ] {
+        assert!(
+            advertised.contains(&(id.to_owned(), version.to_owned())),
+            "{id} {version} is not advertised: {advertised:?}"
+        );
+    }
+    let documents: Vec<&serde_json::Value> = lines
+        .iter()
+        .filter(|line| line["event"] == "schema")
+        .collect();
+    let described: BTreeSet<(String, String)> =
+        documents.iter().map(|line| schema_pair(line)).collect();
+    assert_eq!(
+        described, advertised,
+        "every advertised pair has a document"
+    );
+    assert_eq!(documents.len(), advertised.len(), "one document per pair");
+    for line in documents {
+        let document = &line["schema"];
+        let pin = &document["properties"]["_schema"]["properties"];
+        assert_eq!(pin["id"]["const"], line["id"], "{line}");
+        assert_eq!(pin["version"]["const"], line["version"], "{line}");
+        let id = line["id"].as_str().expect("id");
+        let version = line["version"].as_str().expect("version");
+        assert!(
+            document["$id"]
+                .as_str()
+                .is_some_and(|uri| uri.ends_with(&format!("/{id}/{version}"))),
+            "{line}"
+        );
+    }
+    assert_parley_valid(&output.stdout);
+}
+
+/// The `(id, version)` a pair or a schema line names.
+fn schema_pair(value: &serde_json::Value) -> (String, String) {
+    let text = |key: &str| value[key].as_str().expect("a string").to_owned();
+    (text("id"), text("version"))
+}
+
+/// Every line validates against the exact schema it names, by the pinned
+/// Parley checker (`tests/validate_lines.py`).
+fn assert_parley_valid(stdout: &[u8]) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut child = Command::new("python3")
+        .current_dir(root.join("tests"))
+        .arg("validate_lines.py")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("python3 runs");
+    child
+        .stdin
+        .as_mut()
+        .expect("stdin")
+        .write_all(stdout)
+        .expect("the lines are written");
+    let out = child.wait_with_output().expect("the validator ends");
+    assert!(
+        out.status.success(),
+        "lines do not validate:\n{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+}
+
 fn assert_progress_cli_error(output: &Output, code: &str) {
     assert_eq!(output.status.code(), Some(2));
     assert_progress_receipt(output, false);
@@ -1131,6 +1228,7 @@ fn run_confined(
         max_concurrent_agents: NonZeroUsize::MIN,
         seatbelt: None,
         github_broker: None,
+        disk: None,
         ignored_repository_settings: false,
     });
     let result = runner

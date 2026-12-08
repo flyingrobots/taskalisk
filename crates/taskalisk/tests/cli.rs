@@ -1648,6 +1648,246 @@ fn executor_dry_run_changes_no_ref_worktree_or_file() {
     );
 }
 
+/// An executor fixture whose operator settings add `disk` (a `[disk]`
+/// table) and whose fake `df` reports `worktree_kib` free for every path
+/// except one ending in `shared-target`, which gets `shared_kib`. The fake
+/// logs each path it is asked about to `df-log` (flyingrobots/taskalisk#258).
+fn disk_fixture(disk: &str, worktree_kib: u64, shared_kib: u64) -> Fixture {
+    let fixture = executor_fixture(|_| {}, None);
+    fs::write(
+        fixture.dir.join("operator/settings.toml"),
+        format!("{EXECUTOR_AGENT}{EXECUTOR_SANDBOX}{EXECUTOR_BROKER}{disk}"),
+    )
+    .expect("operator settings with a disk floor");
+    let log = fixture.dir.join("df-log");
+    fixture_executable::write(
+        &fixture.dir.join("bin/df"),
+        format!(
+            "#!/bin/sh\n[ \"$#\" = 3 ] && [ \"$1\" = -P ] && [ \"$2\" = -k ] || exit 2\nprintf '%s\\n' \"$3\" >> '{}'\ncase \"$3\" in\n  */shared-target) free={shared_kib}; mount='/Volumes/build output' ;;\n  *) free={worktree_kib}; mount=/ ;;\nesac\nprintf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n'\nprintf '/dev/fixture 999999999 1 %s 1%% %s\\n' \"$free\" \"$mount\"\n",
+            log.display()
+        ),
+        0o755,
+    );
+    fixture
+}
+
+fn assert_disk_refusal(run: &Run, fixture: &Fixture, expected: &Value) {
+    assert_ne!(run.status(), 0, "{}", run.explain());
+    assert!(
+        of(&run.stdout(), "taskalisk.preflight").is_empty(),
+        "{}",
+        run.explain()
+    );
+    let errors = run.stderr();
+    let refusal = errors
+        .iter()
+        .find(|line| line["code"] == "preflight.disk")
+        .unwrap_or_else(|| panic!("no preflight.disk refusal: {}", run.explain()));
+    assert_eq!(&refusal["detail"], expected, "{}", run.explain());
+    assert!(!fixture.repo().join("agent-was-started").exists());
+    assert!(!fixture.dir.join("agent-was-started").exists());
+}
+
+// flyingrobots/taskalisk#258: a host below the floor refuses before any
+// candidate is reported, and no agent starts. The reason names the
+// measured and the required values.
+#[test]
+fn executor_dry_run_refuses_below_the_disk_floor() {
+    let fixture = disk_fixture("[disk]\nmin_free_mib = 2048\n", 1024, 1024);
+    let run = executor_preflight(
+        &fixture,
+        &[
+            "--approve",
+            EXECUTOR_ISSUE,
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+        ],
+    );
+    let repo = fixture.repo();
+    let at = |path: &Path| path.to_str().expect("UTF-8").to_owned();
+    assert_disk_refusal(
+        &run,
+        &fixture,
+        &json!({
+            "reason": "below-floor",
+            "required_bytes": 2048_u64 * 1024 * 1024,
+            "volumes": [
+                {"role": "worktree", "path": at(&repo), "free_bytes": 1024 * 1024, "below_floor": true},
+                {"role": "build-output", "path": at(&repo.join("target")), "free_bytes": 1024 * 1024, "below_floor": true},
+            ],
+        }),
+    );
+}
+
+// flyingrobots/taskalisk#258: build output on another volume is measured
+// there, not on the worktree's volume. Either volume below the floor
+// refuses, and the detail says which.
+#[test]
+fn executor_dry_run_measures_build_output_on_its_own_volume() {
+    let at = |path: &Path| path.to_str().expect("UTF-8").to_owned();
+    let floor = 2048_u64 * 1024 * 1024;
+    let plenty = 4096_u64 * 1024;
+    for (worktree_kib, shared_kib) in [(plenty, 1024), (1024, plenty)] {
+        let fixture = disk_fixture("", worktree_kib, shared_kib);
+        let shared = fixture.dir.join("volume/shared-target");
+        fs::create_dir_all(&shared).expect("shared build output");
+        fs::write(
+            fixture.dir.join("operator/settings.toml"),
+            format!(
+                "{EXECUTOR_AGENT}{EXECUTOR_SANDBOX}{EXECUTOR_BROKER}[disk]\nmin_free_mib = 2048\nbuild_output = \"{}\"\n",
+                at(&shared)
+            ),
+        )
+        .expect("operator settings with shared build output");
+        let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+        let volume = |role: &str, path: String, kib: u64| {
+            json!({"role": role, "path": path, "free_bytes": kib * 1024,
+                "below_floor": kib * 1024 < floor})
+        };
+        assert_disk_refusal(
+            &run,
+            &fixture,
+            &json!({
+                "reason": "below-floor",
+                "required_bytes": floor,
+                "volumes": [
+                    volume("worktree", at(&fixture.repo()), worktree_kib),
+                    volume("build-output", at(&shared), shared_kib),
+                ],
+            }),
+        );
+        let measured = fs::read_to_string(fixture.dir.join("df-log")).expect("df log");
+        assert!(
+            measured.lines().any(|line| line == at(&shared)),
+            "{measured}"
+        );
+    }
+}
+
+// flyingrobots/taskalisk#258: a free-space reading that cannot be taken
+// refuses; it never counts as enough.
+#[test]
+fn executor_dry_run_refuses_when_free_space_cannot_be_measured() {
+    let fixture = disk_fixture("[disk]\nmin_free_mib = 1\n", 1024, 1024);
+    fixture_executable::write(
+        &fixture.dir.join("bin/df"),
+        "#!/bin/sh\nprintf 'not a df report\\n'\n",
+        0o755,
+    );
+    let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+    let at = |path: &Path| path.to_str().expect("UTF-8").to_owned();
+    assert_disk_refusal(
+        &run,
+        &fixture,
+        &json!({"reason": "unmeasurable", "role": "worktree", "path": at(&fixture.repo())}),
+    );
+}
+
+// flyingrobots/taskalisk#258: above the floor, the result carries the
+// measured volumes, and each worktree's build-output size. A hard link is
+// counted once and a symbolic link is not followed.
+#[test]
+fn executor_dry_run_reports_free_space_and_build_output_per_worktree() {
+    let fixture = disk_fixture("[disk]\nmin_free_mib = 2048\n", 4096 * 1024, 4096 * 1024);
+    let repo = fixture.repo();
+    fs::create_dir_all(repo.join("target/debug/deps")).expect("home build output");
+    fs::write(repo.join("target/debug/deps/a"), vec![0_u8; 1000]).expect("a build artifact");
+    fs::write(repo.join("target/debug/b"), vec![0_u8; 24]).expect("a build artifact");
+    fs::hard_link(
+        repo.join("target/debug/deps/a"),
+        repo.join("target/debug/a"),
+    )
+    .expect("a hard-linked artifact");
+    fs::write(fixture.dir.join("outside"), vec![0_u8; 5000]).expect("a file outside");
+    std::os::unix::fs::symlink(fixture.dir.join("outside"), repo.join("target/link"))
+        .expect("a symbolic link");
+    fixture_git(&repo, &["worktree", "add", "-q", "-b", "built", "../built"]);
+    fs::create_dir_all(fixture.dir.join("built/target")).expect("worker build output");
+    fs::write(fixture.dir.join("built/target/c"), vec![0_u8; 300]).expect("a build artifact");
+    fixture_git(&repo, &["worktree", "add", "-q", "-b", "clean", "../clean"]);
+
+    let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+    assert_ready(&run, true);
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let lines = run.stdout();
+    let result = of(&lines, "taskalisk.preflight")[0];
+    let at = |name: &str| fixture.dir.join(name).to_str().expect("UTF-8").to_owned();
+    assert_eq!(
+        result["disk"],
+        json!({
+            "required_bytes": 2048_u64 * 1024 * 1024,
+            "volumes": [
+                {"role": "worktree", "path": at("repo"), "free_bytes": 4096_u64 * 1024 * 1024, "below_floor": false},
+                {"role": "build-output", "path": at("repo/target"), "free_bytes": 4096_u64 * 1024 * 1024, "below_floor": false},
+            ],
+        }),
+        "{}",
+        run.explain()
+    );
+    assert_eq!(
+        result["build_outputs"],
+        json!([
+            {"worktree": at("built"), "path": at("built/target"), "bytes": 300},
+            {"worktree": at("clean"), "path": at("clean/target"), "bytes": 0},
+            {"worktree": at("repo"), "path": at("repo/target"), "bytes": 1024},
+        ]),
+        "{}",
+        run.explain()
+    );
+
+    let human = fixture.run_in(
+        "repo",
+        &[
+            "execute",
+            "--dry-run",
+            "--config-dir",
+            "../operator",
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+            "--human",
+        ],
+    );
+    assert_eq!(human.status(), 0, "{}", human.explain());
+    let text = human.text();
+    for expected in [
+        format!(
+            "Free disk for worktree {}: 4294967296 bytes (floor 2147483648)",
+            at("repo")
+        ),
+        format!("Build output {}: 300 bytes", at("built/target")),
+        format!("Build output {}: 1024 bytes", at("repo/target")),
+    ] {
+        assert!(
+            text.lines().any(|line| line == expected),
+            "{expected}\n{text}"
+        );
+    }
+}
+
+// flyingrobots/taskalisk#258: without a floor nothing is measured, and the
+// build output is still reported, under the default `target`.
+#[test]
+fn executor_dry_run_without_a_disk_floor_measures_nothing() {
+    let fixture = disk_fixture("", 1, 1);
+    let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+    assert_ready(&run, true);
+    assert!(!fixture.dir.join("df-log").exists(), "df was run");
+    if cfg!(target_os = "macos") {
+        let lines = run.stdout();
+        let result = of(&lines, "taskalisk.preflight")[0];
+        assert_eq!(result["disk"], Value::Null, "{}", run.explain());
+        let at = |name: &str| fixture.dir.join(name).to_str().expect("UTF-8").to_owned();
+        assert_eq!(
+            result["build_outputs"],
+            json!([{"worktree": at("repo"), "path": at("repo/target"), "bytes": 0}]),
+            "{}",
+            run.explain()
+        );
+    }
+}
+
 #[test]
 fn executor_refuses_execution_and_any_operator_sandbox_override() {
     let fixture = executor_fixture(|_| {}, None);

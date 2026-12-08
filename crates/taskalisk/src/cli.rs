@@ -869,7 +869,7 @@ fn list_subcommands(run: &mut Run<'_>) {
     crate::admit::describe(run, false);
     crate::review_audit::describe(run, false);
     #[cfg(target_os = "macos")]
-    crate::progress::describe(run);
+    crate::progress::describe(run, false);
 }
 
 /// The command of a started run that is not `--help`: a replay of the
