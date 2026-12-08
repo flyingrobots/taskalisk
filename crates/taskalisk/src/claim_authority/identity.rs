@@ -163,6 +163,16 @@ impl Subject {
             }
     }
 
+    /// Returns the verified GitHub.com issue database ID of a coordinated
+    /// task, or `None` for a same-host task.
+    #[must_use]
+    pub const fn github_com_id(&self) -> Option<NonZeroU64> {
+        match &self.task {
+            TaskIdentity::Local { .. } => None,
+            TaskIdentity::GithubCom { id, .. } => Some(*id),
+        }
+    }
+
     /// Returns the canonical authority key, independent of the store's path.
     #[must_use]
     pub fn task_key(&self) -> String {
