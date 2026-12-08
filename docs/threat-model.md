@@ -378,7 +378,7 @@ to verify against the allowed-signers file. Agents sign with a dedicated agent
 key, so human and agent commits are distinguishable in the audit trail, and
 no GitHub metadata is needed for the decision.
 
-The multi-host pilot uses a coordinator-signed claim journal on a protected branch per stable task identity. The coordinator advances refs with ordinary fast-forward pushes and validates each transition. The journal governs ownership. The provenance checks above still govern the task branch. [ADR 0015](decisions/0015-task-claiming.md)
+The multi-host pilot uses a coordinator-signed claim journal on a protected branch per stable task identity. The coordinator advances refs with ordinary fast-forward pushes and validates each transition. The journal governs ownership. The provenance checks above still govern the task branch. [ADR 0015](decisions/0015-task-claiming.md) The [coordinated claim journal](topics/claims/journal.md) describes the adapter, its record and the checks it makes before it recognizes ownership.
 
 ### C11. Agent instructions come from `main` — planned (#10, #15)
 

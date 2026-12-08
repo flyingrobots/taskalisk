@@ -953,3 +953,27 @@ fn opening_refuses_relative_paths_and_option_like_remotes() {
 fn bytes(byte: u8) -> serde_json::Value {
     serde_json::to_value([byte; 16]).expect("JSON")
 }
+
+#[test]
+fn a_claim_watch_confirms_a_journal_acquisition_until_it_is_released() {
+    use taskalisk::claim_watch::{Acquisition, AuthorityAcquisition, Ownership};
+
+    let fx = fixture();
+    let mut a = fx.journal("a");
+    let mut b = fx.journal("b");
+    acquire(&fx, &mut a, 7, 1);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut watch = AuthorityAcquisition::new(&mut b, subject(7), acquisition(1));
+    assert_eq!(watch.confirm(deadline), Ownership::Current);
+    let mut other = AuthorityAcquisition::new(&mut b, subject(7), acquisition(2));
+    assert_eq!(other.confirm(deadline), Ownership::Lost);
+
+    let released = attempt(
+        &mut a,
+        &request(7, 3, Operation::Release(acquisition(1))),
+        Eligibility::Eligible,
+    );
+    assert_eq!(released.receipt().outcome(), Outcome::Released);
+    let mut watch = AuthorityAcquisition::new(&mut b, subject(7), acquisition(1));
+    assert_eq!(watch.confirm(deadline), Ownership::Lost);
+}

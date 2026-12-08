@@ -74,7 +74,7 @@ The journal always passes the signing and verification settings on the command l
 | --- | --- |
 | The journal checks only what it can see. A coordinator that has never fetched a ref cannot tell a rewritten history from the original, so the remote's protection rules carry that guarantee. | Remote configuration for the multi-host staging gate |
 | A refused history stays refused. Repairing a malformed, forged or rewound ref, and releasing an expired lease after verified shutdown, need operator recovery. | Recovery and migration (ADR 0015 D6, D9) |
-| Pushes and fetches have no deadline of their own beyond Git's transport settings. A caller that abandons a push treats it as unconfirmed and reconciles. | The executor lifecycle, flyingrobots/taskalisk#10 |
+| Fetches and pushes have no deadline of their own beyond Git's transport settings. `claim_watch` stops a worker when a check outlives its read deadline, but `ClaimWatch::supervise` returns only after the fetch does, and `AuthorityAcquisition` expects the authority to bound its own reads. A caller that abandons a push treats it as unconfirmed and reconciles. | Not yet assigned. A bounded fetch and push is needed before the multi-host staging gate. |
 | Each observation re-verifies every signature in the ref's history. | A cached verified tip, if pilot measurements need one |
 
 _Table 4. Behaviour outside this adapter and who owns it._
@@ -89,6 +89,6 @@ The tests in `crates/taskalisk/tests/claim_journal.rs` run against real Git. A b
 | Reject a malformed record, bad signature, unexpected ancestry, and an illegal transition that overrides a live owner | `a_malformed_record_is_refused`, `a_record_under_another_task_ref_is_refused`, `a_commit_without_a_trusted_signature_is_refused`, `a_merge_commit_is_unexpected_ancestry`, `a_rewound_or_deleted_claim_ref_is_unexpected_ancestry`, `an_illegal_transition_that_overrides_a_live_owner_is_refused`, `the_lease_rules_refuse_stale_and_expired_transitions` |
 | A timed-out push may still land; a replay converges or stays unresolved without a second claim | `a_push_whose_reply_is_lost_converges_without_a_second_claim`, `a_timed_out_push_stays_unresolved_until_it_lands_once` (restart replays the durable intent), `a_delayed_push_excluded_by_a_successor_is_definitely_contended` |
 | Identity: provider namespace, stable ID, full key and last display address; refused transfers and unresolved aliases | `the_record_names_the_provider_stable_id_full_key_and_display_address`, `a_same_host_or_foreign_store_subject_is_refused`, `a_moved_issue_is_refused_until_its_alias_is_reconciled` |
-| The lease lifecycle | `renewal_and_release_append_signed_transitions`, `an_expired_lease_is_not_renewed` |
+| The lease lifecycle | `renewal_and_release_append_signed_transitions`, `an_expired_lease_is_not_renewed`, `a_claim_watch_confirms_a_journal_acquisition_until_it_is_released` (`claim_watch::AuthorityAcquisition` over the journal) |
 
 _Table 5. Acceptance cases and the tests that show them. They run in the default `cargo test --workspace --locked` and need `git` and `ssh-keygen` on `PATH`._

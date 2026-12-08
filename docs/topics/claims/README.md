@@ -1,6 +1,6 @@
 # Same-host task reservations
 
-The Rust library reserves a task and all of its execution resources in one Git Locks 0.9.0 transaction before an executor may launch work. The adapter is `taskalisk::git_locks_reservations`. It holds the canonical task key, every declared hold and every weighted meter under one job, and fails closed when it cannot prove the exact outcome. No CLI command calls it yet: the executor lifecycle in flyingrobots/taskalisk#10 is its first caller, and the [ADR 0015 rollout gates](../../decisions/0015-task-claiming.md#rollout-gates) decide when a scope may use it.
+The Rust library reserves a task and all of its execution resources in one Git Locks 0.9.0 transaction before an executor may launch work. The adapter is `taskalisk::git_locks_reservations`. It holds the canonical task key, every declared hold and every weighted meter under one job, and fails closed when it cannot prove the exact outcome. No CLI command calls it yet: the executor lifecycle in flyingrobots/taskalisk#10 is its first caller, and the [ADR 0015 rollout gates](../../decisions/0015-task-claiming.md#rollout-gates) decide when a scope may use it. For more than one host, see the [coordinated claim journal](journal.md).
 
 ## What one reservation holds
 
