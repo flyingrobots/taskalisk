@@ -67,6 +67,7 @@ State shape:
                                                       # page by page, the checks of its head by oid, and the head
                                                       # reread, which answers "moved_head"
    "pull_gate_rules": {"owner/repo": {"branch": [rule, ...]}},  # rules/branches/<branch>?per_page=100
+   "classic_protection": {"refs/heads/<branch>": rule},  # classic branch protection by the query's $qualified ref
    "record_env": [str, ...]}                          # appends these variables' values, JSON, to $FAKE_GH_LOG.env
 """
 import json, os, re, sys
@@ -166,9 +167,13 @@ def graphql(state, args):
             i += 1
     query = variables.get("query", "")
     if query.startswith("query TaskaliskMainProtection("):
-        print(json.dumps({"data": {"repository": {"ref": {
-            "branchProtectionRule": state.get("main_classic_protection")
-        }}}}))
+        # The classic protection of the branch $qualified names: "classic_protection" by qualified ref, and
+        # "main_classic_protection" for refs/heads/main.
+        qualified = variables.get("qualified", "refs/heads/main")
+        rule = state.get("classic_protection", {}).get(qualified)
+        if rule is None and qualified == "refs/heads/main":
+            rule = state.get("main_classic_protection")
+        print(json.dumps({"data": {"repository": {"ref": {"branchProtectionRule": rule}}}}))
         return
     if query.startswith("query TaskaliskIssueMetadata("):
         graphql_issue_metadata(state, query, variables)

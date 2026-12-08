@@ -94,6 +94,11 @@ class MergeGateReview(unittest.TestCase):
             line["review"][key] = self.line()["review"][key]
             self.assertFalse(self.valid(line), key)
 
+    def test_an_unsettled_review_names_no_receipt(self):
+        # Re-review F-1: a later unreadable receipt from a trusted reviewer leaves the review unsettled.
+        self.assertTrue(self.valid(self.line(status="unsettled", decision=None, receipt_head=None, reviewer=None)))
+        self.assertFalse(self.valid(self.line(status="unsettled")))
+
     def test_a_current_review_without_its_receipt_does_not_validate(self):
         for key in ("decision", "receipt_head", "reviewer"):
             line = self.line()

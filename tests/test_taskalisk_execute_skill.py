@@ -115,6 +115,15 @@ class TaskaliskExecuteSkillTest(unittest.TestCase):
                        "exact head", "`ci: not_started`", "evidence, never authorization"]:
             self.assertIn(phrase, s)
 
+    def test_only_a_current_ready_review_meets_the_review_condition(self):
+        # Re-review F-6 on flyingrobots/taskalisk#404: a stale or unsettled review still carries a decision or
+        # none, so the skill names the one review state that meets the Baker Street condition, says when to run
+        # the gate, and what an uncomputed mergeability means.
+        s = section(text(), "Review and merge gate")
+        for phrase in ["Only `review.status: current` with `review.decision: READY` meets the Baker Street condition",
+                       "`stale`", "`unsettled`", "once, right before you merge", "`mergeable: unknown`"]:
+            self.assertIn(phrase, s)
+
     def test_bot_window_has_an_owner(self):
         s = section(text(), "Review and merge gate")
         # Once a worker exits, someone must still close the bot window, and only the bot's review ends it.

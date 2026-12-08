@@ -611,7 +611,7 @@ fn more_comments_than_the_cap_fail_closed() {
     let run = fixture.gate(&[PR]);
     assert_eq!(
         run.refused(),
-        vec!["gh.response_invalid"],
+        vec!["gh.list_limit_reached"],
         "{}",
         run.explain()
     );
@@ -756,7 +756,7 @@ fn a_truncated_list_fails_closed() {
         let run = fixture.gate(&[PR]);
         assert_eq!(
             run.refused(),
-            vec!["gh.response_invalid"],
+            vec!["gh.list_limit_reached"],
             "{field}: {}",
             run.explain()
         );
@@ -842,8 +842,8 @@ fn help_declares_the_result_and_the_receipt_schema() {
     assert!(fixture.calls().is_empty(), "{:?}", fixture.calls());
 }
 
-/// The receipt in the docs parses as the command reads it: the schema file
-/// accepts it and names the same marker.
+/// The receipt schema lists the decisions the parser accepts and names the
+/// marker line in its description.
 #[test]
 fn the_receipt_schema_names_the_marker_and_the_decisions() {
     let text = fs::read_to_string(
@@ -867,5 +867,196 @@ fn the_receipt_schema_names_the_marker_and_the_decisions() {
             .expect("a description")
             .contains("<!-- taskalisk.review_receipt -->"),
         "{schema}"
+    );
+}
+
+/// A comment that starts with the receipt marker but holds no receipt.
+fn broken_marker() -> String {
+    "<!-- taskalisk.review_receipt -->\n```json\n{not json\n```".to_owned()
+}
+
+/// Re-review F-1: a trusted reviewer's later marker comment that the
+/// command cannot read as a decision (edited, hidden or malformed) leaves
+/// the review unsettled, never the older decision.
+#[test]
+fn a_later_unreadable_receipt_from_a_trusted_reviewer_unsettles_the_review() {
+    let edited = json!({"author": "owner", "body": receipt(PR, HEAD, "CHANGES_REQUIRED"),
+                        "edited_at": "2026-12-07T12:00:00Z"});
+    let hidden = json!({"author": "owner", "body": receipt(PR, HEAD, "BLOCKED"), "hidden": true});
+    let malformed = comment("owner", &broken_marker());
+    for (trigger, later) in [
+        ("edited", edited),
+        ("hidden", hidden),
+        ("malformed", malformed),
+    ] {
+        let gate = with(ready(), |g| {
+            g["comments"] = json!([comment("reviewer", &receipt(PR, HEAD, "READY")), later]);
+        });
+        let result = report(&gate);
+        assert_eq!(
+            result["review"]["status"], "unsettled",
+            "{trigger}: {result}"
+        );
+        for key in ["decision", "receipt_head", "reviewer"] {
+            assert_eq!(
+                result["review"][key],
+                Value::Null,
+                "{trigger} {key}: {result}"
+            );
+        }
+    }
+}
+
+/// Controls for F-1: a stranger's later unreadable marker, a trusted
+/// reviewer's earlier one, and a fresh receipt after an edited one leave the
+/// decision as it was.
+#[test]
+fn an_unreadable_receipt_unsettles_only_when_trusted_and_later() {
+    let edited = |author: &str| {
+        json!({"author": author, "body": receipt(PR, HEAD, "BLOCKED"),
+               "edited_at": "2026-12-07T12:00:00Z"})
+    };
+    let ready_comment = comment("reviewer", &receipt(PR, HEAD, "READY"));
+    for (case, comments) in [
+        (
+            "a stranger's later edited marker",
+            json!([ready_comment, edited("stranger")]),
+        ),
+        (
+            "a stranger's later broken marker",
+            json!([ready_comment, comment("stranger", &broken_marker())]),
+        ),
+        (
+            "an earlier edited marker",
+            json!([edited("owner"), ready_comment]),
+        ),
+        (
+            "a fresh receipt after an edited one",
+            json!([edited("reviewer"), ready_comment]),
+        ),
+    ] {
+        let gate = with(ready(), |g| g["comments"] = comments.clone());
+        let result = report(&gate);
+        assert_eq!(result["review"]["status"], "current", "{case}: {result}");
+        assert_eq!(result["review"]["decision"], "READY", "{case}: {result}");
+    }
+}
+
+/// Re-review F-3, and the F-1 control: a permission that cannot be read
+/// fails the run (exit 2, no result); it is never read as untrusted.
+#[test]
+fn a_permission_that_cannot_be_read_fails_the_run() {
+    for comments in [
+        json!([comment("stranger", &receipt(PR, HEAD, "READY"))]),
+        json!([
+            comment("reviewer", &receipt(PR, HEAD, "READY")),
+            comment("stranger", &broken_marker())
+        ]),
+    ] {
+        let gate = with(ready(), |g| g["comments"] = comments.clone());
+        let mut state = state(&gate);
+        state["collaborators_forbidden"] = json!(true);
+        let fixture = Fixture::new(&state);
+        let run = fixture.gate(&[PR]);
+        assert_eq!(
+            run.refused(),
+            vec!["gh.command_failed"],
+            "{}",
+            run.explain()
+        );
+        fixture.assert_only_github_reads();
+    }
+}
+
+/// The state for `gate` whose `main` requires `test` from app 15368.
+fn requiring_app(gate: &Value) -> Value {
+    let mut state = state(gate);
+    state["pull_gate_rules"]["o/r"]["main"][0]["parameters"]["required_status_checks"] =
+        json!([{"context": "test", "integration_id": 15368}]);
+    state
+}
+
+/// Re-review F-4: a required check pinned to an app is met only by that
+/// app's check run, never by another app's run or a status of that name.
+#[test]
+fn a_required_check_pinned_to_an_app_needs_that_app() {
+    let gate = with(ready(), |g| {
+        g["contexts"] = json!([
+            {"kind": "check_run", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS", "app": 999},
+            {"kind": "status", "name": "test", "state": "SUCCESS"},
+        ]);
+    });
+    let fixture = Fixture::new(&requiring_app(&gate));
+    let result = fixture.gate(&[PR]).result();
+    assert_eq!(result["required_missing"], json!(["test"]), "{result}");
+    assert_eq!(result["ci"], "not_started", "{result}");
+    for check in result["checks"].as_array().expect("checks") {
+        assert_eq!(check["required"], false, "{result}");
+    }
+    let fixture = Fixture::new(&requiring_app(&ready()));
+    let result = fixture.gate(&[PR]).result();
+    assert_eq!(result["required_missing"], json!([]), "{result}");
+    assert_eq!(result["ci"], "passed", "{result}");
+    assert_eq!(check(&result, "test")["required"], true, "{result}");
+}
+
+/// Re-review F-5: the required checks are the base branch's, from its
+/// rulesets and its classic protection, never `main`'s.
+#[test]
+fn the_required_checks_are_the_base_branchs() {
+    let gate = with(ready(), |g| {
+        g["base"] = json!("release/1");
+        g["contexts"] = json!([
+            check_run("test", "COMPLETED", Some("SUCCESS")),
+            check_run("build", "COMPLETED", Some("SUCCESS")),
+        ]);
+    });
+    let mut state = state(&gate);
+    state["pull_gate_rules"]["o/r"]["release/1"] = json!([{
+        "type": "required_status_checks",
+        "parameters": {"required_status_checks": [{"context": "build"}]},
+    }]);
+    state["classic_protection"] = json!({
+        "refs/heads/release/1": {
+            "requiresStatusChecks": true,
+            "requiredStatusCheckContexts": ["lint"],
+            "requiredStatusChecks": [{"context": "lint", "app": null}],
+        },
+        "refs/heads/main": {
+            "requiresStatusChecks": true,
+            "requiredStatusCheckContexts": ["docs"],
+            "requiredStatusChecks": [{"context": "docs", "app": null}],
+        },
+    });
+    let fixture = Fixture::new(&state);
+    let result = fixture.gate(&[PR]).result();
+    fixture.assert_only_github_reads();
+    assert_eq!(result["base"], "release/1", "{result}");
+    assert_eq!(check(&result, "build")["required"], true, "{result}");
+    assert_eq!(check(&result, "test")["required"], false, "{result}");
+    assert_eq!(result["required_missing"], json!(["lint"]), "{result}");
+    assert_eq!(result["ci"], "pending", "{result}");
+}
+
+/// A base branch name that cannot go in a request path unescaped is
+/// refused before any rules are read.
+#[test]
+fn a_base_branch_that_cannot_be_put_in_a_path_is_refused() {
+    let gate = with(ready(), |g| g["base"] = json!("release/../main"));
+    let fixture = Fixture::new(&state(&gate));
+    let run = fixture.gate(&[PR]);
+    assert_eq!(
+        run.refused(),
+        vec!["gh.response_invalid"],
+        "{}",
+        run.explain()
+    );
+    assert!(
+        fixture
+            .calls()
+            .iter()
+            .all(|call| !call.iter().any(|arg| arg.contains("/rules/branches/"))),
+        "{:?}",
+        fixture.calls()
     );
 }

@@ -161,6 +161,22 @@ mod tests {
         assert_eq!(parse(&format!("{MARKER}\n{{}}"), &pr()), Parsed::Malformed);
     }
 
+    /// Re-review F-8: JSON with a repeated key reads as its last value in
+    /// some parsers and its first in others, so a receipt with one is
+    /// malformed, at any depth.
+    #[test]
+    fn a_receipt_with_a_duplicate_key_is_malformed() {
+        let decision = format!(
+            r#"{{"_schema":{{"id":"taskalisk.review_receipt","version":"1.0.0"}},"pull_request":"o/r#5","head":"{HEAD}","decision":"BLOCKED","decision":"READY"}}"#
+        );
+        let nested = format!(
+            r#"{{"_schema":{{"id":"taskalisk.review_receipt","version":"9.9.9","version":"1.0.0"}},"pull_request":"o/r#5","head":"{HEAD}","decision":"READY"}}"#
+        );
+        for text in [body(&decision), body(&nested)] {
+            assert_eq!(parse(&text, &pr()), Parsed::Malformed, "{text}");
+        }
+    }
+
     #[test]
     fn a_marker_after_the_first_line_is_not_a_receipt() {
         assert_eq!(parse(&format!("> {MARKER}"), &pr()), Parsed::NotReceipt);
