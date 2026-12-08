@@ -191,7 +191,7 @@ pub(super) fn pending_attempt(
 }
 
 fn marker_path(store: &Path, task: &IssueRef) -> PathBuf {
-    let name = sha256::hex(format!("task/{task}").as_bytes());
+    let name = sha256::hex(crate::task_lease::key(task).as_bytes());
     store.join(DIRECTORY).join(name)
 }
 

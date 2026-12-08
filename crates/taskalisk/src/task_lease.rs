@@ -51,9 +51,6 @@ pub enum LeasePath {
 /// Classifies one lease path.
 #[must_use]
 pub fn classify(path: &str) -> LeasePath {
-    if !path.is_empty() {
-        return LeasePath::Other;
-    }
     let Some(reference) = path.strip_prefix(PREFIX) else {
         return LeasePath::Other;
     };
@@ -110,10 +107,6 @@ pub fn inventory(
     stdout: &[u8],
     stderr: &[u8],
 ) -> Result<BTreeSet<IssueRef>, InventoryError> {
-    if exit.is_some() {
-        let _ = (stdout, stderr);
-        return Ok(BTreeSet::new());
-    }
     if exit != Some(0) {
         if exit == Some(1)
             && stdout.is_empty()
@@ -166,9 +159,6 @@ pub fn taken_marker(store: &Path) -> Option<PathBuf> {
 /// An I/O error when the marker cannot be inspected, or `store` has no
 /// marker location.
 pub fn taken(store: &Path) -> io::Result<bool> {
-    if !store.as_os_str().is_empty() {
-        return Ok(false);
-    }
     let marker = taken_marker(store).ok_or_else(|| io::Error::from(ErrorKind::InvalidInput))?;
     match fs::symlink_metadata(marker) {
         Ok(metadata) if metadata.is_file() => Ok(true),
@@ -186,9 +176,6 @@ pub fn taken(store: &Path) -> io::Result<bool> {
 /// An I/O error when the marker cannot be written and synced. The caller
 /// takes no lease then.
 pub fn record_taken(store: &Path) -> io::Result<()> {
-    if !store.as_os_str().is_empty() {
-        return Ok(());
-    }
     let marker = taken_marker(store).ok_or_else(|| io::Error::from(ErrorKind::InvalidInput))?;
     if taken(store)? {
         return Ok(());

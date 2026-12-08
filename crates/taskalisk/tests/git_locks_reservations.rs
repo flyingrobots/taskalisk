@@ -491,11 +491,15 @@ fn uncertain_store() -> (PathBuf, PathBuf) {
         .duration_since(UNIX_EPOCH)
         .expect("working clock")
         .as_nanos();
-    let directory = std::env::temp_dir().join(format!(
-        "taskalisk-pending-{}-{nonce}-{}",
-        std::process::id(),
-        scratch_sequence()
-    ));
+    let directory = std::env::temp_dir()
+        .join(format!(
+            "taskalisk-pending-{}-{nonce}-{}",
+            std::process::id(),
+            scratch_sequence()
+        ))
+        // The store sits inside the fixture directory, so the lease marker beside
+        // it (flyingrobots/taskalisk#10) stays there too.
+        .join("store");
     assert!(
         fixture_git()
             .args(["init", "--bare", "-q"])
@@ -545,7 +549,8 @@ fn scripted_store_with(
         .prefix("taskalisk-scripted-")
         .tempdir()
         .expect("unique scratch directory");
-    let directory = scratch.path().to_path_buf();
+    // Inside the scratch directory, with the lease marker beside it.
+    let directory = scratch.path().join("store");
     assert!(
         fixture_git()
             .args(["init", "--bare", "-q"])

@@ -178,7 +178,7 @@ impl GitLocksStore {
         let Some(attempt) = self.pending_attempt(task)? else {
             return Ok(None);
         };
-        let key = format!("task/{task}");
+        let key = crate::task_lease::key(task);
         let snapshot = Snapshot::open(&self.directory, &self.utilities, &deadline)?;
         let lease = snapshot.task_lease(&task_job(&key), &key, &attempt_note(attempt))?;
         if self.pending_attempt(task)? != Some(attempt) || deadline.expired() {
@@ -220,6 +220,10 @@ impl GitLocksStore {
             "-c",
             "printf '%s\n' taskalisk-reserved-v1; /bin/cat >/dev/null",
         ]);
+        // Dispatch reads a missing store as holding no lease only until a
+        // lease was taken from it (flyingrobots/taskalisk#10).
+        crate::task_lease::record_taken(&self.directory)
+            .map_err(|_| ReservationError::Unavailable)?;
         let mut barrier = Barrier::acquire(&self.directory, self.identity, task, attempt)?;
         if deadline.expired() {
             self.identity.require(&self.directory)?;

@@ -80,7 +80,7 @@ pub fn wrapper_args(
         return None;
     }
 
-    let task_key = format!("task/{task}");
+    let task_key = crate::task_lease::key(task);
     let job = task_job(&task_key);
     let mut args = vec![
         "with".to_owned(),

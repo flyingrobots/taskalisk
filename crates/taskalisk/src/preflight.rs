@@ -10,12 +10,12 @@ use issue_dag_core::{
     plan_with_profile,
 };
 use issue_dag_gh::{GhForge, repository_of};
-use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::cli::{self, SECRETS, TOOL, VERSION};
 use crate::parley::{self, Run, Start, StartupFailure, schema_ref, schemas};
 use crate::runner::{OperatorSettings, load_operator_settings};
+use crate::task_lease::{self, InventoryError};
 use crate::{human, render, task_body};
 
 const COMMAND: &str = "execute";
@@ -448,26 +448,10 @@ fn preferred_agent(settings: &OperatorSettings) -> Result<&str, Failure> {
         .ok_or(SETTINGS)
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum LeaseState {
-    Live,
-    Expired,
-}
-
-#[derive(Deserialize)]
-struct Lease {
-    state: LeaseState,
-    paths: Vec<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "event", deny_unknown_fields)]
-enum InventoryNotice {
-    #[serde(rename = "store-missing")]
-    StoreMissing { store: PathBuf },
-}
-
+/// The live task leases. The key is read with [`task_lease`], the same
+/// function the reservation writes it with: a live lease under any other
+/// spelling of a task, or a store missing after a lease was taken from it,
+/// refuses dispatch (flyingrobots/taskalisk#10).
 fn leases(repo: &Path) -> Result<BTreeSet<IssueRef>, Failure> {
     let output = Command::new("git")
         .args(["locks", "list", "--no-init"])
@@ -475,28 +459,12 @@ fn leases(repo: &Path) -> Result<BTreeSet<IssueRef>, Failure> {
         .stdin(Stdio::null())
         .output()
         .map_err(|_| LOCKS)?;
-    if !output.status.success() {
-        if output.status.code() == Some(1)
-            && output.stdout.is_empty()
-            && let Ok(InventoryNotice::StoreMissing { store }) =
-                serde_json::from_slice(&output.stderr)
-            && store.is_absolute()
-        {
-            return Ok(BTreeSet::new());
-        }
-        return Err(LOCKS);
-    }
-    let text = std::str::from_utf8(&output.stdout).map_err(|_| LOCKS)?;
-    let mut leases = BTreeSet::new();
-    for line in text.lines() {
-        let lease: Lease = serde_json::from_str(line).map_err(|_| LOCKS)?;
-        if matches!(lease.state, LeaseState::Live) {
-            leases.extend(lease.paths.iter().filter_map(|path| {
-                let reference = path.strip_prefix("task/")?;
-                let issue = IssueRef::parse(reference)?;
-                (issue.to_string() == reference).then_some(issue)
-            }));
-        }
-    }
-    Ok(leases)
+    task_lease::inventory(output.status.code(), &output.stdout, &output.stderr).map_err(|error| {
+        let reason = match error {
+            InventoryError::Unreadable => "unreadable",
+            InventoryError::NonCanonical(_) => "non-canonical-lease",
+            InventoryError::StoreMissingAfterLease(_) => "store-missing-after-lease",
+        };
+        LOCKS.with(json!({"reason": reason}))
+    })
 }
