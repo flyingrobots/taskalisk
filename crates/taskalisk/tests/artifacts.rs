@@ -33,6 +33,7 @@ struct Files {
     json: String,
     markdown: String,
     dot: String,
+    html: String,
 }
 
 fn files_with(case: &str, display: Option<&Display>) -> Option<Files> {
@@ -43,6 +44,7 @@ fn files_with(case: &str, display: Option<&Display>) -> Option<Files> {
         json: artifacts::json(&graph),
         markdown: artifacts::markdown(&graph),
         dot: artifacts::dot(&graph),
+        html: artifacts::html(&graph),
         graph,
     })
 }
@@ -527,6 +529,7 @@ fn no_untrusted_title_reaches_an_artifact() {
         ("dag.json", &got.json),
         ("dag.md", &got.markdown),
         ("dag.dot", &got.dot),
+        ("dag.html", &got.html),
     ] {
         assert!(
             !text.contains("HOSTILE geordi issue 1 title"),

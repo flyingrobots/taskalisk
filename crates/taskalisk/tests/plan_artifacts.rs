@@ -20,10 +20,11 @@ use serde_json::Value;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
-const KINDS: [(&str, &str); 4] = [
+const KINDS: [(&str, &str); 5] = [
     ("graph", "dag.json"),
     ("mermaid", "dag.md"),
     ("dot", "dag.dot"),
+    ("html", "dag.html"),
     ("manifest", "manifest.json"),
 ];
 
@@ -150,7 +151,7 @@ fn sha256(path: &Path) -> String {
 }
 
 #[test]
-fn an_ok_plan_writes_three_files_a_manifest_and_one_line_each() {
+fn an_ok_plan_writes_four_files_a_manifest_and_one_line_each() {
     let scratch = Scratch::new("ok");
     let output = scratch.plan(&["--offline", "--from-bundle", &backlog()]);
     assert_eq!(output.status.code(), Some(0), "{}", explain(&output));
@@ -183,11 +184,11 @@ fn an_ok_plan_writes_three_files_a_manifest_and_one_line_each() {
         .position(|l| l["event"] == "artifact")
         .expect("a line");
     assert!(
-        out[first..first + 4]
+        out[first..first + 5]
             .iter()
             .all(|l| l["event"] == "artifact")
     );
-    assert_eq!(out[first + 4]["event"], "end");
+    assert_eq!(out[first + 5]["event"], "end");
     let receipt_lines = lines(&fs::read(&receipt).expect("the receipt"));
     for artifact in &artifacts {
         assert!(
@@ -208,7 +209,7 @@ fn an_ok_plan_writes_three_files_a_manifest_and_one_line_each() {
             .expect("the receipt resolves"),
         receipt
     );
-    let listed: Vec<Value> = artifacts[..3]
+    let listed: Vec<Value> = artifacts[..4]
         .iter()
         .map(|a| {
             let name = Path::new(a["path"].as_str().expect("a path"))

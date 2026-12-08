@@ -22,6 +22,7 @@
 mod dot;
 mod files;
 mod graph;
+pub mod viewer;
 
 use issue_dag_core::{Outcome, Parameters};
 use serde_json::Value;
@@ -32,6 +33,7 @@ use crate::views::{self, LEGEND};
 pub use dot::dot;
 pub(crate) use files::write;
 pub(crate) use graph::project;
+pub use viewer::html;
 
 /// The schema of `dag.json`.
 pub const GRAPH_SCHEMA: (&str, &str) = ("taskalisk.dag", "1.0.0");
