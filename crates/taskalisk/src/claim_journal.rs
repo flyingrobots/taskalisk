@@ -592,13 +592,22 @@ impl GitJournal {
                 Some(expires),
             ),
             (Operation::Acquire, Some(_)) => return Err(Mutation::Contended),
-            (Operation::Renew(named) | Operation::Release(named), Some(lease))
-                if named != &lease.acquisition =>
-            {
+            (
+                Operation::Renew(named) | Operation::Release(named) | Operation::Recover(named),
+                Some(lease),
+            ) if named != &lease.acquisition => {
                 return Err(Mutation::Superseded);
             }
-            (Operation::Renew(_) | Operation::Release(_), None) => {
+            (Operation::Renew(_) | Operation::Release(_) | Operation::Recover(_), None) => {
                 return Err(Mutation::Superseded);
+            }
+            // Recovery clears only a lease whose deadline has passed; a live
+            // owner excludes it.
+            (Operation::Recover(named), Some(lease)) => {
+                if lease.expires_at > now {
+                    return Err(Mutation::Contended);
+                }
+                (named.clone(), None)
             }
             (Operation::Renew(named), Some(lease)) => {
                 if lease.expires_at <= now {
@@ -610,7 +619,7 @@ impl GitJournal {
                 (named.clone(), Some(expires))
             }
             (Operation::Release(named), Some(_)) => (named.clone(), None),
-            (Operation::Observe | Operation::Recover(_), _) => return Err(Mutation::Unavailable),
+            (Operation::Observe, _) => return Err(Mutation::Unavailable),
         };
         Ok(Record {
             format: record::FORMAT.to_owned(),

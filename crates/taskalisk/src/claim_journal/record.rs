@@ -59,14 +59,16 @@ impl Record {
         }
         let extends = self.expires_at.is_some_and(|expires| expires > self.at);
         match &self.request.operation {
-            Operation::Observe | Operation::Recover(_) => false,
+            Operation::Observe => false,
             Operation::Acquire => {
                 extends
                     && super::acquisition_for(&self.request.attempt).as_ref()
                         == Some(&self.acquisition)
             }
             Operation::Renew(named) => extends && named == &self.acquisition,
-            Operation::Release(named) => self.expires_at.is_none() && named == &self.acquisition,
+            Operation::Release(named) | Operation::Recover(named) => {
+                self.expires_at.is_none() && named == &self.acquisition
+            }
         }
     }
 
@@ -97,7 +99,8 @@ impl Rules {
     /// needs no live or expired owner: expiry opens recovery, never an
     /// automatic takeover (ADR 0015 D6). A renewal names the current
     /// acquisition before its deadline and extends it; a release names the
-    /// current acquisition.
+    /// current acquisition; an operator recovery names the current
+    /// acquisition at or after its deadline.
     pub fn apply(&mut self, record: &Record) -> bool {
         if self.at.is_some_and(|at| record.at < at)
             || !self.attempts.insert(*record.request.attempt.as_bytes())
@@ -114,6 +117,9 @@ impl Rules {
                         .is_some_and(|expires| expires > current.expires_at)
             }
             (Operation::Release(named), Some(current)) => named == &current.acquisition,
+            (Operation::Recover(named), Some(current)) => {
+                named == &current.acquisition && record.at >= current.expires_at
+            }
             _ => false,
         };
         if legal {

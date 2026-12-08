@@ -60,7 +60,7 @@
             {
               "type": "object", "additionalProperties": false, "required": ["kind", "acquisition"],
               "properties": {
-                "kind": { "enum": ["renew", "release"] },
+                "kind": { "enum": ["renew", "release", "recover"] },
                 "acquisition": { "$ref": "#/$defs/fingerprint" }
               }
             }

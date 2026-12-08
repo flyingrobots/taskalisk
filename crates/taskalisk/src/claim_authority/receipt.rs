@@ -320,14 +320,22 @@ pub(super) fn permission(
     }
     match (&request.operation, lease) {
         (Operation::Observe, None) => Err(Decision::new(O::Free, R::ObservedFree)),
-        (Operation::Renew(_) | Operation::Release(_), None) => {
+        (Operation::Renew(_) | Operation::Release(_) | Operation::Recover(_), None) => {
             Err(Decision::new(O::Superseded, R::AcquisitionChanged))
         }
-        (Operation::Renew(expected) | Operation::Release(expected), Some(current))
-            if expected != &current.acquisition =>
-        {
+        (
+            Operation::Renew(expected)
+            | Operation::Release(expected)
+            | Operation::Recover(expected),
+            Some(current),
+        ) if expected != &current.acquisition => {
             Err(Decision::new(O::Superseded, R::AcquisitionChanged))
         }
+        // Recovery clears only a lease whose deadline has passed.
+        (Operation::Recover(_), Some(current)) if current.expires_at > *observed_at => {
+            Err(Decision::new(O::Held, R::ObservedHeld))
+        }
+        (Operation::Recover(_), Some(_)) => Ok(()),
         (_, Some(current)) if current.expires_at <= *observed_at => {
             Err(Decision::new(O::Expired, R::DeadlinePassed))
         }
@@ -394,19 +402,19 @@ fn match_reply<'a>(
         {
             (O::Renewed, R::AuthorityConfirmed, Some(granted))
         }
-        (Operation::Release(expected), Some(Mutation::Released(released)))
-            if expected == released =>
-        {
-            (O::Released, R::AuthorityConfirmed, observed)
-        }
+        (
+            Operation::Release(expected) | Operation::Recover(expected),
+            Some(Mutation::Released(released)),
+        ) if expected == released => (O::Released, R::AuthorityConfirmed, observed),
         (_, Some(Mutation::Contended)) => (O::Contended, R::CompetingTransition, observed),
         (_, Some(Mutation::Unavailable)) => (O::Unavailable, R::MutationUnavailable, observed),
         (_, None | Some(Mutation::Unconfirmed)) => {
             (O::Unconfirmed, R::MutationUnconfirmed, observed)
         }
-        (Operation::Renew(_) | Operation::Release(_), Some(Mutation::Superseded)) => {
-            (O::Superseded, R::AcquisitionChanged, observed)
-        }
+        (
+            Operation::Renew(_) | Operation::Release(_) | Operation::Recover(_),
+            Some(Mutation::Superseded),
+        ) => (O::Superseded, R::AcquisitionChanged, observed),
         (Operation::Renew(_) | Operation::Release(_), Some(Mutation::Expired)) => {
             (O::Expired, R::DeadlinePassed, observed)
         }
