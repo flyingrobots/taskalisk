@@ -34,9 +34,10 @@ fn root() -> PathBuf {
 
 fn sha256(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
     let mut out = String::from("sha256:");
     for byte in Sha256::digest(bytes) {
-        out.push_str(&format!("{byte:02x}"));
+        let _ = write!(out, "{byte:02x}");
     }
     out
 }
@@ -100,7 +101,8 @@ impl Fixture {
 
     /// Makes `gh api user` answer `login`.
     fn login(&self, login: &str) {
-        let state = json!({"issues": {}, "writer": {"login": login, "type": "User"}});
+        let state =
+            json!({"home": "o/r", "issues": {}, "writer": {"login": login, "type": "User"}});
         fs::write(self.dir.join("state.json"), state.to_string()).expect("the state");
     }
 
@@ -390,7 +392,8 @@ fn an_amendment_by_the_executing_identity_is_refused() {
     let result = run.pinned();
     assert_eq!(result["pinned"], false, "{}", run.explain());
     assert_eq!(refusals(&result), ["pinner_is_executor"]);
-    assert_eq!(result["pinned_by"], "bot-executor");
+    assert_eq!(result["identity"], "bot-executor");
+    assert_eq!(result["pinned_by"], Value::Null);
     assert_eq!(fixture.tip(), tip, "the pinned manifest is unchanged");
 
     // A manifest that names another executor does not let the executor of
@@ -498,21 +501,21 @@ fn invalid_manifests_are_refused_before_any_write() {
         (
             "unknown authority flag",
             with(manifest(), |m| {
-                m["authority"]["merge_anything"] = json!(false)
+                m["authority"]["merge_anything"] = json!(false);
             }),
             "manifest_invalid",
         ),
         (
             "non-boolean flag",
             with(manifest(), |m| {
-                m["authority"]["admit_plan_delta"] = json!("no")
+                m["authority"]["admit_plan_delta"] = json!("no");
             }),
             "manifest_invalid",
         ),
         (
             "null flag",
             with(manifest(), |m| {
-                m["authority"]["admit_plan_delta"] = Value::Null
+                m["authority"]["admit_plan_delta"] = Value::Null;
             }),
             "manifest_invalid",
         ),

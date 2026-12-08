@@ -12,22 +12,22 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 /// What one git call produced.
-pub(super) struct Output {
-    pub(super) success: bool,
-    pub(super) stdout: Vec<u8>,
-    pub(super) stderr: Vec<u8>,
+pub struct Output {
+    pub success: bool,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
 }
 
 impl Output {
     /// The standard output as text, without its final line break.
-    pub(super) fn text(&self) -> Result<String, String> {
+    pub fn text(&self) -> Result<String, String> {
         String::from_utf8(self.stdout.clone())
             .map(|text| text.trim_end_matches('\n').to_owned())
             .map_err(|_| "git printed text that is not UTF-8".to_owned())
     }
 
     /// The standard error as text, for a diagnostic.
-    pub(super) fn diagnostic(&self) -> String {
+    pub fn diagnostic(&self) -> String {
         String::from_utf8_lossy(&self.stderr).trim_end().to_owned()
     }
 }
@@ -35,7 +35,7 @@ impl Output {
 /// One call against `git_dir`, with `config` as `-c` settings, `input` on
 /// standard input and `env` set after the inherited `GIT_*` variables are
 /// removed.
-pub(super) fn run(
+pub fn run(
     git_dir: &Path,
     config: &[String],
     args: &[&str],
@@ -92,7 +92,7 @@ pub(super) fn run(
 }
 
 /// One call that must succeed; returns its standard output as text.
-pub(super) fn text(
+pub fn text(
     git_dir: &Path,
     config: &[String],
     args: &[&str],
@@ -112,7 +112,7 @@ pub(super) fn text(
 }
 
 /// Whether `text` is a full object ID in lower-case hex.
-pub(super) fn is_oid(text: &str) -> bool {
+pub fn is_oid(text: &str) -> bool {
     matches!(text.len(), 40 | 64)
         && text
             .bytes()
