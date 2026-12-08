@@ -96,32 +96,40 @@ struct Entry {
 impl GitRepository {
     /// The commit `reference` points at, or `None` when it does not exist
     /// (`git for-each-ref`, matched exactly, so `refs/heads/a` never reads
-    /// `refs/heads/a/b`).
+    /// `refs/heads/a/b`). A symbolic ref is refused, never followed, so an
+    /// update through it can never move the ref it names.
     ///
     /// # Errors
     ///
-    /// [`GitError::InvalidName`] for a ref outside `refs/heads/`; another
-    /// [`GitError`] when git fails, its output cannot be read, or the ref
-    /// points at something other than a commit.
+    /// [`GitError::InvalidName`] for a ref outside `refs/heads/`;
+    /// [`GitError::Unreadable`] when the ref is symbolic or points at
+    /// something other than a commit; another [`GitError`] when git fails
+    /// or its output cannot be read.
     pub fn read_ref(&self, reference: &str) -> Result<Option<String>, GitError> {
         check_ref(reference)?;
         let args = [
             "for-each-ref",
-            "--format=%(refname)%00%(objectname)%00%(objecttype)",
+            "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(symref)",
             reference,
         ];
         let at = self.at();
         let out = text(at, &args, git(at, &args)?)?;
         for line in out.lines() {
             let fields: Vec<&str> = line.split('\0').collect();
-            let [name, oid, kind] = fields[..] else {
+            let [name, oid, kind, symref] = fields[..] else {
                 return Err(GitError::Unreadable {
                     command: super::command_line(at, &args),
-                    why: format!("{line:?} is not three fields"),
+                    why: format!("{line:?} is not four fields"),
                 });
             };
             if name != reference {
                 continue;
+            }
+            if !symref.is_empty() {
+                return Err(GitError::Unreadable {
+                    command: super::command_line(at, &args),
+                    why: format!("{reference} is a symbolic ref to {symref}"),
+                });
             }
             if kind != "commit" {
                 return Err(GitError::Unreadable {
@@ -159,6 +167,18 @@ impl GitRepository {
         }
         check_oid(&entry.oid)?;
         git(self.at(), &["cat-file", "blob", &entry.oid]).map(Some)
+    }
+
+    /// The names of the entries at the top of `commit`'s tree, in byte
+    /// order.
+    ///
+    /// # Errors
+    ///
+    /// [`GitError::InvalidRevision`] when `commit` is not a full object ID;
+    /// another [`GitError`] when git fails or the commit does not exist.
+    pub fn read_file_names_at(&self, commit: &str) -> Result<Vec<String>, GitError> {
+        check_oid(commit)?;
+        Ok(self.read_flat_tree(commit)?.into_keys().collect())
     }
 
     /// Makes a commit whose tree is `parent`'s tree (empty without a
@@ -220,13 +240,16 @@ impl GitRepository {
     /// Moves `reference` to `new` only as a fast-forward from `old`, its
     /// current commit (`None`: create it, refused when it exists). `new`
     /// must descend from `old` (`merge-base --is-ancestor`), and the update
-    /// is a compare-and-swap (`update-ref --stdin`), so a writer that moved
-    /// the ref first is never overwritten.
+    /// is a compare-and-swap (`update-ref --no-deref --stdin`), so a writer
+    /// that moved the ref first is never overwritten and a symbolic ref is
+    /// never followed. The update runs the repository's
+    /// `reference-transaction` hook, as every ref update does.
     ///
     /// # Errors
     ///
     /// [`GitError::InvalidName`] or [`GitError::InvalidRevision`] for an
-    /// unaccepted ref or revision; [`GitError::NotFastForward`] when `new`
+    /// unaccepted ref or revision; [`GitError::Unreadable`] when the ref is
+    /// symbolic or not a commit; [`GitError::NotFastForward`] when `new`
     /// does not descend from `old`; [`GitError::RefMoved`] when the ref is
     /// not at `old` (exists, for a create); another [`GitError`] when git
     /// fails. The ref is unchanged after every error.
@@ -241,6 +264,9 @@ impl GitRepository {
         if let Some(old) = old {
             check_oid(old)?;
         }
+        // Refuses a symbolic ref; `--no-deref` below keeps one created
+        // after this read from being followed.
+        self.read_ref(reference)?;
         let at = self.at();
         let commit = format!("{new}^{{commit}}");
         git(at, &["rev-parse", "--verify", "--quiet", &commit])?;
@@ -265,7 +291,7 @@ impl GitRepository {
         );
         match git_with(
             at,
-            &["update-ref", "--stdin"],
+            &["update-ref", "--no-deref", "--stdin"],
             Some(instruction.as_bytes()),
             &[],
         ) {

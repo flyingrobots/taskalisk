@@ -14,12 +14,14 @@
 //! the index or a work tree (flyingrobots/taskalisk#378). Every call passes `--no-optional-locks`, so `status`
 //! never rewrites the index, and turns off `core.fsmonitor` and
 //! `core.untrackedCache`, so a configured monitor command never runs and a
-//! stale cache never hides an untracked file. One configured command can
+//! stale cache never hides an untracked file. Two configured commands can
 //! still run: a clean filter (`filter.<driver>.clean`) that `status` uses
-//! to compare a file whose stat data changed. That is accepted: a filter
-//! command comes only from the user's own local or global configuration,
-//! which a clone cannot set, so it runs with the same trust as the user's
-//! own `git status`. Every inherited `GIT_*` variable is removed (`GIT_DIR`, `GIT_CONFIG_*`,
+//! to compare a file whose stat data changed, and, for the state-branch
+//! ref update alone, the repository's `reference-transaction` hook, which
+//! git runs on every ref update. Both are accepted: a filter or a hook
+//! comes only from the user's own configuration or hooks directory, which
+//! a clone cannot set, so it runs with the same trust as the user's own
+//! `git status` or `git update-ref`. Every inherited `GIT_*` variable is removed (`GIT_DIR`, `GIT_CONFIG_*`,
 //! `GIT_CEILING_DIRECTORIES`, `GIT_NO_REPLACE_OBJECTS` and the rest), so a
 //! run inside a hook, or under a caller's injected configuration, reads the
 //! repository it was given as that repository configures it.
