@@ -135,7 +135,11 @@ pub fn secrets(env: &[(OsString, OsString)]) -> Vec<String> {
 /// secret parameter inside a URL, no home directory, one line, bounded.
 pub fn scrub(text: &str, secrets: &[String]) -> String {
     let mut text = text.to_owned();
-    for secret in secrets {
+    // Longest first: a value that contains another is removed whole before
+    // the shorter value can leave a fragment of it behind.
+    let mut ordered: Vec<&String> = secrets.iter().collect();
+    ordered.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+    for secret in ordered {
         text = text.replace(secret.as_str(), "[redacted]");
     }
     let mut text = text
@@ -201,7 +205,9 @@ fn scrub_word(word: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::scrub;
+    use std::ffi::OsString;
+
+    use super::{scrub, secrets};
 
     #[test]
     fn a_url_with_non_ascii_query_text_is_scrubbed_without_a_panic() {
@@ -228,6 +234,26 @@ mod tests {
         assert_eq!(
             scrub("bad\n token  t0k3n\n", &["t0k3n".to_owned()]),
             "bad token [redacted]"
+        );
+    }
+
+    #[test]
+    fn a_token_inside_a_longer_token_leaves_no_fragment() {
+        // GH_TOKEN is read before GITHUB_TOKEN, so the shorter value comes
+        // first in variable order; scrubbing must still remove the longer
+        // value whole (flyingrobots/taskalisk#267).
+        let env = [
+            (OsString::from("GH_TOKEN"), OsString::from("abc")),
+            (OsString::from("GITHUB_TOKEN"), OsString::from("abcdef")),
+        ];
+        let secrets = secrets(&env);
+        assert_eq!(
+            scrub("HTTP 401: bad credentials abcdef", &secrets),
+            "HTTP 401: bad credentials [redacted]"
+        );
+        assert_eq!(
+            scrub("abcdef abc", &["abc".to_owned(), "abcdef".to_owned()]),
+            "[redacted] [redacted]"
         );
     }
 
