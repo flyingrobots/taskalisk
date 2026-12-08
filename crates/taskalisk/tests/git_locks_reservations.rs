@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 #[cfg(unix)]
 mod fixture_executable;
+mod scratch_guard;
 
 use issue_dag_core::{IssueRef, MeterClaim};
 use taskalisk::claim_authority::{AcquisitionId, AttemptId, Lease};
@@ -527,6 +528,36 @@ fn uncertain_store() -> (PathBuf, PathBuf) {
         0o700,
     );
     (directory, client)
+}
+
+/// `native_store` with a client that accepts every setup command, so the
+/// fixture runs without the pinned Git Locks executable.
+fn accepting_native_store() -> ((), PathBuf) {
+    let authority = native_store(Path::new("/usr/bin/true"));
+    let root = authority.parent().expect("scratch root").to_owned();
+    ((), root)
+}
+
+#[cfg(unix)]
+fn uncertain_store_root() -> ((), PathBuf) {
+    let (directory, _client) = uncertain_store();
+    let root = directory.parent().expect("scratch root").to_owned();
+    ((), root)
+}
+
+#[test]
+fn the_native_store_fixture_removes_its_scratch_directory() {
+    use scratch_guard::{Ending, assert_removes_scratch};
+    assert_removes_scratch(Ending::Passes, accepting_native_store);
+    assert_removes_scratch(Ending::Panics, accepting_native_store);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_uncertain_store_fixture_removes_its_scratch_directory() {
+    use scratch_guard::{Ending, assert_removes_scratch};
+    assert_removes_scratch(Ending::Passes, uncertain_store_root);
+    assert_removes_scratch(Ending::Panics, uncertain_store_root);
 }
 
 /// A fixture client whose `with` prints one lifecycle line on stderr and

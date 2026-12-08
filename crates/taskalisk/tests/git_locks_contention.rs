@@ -16,6 +16,7 @@ use taskalisk::claim_authority::AttemptId;
 use taskalisk::git_locks_reservations::{Clock, GitLocksStore, ReservationError, ReserveFailure};
 
 mod fixture_executable;
+mod scratch_guard;
 
 const RACE_DIR: &str = "TASKALISK_TEST_RACE_DIR";
 const RACE_WORKER: &str = "TASKALISK_TEST_RACE_WORKER";
@@ -72,6 +73,21 @@ fn scratch_store(bin: &Path) -> PathBuf {
         );
     }
     authority
+}
+
+/// `scratch_store` with a client that accepts every setup command, so the
+/// fixture runs without the pinned Git Locks executable.
+fn accepting_scratch_store() -> ((), PathBuf) {
+    let authority = scratch_store(Path::new("/usr/bin/true"));
+    let root = authority.parent().expect("scratch root").to_owned();
+    ((), root)
+}
+
+#[test]
+fn the_contention_store_fixture_removes_its_scratch_directory() {
+    use scratch_guard::{Ending, assert_removes_scratch};
+    assert_removes_scratch(Ending::Passes, accepting_scratch_store);
+    assert_removes_scratch(Ending::Panics, accepting_scratch_store);
 }
 
 /// Runs one read or setup command of the pinned client in the scratch store.

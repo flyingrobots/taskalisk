@@ -256,6 +256,28 @@ mod tests {
         path
     }
 
+    /// The scratch store goes when its test ends, and also when its test
+    /// fails by panicking (flyingrobots/taskalisk#270).
+    #[test]
+    fn the_scratch_store_fixture_removes_its_directory() {
+        for panics in [false, true] {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let test = std::thread::spawn(move || {
+                let store = scratch_store();
+                assert!(store.is_dir(), "the fixture created its store");
+                sender.send(store.clone()).expect("report the store");
+                assert!(!panics, "intended failure while the fixture is in scope");
+            });
+            assert_eq!(test.join().is_err(), panics, "the test ended as intended");
+            let store = receiver.recv().expect("the fixture reported its store");
+            assert!(
+                !store.exists(),
+                "panics={panics}: the fixture left {} behind",
+                store.display()
+            );
+        }
+    }
+
     #[test]
     fn stale_cleanup_cannot_remove_the_successor_intent() {
         let store = scratch_store();
