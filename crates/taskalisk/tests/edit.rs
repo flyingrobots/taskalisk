@@ -1632,3 +1632,138 @@ fn live_alias_settings_survive_receipt_retention() {
         "unselected receipts can be pruned"
     );
 }
+
+// flyingrobots/taskalisk#282: an approved alias whose destination is outside
+// the read scope still refuses (trust is never inherited, ADR 0016), and the
+// refusal names the alias and the exact settings option that admits it.
+
+const GENERIC_ALIAS_REMEDY: &str =
+    "inspect the configured metadata scope, approvals and live GitHub identity";
+
+/// A live alias plan with `settings`, and the plan's run.
+fn alias_plan(fixture: &Fixture, settings: &Value) -> Run {
+    let path = fixture.dir.join("operator.json");
+    fs::write(&path, settings.to_string()).expect("operator settings");
+    let output = fixture
+        .command_for(
+            "plan",
+            &["--alias-settings", path.to_str().expect("settings path")],
+        )
+        .output()
+        .expect("alias CLI plan");
+    Run { output }
+}
+
+/// The one `repository_alias.refused` error of a refused alias plan.
+fn alias_refusal(run: &Run) -> Value {
+    assert_eq!(run.status(), 2, "{}", run.describe());
+    assert_eq!(
+        run.codes(),
+        vec!["repository_alias.refused".to_owned()],
+        "{}",
+        run.describe()
+    );
+    run.errors().remove(0)
+}
+
+fn alias_fixture() -> Fixture {
+    Fixture::new(&alias_cli_state(
+        &task("old/r#1", &[]),
+        &issue(102, &task("old/r#2", &[])),
+    ))
+}
+
+/// The settings with no grant of the destination `new/r` or its owner.
+fn untrusted_destination_settings() -> Value {
+    let mut settings = alias_cli_settings();
+    settings["parameters"]["read_scope"] = json!({"owners": [], "repositories": []});
+    settings
+}
+
+#[test]
+fn an_alias_to_an_untrusted_destination_refuses_and_names_the_alias_and_the_option() {
+    let fixture = alias_fixture();
+    let error = alias_refusal(&alias_plan(&fixture, &untrusted_destination_settings()));
+    assert_eq!(
+        error["detail"],
+        json!({"code": "destination_outside_scope", "repository": "new/r"})
+    );
+    assert_eq!(
+        error["remedy"],
+        "the approved alias old/r -> new/r points outside the read scope, and an alias never \
+         extends trust: in the alias settings file, add \"new/r\" to \
+         parameters.read_scope.repositories (as --trust-repo new/r does for a plain plan) or \
+         \"new\" to parameters.read_scope.owners (as --trust-owner new does)"
+    );
+}
+
+#[test]
+fn two_aliases_to_one_untrusted_destination_are_both_named() {
+    let fixture = alias_fixture();
+    let mut settings = untrusted_destination_settings();
+    settings["metadata_scope"]["repositories"] = json!(["old/r", "new/r", "older/q"]);
+    let evidence = &mut settings["alias_evidence"];
+    evidence["approvals"]
+        .as_array_mut()
+        .expect("approvals")
+        .push(json!({"historical": "older/q", "canonical": "new/r", "id": 17}));
+    evidence["historical_ids"]["older/q"] = json!(17);
+    let error = alias_refusal(&alias_plan(&fixture, &settings));
+    assert_eq!(
+        error["detail"],
+        json!({"code": "destination_outside_scope", "repository": "new/r"})
+    );
+    let remedy = error["remedy"].as_str().expect("a remedy");
+    assert!(
+        remedy.starts_with(
+            "the approved aliases old/r -> new/r and older/q -> new/r point outside the read scope"
+        ),
+        "{remedy}"
+    );
+    assert!(
+        remedy.contains("add \"new/r\" to parameters.read_scope.repositories"),
+        "{remedy}"
+    );
+}
+
+#[test]
+fn granting_the_named_repository_or_owner_compiles_the_alias_plan() {
+    let fixture = alias_fixture();
+    for scope in [
+        json!({"owners": [], "repositories": ["new/r"]}),
+        json!({"owners": ["new"], "repositories": []}),
+    ] {
+        let mut settings = untrusted_destination_settings();
+        settings["parameters"]["read_scope"] = scope.clone();
+        let run = alias_plan(&fixture, &settings);
+        assert_eq!(run.status(), 0, "{scope}: {}", run.describe());
+        assert!(
+            run.stdout()
+                .iter()
+                .any(|line| line["event"] == "plan" && line["status"] != "rejected"),
+            "{scope}: {}",
+            run.describe()
+        );
+    }
+}
+
+#[test]
+fn a_refusal_without_an_alias_outside_the_scope_keeps_its_remedy() {
+    let fixture = alias_fixture();
+    // An in-scope destination the operator did not approve: the alias is
+    // refused for its approval, not its scope.
+    let mut unapproved = alias_cli_settings();
+    unapproved["alias_evidence"]["approved_destinations"] = json!([]);
+    let error = alias_refusal(&alias_plan(&fixture, &unapproved));
+    assert_eq!(error["detail"]["code"], "destination_outside_scope");
+    assert_eq!(error["remedy"], GENERIC_ALIAS_REMEDY);
+    // No alias at all: the home is outside the scope.
+    let mut no_alias = untrusted_destination_settings();
+    no_alias["alias_evidence"] = json!({
+        "approvals": [], "historical_ids": {}, "approved_destinations": [],
+        "enrolled_repositories": {}, "ordering": {}
+    });
+    let error = alias_refusal(&alias_plan(&fixture, &no_alias));
+    assert_eq!(error["detail"]["code"], "home_outside_scope");
+    assert_eq!(error["remedy"], GENERIC_ALIAS_REMEDY);
+}
