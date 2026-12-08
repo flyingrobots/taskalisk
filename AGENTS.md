@@ -81,8 +81,15 @@ vendored expected result by hand.
 
 A pull request merges only when all of the following hold:
 
-1. **Baker Street gives an all clear**: a decision of `READY` for the PR.
-   `CHANGES_REQUIRED`, `INVESTIGATION_REQUIRED` or `BLOCKED` stops the merge.
+1. **Baker Street gives an all clear**: a decision of `READY` for the PR's
+   current head. `CHANGES_REQUIRED`, `INVESTIGATION_REQUIRED` or `BLOCKED`
+   stops the merge. The coordinator posts the review receipt for that head,
+   quoting the fresh-context reviewer's decision word for word, never its own
+   judgment, and the merge report cites the review case. A prose-only verdict
+   no longer satisfies `taskalisk gate`. `self_receipt: true` is expected
+   under this policy, because the coordinator posts as the same account, and
+   it does not by itself refuse a merge; reviewer-bound identity is threat
+   model C12, owed by flyingrobots/taskalisk#14.
 2. **The PR is clean**: no unresolved review threads and no open review
    request. A thread is resolved by a fix with a test, or by an answer the
    reviewer accepts; never by resolving it silently.

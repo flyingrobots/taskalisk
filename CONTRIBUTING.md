@@ -59,7 +59,7 @@ A merged pull request without a valid section stops the workflow, which names it
 
 ## The merge gate
 
-A pull request merges only with a Baker Street `READY` review, no unresolved review threads or open review requests, and green CI. The maintainers run the review and post its findings on the pull request; you do not need to run it yourself. The merge records all three results.
+A pull request merges only with a Baker Street `READY` review, no unresolved review threads or open review requests, and green CI. The maintainers run the review; you do not need to run it yourself. A maintainer records the reviewer's decision on the pull request as a review receipt for its current head (the format is in [the output reference](docs/topics/output/README.md#review-receipts)); a verdict in prose alone does not count. `taskalisk gate` reports all three results at that head, and the merge records them.
 
 ## License
 

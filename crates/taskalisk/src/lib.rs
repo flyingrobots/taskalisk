@@ -24,6 +24,7 @@ mod create;
 mod doctor;
 mod edit;
 mod explain;
+mod gate;
 pub mod git_locks_reservations;
 mod human;
 mod not_found;

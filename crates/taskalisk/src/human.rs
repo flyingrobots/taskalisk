@@ -91,6 +91,7 @@ pub fn render(line: &Value) -> Option<String> {
     match line["event"].as_str()? {
         "plan" => Some(plan(line)),
         "preflight" => Some(preflight(line)),
+        "merge_gate" => Some(crate::gate::prose(line)),
         "parked" => Some(crate::parked::prose(line)),
         "view" => Some(crate::views_command::prose(line)),
         "plan_comparison" => Some(comparison(line)),

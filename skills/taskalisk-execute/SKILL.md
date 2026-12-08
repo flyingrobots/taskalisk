@@ -88,7 +88,7 @@ another agent's run, so never pick a receipt by recency. Run without
 `--human` and keep the bootstrap line when you will cite or act on the
 result: the prose is a projection, not the lines you act on. Never rerun `create`, `edit` or `progress` to display it: a second
 run repeats the GitHub write, so show the JSON lines you acted on. For a
-read-only command (`plan`, `doctor`, `compare-plans`, `compare-repo-moves`,
+read-only command (`plan`, `doctor`, `gate`, `compare-plans`, `compare-repo-moves`,
 `budget-plan`) you may show the `--human` projection from a second,
 display-only run; say it is a separate run: it reads GitHub again and may differ, so the acted-on
 JSON lines, or a re-render of the bundle that same acted-on run captured, are
@@ -170,6 +170,38 @@ in the merge report; a missing result is a refusal. An issue whose
 frontmatter says `.type: decision` needs human sign-off and a human merge: it
 is never auto-merged, and the agent stops at a ready pull request with the
 decision card.
+
+Read the gate with `taskalisk gate OWNER/REPO#N`, not by hand. Run it once,
+right before you merge, and never in a loop: it is a snapshot, not a wait. Its
+one `taskalisk.merge_gate` result line reports every input at the pull
+request's exact head: the review decision from a review receipt for that head
+(`review`), `unresolved_threads`, `open_review_requests`, the latest run of
+each check, `mergeable`, and `ci`. Only `review.status: current` with
+`review.decision: READY` meets the Baker Street condition. A `stale` review
+names an older head, so its decision does not count; `missing` has none; and
+`unsettled` means a trusted reviewer posted a later receipt that cannot be read
+(edited, hidden or malformed), so ask for a fresh receipt. `mergeable: unknown`
+means GitHub has not computed mergeability yet: do not merge; run the gate once
+more later.
+`ci: not_started` means no gating check has reported for the head yet, which
+is what GitHub's missing run on a conflicting pull request looks like; when the
+base branch requires no checks, only check runs gate `ci`, so a commit status
+alone never makes it pass. On `mergeable: conflicting`, merge `main` into the
+branch first, whatever `ci` says. CI of a fork head does not count
+(`ci_trusted: false`, threat model C13).
+The coordinator posts the review receipt: a comment pinned to the head that was
+reviewed (the receipt format is in the output reference), quoting the
+fresh-context reviewer's decision word for word, never its own judgment, and
+citing the review case in the merge report. A prose-only verdict no longer
+satisfies `taskalisk gate`: prose is never read as a decision, and an edited or
+hidden receipt is ignored, so a changed decision is a new receipt.
+`self_receipt: true` is expected under this policy, because the coordinator
+posts as the same account that opened the pull request, and it does not by
+itself refuse a merge. Binding a receipt to the reviewer's own identity is
+threat model C12, owed by flyingrobots/taskalisk#14.
+Cite the result line, with its head, in the merge report. The line is
+evidence, never authorization: `authorizes_merge` is always `false`, and the
+merge stays your decision.
 
 ## Stop conditions
 

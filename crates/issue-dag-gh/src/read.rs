@@ -26,11 +26,11 @@ pub const CODEOWNERS_PATHS: [&str; 3] = [".github/CODEOWNERS", "CODEOWNERS", "do
 const PULL_REQUEST_FIELDS: &str =
     "number,isDraft,closingIssuesReferences,author,isCrossRepository,url";
 
-fn args(items: &[&str]) -> Vec<String> {
+pub fn args(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| (*item).to_owned()).collect()
 }
 
-fn json(source: &str, bytes: &[u8]) -> Result<Value, GhError> {
+pub fn json(source: &str, bytes: &[u8]) -> Result<Value, GhError> {
     serde_json::from_slice(bytes)
         .map_err(|error| GhError::invalid(source, format!("unparseable JSON output: {error}")))
 }
@@ -208,11 +208,11 @@ pub fn green_main(runner: &Runner, repo: &Repo) -> Result<Option<String>, GhErro
     if !green || seen.is_empty() || !green_commit_status(runner, repo, &head, &mut successful)? {
         return Ok(None);
     }
-    let required = required_main_checks(runner, repo)?;
+    let required = required_checks(runner, repo, "main")?;
     Ok((required.is_subset(&successful) && main_head(runner, repo)? == head).then_some(head))
 }
 
-type CheckContext = (String, Option<u64>);
+pub type CheckContext = (String, Option<u64>);
 
 fn record_success(checks: &mut BTreeSet<CheckContext>, name: &str, app: Option<u64>) {
     checks.insert((name.to_owned(), None));
@@ -221,10 +221,33 @@ fn record_success(checks: &mut BTreeSet<CheckContext>, name: &str, app: Option<u
     }
 }
 
-fn required_main_checks(runner: &Runner, repo: &Repo) -> Result<BTreeSet<CheckContext>, GhError> {
+/// Whether a branch name can be put in a request path unescaped.
+fn is_plain_branch(branch: &str) -> bool {
+    !branch.is_empty()
+        && !branch.starts_with('/')
+        && !branch.contains("..")
+        && branch
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/'))
+}
+
+/// The checks `branch` of `repo` requires: its active rulesets' required
+/// status checks and its classic branch protection's, each with the app
+/// that must publish it when one is named.
+pub fn required_checks(
+    runner: &Runner,
+    repo: &Repo,
+    branch: &str,
+) -> Result<BTreeSet<CheckContext>, GhError> {
     let mut required = BTreeSet::new();
-    let path = format!("repos/{repo}/rules/branches/main?per_page=100");
+    let path = format!("repos/{repo}/rules/branches/{branch}?per_page=100");
     let source = format!("gh api {path}");
+    if !is_plain_branch(branch) {
+        return Err(GhError::invalid(
+            &source,
+            "the branch name is not put in a request path",
+        ));
+    }
     let bytes = runner.run_strict(&source, &args(&["api", "--paginate", "--slurp", &path]))?;
     let data = json(&source, &bytes)?;
     let pages = data
@@ -257,15 +280,20 @@ fn required_main_checks(runner: &Runner, repo: &Repo) -> Result<BTreeSet<CheckCo
         }
     }
 
-    required.extend(classic_main_checks(runner, repo)?);
+    required.extend(classic_checks(runner, repo, branch)?);
     Ok(required)
 }
 
-fn classic_main_checks(runner: &Runner, repo: &Repo) -> Result<BTreeSet<CheckContext>, GhError> {
-    const SOURCE: &str = "gh api graphql (main branch protection)";
-    const QUERY: &str = r#"query TaskaliskMainProtection($owner:String!,$name:String!){repository(owner:$owner,name:$name){ref(qualifiedName:"refs/heads/main"){branchProtectionRule{requiresStatusChecks requiredStatusCheckContexts requiredStatusChecks{context app{databaseId}}}}}}"#;
+fn classic_checks(
+    runner: &Runner,
+    repo: &Repo,
+    branch: &str,
+) -> Result<BTreeSet<CheckContext>, GhError> {
+    const QUERY: &str = "query TaskaliskMainProtection($owner:String!,$name:String!,$qualified:String!){repository(owner:$owner,name:$name){ref(qualifiedName:$qualified){branchProtectionRule{requiresStatusChecks requiredStatusCheckContexts requiredStatusChecks{context app{databaseId}}}}}}";
+    let source = format!("gh api graphql ({branch} branch protection)");
+    let source = source.as_str();
     let response = runner.run_strict(
-        SOURCE,
+        source,
         &args(&[
             "api",
             "graphql",
@@ -275,38 +303,42 @@ fn classic_main_checks(runner: &Runner, repo: &Repo) -> Result<BTreeSet<CheckCon
             &format!("owner={}", repo.owner()),
             "-f",
             &format!("name={}", repo.name()),
+            "-f",
+            &format!("qualified=refs/heads/{branch}"),
         ]),
     )?;
-    let data = json(SOURCE, &response)?;
-    if !graphql_errors(SOURCE, &data)?.is_empty() {
+    let data = json(source, &response)?;
+    if !graphql_errors(source, &data)?.is_empty() {
         return Err(GhError::invalid(
-            SOURCE,
+            source,
             "branch protection query returned errors",
         ));
     }
     let rule = data
         .pointer("/data/repository/ref/branchProtectionRule")
-        .ok_or_else(|| GhError::invalid(SOURCE, "branch protection is unavailable"))?;
+        .ok_or_else(|| GhError::invalid(source, "branch protection is unavailable"))?;
     match rule["requiresStatusChecks"].as_bool() {
         Some(false) => Ok(BTreeSet::new()),
-        None if rule.is_null() => Ok(BTreeSet::new()),
+        // GraphQL answers null both for no rule and for a rule the token
+        // cannot administer, so the branch itself says which (C15).
+        None if rule.is_null() => branch_checks(runner, repo, branch),
         Some(true) => {
             let mut classic = BTreeSet::new();
             insert_required_checks(
                 &mut classic,
-                SOURCE,
+                source,
                 &rule["requiredStatusChecks"],
                 PublisherSource::Classic,
             )?;
             let contexts = rule["requiredStatusCheckContexts"]
                 .as_array()
-                .ok_or_else(|| GhError::invalid(SOURCE, "branch protection has no context list"))?;
+                .ok_or_else(|| GhError::invalid(source, "branch protection has no context list"))?;
             for name in contexts {
                 let name = name
                     .as_str()
                     .filter(|name| !name.is_empty())
                     .ok_or_else(|| {
-                        GhError::invalid(SOURCE, "required check has no context name")
+                        GhError::invalid(source, "required check has no context name")
                     })?;
                 if !classic.iter().any(|(context, _)| context == name) {
                     classic.insert((name.to_owned(), None));
@@ -314,8 +346,76 @@ fn classic_main_checks(runner: &Runner, repo: &Repo) -> Result<BTreeSet<CheckCon
             }
             Ok(classic)
         }
-        None => Err(GhError::invalid(SOURCE, "branch protection is unavailable")),
+        None => Err(GhError::invalid(source, "branch protection is unavailable")),
     }
+}
+
+/// The checks the classic protection of `branch` requires, as the REST
+/// branch read shows them to a token that cannot administer the
+/// repository: none unless `protection.enabled`. `protected` alone is no
+/// answer, since a ruleset also makes a branch protected.
+fn branch_checks(
+    runner: &Runner,
+    repo: &Repo,
+    branch: &str,
+) -> Result<BTreeSet<CheckContext>, GhError> {
+    let path = format!("repos/{repo}/branches/{branch}");
+    let source = format!("gh api {path}");
+    let source = source.as_str();
+    let data = json(source, &runner.run_strict(source, &args(&["api", &path]))?)?;
+    let protection = &data["protection"];
+    match protection["enabled"].as_bool() {
+        Some(false) => return Ok(BTreeSet::new()),
+        Some(true) => {}
+        None => {
+            return Err(GhError::invalid(
+                source,
+                "the branch does not say whether its protection is enabled",
+            ));
+        }
+    }
+    let status = &protection["required_status_checks"];
+    match status["enforcement_level"].as_str() {
+        Some("off") => return Ok(BTreeSet::new()),
+        Some(_) => {}
+        None => {
+            return Err(GhError::invalid(
+                source,
+                "the branch protection has no required status checks",
+            ));
+        }
+    }
+    let mut classic = BTreeSet::new();
+    let checks = status["checks"]
+        .as_array()
+        .ok_or_else(|| GhError::invalid(source, "expected a list of required checks"))?;
+    for check in checks {
+        let context = check["context"]
+            .as_str()
+            .filter(|context| !context.is_empty())
+            .ok_or_else(|| GhError::invalid(source, "required check has no context name"))?;
+        let app =
+            match &check["app_id"] {
+                Value::Null => None,
+                id => Some(id.as_u64().filter(|id| *id > 0).ok_or_else(|| {
+                    GhError::invalid(source, "required check publisher is invalid")
+                })?),
+            };
+        classic.insert((context.to_owned(), app));
+    }
+    let contexts = status["contexts"]
+        .as_array()
+        .ok_or_else(|| GhError::invalid(source, "branch protection has no context list"))?;
+    for name in contexts {
+        let name = name
+            .as_str()
+            .filter(|name| !name.is_empty())
+            .ok_or_else(|| GhError::invalid(source, "required check has no context name"))?;
+        if !classic.iter().any(|(context, _)| context == name) {
+            classic.insert((name.to_owned(), None));
+        }
+    }
+    Ok(classic)
 }
 
 #[derive(Clone, Copy)]
@@ -1193,7 +1293,7 @@ fn history_rows(
         .collect())
 }
 
-fn graphql_errors<'a>(source: &str, value: &'a Value) -> Result<&'a [Value], GhError> {
+pub fn graphql_errors<'a>(source: &str, value: &'a Value) -> Result<&'a [Value], GhError> {
     match value.get("errors") {
         None => Ok(&[]),
         Some(Value::Array(errors)) => Ok(errors),
