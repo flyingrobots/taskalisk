@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.review_audit/1.0.0",
+  "title": "Taskalisk review audit",
+  "description": "The last result line of taskalisk review-audit OWNER/REPO (flyingrobots/taskalisk#316): how many closed pull requests were read, whether every list was read to its end, and the findings counted by timing and adjudication. The audit makes no GitHub write; forge_writes is always 0.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event", "t", "seq", "run", "_schema", "repository", "source", "pull_request_limit", "pull_requests", "pull_requests_complete", "incomplete_pull_requests", "complete", "findings", "forge_writes"],
+  "properties": {
+    "event": {"const": "review_audit"},
+    "t": {"type": "integer", "minimum": 0, "description": "POSIX time in milliseconds (Parley spec 1.3)."},
+    "seq": {"type": "integer", "minimum": 1, "description": "The run's single counter (Parley spec 1.3)."},
+    "run": {"type": "string", "minLength": 1, "description": "The execution this line belongs to (Parley spec 2.1)."},
+    "_schema": {
+      "type": "object",
+      "required": ["id", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"const": "taskalisk.review_audit"},
+        "version": {"const": "1.0.0", "description": "Full validation is against the schema for this exact id and version (Parley spec 4.5)."}
+      }
+    },
+    "repository": {"type": "string", "pattern": "^[^/#\\s]+/[^/#\\s]+$"},
+    "source": {"enum": ["github", "observations"], "description": "github for a live read; observations for a replay of --observations FILE."},
+    "pull_request_limit": {"type": "integer", "minimum": 1, "maximum": 10000},
+    "pull_requests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["read", "merged", "closed_unmerged"],
+      "properties": {
+        "read": {"type": "integer", "minimum": 0},
+        "merged": {"type": "integer", "minimum": 0},
+        "closed_unmerged": {"type": "integer", "minimum": 0}
+      }
+    },
+    "pull_requests_complete": {"type": "boolean", "description": "False when the list of closed pull requests goes on past what was read: the limit was reached, or the recording ends before the last page."},
+    "incomplete_pull_requests": {"type": "array", "items": {"type": "string", "pattern": "^[^/#\\s]+/[^/#\\s]+#[1-9][0-9]*$"}, "description": "The pull requests with a list longer than the page read."},
+    "complete": {"type": "boolean", "description": "True only when every list was read to its end."},
+    "findings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total", "pre_merge", "post_merge", "unmerged", "unknown_timing", "blocking_pre_merge", "adjudicated", "unadjudicated", "unknown"],
+      "properties": {
+        "total": {"type": "integer", "minimum": 0},
+        "pre_merge": {"type": "integer", "minimum": 0},
+        "post_merge": {"type": "integer", "minimum": 0},
+        "unmerged": {"type": "integer", "minimum": 0},
+        "unknown_timing": {"type": "integer", "minimum": 0},
+        "blocking_pre_merge": {"type": "integer", "minimum": 0},
+        "adjudicated": {"type": "integer", "minimum": 0},
+        "unadjudicated": {"type": "integer", "minimum": 0},
+        "unknown": {"type": "integer", "minimum": 0}
+      }
+    },
+    "forge_writes": {"const": 0}
+  }
+}

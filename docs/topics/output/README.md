@@ -32,6 +32,7 @@ For the operator procedure and a worked name-reuse example, see [Validate retire
 | `execute --dry-run --config-dir DIR` | a live plan, current main check runs, git-locks inventory and operator settings | nothing |
 | [`gate OWNER/REPO#N [--trust LOGIN]`](#merge-gate-report) | one pull request's head, threads, review requests, comments and head checks, its base branch's required checks, and the permission of each review receipt's author | nothing |
 | [`admit OWNER/REPO#N --head SHA [--require-reviewer LOGIN] [--check NAME] [--trust LOGIN]`](#merge-admission) | what `gate` reads, and the head once more | nothing |
+| [`review-audit OWNER/REPO [--observations FILE] [--limit N] [--trust LOGIN]`](#review-audit-of-closed-pull-requests) | the closed pull requests of one repository with their reviews, threads and comments, and the permission of each disposition or receipt author; or recorded pages of them | nothing |
 
 Name the command before its flags. The legacy `--from-github`, `--add-edge`
 and `--remove-edge` forms still select a command. Use a command's `--help`
@@ -181,6 +182,38 @@ The result also carries:
 When evidence is unavailable, the result says how. A receipt that has not arrived is `missing`. A receipt for an earlier head is `stale`. A later receipt that cannot be read leaves the review `unsettled`. Each of these refuses. With `--human` the line prints as one sentence that starts `Merge admission of OWNER/REPO#N at SHA: admitted` or `: refused (CODES)`.
 
 Admission is evidence bound to one head. It is not a merge. GitHub enforces it only when the base branch requires the check and the workflow that runs it is trusted. The workflow must come from the base branch and never from the pull request's head, for example a `pull_request_target` workflow that does not check out the head. It must also pass the pull request's head SHA as `--head` and publish its status on that SHA. A push makes a new head, which has no admission until the check runs again. Re-run the check whenever a receipt, review request or thread changes, because its last result for the head is what GitHub reads. Enable the check in a staging repository before any rollout. This repository does not require it yet.
+
+### Review audit of closed pull requests
+
+`taskalisk review-audit OWNER/REPO` reports the review findings of a repository's closed pull requests and the evidence that adjudicated each one (flyingrobots/taskalisk#316). It reads the closed and merged pull requests oldest first, 25 to a page, up to `--limit N` pull requests (default 200, at most 10000). With `--observations FILE` it replays recorded pages instead and reads nothing from GitHub. The command writes nothing to GitHub in either mode, and it never decides what a closure means for completion; #263 owns that decision.
+
+A finding is a review that asks for changes, an ordinary `COMMENTED` review with a body, a dismissed review, or a review thread. Approvals and pending reviews are not findings. Each finding is one `taskalisk.review_finding` 1.0.0 line with these fields:
+
+- `finding`: the GitHub node ID of the review or thread.
+- `reviewed_sha`: the commit the review covered, or the commit the thread's first comment was written against.
+- `timing`: `pre_merge` when the finding was posted at or before the merge, `post_merge` when it was posted after the merge (the case of PR #161), `unmerged` when the pull request was closed without a merge, or `unknown` when no time was read.
+- `resolution`: `standing` or `dismissed` for a review, and `resolved` or `unresolved` for a thread, as it is now.
+- `blocking`: true for a pre-merge change request still standing, or a pre-merge thread still unresolved.
+- `adjudication` and `disposition` (see below).
+
+Each pull request first gets one `taskalisk.review_audit_pull_request` 1.0.0 line. It records the merge and close times, the last head, and the lists that were longer than one page (`incomplete`). It also carries the latest trusted `taskalisk.review_receipt` with its `open_findings`. One `taskalisk.review_audit` 1.0.0 line ends the run with the totals.
+
+A finding is adjudicated only by a declared disposition. Resolving a thread is not one. The disposition is a pull request comment or a thread reply in the review receipt's layout. Its first line is exactly `<!-- taskalisk.finding_disposition -->`, and a fenced `json` block holding a [`taskalisk.finding_disposition` 1.0.0](../../../skills/taskalisk/schemas/taskalisk.finding_disposition.schema.json) object follows:
+
+```json
+{"_schema": {"id": "taskalisk.finding_disposition", "version": "1.0.0"}, "pull_request": "OWNER/REPO#N", "finding": "PRRT_...", "disposition": "fixed", "evidence": "<40-character commit SHA>"}
+```
+
+`disposition` is `fixed`, with the fixing commit's full SHA as `evidence`, or `superseded` or `exception`, with a reference to the superseding work or the decision. The audit applies the receipt's trust rules to a disposition. It counts only when its author has write permission or is named with `--trust`, and only when it was never edited or hidden. A well-formed disposition by anyone else is counted in `untrusted_dispositions` and adjudicates nothing.
+
+When evidence is unavailable, the result says so. A finding with no disposition is `unadjudicated` only when every comment that could hold one was read. Otherwise its adjudication is `unknown`, and `unknown_because` names the reason:
+
+- `comments_incomplete`, `threads_incomplete` or `thread_comments_incomplete`: GitHub said that list goes on past the page read.
+- `unreadable_disposition`: a trusted author posted a disposition marker that cannot be read, because it is malformed, edited or hidden.
+
+A list of pull requests cut by `--limit`, or a recording that ends before its last page, sets `pull_requests_complete` to false. `complete` is true only when every list was read to its end.
+
+The recorded observations are `{"pages": [...], "collaborators": {"LOGIN": "PERMISSION"}}`. Each page is the GraphQL response of the audit query, as `gh api graphql` prints it, and `collaborators` stands in for the permission reads. A replay is reproducible evidence for an incident census, and the receipt records the file's digest.
 
 ### Batch lock arguments
 
@@ -490,6 +523,9 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.parked` | 1.0.0 | `parked` | `parked` run: its held tasks and warnings (see *Deliberately held tasks*) |
 | `taskalisk.merge_gate` | 1.0.0 | `merge_gate` | `gate` run: one pull request's merge-gate inputs at its exact head (see *Merge gate report*) |
 | `taskalisk.merge_admission` | 1.0.0 | `merge_admission` | `admit` run: whether the review evidence, the roster and CI cover the complete candidate at the expected head (see *Merge admission*) |
+| `taskalisk.review_audit_pull_request` | 1.0.0 | `review_audit_pull_request` | `review-audit` run: one closed pull request, before its findings (see *Review audit of closed pull requests*) |
+| `taskalisk.review_finding` | 1.0.0 | `review_finding` | `review-audit` run: one review finding with its timing, resolution and adjudication |
+| `taskalisk.review_audit` | 1.0.0 | `review_audit` | `review-audit` run (last): the totals and whether every list was read |
 | `taskalisk.view` | 1.0.0 | `view` | generated comment of a `views render` run (see *Generated view comments*) |
 
 Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning` lines on stderr;

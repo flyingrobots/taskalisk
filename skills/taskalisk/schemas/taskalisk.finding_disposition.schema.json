@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.finding_disposition/1.0.0",
+  "title": "Taskalisk finding disposition",
+  "description": "A maintainer's declared disposition of one review finding of one pull request (flyingrobots/taskalisk#316). It is posted as a pull request comment or a review thread reply whose first line is exactly <!-- taskalisk.finding_disposition --> and whose next lines are a fenced ```json block holding this object; prose may follow. It has the review receipt's layout and rules: a comment that holds the marker but not this exact object, with each key once at any depth, is malformed. taskalisk review-audit counts a disposition only from an account with write permission on the repository or one named with --trust, and never one that was edited after it was posted or is hidden. Resolving a thread is not a disposition.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["_schema", "pull_request", "finding", "disposition", "evidence"],
+  "properties": {
+    "_schema": {
+      "type": "object",
+      "required": ["id", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"const": "taskalisk.finding_disposition"},
+        "version": {"const": "1.0.0", "description": "Full validation is against the schema for this exact id and version (Parley spec 4.5)."}
+      }
+    },
+    "pull_request": {"type": "string", "pattern": "^[^/#\\s]+/[^/#\\s]+#[1-9][0-9]*$", "description": "The pull request the finding belongs to, compared without regard to case."},
+    "finding": {"type": "string", "minLength": 1, "maxLength": 200, "description": "The GitHub node ID of the review or review thread, as taskalisk review-audit reports it in finding."},
+    "disposition": {"enum": ["fixed", "superseded", "exception"], "description": "fixed: a commit fixed it. superseded: later work replaced it. exception: an authorized decision to accept it as is."},
+    "evidence": {"type": "string", "minLength": 1, "maxLength": 1000, "description": "For fixed, the full lowercase 40-character SHA of the fixing commit; otherwise a reference to the superseding work or the decision, such as OWNER/REPO#N or a URL."}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"disposition": {"const": "fixed"}}},
+      "then": {"properties": {"evidence": {"pattern": "^[0-9a-f]{40}$"}}}
+    }
+  ]
+}

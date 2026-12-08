@@ -41,6 +41,7 @@ pub mod publisher;
 pub mod render;
 mod replay;
 mod repository_moves;
+mod review_audit;
 mod rfc;
 pub mod runner;
 mod sha256;

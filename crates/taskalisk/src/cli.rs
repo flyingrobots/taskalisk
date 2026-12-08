@@ -847,6 +847,7 @@ fn direct_subcommand(name: &str) -> Option<DirectSubcommand> {
         crate::rfc::COMMAND => crate::rfc::main,
         crate::gate::COMMAND => crate::gate::main,
         crate::admit::COMMAND => crate::admit::main,
+        crate::review_audit::COMMAND => crate::review_audit::main,
         "execute" => crate::preflight::main,
         #[cfg(target_os = "macos")]
         "progress" => crate::progress::main,
@@ -866,6 +867,7 @@ fn list_subcommands(run: &mut Run<'_>) {
     crate::preflight::describe(run, false);
     crate::gate::describe(run, false);
     crate::admit::describe(run, false);
+    crate::review_audit::describe(run, false);
     #[cfg(target_os = "macos")]
     crate::progress::describe(run);
 }
