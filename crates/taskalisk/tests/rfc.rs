@@ -435,3 +435,375 @@ fn human_output_names_each_draft() {
     );
     assert!(text.contains("waits on rows 1, 2"), "{text}");
 }
+
+// Drift (flyingrobots/taskalisk#239): with `--issues FILE`, the command
+// compares each row's current hash with the marker and hash recorded in the
+// issues drafted from it, and reports each row once.
+
+const ISSUES_PATH: &str = "issues.json";
+
+impl Fixture {
+    /// Writes the issues file: a JSON array of `{number, body}` objects, the
+    /// shape `gh issue list --json number,body` prints.
+    fn issues(&self, issues: &[(u64, String)]) {
+        let list: Vec<Value> = issues
+            .iter()
+            .map(|(number, body)| serde_json::json!({"number": number, "body": body, "state": "OPEN"}))
+            .collect();
+        fs::write(
+            self.dir.join(ISSUES_PATH),
+            serde_json::to_string(&list).expect("JSON"),
+        )
+        .expect("the issues file");
+    }
+
+    /// Files every draft of the current RFC as issue 40, 41, ... in filing
+    /// order, and returns the issues.
+    fn file_all(&self) -> Vec<(u64, String)> {
+        self.draft(&[])
+            .drafts()
+            .iter()
+            .zip(40..)
+            .map(|(draft, number)| (number, draft["body"].as_str().expect("a body").to_owned()))
+            .collect()
+    }
+
+    fn rewrite(&self, rfc: &str) {
+        fs::write(self.dir.join(RFC_PATH), rfc).expect("the revised RFC");
+    }
+
+    fn drift(&self, extra: &[&str]) -> Run {
+        let mut args = vec!["--rfc", RFC_PATH, "--repo", HOME, "--issues", ISSUES_PATH];
+        args.extend_from_slice(extra);
+        self.run(&args)
+    }
+}
+
+impl Run {
+    fn reports(&self) -> Vec<Value> {
+        self.stdout()
+            .into_iter()
+            .filter(|line| line["_schema"]["id"] == "taskalisk.rfc_drift")
+            .collect()
+    }
+}
+
+/// (code, row, issue) for each report, in output order.
+fn summary(reports: &[Value]) -> Vec<(String, Option<String>, Option<String>)> {
+    reports
+        .iter()
+        .map(|r| {
+            (
+                r["code"].as_str().expect("a code").to_owned(),
+                r["row"].as_str().map(str::to_owned),
+                r["issue"].as_str().map(str::to_owned),
+            )
+        })
+        .collect()
+}
+
+fn report(
+    code: &str,
+    row: Option<&str>,
+    issue: Option<u64>,
+) -> (String, Option<String>, Option<String>) {
+    (
+        code.to_owned(),
+        row.map(str::to_owned),
+        issue.map(|n| format!("{HOME}#{n}")),
+    )
+}
+
+#[test]
+fn an_unchanged_table_reports_every_row_current() {
+    let fixture = Fixture::new(THREE_ROWS);
+    fixture.issues(&fixture.file_all());
+    let run = fixture.drift(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let reports = run.reports();
+    assert_eq!(
+        summary(&reports),
+        [
+            report("rfc.row_current", Some("1"), Some(40)),
+            report("rfc.row_current", Some("2"), Some(41)),
+            report("rfc.row_current", Some("3"), Some(42)),
+        ],
+        "{}",
+        run.explain()
+    );
+    assert!(run.drafts().is_empty(), "a drift run drafts nothing");
+    for line in &reports {
+        assert_eq!(line["recorded_sha256"], line["current_sha256"], "{line}");
+        assert_eq!(line["severity"], "info", "{line}");
+    }
+    assert_valid(&run.stdout());
+}
+
+/// Golden: one changed row and one added row.
+#[test]
+fn a_changed_row_drifts_and_an_added_row_is_unfiled() {
+    let fixture = Fixture::new(THREE_ROWS);
+    fixture.issues(&fixture.file_all());
+    fixture.rewrite(
+        &THREE_ROWS
+            .replace("The page shows the record.", "The page shows each record.")
+            .replace(
+                "| 3 | **The teacher",
+                "| 4 | **The archive keeps old records.** A nightly job | 1 | A test reads last year's record |\n| 3 | **The teacher",
+            ),
+    );
+    let run = fixture.drift(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let reports = run.reports();
+    assert_eq!(
+        summary(&reports),
+        [
+            report("rfc.row_current", Some("1"), Some(40)),
+            report("rfc.row_drifted", Some("2"), Some(41)),
+            report("rfc.row_unfiled", Some("4"), None),
+            report("rfc.row_current", Some("3"), Some(42)),
+        ],
+        "{}",
+        run.explain()
+    );
+    let drifted = &reports[1];
+    assert_eq!(drifted["severity"], "warning");
+    assert_eq!(drifted["marker"], format!("{RFC_PATH}#7/2"));
+    assert_eq!(drifted["subject"], format!("{HOME}#41"));
+    assert_ne!(drifted["recorded_sha256"], drifted["current_sha256"]);
+    let unfiled = &reports[2];
+    assert_eq!(unfiled["severity"], "warning");
+    assert_eq!(unfiled["marker"], format!("{RFC_PATH}#7/4"));
+    assert_eq!(unfiled["subject"], format!("{RFC_PATH}#7/4"));
+    assert_eq!(unfiled["recorded_sha256"], Value::Null);
+    assert_valid(&run.stdout());
+}
+
+/// A reworded row keeps its marker: its issue is drifted, never lost and
+/// reported again as an unfiled row.
+#[test]
+fn a_reworded_row_is_drifted_and_not_unfiled() {
+    let fixture = Fixture::new(THREE_ROWS);
+    fixture.issues(&fixture.file_all());
+    fixture.rewrite(&THREE_ROWS.replace(
+        "The teacher reads the record.** A read function for the teacher",
+        "A teacher reads every record.** A read function and its index",
+    ));
+    let run = fixture.drift(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let codes: Vec<_> = summary(&run.reports());
+    assert_eq!(codes[2], report("rfc.row_drifted", Some("3"), Some(42)));
+    assert!(
+        codes.iter().all(|(code, ..)| code != "rfc.row_unfiled"),
+        "{codes:?}"
+    );
+}
+
+#[test]
+fn a_row_split_in_two_drifts_and_reports_the_new_half_unfiled() {
+    let fixture = Fixture::new(THREE_ROWS);
+    fixture.issues(&fixture.file_all());
+    fixture.rewrite(&THREE_ROWS.replace(
+        "| 2 | **The page shows the record.** The record page, light and dark | 1, flyingrobots/other#5 | A browser test shows a saved record |",
+        "| 2 | **The page shows the record.** The record page, light | 1, flyingrobots/other#5 | A browser test shows a saved record |\n\
+         | 2b | **The page has a dark theme.** The record page, dark | 2 | A browser test in dark mode |",
+    ));
+    let run = fixture.drift(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert_eq!(
+        summary(&run.reports()),
+        [
+            report("rfc.row_current", Some("1"), Some(40)),
+            report("rfc.row_drifted", Some("2"), Some(41)),
+            report("rfc.row_unfiled", Some("2b"), None),
+            report("rfc.row_current", Some("3"), Some(42)),
+        ],
+        "{}",
+        run.explain()
+    );
+}
+
+#[test]
+fn a_deleted_row_reports_its_issue_as_removed() {
+    let fixture = Fixture::new(THREE_ROWS);
+    fixture.issues(&fixture.file_all());
+    fixture.rewrite(&THREE_ROWS.replace(
+        "| 3 | **The teacher reads the record.** A read function for the teacher | 1, 2, #12 | A test: the teacher reads the newest record |\n",
+        "",
+    ));
+    let run = fixture.drift(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let reports = run.reports();
+    assert_eq!(
+        summary(&reports),
+        [
+            report("rfc.row_current", Some("1"), Some(40)),
+            report("rfc.row_current", Some("2"), Some(41)),
+            report("rfc.row_removed", None, Some(42)),
+        ],
+        "{}",
+        run.explain()
+    );
+    let removed = &reports[2];
+    assert_eq!(removed["severity"], "warning");
+    assert_eq!(removed["marker"], format!("{RFC_PATH}#7/3"));
+    assert_eq!(removed["current_sha256"], Value::Null);
+    assert_valid(&run.stdout());
+}
+
+#[test]
+fn issues_of_another_rfc_or_without_a_marker_are_ignored() {
+    let fixture = Fixture::new(THREE_ROWS);
+    let mut issues = fixture.file_all();
+    let first = issues[0].1.clone();
+    issues.push((50, first.replace(RFC_PATH, "docs/rfc/0002-other.md")));
+    issues.push((51, "No frontmatter here.".to_owned()));
+    issues.push((
+        52,
+        "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/school#52\n.kind: task\n```\n".to_owned(),
+    ));
+    fixture.issues(&issues);
+    let run = fixture.drift(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert_eq!(
+        summary(&run.reports()),
+        [
+            report("rfc.row_current", Some("1"), Some(40)),
+            report("rfc.row_current", Some("2"), Some(41)),
+            report("rfc.row_current", Some("3"), Some(42)),
+        ],
+        "{}",
+        run.explain()
+    );
+}
+
+#[test]
+fn a_row_with_no_issue_at_all_is_unfiled() {
+    let fixture = Fixture::new(THREE_ROWS);
+    let issues = fixture.file_all();
+    fixture.issues(&issues[..1]);
+    let run = fixture.drift(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert_eq!(
+        summary(&run.reports()),
+        [
+            report("rfc.row_current", Some("1"), Some(40)),
+            report("rfc.row_unfiled", Some("2"), None),
+            report("rfc.row_unfiled", Some("3"), None),
+        ],
+        "{}",
+        run.explain()
+    );
+}
+
+#[test]
+fn no_drift_run_calls_github() {
+    let fixture = Fixture::new(THREE_ROWS);
+    fixture.issues(&fixture.file_all());
+    fixture
+        .rewrite(&THREE_ROWS.replace("The page shows the record.", "The page shows each record."));
+    for args in [&[][..], &["--human"]] {
+        let run = fixture.drift(args);
+        assert_eq!(run.status(), 0, "{}", run.explain());
+    }
+    assert_eq!(fixture.gh_calls(), "", "the rfc command called gh");
+    let run = fixture.drift(&[]);
+    let boot = &run.stdout()[0];
+    let receipt = boot["paths"]["receipt"].as_str().expect("a receipt path");
+    let head: Value = serde_json::from_str(
+        fs::read_to_string(receipt)
+            .expect("the receipt")
+            .lines()
+            .next()
+            .expect("a head"),
+    )
+    .expect("JSON");
+    assert_eq!(head["effects"]["writes"], serde_json::json!([]), "{head}");
+    assert_eq!(head["effects"]["network"], false, "{head}");
+    assert_eq!(
+        head["effects"]["reads"],
+        serde_json::json!([RFC_PATH, ISSUES_PATH]),
+        "{head}"
+    );
+}
+
+#[test]
+fn issues_and_filed_together_are_refused() {
+    let fixture = Fixture::new(THREE_ROWS);
+    fixture.issues(&fixture.file_all());
+    let run = fixture.drift(&["--filed", "1=flyingrobots/school#40"]);
+    assert_eq!(run.status(), 3, "{}", run.explain());
+    let err = run.stderr();
+    assert_eq!(
+        err[0]["_schema"]["id"],
+        "parley.startup.failed",
+        "{}",
+        run.explain()
+    );
+    assert_eq!(err[0]["code"], "startup.arguments_invalid");
+}
+
+#[test]
+fn an_issues_file_that_is_not_a_list_of_issues_is_refused() {
+    let fixture = Fixture::new(THREE_ROWS);
+    for text in [
+        "{}",
+        "[{\"number\": 1}]",
+        "[{\"number\": 0, \"body\": \"\"}]",
+        "not json",
+    ] {
+        fs::write(fixture.dir.join(ISSUES_PATH), text).expect("the issues file");
+        let run = fixture.drift(&[]);
+        assert_eq!(run.status(), 2, "{text}: {}", run.explain());
+        assert!(run.reports().is_empty(), "{text}: {}", run.explain());
+        assert_eq!(run.error()["code"], "rfc.issues_invalid", "{text}");
+    }
+}
+
+#[test]
+fn help_declares_the_drift_schema() {
+    let fixture = Fixture::new(THREE_ROWS);
+    let run = fixture.run(&["--help"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let command = lines
+        .iter()
+        .find(|line| line["_schema"]["id"] == "parley.command")
+        .expect("a command line");
+    assert!(
+        command["emits"]
+            .as_array()
+            .expect("emits")
+            .iter()
+            .any(|e| e["id"] == "taskalisk.rfc_drift" && e["version"] == "1.0.0"),
+        "{command}"
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l["event"] == "schema" && l["id"] == "taskalisk.rfc_drift"),
+        "{}",
+        run.explain()
+    );
+}
+
+#[test]
+fn human_drift_output_names_each_row() {
+    let fixture = Fixture::new(THREE_ROWS);
+    let issues = fixture.file_all();
+    fixture.issues(&issues[..2]);
+    fixture
+        .rewrite(&THREE_ROWS.replace("The page shows the record.", "The page shows each record."));
+    let run = fixture.drift(&["--human"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let text = String::from_utf8_lossy(&run.0.stdout);
+    assert!(
+        text.contains(&format!("Row 1 is current in {HOME}#40")),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("Row 2 drifted from {HOME}#41")),
+        "{text}"
+    );
+    assert!(text.contains("Row 3 has no filed issue"), "{text}");
+}
