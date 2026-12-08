@@ -65,6 +65,16 @@ same `dag.json`, which holds the compiler's result and is never recomputed
 by a renderer. The output contract describes the files under
 [Build artifacts](topics/output/README.md#build-artifacts).
 
+`dag.html` has a search box, *Find an issue* (`/` moves to it;
+flyingrobots/taskalisk#237). It matches what is typed, ignoring case, in
+each node's issue reference, title, repository and milestone, lists the
+matches and announces their count to assistive technology. The up and
+down arrows move through the matches and Enter chooses one. Choosing a
+node centres the view on it, zoomed to fit its network: its ancestors and
+descendants over the edges of `dag.json`, never the drawing. Every other
+node and every arrow that leaves the network is dimmed; no node moves.
+Escape, or an empty search, restores the full view.
+
 ## Enrolment
 
 Enrolment is what makes a comment a publication target. It is a separate, approved operation, and regeneration never performs it ([0006](decisions/0006-generated-writes-are-exempt-from-propose-then-apply.md)).

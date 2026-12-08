@@ -367,8 +367,16 @@ const PRELUDE: &str = r##"
 var T = (function () {
   var input = document.getElementById("search");
   var keys = {};
-  JSON.parse(document.getElementById("dag-data").textContent).nodes
-    .forEach(function (n) { keys[n.key] = n.id; });
+  var block = JSON.parse(document.getElementById("dag-data").textContent);
+  block.nodes.forEach(function (n) { keys[n.key] = n.id; });
+  var keyOf = {};
+  block.nodes.forEach(function (n) { keyOf[n.id] = n.key; });
+  var named = {};
+  ["declared", "reduced", "completed"].forEach(function (kind) {
+    block.graph.edges[kind].forEach(function (e) {
+      named["L_" + keyOf[e.from] + "_" + keyOf[e.to]] = e.from + " -> " + e.to;
+    });
+  });
   function type(text) {
     input.focus();
     input.value = text;
@@ -392,9 +400,15 @@ var T = (function () {
         dim: g.classList.contains("viewer-dim"),
       };
     });
+    var arrows = {};
+    svg.querySelectorAll("g.pele-edge[data-id]").forEach(function (g) {
+      arrows[named[g.getAttribute("data-id").replace(/_[0-9]+$/, "")]] = g.classList.contains("viewer-dim");
+    });
     var list = document.getElementById("search-results");
     return {
+      arrows: arrows,
       view: { x: vb.x, y: vb.y, w: vb.width, h: vb.height },
+      port: (function () { var r = document.getElementById("viewport").getBoundingClientRect(); var hd = document.querySelector("header").getBoundingClientRect(); return { w: r.width, h: r.height, header: hd.height }; })(),
       nodes: nodes,
       focus: document.documentElement.getAttribute("data-focus"),
       status: document.getElementById("search-status").textContent,
@@ -428,7 +442,7 @@ fn drive_timed(page: &str, driver: &str, virtual_time: bool) -> Value {
         )
         .replacen(
             "</body>",
-            &format!("<pre id=\"test-out\"></pre>\n<script>{script}</script>\n</body>"),
+            &format!("<pre id=\"test-out\" hidden></pre>\n<script>{script}</script>\n</body>"),
             1,
         );
     let loaded = load_timed(&page, virtual_time);
@@ -436,9 +450,9 @@ fn drive_timed(page: &str, driver: &str, virtual_time: bool) -> Value {
     assert!(complaints.is_empty(), "{}", complaints.join("\n"));
     let start = loaded
         .dom
-        .find(r#"<pre id="test-out">"#)
+        .find(r#"<pre id="test-out" hidden="">"#)
         .expect("the output element")
-        + r#"<pre id="test-out">"#.len();
+        + r#"<pre id="test-out" hidden="">"#.len();
     let end = loaded.dom[start..].find("</pre>").expect("its end") + start;
     let text = loaded.dom[start..end]
         .replace("&lt;", "<")
@@ -551,8 +565,10 @@ fn float(value: &Value) -> f64 {
     value.as_f64().expect("a number")
 }
 
-/// Checks that the view is centred on `chosen` and holds every node of
-/// `members`.
+/// Checks that the view is centred on `chosen`, holds every node of
+/// `members`, and is zoomed to them: across or down, it is no more than a
+/// margin wider than the smallest view centred on `chosen` that holds
+/// them.
 fn assert_focused_on(snap: &Value, chosen: &str, members: &BTreeSet<String>) {
     let view = &snap["view"];
     let (vx, vy, vw, vh) = (
@@ -562,14 +578,10 @@ fn assert_focused_on(snap: &Value, chosen: &str, members: &BTreeSet<String>) {
         float(&view["h"]),
     );
     let node = &snap["nodes"][chosen];
-    assert!(
-        (vx + vw / 2.0 - float(&node["cx"])).abs() < 1.0,
-        "centred across: {snap}"
-    );
-    assert!(
-        (vy + vh / 2.0 - float(&node["cy"])).abs() < 1.0,
-        "centred down: {snap}"
-    );
+    let (cx, cy) = (float(&node["cx"]), float(&node["cy"]));
+    let (mut across, mut down) = (0.0_f64, 0.0_f64);
+    assert!((vx + vw / 2.0 - cx).abs() < 1.0, "centred across: {snap}");
+    assert!((vy + vh / 2.0 - cy).abs() < 1.0, "centred down: {snap}");
     for id in members {
         let member = &snap["nodes"][id.as_str()];
         let (x, y, w, h) = (
@@ -582,7 +594,16 @@ fn assert_focused_on(snap: &Value, chosen: &str, members: &BTreeSet<String>) {
             x >= vx && y >= vy && x + w <= vx + vw && y + h <= vy + vh,
             "{id} ({x},{y},{w},{h}) is outside the view ({vx},{vy},{vw},{vh})"
         );
+        across = across.max((x - cx).abs()).max((x + w - cx).abs());
+        down = down.max((y - cy).abs()).max((y + h - cy).abs());
     }
+    let margin = |needed: f64| needed.mul_add(1.25, 20.0);
+    assert!(
+        vw <= margin(2.0 * across) || vh <= margin(2.0 * down),
+        "the view ({vw} by {vh}) is not zoomed to the network ({} by {})",
+        2.0 * across,
+        2.0 * down
+    );
 }
 
 /// Golden: one node with two ancestors and three descendants. Choosing it
@@ -599,11 +620,6 @@ fn choosing_a_node_centres_it_and_fits_its_network() {
     let after = &out["after"];
     assert_eq!(after["focus"], echo(10), "{after}");
     assert_focused_on(after, &echo(10), &network());
-    // The network is a part of the graph: the view narrows to it.
-    assert!(
-        float(&after["view"]["w"]) < float(&out["before"]["view"]["w"]),
-        "{out}"
-    );
 }
 
 /// Exactly the nodes outside the network are dimmed, and no node moves.
@@ -628,12 +644,30 @@ fn exactly_the_nodes_outside_the_network_are_dimmed_and_none_moves() {
             "{id} moved"
         );
     }
-    assert!(
-        after["status"]
-            .as_str()
-            .is_some_and(|s| s.contains("flyingrobots/echo#10")),
-        "the choice is announced: {after}"
+    assert_eq!(
+        after["status"],
+        "Showing flyingrobots/echo#10 with 2 prerequisites and 3 dependents; 4 other issues dimmed.",
+        "the choice is announced"
     );
+    // An arrow stays lit only between two nodes of the network.
+    let arrows: BTreeMap<&str, bool> = after["arrows"]
+        .as_object()
+        .expect("arrows")
+        .iter()
+        .map(|(name, dim)| (name.as_str(), dim == true))
+        .collect();
+    let want: BTreeMap<&str, bool> = [
+        ("flyingrobots/echo#1 -> flyingrobots/echo#2", false),
+        ("flyingrobots/echo#2 -> flyingrobots/echo#10", false),
+        ("flyingrobots/echo#10 -> flyingrobots/echo#11", false),
+        ("flyingrobots/echo#11 -> flyingrobots/echo#12", false),
+        ("flyingrobots/echo#10 -> flyingrobots/echo#13", false),
+        ("flyingrobots/echo#1 -> flyingrobots/echo#20", true),
+        ("flyingrobots/echo#21 -> flyingrobots/echo#11", true),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(arrows, want);
 }
 
 /// The data block's value and the page with `data` in its place.
@@ -672,7 +706,7 @@ fn the_network_comes_from_dag_json_not_the_drawing() {
         data["graph"]["edges"]["declared"]
             .as_array_mut()
             .expect("edges")
-            .push(json!({"from": echo(30), "to": echo(13)}));
+            .push(json!({"from": echo(30), "to": echo(1)}));
     });
     let out = drive(
         &undrawn,
@@ -747,7 +781,11 @@ fn search_works_by_keyboard_alone_and_announces_the_count() {
     let cleared = &out["cleared"];
     assert!(dimmed(cleared).is_empty(), "{cleared}");
     assert!(cleared["focus"].is_null(), "{cleared}");
-    assert_eq!(cleared["view"], full["view"], "the full view is back");
+    assert_eq!(
+        cleared["view"], full["view"],
+        "the full view is back: {} {}",
+        full["port"], cleared["port"]
+    );
     assert_eq!(cleared["expanded"], "false");
 
     // Repository, milestone and issue reference are searched too.
@@ -851,9 +889,9 @@ fn five_hundred_nodes_respond_within_100_ms() {
     assert!(float(&out["spin"]) > 0.0, "the clock is real: {out}");
     assert_eq!(out["count"], "500 issues match.", "{out}");
     assert_eq!(out["focus"], "flyingrobots/echo#250");
-    // #250's network: #200 and #150, #100, #50, #0? The synthetic chain
-    // joins i to i + 50: #250 has ancestors 200, 150, 100, 50 and
-    // descendants 300 .. 500, ten nodes in all.
+    // The synthetic graph joins #k to #k + 50, so #250's network is its
+    // ancestors #50, #100, #150 and #200, itself, and its descendants
+    // #300 to #500: ten nodes.
     assert_eq!(out["dimmed"], 490, "{out}");
     for step in ["typed", "chose", "cleared"] {
         assert!(float(&out[step]) < 100.0, "{step} took {} ms", out[step]);
