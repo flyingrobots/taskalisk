@@ -166,6 +166,88 @@
         }
       }
     },
+    "disk": {
+      "description": "Free space on the volumes a dispatched build writes to, measured against the operator's floor (flyingrobots/taskalisk#258); null when the operator set no floor. Below the floor the command refuses with preflight.disk instead.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "required_bytes",
+        "volumes"
+      ],
+      "properties": {
+        "required_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The operator's floor."
+        },
+        "volumes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "role",
+              "path",
+              "free_bytes",
+              "below_floor"
+            ],
+            "properties": {
+              "role": {
+                "enum": [
+                  "worktree",
+                  "build-output"
+                ]
+              },
+              "path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The directory whose volume was measured, with the home directory written as ~."
+              },
+              "free_bytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "below_floor": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "build_outputs": {
+      "description": "The size of each existing worktree's build output, in path order (flyingrobots/taskalisk#258). With a shared absolute build output there is one row, whose worktree is null. Nothing is deleted.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "worktree",
+          "path",
+          "bytes"
+        ],
+        "properties": {
+          "worktree": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Bytes of regular files, each hard-linked file counted once; symbolic links are not followed. 0 when the directory does not exist."
+          }
+        }
+      }
+    },
     "stale_worktrees": {
       "description": "Registered worktrees whose directory is missing or whose checked-out branch no longer exists, in path order (flyingrobots/taskalisk#259).",
       "type": "array",
@@ -219,6 +301,8 @@
     "rejected_pull_requests",
     "sandbox",
     "unpushed_branches",
-    "stale_worktrees"
+    "stale_worktrees",
+    "disk",
+    "build_outputs"
   ]
 }
