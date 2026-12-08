@@ -161,7 +161,11 @@ class BinarySchemas(unittest.TestCase):
 
     def test_each_copy_is_the_writers_text(self):
         names = sorted(p.name for p in COPIES.glob("*.schema.json"))
-        self.assertEqual(names, ["parley.error.schema.json", "parley.startup.failed.schema.json"])
+        self.assertEqual(names, [
+            "parley.error.schema.json",
+            "parley.receipt.step.schema.json",
+            "parley.startup.failed.schema.json",
+        ])
         for name in names:
             self.assertEqual((COPIES / name).read_text(encoding="utf-8"), pe._SCHEMA_TEXT[name], name)
 

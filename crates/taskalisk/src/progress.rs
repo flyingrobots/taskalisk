@@ -11,6 +11,21 @@ use crate::runner::{ProgressSubmissionError, post_broker_progress, valid_commit}
 
 const COMMAND: &str = "progress";
 const INTENT: &str = "Submit the current approved draft head with progress COMMIT.";
+/// Every type the command writes, with the document explicit help emits.
+const DESCRIBED: [((&str, &str), &str); 3] = [
+    (
+        schemas::STEP,
+        include_str!("../schemas/parley.receipt.step.schema.json"),
+    ),
+    (
+        schemas::ERROR,
+        include_str!("../schemas/parley.error.schema.json"),
+    ),
+    (
+        schemas::STARTUP_FAILED,
+        include_str!("../schemas/parley.startup.failed.schema.json"),
+    ),
+];
 
 fn effects() -> Value {
     json!({
@@ -21,11 +36,12 @@ fn effects() -> Value {
     })
 }
 
-pub fn describe(run: &mut Run<'_>) {
+/// The command line, and with `schemas_requested` (explicit `progress
+/// --help`) one schema document for every type it advertises.
+pub fn describe(run: &mut Run<'_>, schemas_requested: bool) {
     let mut effects = effects();
     effects["bookkeeping"] = run.bookkeeping();
-    let emits = [schemas::STEP, schemas::ERROR, schemas::STARTUP_FAILED]
-        .map(|(id, version)| json!({"id": id, "version": version}));
+    let emits = DESCRIBED.map(|((id, version), _)| json!({"id": id, "version": version}));
     run.describe(
         json!({
             "event": "command",
@@ -37,6 +53,17 @@ pub fn describe(run: &mut Run<'_>) {
         }),
         schemas::COMMAND,
     );
+    if schemas_requested {
+        for ((id, version), text) in DESCRIBED {
+            run.describe(
+                json!({
+                    "event": "schema", "id": id, "version": version,
+                    "schema": serde_json::from_str::<Value>(text).expect("embedded schema"),
+                }),
+                schemas::SCHEMA,
+            );
+        }
+    }
 }
 
 pub fn main(
@@ -103,7 +130,7 @@ pub fn main(
     if let Some(commit) = commit {
         publish(&mut run, commit);
     } else {
-        describe(&mut run);
+        describe(&mut run, true);
     }
     run.end()
 }
