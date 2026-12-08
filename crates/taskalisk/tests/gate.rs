@@ -291,11 +291,14 @@ fn a_current_ready_receipt_and_green_required_checks_report_every_input() {
     assert_eq!(result["state"], "open", "{result}");
     assert_eq!(result["draft"], false, "{result}");
     assert_eq!(result["cross_repository"], false, "{result}");
+    assert_eq!(result["ci_trusted"], true, "{result}");
+    assert_eq!(result["pull_request_author"], "author", "{result}");
     assert_eq!(result["authorizes_merge"], false, "{result}");
     assert_eq!(
         result["review"],
         json!({"status": "current", "decision": "READY", "receipt_head": HEAD,
-               "reviewer": "reviewer", "untrusted_receipts": 0, "malformed_receipts": 0}),
+               "reviewer": "reviewer", "self_receipt": false, "untrusted_receipts": 0,
+               "malformed_receipts": 0, "hidden_receipts": 0, "edited_receipts": 0}),
         "{result}"
     );
     assert_eq!(result["unresolved_threads"], 0, "{result}");
@@ -354,7 +357,8 @@ fn a_pull_request_without_a_receipt_has_no_review_decision() {
     assert_eq!(
         result["review"],
         json!({"status": "missing", "decision": null, "receipt_head": null,
-               "reviewer": null, "untrusted_receipts": 0, "malformed_receipts": 0}),
+               "reviewer": null, "self_receipt": false, "untrusted_receipts": 0,
+               "malformed_receipts": 0, "hidden_receipts": 0, "edited_receipts": 0}),
         "{result}"
     );
 }
@@ -405,21 +409,223 @@ fn a_failed_required_check_fails_ci() {
     assert_eq!(check(&result, "lint")["required"], false, "{result}");
 }
 
-/// A run that started but has not reported the required check yet is
-/// pending, and the check is named as missing.
+/// One required check passed and another has not reported yet: CI is
+/// pending, and the silent check is named as missing.
 #[test]
 fn a_required_check_that_has_not_reported_is_missing_and_pending() {
     let gate = with(ready(), |g| {
         g["contexts"] = json!([
+            check_run("test", "COMPLETED", Some("SUCCESS")),
             check_run("lint", "COMPLETED", Some("SUCCESS")),
             {"kind": "status", "name": "coverage", "state": "SUCCESS"},
         ]);
     });
-    let result = report(&gate);
+    let fixture = Fixture::new(&requiring(&gate, &["test", "build"]));
+    let result = fixture.gate(&[PR]).result();
+    fixture.assert_only_github_reads();
     assert_eq!(result["ci"], "pending", "{result}");
-    assert_eq!(result["required_missing"], json!(["test"]), "{result}");
+    assert_eq!(result["required_missing"], json!(["build"]), "{result}");
     assert_eq!(check(&result, "coverage")["kind"], "status", "{result}");
     assert_eq!(check(&result, "coverage")["required"], false, "{result}");
+}
+
+/// Review finding 3: `not_started` means no gating check reported for the
+/// head. A conflicting pull request with only a third-party status and no
+/// required check reported is `not_started`, not `pending`.
+#[test]
+fn no_required_check_reported_is_not_started_despite_another_status() {
+    let gate = with(ready(), |g| {
+        g["mergeable"] = json!("CONFLICTING");
+        g["contexts"] = json!([{"kind": "status", "name": "third-party", "state": "PENDING"}]);
+    });
+    let result = report(&gate);
+    assert_eq!(result["ci"], "not_started", "{result}");
+    assert_eq!(result["required_missing"], json!(["test"]), "{result}");
+    assert_eq!(check(&result, "third-party")["required"], false, "{result}");
+}
+
+/// The state for `gate` whose `main` requires each of `checks`.
+fn requiring(gate: &Value, checks: &[&str]) -> Value {
+    let mut state = state(gate);
+    let required: Vec<Value> = checks.iter().map(|c| json!({"context": c})).collect();
+    state["pull_gate_rules"]["o/r"]["main"][0]["parameters"]["required_status_checks"] =
+        json!(required);
+    state
+}
+
+fn timed(mut check: Value, started: &str) -> Value {
+    check["started"] = json!(started);
+    check
+}
+
+/// Review finding 1: GitHub lists every run of a check for a commit. Only
+/// the latest run of each check counts, whatever order GitHub lists them in.
+#[test]
+fn a_failed_run_superseded_by_a_passing_run_passes() {
+    for (first, then) in [
+        ("FAILURE", "SUCCESS"),
+        ("CANCELLED", "SUCCESS"),
+        ("SUCCESS", "FAILURE"),
+    ] {
+        let earlier = timed(
+            check_run("test", "COMPLETED", Some(first)),
+            "2026-12-07T10:00:00Z",
+        );
+        let later = timed(
+            check_run("test", "COMPLETED", Some(then)),
+            "2026-12-07T11:00:00Z",
+        );
+        for contexts in [
+            json!([earlier.clone(), later.clone()]),
+            json!([later.clone(), earlier.clone()]),
+        ] {
+            let gate = with(ready(), |g| g["contexts"] = contexts.clone());
+            let result = report(&gate);
+            let expected = if then == "SUCCESS" {
+                "passed"
+            } else {
+                "failed"
+            };
+            assert_eq!(result["ci"], expected, "{first} then {then}: {result}");
+            assert_eq!(
+                result["checks"],
+                json!([{"name": "test", "kind": "check_run", "required": true, "state": expected}]),
+                "{first} then {then}: {result}"
+            );
+        }
+    }
+}
+
+/// A rerun that is queued has not started: it is the latest run.
+#[test]
+fn a_queued_rerun_after_a_failure_is_pending() {
+    let gate = with(ready(), |g| {
+        g["contexts"] = json!([
+            timed(
+                check_run("test", "COMPLETED", Some("FAILURE")),
+                "2026-12-07T10:00:00Z"
+            ),
+            check_run("test", "QUEUED", None),
+        ]);
+    });
+    assert_eq!(report(&gate)["ci"], "pending");
+}
+
+/// `ACTION_REQUIRED` waits for someone to act: pending, not failed.
+#[test]
+fn an_action_required_check_is_pending() {
+    let gate = with(ready(), |g| {
+        g["contexts"] = json!([check_run("test", "COMPLETED", Some("ACTION_REQUIRED"))]);
+    });
+    let result = report(&gate);
+    assert_eq!(result["ci"], "pending", "{result}");
+    assert_eq!(check(&result, "test")["state"], "pending", "{result}");
+}
+
+/// Review finding 2: an app or person with write access could edit a
+/// trusted reviewer's receipt, so an edited receipt is never a decision.
+#[test]
+fn an_edited_receipt_is_not_a_decision() {
+    let gate = with(ready(), |g| {
+        g["comments"][0]["edited_at"] = json!("2026-12-07T12:00:00Z");
+    });
+    let result = report(&gate);
+    assert_eq!(result["review"]["status"], "missing", "{result}");
+    assert_eq!(result["review"]["edited_receipts"], 1, "{result}");
+}
+
+/// Review finding 6: a hidden (minimized) receipt is ignored.
+#[test]
+fn a_hidden_receipt_is_not_a_decision() {
+    let gate = with(ready(), |g| g["comments"][0]["hidden"] = json!(true));
+    let result = report(&gate);
+    assert_eq!(result["review"]["status"], "missing", "{result}");
+    assert_eq!(result["review"]["hidden_receipts"], 1, "{result}");
+}
+
+/// Review finding 4: CI of a head in another repository runs that
+/// repository's workflow files, so it is not trusted (threat model C13).
+#[test]
+fn ci_of_a_fork_head_is_not_trusted() {
+    let gate = with(ready(), |g| g["cross_repository"] = json!(true));
+    let result = report(&gate);
+    assert_eq!(result["cross_repository"], true, "{result}");
+    assert_eq!(result["ci_trusted"], false, "{result}");
+}
+
+/// Review finding 5: a receipt from the pull request's own author is
+/// flagged beside the reviewer.
+#[test]
+fn a_receipt_from_the_pull_request_author_is_flagged() {
+    let gate = with(ready(), |g| g["author"] = json!("Reviewer"));
+    let result = report(&gate);
+    assert_eq!(result["pull_request_author"], "Reviewer", "{result}");
+    assert_eq!(result["review"]["status"], "current", "{result}");
+    assert_eq!(result["review"]["self_receipt"], true, "{result}");
+}
+
+/// Review finding 7: `--trust app/NAME` names the same bot as `NAME[bot]`.
+#[test]
+fn trust_app_name_names_the_bot() {
+    let gate = with(ready(), |g| {
+        g["comments"] =
+            json!([{"author": "helper", "type": "Bot", "body": receipt(PR, HEAD, "READY")}]);
+    });
+    let fixture = Fixture::new(&state(&gate));
+    let result = fixture.gate(&[PR, "--trust", "app/Helper"]).result();
+    fixture.assert_only_github_reads();
+    assert_eq!(result["review"]["status"], "current", "{result}");
+    assert_eq!(result["review"]["reviewer"], "helper[bot]", "{result}");
+    // The bot identity does not trust a person whose login is the bare name.
+    let person = with(ready(), |g| {
+        g["comments"] = json!([comment("helper", &receipt(PR, HEAD, "READY"))]);
+    });
+    let fixture = Fixture::new(&state(&person));
+    let result = fixture.gate(&[PR, "--trust", "app/helper"]).result();
+    assert_eq!(result["review"]["status"], "missing", "{result}");
+    assert_eq!(result["review"]["untrusted_receipts"], 1, "{result}");
+}
+
+/// Review finding 8: anyone can comment, so comments are read page by page
+/// up to 1000; a receipt after the first hundred still counts.
+#[test]
+fn comments_are_read_past_the_first_page() {
+    let gate = with(ready(), |g| {
+        let mut comments: Vec<Value> = (0..149)
+            .map(|i| comment("someone", &format!("comment {i}")))
+            .collect();
+        comments.insert(0, comment("reviewer", &receipt(PR, OLD, "BLOCKED")));
+        comments.push(comment("reviewer", &receipt(PR, HEAD, "READY")));
+        g["comments"] = json!(comments);
+    });
+    let result = report(&gate);
+    assert_eq!(result["review"]["status"], "current", "{result}");
+    assert_eq!(result["review"]["decision"], "READY", "{result}");
+}
+
+/// Past the cap, the read fails closed (threat model C15).
+#[test]
+fn more_comments_than_the_cap_fail_closed() {
+    let gate = with(ready(), |g| g["comments_total"] = json!(1001));
+    let fixture = Fixture::new(&state(&gate));
+    let run = fixture.gate(&[PR]);
+    assert_eq!(
+        run.refused(),
+        vec!["gh.response_invalid"],
+        "{}",
+        run.explain()
+    );
+    fixture.assert_only_github_reads();
+}
+
+/// Review finding 9: `commits(last:1)` lists at most the 250th commit of a
+/// long pull request, so the checks are read for the head commit by its
+/// SHA, never from the commit list.
+#[test]
+fn checks_are_read_for_the_head_by_its_sha() {
+    let gate = with(ready(), |g| g["listed_commit"] = json!(OLD));
+    let result = report(&gate);
+    assert_eq!(result["ci"], "passed", "{result}");
 }
 
 /// A non-required check that fails does not fail CI when the required
@@ -544,11 +750,7 @@ fn checks_read_for_another_commit_are_refused() {
 /// A list that may be truncated fails closed (threat model C15).
 #[test]
 fn a_truncated_list_fails_closed() {
-    for (field, count) in [
-        ("threads_total", 101),
-        ("comments_total", 101),
-        ("contexts_total", 101),
-    ] {
+    for (field, count) in [("threads_total", 101), ("contexts_total", 101)] {
         let gate = with(ready(), |g| g[field] = json!(count));
         let fixture = Fixture::new(&state(&gate));
         let run = fixture.gate(&[PR]);

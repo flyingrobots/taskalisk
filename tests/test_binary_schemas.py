@@ -61,6 +61,46 @@ class ReleasedSchemas(unittest.TestCase):
         self.assertFalse(pe.validate_line(line, pl.ALL_SCHEMAS).ok)
 
 
+class MergeGateReview(unittest.TestCase):
+    """flyingrobots/taskalisk#256, review finding 10: a merge gate's review names a receipt exactly
+    when its status is not missing."""
+
+    HEAD = "1" * 40
+
+    def line(self, **review):
+        base = {"status": "current", "decision": "READY", "receipt_head": self.HEAD, "reviewer": "r",
+                "self_receipt": False, "untrusted_receipts": 0, "malformed_receipts": 0,
+                "hidden_receipts": 0, "edited_receipts": 0}
+        base.update(review)
+        return {"event": "merge_gate", "t": 0, "seq": 1, "run": "r", "pull_request": "o/r#5", "head": self.HEAD,
+                "base": "main", "state": "open", "draft": False, "cross_repository": False, "ci_trusted": True,
+                "pull_request_author": "a", "authorizes_merge": False, "review": base, "unresolved_threads": 0,
+                "open_review_requests": 0, "mergeable": "mergeable", "ci": "passed", "checks": [],
+                "required_missing": [], "_schema": {"id": "taskalisk.merge_gate", "version": "1.0.0"}}
+
+    def valid(self, line):
+        return pe.validate_line(line, pl.ALL_SCHEMAS).ok
+
+    def test_a_current_or_stale_review_with_its_receipt_validates(self):
+        self.assertTrue(self.valid(self.line()))
+        self.assertTrue(self.valid(self.line(status="stale")))
+
+    def test_a_missing_review_with_nulls_validates(self):
+        self.assertTrue(self.valid(self.line(status="missing", decision=None, receipt_head=None, reviewer=None)))
+
+    def test_a_missing_review_that_names_a_receipt_does_not_validate(self):
+        for key in ("decision", "receipt_head", "reviewer"):
+            line = self.line(status="missing", decision=None, receipt_head=None, reviewer=None)
+            line["review"][key] = self.line()["review"][key]
+            self.assertFalse(self.valid(line), key)
+
+    def test_a_current_review_without_its_receipt_does_not_validate(self):
+        for key in ("decision", "receipt_head", "reviewer"):
+            line = self.line()
+            line["review"][key] = None
+            self.assertFalse(self.valid(line), key)
+
+
 class TitleJoinDetail(unittest.TestCase):
     """flyingrobots/taskalisk#226: a title-joins finding at 1.3.0 names its joiner and offset."""
 
