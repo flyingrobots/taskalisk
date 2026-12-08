@@ -26,9 +26,13 @@
 //! verified one is [`IntentDecision::Unchanged`], and settling with no open
 //! intent is [`Settlement::NothingPending`].
 //!
-//! Every read is fast-forward-only: each operation re-reads the branch and
-//! refuses ([`LedgerError::NotFastForward`]) when it no longer descends from
-//! the commit this ledger last saw. Every commit is a compare-and-swap
+//! Within one open [`Ledger`], every read is fast-forward-only: each
+//! operation re-reads the branch and refuses
+//! ([`LedgerError::NotFastForward`]) when it no longer descends from the
+//! commit this ledger last saw. A new `Ledger` starts from whatever the
+//! local branch holds; checking it against an earlier run's tip or the
+//! remote's, and pushing it, belong to the publisher
+//! (flyingrobots/taskalisk#279). Every commit is a compare-and-swap
 //! fast-forward through [`GitRepository::update_ref_fast_forward`], so a
 //! writer that moved the branch first is refused
 //! ([`LedgerError::Contended`]), never overwritten. Missing or unreadable
@@ -144,6 +148,10 @@ impl CommentIdentity {
     /// The identity of comment `comment_id` on issue `issue` of
     /// `repository` (`OWNER/REPO`), written by `expected_author`.
     ///
+    /// GitHub owner, repository and login names are case-insensitive, so
+    /// all three are kept in lower case, as `issue_dag_core` keeps issue
+    /// references: `Owner/Repo` and `owner/repo` are one target.
+    ///
     /// # Errors
     ///
     /// A sentence when the repository is not `OWNER/REPO` in GitHub's
@@ -172,10 +180,10 @@ impl CommentIdentity {
             return Err(format!("{expected_author:?} is not a login"));
         }
         Ok(Self {
-            repository: repository.to_owned(),
+            repository: repository.to_ascii_lowercase(),
             issue,
             comment_id,
-            expected_author: expected_author.to_owned(),
+            expected_author: expected_author.to_ascii_lowercase(),
         })
     }
 
@@ -604,22 +612,29 @@ pub enum LedgerError {
         /// The digest observed.
         observed: Digest,
     },
-    /// The target already has evidence; capturing it again could adopt a
-    /// drifted comment as the baseline.
+    /// The target, or another target with the same comment ID, already has
+    /// evidence: capturing again could adopt a drifted comment as the
+    /// baseline or bind one comment to two targets.
     Recapture {
         /// The target.
         subject: String,
     },
     /// The state branch no longer descends from the commit this ledger
-    /// last read: its history was rewritten or it was deleted.
+    /// last read: its history was rewritten or it was deleted. Not
+    /// retryable: the evidence this run read can no longer be trusted, so
+    /// the run stops and the branch is investigated.
     NotFastForward {
         /// The commit last read.
         from: String,
-        /// The branch's commit now, `None` when it is gone.
+        /// The branch's commit now, `None` when it is gone or could not be
+        /// read.
         to: Option<String>,
     },
     /// Another writer moved the state branch between this ledger's read
-    /// and its update; nothing was written.
+    /// and its update; nothing was written. Retryable: calling the
+    /// operation again re-reads the branch (refused if that is not a
+    /// fast-forward) and checks the target's evidence again before any
+    /// commit.
     Contended {
         /// The commit the update expected, `None` for a create.
         expected: Option<String>,
@@ -682,8 +697,17 @@ impl fmt::Display for LedgerError {
 impl std::error::Error for LedgerError {}
 
 impl From<GitError> for LedgerError {
+    /// An answer git gave in a shape the ledger cannot read (a symbolic or
+    /// non-commit state ref, a log that is not a regular file) is
+    /// unreadable evidence, `view.unverified`; any other failure is git's.
     fn from(error: GitError) -> Self {
-        Self::Git(error)
+        match error {
+            GitError::Unreadable { .. } => Self::Unverified {
+                subject: STATE_REF.to_owned(),
+                why: error.to_string(),
+            },
+            other => Self::Git(other),
+        }
     }
 }
 
@@ -698,6 +722,10 @@ fn unverified(subject: impl fmt::Display, why: &str) -> LedgerError {
 pub struct Ledger<'a> {
     repo: &'a GitRepository,
     tip: Option<String>,
+    /// A test seam: runs after a commit is built and before the branch is
+    /// updated, so a unit test can move the branch in between.
+    #[cfg(test)]
+    before_update: Option<Box<dyn FnMut()>>,
 }
 
 impl<'a> Ledger<'a> {
@@ -707,11 +735,14 @@ impl<'a> Ledger<'a> {
     ///
     /// # Errors
     ///
-    /// [`LedgerError::Git`] when the branch cannot be read.
+    /// [`LedgerError::Unverified`] when the branch is symbolic or not a
+    /// commit; [`LedgerError::Git`] when it cannot be read.
     pub fn open(repo: &'a GitRepository) -> Result<Self, LedgerError> {
         Ok(Self {
             repo,
             tip: repo.read_ref(STATE_REF)?,
+            #[cfg(test)]
+            before_update: None,
         })
     }
 
@@ -769,6 +800,22 @@ impl<'a> Ledger<'a> {
             .map_err(corrupt)
     }
 
+    /// Whether any target's log on the branch names comment `comment_id`.
+    /// A GitHub comment ID is unique across GitHub, so it identifies one
+    /// target: the same comment under another issue, repository or author
+    /// is a rebinding, never a new target.
+    fn comment_has_evidence(&self, comment_id: u64) -> Result<bool, LedgerError> {
+        let Some(tip) = &self.tip else {
+            return Ok(false);
+        };
+        let suffix = format!("~{comment_id}.json");
+        Ok(self
+            .repo
+            .read_file_names_at(tip)?
+            .iter()
+            .any(|name| name.ends_with(&suffix)))
+    }
+
     /// The target's log, which must exist.
     fn require(&mut self, target: &CommentIdentity) -> Result<TargetLog, LedgerError> {
         self.refresh()?;
@@ -787,6 +834,10 @@ impl<'a> Ledger<'a> {
         let commit =
             self.repo
                 .commit_files(parent, &[(name.as_str(), file.as_slice())], message)?;
+        #[cfg(test)]
+        if let Some(seam) = self.before_update.as_mut() {
+            seam();
+        }
         match self
             .repo
             .update_ref_fast_forward(STATE_REF, &commit, parent)
@@ -798,7 +849,7 @@ impl<'a> Ledger<'a> {
             Err(GitError::RefMoved { expected, .. }) => Err(LedgerError::Contended { expected }),
             Err(GitError::NotFastForward { old, .. }) => Err(LedgerError::NotFastForward {
                 from: old,
-                to: Some(commit),
+                to: self.repo.read_ref(STATE_REF).ok().flatten(),
             }),
             Err(other) => Err(other.into()),
         }
@@ -821,7 +872,8 @@ impl<'a> Ledger<'a> {
     ///
     /// # Errors
     ///
-    /// [`LedgerError::Recapture`] when the target already has evidence;
+    /// [`LedgerError::Recapture`] when the target, or any target with the
+    /// same comment ID, already has evidence;
     /// [`LedgerError::Unverified`] when its existing log is corrupt; a
     /// branch or git error otherwise. Nothing is written after an error.
     pub fn capture(
@@ -831,7 +883,7 @@ impl<'a> Ledger<'a> {
     ) -> Result<(), LedgerError> {
         self.refresh()?;
         let target = &publication.target;
-        if self.read(target)?.is_some() {
+        if self.comment_has_evidence(target.comment_id())? || self.read(target)?.is_some() {
             return Err(LedgerError::Recapture {
                 subject: target.to_string(),
             });
@@ -921,6 +973,12 @@ impl<'a> Ledger<'a> {
     /// write in the same run, or as the next run's reconciliation of an
     /// interrupted one. See the module's table for the four outcomes.
     ///
+    /// With no open intent it returns [`Settlement::NothingPending`]
+    /// before comparing `observed` with anything: it does not detect drift.
+    /// The drift comparison against the verified body belongs to
+    /// [`record_intent`](Self::record_intent), which every publication
+    /// passes first.
+    ///
     /// # Errors
     ///
     /// [`LedgerError::Drifted`] when neither digest was observed (after
@@ -980,5 +1038,131 @@ impl<'a> Ledger<'a> {
         log.push(LedgerEntry::Receipt(outcome))?;
         self.commit(&log, &message)?;
         settlement
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+    use std::process::Command;
+
+    use issue_dag_git::GitRepository;
+
+    use super::{
+        CommentIdentity, Digest, IntentDecision, Ledger, LedgerError, ProfileIdentity, Publication,
+        RendererIdentity, RunIdentity, STATE_REF,
+    };
+
+    /// A scratch directory that is removed when the test ends.
+    struct Scratch(PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let mut command = Command::new("git");
+        for (name, _) in std::env::vars_os() {
+            if name.as_encoded_bytes().starts_with(b"GIT_") {
+                command.env_remove(name);
+            }
+        }
+        let output = command
+            .arg("-C")
+            .arg(dir)
+            .args([
+                "-c",
+                "init.defaultBranch=main",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "Fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
+            .env("GIT_COMMITTER_NAME", "Fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
+            .output()
+            .expect("run git");
+        assert!(output.status.success(), "git {args:?} failed");
+        String::from_utf8(output.stdout)
+            .expect("utf-8")
+            .trim()
+            .to_owned()
+    }
+
+    fn publication(run: &str) -> Publication {
+        Publication {
+            target: CommentIdentity::new("owner/repo", 146, 1, "github-actions[bot]")
+                .expect("target"),
+            view_digest: Digest::of(b"view"),
+            renderer: RendererIdentity::new(1),
+            profile: ProfileIdentity::new("profile"),
+            run: RunIdentity::new(run),
+        }
+    }
+
+    /// Another writer fast-forwards the branch between this ledger's read
+    /// and its update: the update is refused as `Contended`, nothing is
+    /// overwritten, and a retry re-reads the branch and succeeds.
+    #[test]
+    fn a_writer_that_moves_the_branch_first_makes_the_update_contended() {
+        let base = std::env::temp_dir().join(format!(
+            "taskalisk-views-ledger-unit-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("scratch");
+        let scratch = Scratch(base.canonicalize().expect("canonical"));
+        let repo = scratch.0.clone();
+        git(&repo, &["init", "-q"]);
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
+        let opened = GitRepository::open(&repo).expect("open");
+        let (previous, intended) = (Digest::of(b"previous"), Digest::of(b"intended"));
+
+        let mut ledger = Ledger::open(&opened).expect("open");
+        ledger
+            .capture(&publication("run-0"), &previous)
+            .expect("capture");
+        let theirs_dir = repo.clone();
+        ledger.before_update = Some(Box::new(move || {
+            let tip = git(&theirs_dir, &["rev-parse", STATE_REF]);
+            let tree = git(&theirs_dir, &["rev-parse", &format!("{tip}^{{tree}}")]);
+            let theirs = git(
+                &theirs_dir,
+                &["commit-tree", &tree, "-p", &tip, "-m", "theirs"],
+            );
+            git(&theirs_dir, &["update-ref", STATE_REF, &theirs, &tip]);
+        }));
+        let refused = ledger.record_intent(&publication("run-1"), Some(&previous), &intended);
+        assert!(
+            matches!(&refused, Err(LedgerError::Contended { .. })),
+            "{refused:?}"
+        );
+        assert_eq!(refused.unwrap_err().finding(), Some("view.unverified"));
+        assert_eq!(
+            git(&repo, &["log", "-1", "--format=%s", STATE_REF]),
+            "theirs",
+            "their commit is never overwritten"
+        );
+
+        ledger.before_update = None;
+        assert_eq!(
+            ledger
+                .record_intent(&publication("run-1"), Some(&previous), &intended)
+                .expect("the retry"),
+            IntentDecision::Recorded
+        );
+        assert_eq!(
+            git(
+                &repo,
+                &["log", "-1", "--format=%s", &format!("{STATE_REF}^")]
+            ),
+            "theirs",
+            "the retry builds on their commit"
+        );
     }
 }

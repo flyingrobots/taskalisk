@@ -201,7 +201,7 @@ The writer has two phases. Preflight decides what the run may write and can refu
 
 **Preflight, before the first mutation:**
 
-1. Reconcile any interrupted or `outcome-unknown` publication intent recorded in `refs/heads/taskalisk/views-state` before attempting new writes. If reconciliation observes neither the previous nor intended body digest (unexpected mutation) or cannot observe the comment, refuse the run.
+1. Reconcile every open publication intent (an interrupted run or an `outcome-unknown` target) recorded in `refs/heads/taskalisk/views-state` before attempting new writes. If reconciliation observes neither the previous nor intended body digest (unexpected mutation) or cannot observe the comment, refuse the run.
 2. Compile once. Every view in the run is rendered from this one observation set.
 3. Check the basis and the hierarchy. A failure here is global (see *Failures*).
 4. Check every enrolled target's identity. A failure here is global.
@@ -230,18 +230,19 @@ Because ledger writes (`contents: write`) and comment writes (`issues: write`) r
 
 9. In the preflight/intent job, persist a publication intent on `refs/heads/taskalisk/views-state` for every target that will be written, binding `previous_body_digest`, `intended_body_digest`, `view_digest`, `renderer`, `profile`, and `run`. Ordinary unchanged runs avoid ledger commits.
 10. In the comment publisher job, recheck each target comment immediately before writing and update the comment by its ID with the intended text. (GitHub's comment update API offers no body-digest compare-and-swap; rechecking narrows the race window without claiming atomicity.)
-11. Read the comment back, compare it with the intended text, and record the per-target outcome (`unchanged`, `written-and-verified`, `refused`, `failed`, `mismatch`, or `outcome-unknown`) for the settlement job to commit to `refs/heads/taskalisk/views-state`.
-12. Record the outcome:
+11. Read the comment back and hand its full-body digest, or the fact that it could not be read, to the settlement job. The settlement job settles each open intent from that observation ([The publication ledger](#the-publication-ledger)); the observation, not the API response, decides the outcome.
+12. Each target ends with one outcome in the run report. The ledger records only the outcomes that change a target's evidence:
 
-    | Outcome | Meaning |
-    | --- | --- |
-    | `unchanged` | The stored text already equals the intended text; nothing was written |
-    | `written-and-verified` | Written, and the read-back matches |
-    | `refused` | Preflight refused this comment |
-    | `failed` | The write was rejected |
-    | `mismatch` | The update was accepted, but the read-back differs from the intended text |
-    | `outcome-unknown` | The request timed out or its response was lost |
+    | Outcome | Meaning | Ledger record |
+    | --- | --- | --- |
+    | `unchanged` | The intended text equals the verified text; nothing was written | None: no intent was recorded |
+    | `refused` | Preflight refused this comment | None: no intent was recorded |
+    | `written-and-verified` | The read-back is the intended body | A `written-and-verified` receipt; the intended body becomes the verified one |
+    | `failed` | The read-back is still the previous body: the write was rejected or is not visible | A `failed` receipt; the previous body stays the verified one, and a later run may publish again |
+    | `mismatch` | The read-back is neither the previous nor the intended body | A `mismatch` receipt; the target has drifted, and every later write is `view.drifted` until repair |
+    | `outcome-unknown` | The comment could not be read back (the request timed out, its response was lost, or the read failed) | None: the intent stays open, and that open intent is the record; every later write is `view.unverified` until a run reconciles it |
 
+    *Divergence from ADR 0017, section 6.* The ADR's settlement job commits "the verified receipts (or `outcome-unknown` / `mismatch` records)". This page records no `outcome-unknown` receipt: the open intent already records the unknown outcome and blocks every later write. That fails closed, and a run that keeps failing to observe the comment adds no commit and no evidence. A `failed` receipt means the read-back showed the previous body, whatever the API answered; a rejected write whose comment cannot be read back is `outcome-unknown`.
 13. On `outcome-unknown`, observe the comment again (and reconcile against the recorded intent on the next run) before any retry. Never retry a write blind. If the run ends before the outcome is known, it ends unsuccessful and reports the target as unknown.
 14. On `mismatch`, do not write again. Report both texts in the job summary.
 
@@ -254,11 +255,15 @@ The update in step 10 is the only step that writes to GitHub comments. Rate limi
 The ledger's storage is implemented as a library, `taskalisk::views_ledger` over the state-branch helpers of `issue-dag-git` (flyingrobots/taskalisk#378). Nothing calls it yet: the writer (flyingrobots/taskalisk#279) and the workflow will, and they fetch and push the branch. Its witnesses are `crates/taskalisk/tests/views_ledger.rs` and `crates/issue-dag-git/tests/state_ref.rs`.
 
 - **Layout.** `refs/heads/taskalisk/views-state` holds one flat tree with one JSON log per enrolled target, `OWNER~REPO~ISSUE~COMMENT_ID.json` (`~` is in no GitHub owner or repository name): `version` (1), `target` (`repository`, `issue`, `comment_id`, `expected_author`) and `entries`, oldest first. An entry is an `intent` (the target, `previous_body_digest`, `intended_body_digest`, `view_digest`, `renderer`, `profile`, `run`) or a `receipt` (the same, plus `observed_body_digest` and `outcome`). Witness: `the_ledger_file_is_one_json_log_per_target`.
-- **Capture.** The first entry is a `captured` receipt of the enrolled comment's initial body; a target is never captured twice. Witness: `a_captured_target_is_never_captured_again`.
+- **Capture.** The first entry is a `captured` receipt of the enrolled comment's initial body. A target is never captured twice, and neither is its comment ID under another issue, repository or author, because a GitHub comment ID names one comment. Owner, repository and author are compared in lower case. Witnesses: `a_captured_target_is_never_captured_again`, `a_comment_id_is_captured_for_one_target_only`, `owner_and_repository_case_never_make_a_second_target`.
 - **Intent and settlement.** An intent is recorded only when the observed body is the last verified one and no intent is open; settling it records a receipt. An unchanged run commits nothing. Witnesses: `golden_intent_then_settlement_then_unchanged_rerun_commits_twice_then_never`, `an_intent_is_refused_unless_the_observed_body_is_the_verified_one`.
 - **Reconciliation.** Settling in the same run and reconciling an interrupted run on the next one are the same step. The previous digest records a `failed` receipt (the change is not visible; the previous body stays verified and a new publication may be attempted); the intended digest records `written-and-verified`; neither records `mismatch` and refuses as `view.drifted`, which every later intent also is until repair; a comment that cannot be observed writes nothing, keeps the intent open and refuses as `view.unverified`. Only outcomes that change the evidence are recorded: `unchanged`, `refused` and `outcome-unknown` write nothing, and an open intent is the record of an unknown outcome. Witnesses: `reconcile_previous_closes_the_intent_and_keeps_the_previous_baseline`, `reconcile_intended_settles_through_observation`, `reconcile_neither_records_the_mismatch_and_refuses_as_drift`, `reconcile_cannot_observe_keeps_the_intent_open_and_refuses_as_unverified`.
-- **Missing or corrupt evidence** is `view.unverified`, never an empty ledger: a missing branch, a target with no log, or a log that does not parse, names another target or records a history the protocol cannot produce. Witnesses: `a_missing_state_branch_is_unverified`, `a_target_without_evidence_is_unverified`, `a_corrupted_receipt_log_is_unverified`.
-- **Fast-forward only.** Each operation re-reads the branch and refuses one that no longer descends from the commit it last read; each commit is a compare-and-swap fast-forward, so a writer that moved the branch first is refused and nothing is overwritten. Ledger commits never touch `HEAD`, the index or a work tree. Witnesses: `a_rewritten_state_branch_is_refused_as_non_fast_forward`, `a_competing_fast_forward_is_read_and_built_on`, and `a_competing_update_is_refused_and_leaves_the_ref`, `a_non_fast_forward_update_is_refused_even_from_the_current_value`, `commits_files_without_touching_head_index_or_work_tree` in `state_ref.rs`.
+- **Missing, unreadable or corrupt evidence** is `view.unverified`, never an empty ledger:
+  - a missing branch, or a target with no log. Witnesses: `a_missing_state_branch_is_unverified`, `a_target_without_evidence_is_unverified`.
+  - a symbolic state branch, a branch that points at something other than a commit, or a log that is not a regular file. Witnesses: `a_symbolic_state_ref_is_unverified_and_never_moves_its_target`, `unreadable_evidence_is_unverified`.
+  - a log that does not decode or names another target. Witness: `a_corrupted_receipt_log_is_unverified`.
+  - a well-formed log that records a history the protocol cannot produce: no leading capture, two captures, an intent from a body that is not the verified one, a receipt with no open intent, a receipt whose observed body does not match its outcome, an entry after a mismatch, or two open intents. Witness: `a_well_formed_history_the_protocol_cannot_produce_is_unverified`.
+- **Fast-forward only, within one open ledger.** Each operation of an open `Ledger` re-reads the branch and refuses one that no longer descends from the commit it last read; each commit is a compare-and-swap fast-forward, so a writer that moved the branch first is refused (`Contended`, which may be retried: the retry re-reads and re-checks) and nothing is overwritten. A rewritten branch (`NotFastForward`) is not retried. A new `Ledger` starts from whatever the local branch holds; checking it against an earlier run's tip or the remote's, and pushing it, belong to the writer (flyingrobots/taskalisk#279). Ledger commits never touch `HEAD`, the index or a work tree, and never follow a symbolic ref. Witnesses: `a_rewritten_state_branch_is_refused_as_non_fast_forward`, `a_competing_fast_forward_is_read_and_built_on`, `a_writer_that_moves_the_branch_first_makes_the_update_contended` (a unit test in `crates/taskalisk/src/views_ledger.rs`), and `a_symbolic_ref_is_refused_and_its_target_never_moves`, `a_competing_update_is_refused_and_leaves_the_ref`, `a_non_fast_forward_update_is_refused_even_from_the_current_value`, `commits_files_without_touching_head_index_or_work_tree` in `state_ref.rs`.
 
 ## Failures
 
