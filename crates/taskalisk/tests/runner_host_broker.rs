@@ -87,6 +87,14 @@ fn ending_the_broker_session_cancels_the_final_progress_rule_check() {
     exercise_broker(false, CredentialFixture::ProgressInterrupted);
 }
 
+// flyingrobots/taskalisk#291: a mediated scope keeps its protected write
+// credential with the trusted publisher, so the host broker must not open a
+// direct progress writer for it.
+#[test]
+fn a_mediated_progress_session_without_publisher_admission_records_zero_provider_writes() {
+    exercise_broker(false, CredentialFixture::MediatedProgress);
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum CredentialFixture {
     Fixed,
@@ -94,6 +102,7 @@ enum CredentialFixture {
     Progress,
     ProgressUnconfirmed,
     ProgressInterrupted,
+    MediatedProgress,
     Rotating,
     CancelRenewal,
     CancelRead,
@@ -404,13 +413,29 @@ esac
         repositories: &repositories,
     };
     let configured = configured_broker(host.path(), &key, &http_client, &reader, worktree.path());
-    let authority = configured.for_scope(&mappings, GitHubScopeAuthority::Mediated);
+    // The direct progress writer serves only an existing-authority scope; a
+    // mediated scope publishes through the trusted publisher (#291).
+    let direct_progress = matches!(
+        credentials,
+        CredentialFixture::Progress
+            | CredentialFixture::ProgressInterrupted
+            | CredentialFixture::ProgressUnconfirmed
+    );
+    let authority = configured.for_scope(
+        &mappings,
+        if direct_progress {
+            GitHubScopeAuthority::Existing
+        } else {
+            GitHubScopeAuthority::Mediated
+        },
+    );
     let timeout = match credentials {
         CredentialFixture::Fixed
         | CredentialFixture::Legacy
         | CredentialFixture::Progress
         | CredentialFixture::ProgressInterrupted
         | CredentialFixture::ProgressUnconfirmed
+        | CredentialFixture::MediatedProgress
         | CredentialFixture::CancelRead => Duration::from_secs(30),
         CredentialFixture::Rotating | CredentialFixture::CancelRenewal => Duration::from_mins(90),
     };
@@ -537,12 +562,12 @@ esac
         return;
     }
 
-    if matches!(
-        credentials,
-        CredentialFixture::Progress
-            | CredentialFixture::ProgressInterrupted
-            | CredentialFixture::ProgressUnconfirmed
-    ) {
+    if credentials == CredentialFixture::MediatedProgress {
+        prove_mediated_progress_needs_publisher(&authority, &target, timeout, host.path());
+        return;
+    }
+
+    if direct_progress {
         prove_progress(
             &authority,
             &target,
@@ -677,6 +702,46 @@ esac
         .find_map(|line| line.strip_prefix("header = \"Authorization: Bearer "))
         .expect("private assertion");
     assert_eq!(header.trim_end_matches('"').split('.').count(), 3);
+}
+
+/// The old behavior opened a session, minted an installation writer and let
+/// the agent's progress post reach the provider. The refusal must come before
+/// any of that: no callback, no credential and no provider write.
+fn prove_mediated_progress_needs_publisher(
+    authority: &HostGitHubIssueBroker<'_>,
+    target: &AgentTarget<'_>,
+    timeout: Duration,
+    host: &Path,
+) {
+    let approval = GitHubProgressApproval {
+        number: NonZeroU32::new(161).expect("approved PR number"),
+        branch: "task/13-runner",
+        policy_token: "fixture_policy",
+    };
+    let mut reached = false;
+    let session = authority.with_progress_session(target, timeout, &approval, |broker| {
+        reached = true;
+        let grant = broker.grant(target, timeout).expect("progress grant");
+        post_broker_progress(&grant.socket, TASK_HEAD)
+    });
+    assert!(
+        !host.join("progress").exists(),
+        "a mediated session without publisher admission wrote progress to the provider"
+    );
+    assert!(
+        !reached,
+        "a mediated session without publisher admission reached the agent"
+    );
+    assert_eq!(
+        session
+            .expect_err("mediated progress requires publisher admission")
+            .kind(),
+        ErrorKind::PermissionDenied
+    );
+    assert!(
+        !host.join("mint-request").exists(),
+        "a refused mediated session minted a credential"
+    );
 }
 
 fn prove_progress(
