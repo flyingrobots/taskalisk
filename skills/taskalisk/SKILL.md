@@ -355,7 +355,7 @@ Result lines by command (a schema with several versions is one id: match
 | `plan` | the lines under *Reading a plan*; with `--explain` and a plan without a blocking error finding, `taskalisk.explanation` alone in place of the plan lines; with a blocking error finding, the full plan lines (`ok: false`) and no explanation line; with `--alias-settings FILE --check-alias-destination ISSUE`, one `taskalisk.repository_alias_destination` after the plan's results (`launch_authorized` is always `false`) |
 | `edit` | `taskalisk.edge_edit` (`type`, `parent`, `child`, `changed`, `recorded_in`), then the plan lines |
 | `create` | `taskalisk.create`: `status` `approval_required` (the draft and its `approval` digest) or `created` (the `issue`) |
-| `rfc` | `taskalisk.rfc_draft`: one task draft per row of an RFC's task table, in filing order (`row`, `marker`, `title`, `blocked_by`, `waits_on_rows`, `unresolved`, `ready`, `body`); it writes nothing to GitHub |
+| `rfc` | `taskalisk.rfc_draft`: one task draft per row of an RFC's task table, in filing order (`row`, `marker`, `title`, `blocked_by`, `waits_on_rows`, `unresolved`, `ready`, `body`); it writes nothing to GitHub; with `--issues FILE`, `taskalisk.rfc_drift` instead: each row `rfc.row_current`, `rfc.row_drifted` or `rfc.row_unfiled` against its issues, then each issue whose row was removed (`rfc.row_removed`) |
 | `doctor` | `taskalisk.doctor` (`outcome`, `errors`, `warnings`, `strict`, `ok`), then one `taskalisk.doctor.issue` for each subject that has findings, with its `findings`; `taskalisk.doctor.repositories` reports repository identity, never approving an alias |
 | `compare-plans` | `taskalisk.plan_comparison`: what two profiles' plans of one bundle change |
 | `compare-repo-moves` | `taskalisk.repository_move_comparison`: baseline, candidate, graph and destination preflight |
@@ -733,7 +733,12 @@ in filing order. It writes nothing. File the drafts one at a time with
 `ready` waits on an unfiled row or has an unresolved prerequisite. After
 filing a row, rerun with `--filed ROW=OWNER/REPO#N` so later drafts name its
 issue in `.blocked_by`. Show the user each `unresolved` entry; never guess
-which issue it means.
+which issue it means. After the RFC is revised, save its issues with
+`gh issue list --repo OWNER/REPO --state all --json number,body` and run
+`taskalisk rfc --rfc FILE --repo OWNER/REPO --issues ISSUES`. It reports each
+row as `rfc.row_current`, `rfc.row_drifted` or `rfc.row_unfiled`, and each
+issue whose row is gone as `rfc.row_removed`. Rewriting a drifted issue is an
+edit to propose, then apply.
 
 **Doctor checks.** Run `taskalisk doctor` before each live plan and after each
 approved issue write. Check the repository the plan covers or the write changes.

@@ -22,6 +22,7 @@ For the operator procedure and a worked name-reuse example, see [Validate retire
 | `create --repo OWNER/REPO --title TITLE --body-file FILE` | a local task draft | nothing |
 | `create ... --approve DIGEST` | the same draft and the GitHub writer's access | a new issue and its self ID |
 | [`rfc --rfc FILE --repo OWNER/REPO [--filed ROW=OWNER/REPO#N]`](#draft-tasks-from-an-rfc) | one local RFC | nothing |
+| [`rfc --rfc FILE --repo OWNER/REPO --issues FILE`](#report-rfc-rows-that-drifted-from-their-issues) | one local RFC and one local issues file | nothing |
 | `doctor` | GitHub observations for the home repository or `--repo OWNER/NAME` | nothing |
 | `doctor --bundle FILE` | a saved observation bundle | nothing |
 | `doctor --repository-moves --repo OWNER/NAME` | GitHub repository identities, an optional graph capture, and an optional baseline | nothing |
@@ -378,6 +379,39 @@ it waits on no row and has no unresolved entry. Only then is its `.blocked_by`
 complete. Like `create`'s preview, the drafts appear on stdout and their bodies
 do not enter the local receipt.
 
+## Report RFC rows that drifted from their issues
+
+Run `taskalisk rfc --rfc FILE --repo OWNER/REPO --issues ISSUES` to compare
+each row of the task table with the issues drafted from it. ISSUES is a local
+JSON array of objects, each with a positive `number` and a string `body`; other
+keys are ignored, so `gh issue list --repo OWNER/REPO --state all --json
+number,body` can write it. The command reads only the two files. It makes no
+`gh` or `git` call, writes nothing to GitHub, and drafts nothing. `--issues`
+and `--filed` cannot be given together.
+
+An issue belongs to a row when its frontmatter's `rfc` note is that row's
+marker. Notes naming another RFC, and issues with no frontmatter or no `rfc`
+note, are skipped. No other text of a body is read or reported. The command
+refuses an issues file that is not such an array (`rfc.issues_invalid`), and
+an RFC the drafting run would refuse for its table (`rfc.no_task_table`,
+`rfc.task_tables_ambiguous`, `rfc.duplicate_row`). A `Depends on` cycle does not stop the report.
+
+Each `taskalisk.rfc_drift` line carries one code:
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `rfc.row_current` | info | The issue's `rfc_row_sha256` note equals the row's hash. |
+| `rfc.row_drifted` | warning | The row changed after the issue was drafted, or the issue's note is not 64 lowercase hex digits. Rewording a row keeps its marker, so its issue is drifted, never lost. |
+| `rfc.row_unfiled` | warning | No issue carries the row's marker: a new row, or one half of a split row that got a new row name. |
+| `rfc.row_removed` | warning | An issue carries a marker of this RFC that names no row of the table: a deleted or renamed row. |
+
+Rows come in table order. A row gets one line for each issue that carries its
+marker, by issue number, or one `rfc.row_unfiled` line. Lines for removed
+rows come last, by issue number. Each line names the `row` (null when
+removed), the `marker`, the `issue` (null when unfiled), the issue's
+`recorded_sha256` and the row's `current_sha256`. The report suggests no edit.
+Rewriting a drifted issue is an issue write that needs the user's approval.
+
 ## Messages
 
 Each message type is versioned on its own, independently of the compiler's version.
@@ -395,6 +429,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.finding` | 1.0.0, 1.1.0 with qualified PR identities, 1.2.0 for task-writing warnings, 1.3.0 for a title join with its `detail`, 1.4.0 for an empty Outcome | `finding` | thing a reader must see (codes below) |
 | `taskalisk.create` | 1.0.0 | `create` | exact draft and approval digest, or the completed issue reference |
 | `taskalisk.rfc_draft` | 1.0.0 | `rfc_draft` | row of an RFC's task table, in filing order (see *Draft tasks from an RFC*) |
+| `taskalisk.rfc_drift` | 1.0.0 | `rfc_drift` | row of an RFC's task table against its issues, then issue whose row was removed (see *Report RFC rows that drifted from their issues*) |
 | `taskalisk.artifact` | 1.0.0 | `artifact` | build artifact an `ok` plan wrote beside its receipt: `dag.json`, `dag.md`, `dag.dot`, then `manifest.json` (see *Build artifacts*) |
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 2.0.0 | `edge_edit` | edit (first among an edit's results) |
