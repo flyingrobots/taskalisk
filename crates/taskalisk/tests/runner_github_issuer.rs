@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 use issue_dag_core::{IssueRef, Repo};
 use serde_json::{Value, json};
 use taskalisk::runner::{
-    GitHubIssueCredentialIssuer, GitHubWriteCredential, ScopedGitHubDraftWriter,
+    GitHubIssueCredentialIssuer, GitHubWriteCredential, IssuanceOutcome, ScopedGitHubDraftWriter,
+    issuance_outcome,
 };
 
 #[test]
@@ -480,4 +481,149 @@ fn curl_payload(config: &str) -> Value {
         .expect("curl payload");
     let data: String = serde_json::from_str(quoted).expect("quoted JSON payload");
     serde_json::from_str(&data).expect("JSON API request")
+}
+
+/// A mint request that never launched is distinct from one whose outcome is
+/// unknown, and an unknown outcome is reported once and never retried.
+#[test]
+fn an_unconfirmed_mint_is_distinct_from_an_unstarted_one_and_is_never_retried() {
+    let fixture = tempfile::tempdir().expect("temporary fixture");
+    let curl = issuance_fixture(fixture.path());
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("task");
+    let scope = BTreeMap::from([(Repo::of(&issue), NonZeroU64::new(89).expect("repo id"))]);
+    let issuer =
+        GitHubIssueCredentialIssuer::new(&curl, NonZeroU64::new(42).expect("installation id"))
+            .expect("host issuer");
+    let assertion = "fixture-header.fixture-claims.fixture-signature";
+    let log = fixture.path().join("requests");
+    let mode = fixture.path().join("mode");
+    let attempt = |reader: bool| {
+        let _ = fs::remove_file(&log);
+        let result = if reader {
+            issuer
+                .issue(assertion, &scope, Duration::from_secs(60))
+                .map(|_| ())
+        } else {
+            issuer
+                .issue_writer(assertion, &scope, Duration::from_secs(60))
+                .map(|_| ())
+        };
+        let Err(error) = result else {
+            panic!("an unconfirmed or refused mint admitted a credential");
+        };
+        let requests = fs::read_to_string(&log).unwrap_or_default();
+        (issuance_outcome(&error), error, requests)
+    };
+
+    for (case, expected, requests) in [
+        ("exit", IssuanceOutcome::Unconfirmed, "mint\n"),
+        ("truncated", IssuanceOutcome::Unconfirmed, "mint\n"),
+        ("no-status", IssuanceOutcome::Unconfirmed, "mint\n"),
+        ("bad-gateway", IssuanceOutcome::Unconfirmed, "mint\n"),
+        ("accepted", IssuanceOutcome::Unconfirmed, "mint\n"),
+        ("foreign-token", IssuanceOutcome::Unconfirmed, "mint\n"),
+        ("unprocessable", IssuanceOutcome::Refused, "mint\n"),
+        ("overprivileged", IssuanceOutcome::Refused, "mint\nrevoke\n"),
+        (
+            "overprivileged-revoke-fails",
+            IssuanceOutcome::Unconfirmed,
+            "mint\nrevoke\n",
+        ),
+    ] {
+        fs::write(&mode, case).expect("select the provider outcome");
+        for reader in [true, false] {
+            let (outcome, error, seen) = attempt(reader);
+            assert_eq!(
+                outcome,
+                Some(expected),
+                "{case} (reader: {reader}): {error}"
+            );
+            assert_eq!(
+                seen, requests,
+                "{case} (reader: {reader}) retried or skipped cleanup"
+            );
+            if expected == IssuanceOutcome::Unconfirmed {
+                assert!(
+                    error.to_string().contains("unconfirmed"),
+                    "{case} does not tell the operator cleanup is unconfirmed: {error}"
+                );
+            }
+        }
+    }
+
+    let Err(error) = issuer.issue("not-an-assertion", &scope, Duration::from_secs(60)) else {
+        panic!("a malformed assertion was exchanged");
+    };
+    assert_eq!(issuance_outcome(&error), Some(IssuanceOutcome::NotStarted));
+
+    fs::write(&mode, "exit").expect("an outcome the client would never report");
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o600)).expect("unlaunchable client");
+    for reader in [true, false] {
+        let (outcome, error, seen) = attempt(reader);
+        assert_eq!(
+            outcome,
+            Some(IssuanceOutcome::NotStarted),
+            "an unlaunched client (reader: {reader}): {error}"
+        );
+        assert_eq!(seen, "", "an unlaunched client made a request");
+    }
+}
+
+fn issuance_fixture(directory: &Path) -> PathBuf {
+    let expiry = Command::new("/bin/date")
+        .args(["-u", "-v+30M", "+%Y-%m-%dT%H:%M:%SZ"])
+        .output()
+        .expect("fixture expiry");
+    assert!(expiry.status.success());
+    let expiry = String::from_utf8(expiry.stdout).expect("UTC expiry");
+    let reader = json!({"token":"ghs_fixture_issued","expires_at":expiry.trim(),
+                        "permissions":{"issues":"read","administration":"write"}});
+    let writer = json!({"token":"ghs_fixture_issued","expires_at":expiry.trim(),
+                        "permissions":{"contents":"write","issues":"write",
+                                       "pull_requests":"write","administration":"write"}});
+    fs::write(directory.join("overprivileged-read"), reader.to_string())
+        .expect("overprivileged reader response");
+    fs::write(directory.join("overprivileged-write"), writer.to_string())
+        .expect("overprivileged writer response");
+    let curl = directory.join("fixture-curl");
+    fs::write(
+        &curl,
+        r#"#!/bin/sh
+root=${0%/*}
+request=$(/bin/cat)
+mode=$(/bin/cat "$root/mode")
+case "$request" in
+*'/access_tokens'*)
+    printf 'mint\n' >> "$root/requests"
+    case "$request" in
+        *contents*) issued="$root/overprivileged-write" ;;
+        *) issued="$root/overprivileged-read" ;;
+    esac
+    case "$mode" in
+    exit) exit 28 ;;
+    truncated) printf '%s\n201' '{"token":"ghs_fixture_iss' ;;
+    no-status) printf '%s' '{"token":"ghs_fixture_issued"}' ;;
+    bad-gateway) printf '%s\n502' '{"message":"Bad Gateway"}' ;;
+    accepted) printf '%s\n200' '{"message":"accepted"}' ;;
+    foreign-token) printf '%s\n201' '{"token":"gho_fixture_other","expires_at":"2099-01-01T00:00:00Z","permissions":{}}' ;;
+    unprocessable) printf '%s\n422' '{"message":"Validation Failed"}' ;;
+    overprivileged*) /bin/cat "$issued"; printf '\n201' ;;
+    *) exit 76 ;;
+    esac ;;
+*'url = "https://api.github.com/installation/token"'*)
+    printf 'revoke\n' >> "$root/requests"
+    case "$mode" in
+    *revoke-fails) printf '%s\n500' '{"message":"Server Error"}' ;;
+    *) printf '\n204' ;;
+    esac ;;
+*'url = "https://api.github.com/app"'*)
+    printf 'app\n' >> "$root/requests"
+    printf '%s\n200' '{"id":123}' ;;
+*) exit 77 ;;
+esac
+"#,
+    )
+    .expect("write issuance fixture");
+    fs::set_permissions(&curl, fs::Permissions::from_mode(0o700)).expect("owned executable");
+    curl
 }

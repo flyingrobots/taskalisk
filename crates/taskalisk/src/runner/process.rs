@@ -173,20 +173,48 @@ pub(super) fn capture(
     timeout: Duration,
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<(AgentOutcome, Vec<u8>)> {
+    capture_attempt(command, input, limit, timeout, cancelled).map_err(|failure| failure.error)
+}
+
+/// A [`capture`] failure that says whether the host tool was launched.
+#[cfg(target_os = "macos")]
+pub(super) struct CaptureFailure {
+    /// The tool was spawned, so it may have acted before the failure.
+    pub(super) started: bool,
+    pub(super) error: io::Error,
+}
+
+/// [`capture`], reporting whether a failure happened before the tool launched.
+#[cfg(target_os = "macos")]
+pub(super) fn capture_attempt(
+    command: &mut Command,
+    input: Option<&[u8]>,
+    limit: usize,
+    timeout: Duration,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(AgentOutcome, Vec<u8>), CaptureFailure> {
     use std::io::{Read, Write};
     use std::process::Stdio;
 
+    let unstarted = |error| CaptureFailure {
+        started: false,
+        error,
+    };
     if cancelled() {
-        return Err(cancelled_error());
+        return Err(unstarted(cancelled_error()));
     }
     command.stdout(Stdio::piped());
     if input.is_some() {
         command.stdin(Stdio::piped());
     }
-    let mut child = command.process_group(0).spawn()?;
+    let mut child = command.process_group(0).spawn().map_err(unstarted)?;
     let input_pipe = child.stdin.take();
     let output_pipe = child.stdout.take();
-    thread::scope(|scope| {
+    let started = |error| CaptureFailure {
+        started: true,
+        error,
+    };
+    thread::scope(|scope| -> io::Result<_> {
         let output = scope.spawn(move || {
             let stream = output_pipe.ok_or_else(|| io::Error::other("missing output pipe"))?;
             let mut bytes = Vec::new();
@@ -216,6 +244,7 @@ pub(super) fn capture(
         }
         Ok((outcome, bytes))
     })
+    .map_err(started)
 }
 
 /// Darwin reports EPERM for a group containing only an unreaped zombie.

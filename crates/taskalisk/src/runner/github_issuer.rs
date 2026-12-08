@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 use super::AgentOutcome;
-use super::process::capture;
+use super::process::{CaptureFailure, capture_attempt};
 use super::scoped_github::is_installation_token;
 use super::settings::path_within;
 use super::unix_broker::{invalid, refused};
@@ -44,6 +44,69 @@ pub struct GitHubIssueCredential {
     expires_at: Instant,
 }
 
+/// What a failed credential issuance left behind at GitHub.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum IssuanceOutcome {
+    /// No request reached the HTTP client, so GitHub issued nothing.
+    NotStarted,
+    /// The outcome is known and no issued credential remains: GitHub refused
+    /// the request, or the host refused the credential and confirmed its
+    /// revocation.
+    Refused,
+    /// GitHub may have issued a credential that the host could not revoke.
+    /// It can stay valid until it expires. The host never retries the mint.
+    Unconfirmed,
+}
+
+/// Classify an error returned by [`GitHubIssueCredentialIssuer`]. Returns
+/// `None` for an error from anywhere else.
+#[must_use]
+pub fn issuance_outcome(error: &io::Error) -> Option<IssuanceOutcome> {
+    error
+        .get_ref()?
+        .downcast_ref::<IssuanceError>()
+        .map(|failure| failure.outcome)
+}
+
+#[derive(Debug)]
+struct IssuanceError {
+    outcome: IssuanceOutcome,
+    message: String,
+}
+
+impl std::fmt::Display for IssuanceError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for IssuanceError {}
+
+fn classified(outcome: IssuanceOutcome, cause: &io::Error) -> io::Error {
+    io::Error::new(
+        cause.kind(),
+        IssuanceError {
+            outcome,
+            message: cause.to_string(),
+        },
+    )
+}
+
+/// The mint request may have reached GitHub, and no bearer came back to revoke.
+fn unconfirmed_mint(cause: &io::Error) -> io::Error {
+    io::Error::new(
+        cause.kind(),
+        IssuanceError {
+            outcome: IssuanceOutcome::Unconfirmed,
+            message: format!(
+                "{cause}. GitHub may have issued a credential that stays valid until it \
+                 expires; credential cleanup is unconfirmed and the request was not retried"
+            ),
+        },
+    )
+}
+
 #[derive(Deserialize)]
 struct AppIdentity {
     id: NonZeroU64,
@@ -65,8 +128,11 @@ impl PendingInstallationToken<'_> {
         result.map_err(|cause| {
             let token = std::mem::take(&mut self.token);
             match revoke_installation_token(self.curl, &token) {
-                Ok(()) => cause,
-                Err(revocation) => unconfirmed_cleanup(&cause, &revocation),
+                Ok(()) => classified(IssuanceOutcome::Refused, &cause),
+                Err(revocation) => classified(
+                    IssuanceOutcome::Unconfirmed,
+                    &unconfirmed_cleanup(&cause, &revocation),
+                ),
             }
         })
     }
@@ -200,37 +266,32 @@ impl GitHubIssueCredentialIssuer {
         requested: &[(&str, &str)],
         cancelled: &dyn Fn() -> bool,
     ) -> io::Result<(PendingInstallationToken<'_>, Instant)> {
+        let unstarted = |reason| classified(IssuanceOutcome::NotStarted, &refused(reason));
         let ids: BTreeSet<_> = repositories.values().copied().collect();
         if ids.is_empty() || ids.len() > MAX_REPOSITORIES || ids.len() != repositories.len() {
-            return Err(refused(
+            return Err(unstarted(
                 "GitHub issuance requires unique approved repository IDs",
             ));
         }
         if minimum_duration.is_zero() || minimum_duration >= MAX_LIFETIME {
-            return Err(refused(
+            return Err(unstarted(
                 "the run does not fit a GitHub installation credential",
             ));
         }
         if !valid_assertion(app_assertion) {
-            return Err(refused("GitHub issuance requires a signed App assertion"));
+            return Err(unstarted("GitHub issuance requires a signed App assertion"));
         }
 
         let permissions: BTreeMap<_, _> = requested.iter().copied().collect();
         let payload = json!({"repository_ids": ids, "permissions": permissions});
         let started = Instant::now();
-        let response: Value = request_until(
-            &self.curl,
-            &format!("app/installations/{}/access_tokens", self.installation),
-            app_assertion,
-            Some(&payload),
-            cancelled,
-            HTTP_TIMEOUT,
-        )?
-        .json(201)?;
+        let response = self.mint(app_assertion, &payload, cancelled)?;
         let token = response["token"]
             .as_str()
             .filter(|token| is_installation_token(token))
-            .ok_or_else(|| refused("GitHub issued an unexpected credential type"))?;
+            .ok_or_else(|| {
+                unconfirmed_mint(&refused("GitHub issued an unexpected credential type"))
+            })?;
         let mut pending = PendingInstallationToken {
             curl: &self.curl,
             token: token.to_owned(),
@@ -240,6 +301,45 @@ impl GitHubIssueCredentialIssuer {
             .and_then(|issued| issued.expiry(started, minimum_duration, &permissions));
         let expires_at = pending.check(validated)?;
         Ok((pending, expires_at))
+    }
+
+    /// Send the mint request once. A failure before the HTTP client launched
+    /// issued nothing, and a 4xx is GitHub's refusal. Any other failure may
+    /// have left a credential whose bearer never reached the host, so it is
+    /// reported as unconfirmed and never retried.
+    fn mint(
+        &self,
+        app_assertion: &str,
+        payload: &Value,
+        cancelled: &dyn Fn() -> bool,
+    ) -> io::Result<Value> {
+        let reply = request_attempt(
+            &self.curl,
+            &format!("app/installations/{}/access_tokens", self.installation),
+            app_assertion,
+            Method::Post(payload),
+            cancelled,
+            HTTP_TIMEOUT,
+        )
+        .map_err(|failure| {
+            if failure.started {
+                unconfirmed_mint(&failure.error)
+            } else {
+                classified(IssuanceOutcome::NotStarted, &failure.error)
+            }
+        })?;
+        match reply.status {
+            201 => serde_json::from_slice(&reply.body).map_err(|_| {
+                unconfirmed_mint(&invalid("GitHub returned an invalid credential response"))
+            }),
+            400..=499 => Err(classified(
+                IssuanceOutcome::Refused,
+                &invalid("GitHub refused the credential request"),
+            )),
+            _ => Err(unconfirmed_mint(&invalid(
+                "GitHub did not confirm the expected HTTP status",
+            ))),
+        }
     }
 }
 
@@ -377,6 +477,27 @@ fn request_with_method(
     cancelled: &dyn Fn() -> bool,
     timeout: Duration,
 ) -> io::Result<GitHubReply> {
+    request_attempt(curl, endpoint, bearer, method, cancelled, timeout)
+        .map_err(|failure| failure.error)
+}
+
+/// Send one request, reporting whether a failure came after the client launched.
+fn request_attempt(
+    curl: &Path,
+    endpoint: &str,
+    bearer: &str,
+    method: Method<'_>,
+    cancelled: &dyn Fn() -> bool,
+    timeout: Duration,
+) -> Result<GitHubReply, CaptureFailure> {
+    let unstarted = |error| CaptureFailure {
+        started: false,
+        error,
+    };
+    let started = |error| CaptureFailure {
+        started: true,
+        error,
+    };
     // The callers supply fixed API paths and validated bearer strings.
     // Keep credentials and request bodies out of argv and the environment.
     let mut config = format!(
@@ -389,9 +510,9 @@ fn request_with_method(
     if let Method::Post(payload) = method {
         use std::fmt::Write as _;
         let quoted = serde_json::to_string(&payload.to_string())
-            .map_err(|_| invalid("could not encode the GitHub request"))?;
+            .map_err(|_| unstarted(invalid("could not encode the GitHub request")))?;
         writeln!(config, "data-binary = {quoted}")
-            .map_err(|_| invalid("could not encode the GitHub request"))?;
+            .map_err(|_| unstarted(invalid("could not encode the GitHub request")))?;
     }
     let mut command = Command::new(curl);
     command
@@ -418,7 +539,7 @@ fn request_with_method(
         .env_clear()
         .current_dir("/")
         .stderr(Stdio::null());
-    let (outcome, mut response) = capture(
+    let (outcome, mut response) = capture_attempt(
         &mut command,
         Some(config.as_bytes()),
         MAX_RESPONSE,
@@ -426,20 +547,20 @@ fn request_with_method(
         cancelled,
     )?;
     if !matches!(outcome, AgentOutcome::Exited(status) if status.success()) {
-        return Err(io::Error::other(
+        return Err(started(io::Error::other(
             "GitHub request did not confirm its outcome",
-        ));
+        )));
     }
     let delimiter = response
         .iter()
         .rposition(|byte| *byte == b'\n')
-        .ok_or_else(|| invalid("GitHub request did not confirm an HTTP status"))?;
+        .ok_or_else(|| started(invalid("GitHub request did not confirm an HTTP status")))?;
     let status = std::str::from_utf8(&response[delimiter + 1..])
         .ok()
         .filter(|status| status.len() == 3)
         .and_then(|status| status.parse().ok())
         .filter(|status| (100..600).contains(status))
-        .ok_or_else(|| invalid("GitHub request returned an invalid HTTP status"))?;
+        .ok_or_else(|| started(invalid("GitHub request returned an invalid HTTP status")))?;
     response.truncate(delimiter);
     Ok(GitHubReply {
         status,

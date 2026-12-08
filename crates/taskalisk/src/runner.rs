@@ -40,7 +40,9 @@ pub use broker_data::{
     ProgressSubmissionError, UnixBrokerIssueService, post_broker_progress, read_broker_issue,
 };
 #[cfg(target_os = "macos")]
-pub use github_issuer::{GitHubIssueCredential, GitHubIssueCredentialIssuer};
+pub use github_issuer::{
+    GitHubIssueCredential, GitHubIssueCredentialIssuer, IssuanceOutcome, issuance_outcome,
+};
 #[cfg(target_os = "macos")]
 pub use github_signer::GitHubAppSigner;
 #[cfg(target_os = "macos")]
