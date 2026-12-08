@@ -93,7 +93,10 @@ fn a_missing_ref_reads_as_none_and_an_exact_ref_as_its_commit() {
     let (repo, opened) = fixture(&scratch);
     assert_eq!(opened.read_ref(STATE), Ok(None));
     let head = git(&repo, &["rev-parse", "HEAD"]);
-    git(&repo, &["update-ref", "refs/heads/taskalisk/views-statex", &head]);
+    git(
+        &repo,
+        &["update-ref", "refs/heads/taskalisk/views-statex", &head],
+    );
     assert_eq!(
         opened.read_ref(STATE),
         Ok(None),
@@ -114,20 +117,35 @@ fn commits_files_without_touching_head_index_or_work_tree() {
         .commit_files(None, &[("a~b.json", b"one\n".as_slice())], "views: first")
         .expect("root commit");
     assert_eq!(git(&repo, &["rev-list", "--count", &first]), "1");
-    assert_eq!(opened.read_file_at(&first, "a~b.json"), Ok(Some(b"one\n".to_vec())));
+    assert_eq!(
+        opened.read_file_at(&first, "a~b.json"),
+        Ok(Some(b"one\n".to_vec()))
+    );
     assert_eq!(opened.read_file_at(&first, "missing.json"), Ok(None));
 
     let second = opened
         .commit_files(
             Some(&first),
-            &[("c~d.json", b"two\n".as_slice()), ("a~b.json", b"three\n".as_slice())],
+            &[
+                ("c~d.json", b"two\n".as_slice()),
+                ("a~b.json", b"three\n".as_slice()),
+            ],
             "views: second",
         )
         .expect("child commit");
     assert_eq!(git(&repo, &["rev-parse", &format!("{second}^")]), first);
-    assert_eq!(opened.read_file_at(&second, "a~b.json"), Ok(Some(b"three\n".to_vec())));
-    assert_eq!(opened.read_file_at(&second, "c~d.json"), Ok(Some(b"two\n".to_vec())));
-    assert_eq!(git(&repo, &["log", "-1", "--format=%s", &second]), "views: second");
+    assert_eq!(
+        opened.read_file_at(&second, "a~b.json"),
+        Ok(Some(b"three\n".to_vec()))
+    );
+    assert_eq!(
+        opened.read_file_at(&second, "c~d.json"),
+        Ok(Some(b"two\n".to_vec()))
+    );
+    assert_eq!(
+        git(&repo, &["log", "-1", "--format=%s", &second]),
+        "views: second"
+    );
 
     assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head, "HEAD never moves");
     assert_eq!(git(&repo, &["symbolic-ref", "HEAD"]), "refs/heads/main");
@@ -240,7 +258,13 @@ fn names_and_revisions_that_are_not_plain_are_refused() {
     let first = opened
         .commit_files(None, &[("a.json", b"1".as_slice())], "one")
         .expect("commit");
-    for reference in ["HEAD", "refs/tags/x", "refs/heads/a..b", "-x", "refs/heads/"] {
+    for reference in [
+        "HEAD",
+        "refs/tags/x",
+        "refs/heads/a..b",
+        "-x",
+        "refs/heads/",
+    ] {
         assert!(
             matches!(
                 opened.read_ref(reference),

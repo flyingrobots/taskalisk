@@ -8,7 +8,10 @@
 //! `worktree list --porcelain -z`, `status --porcelain -z` and
 //! `rev-list --left-right --count`.
 //!
-//! It only reads. Every call passes `--no-optional-locks`, so `status`
+//! It only reads, except for the state-branch helpers ([`state_ref`]):
+//! they write objects and move one named ref under `refs/heads/`, by
+//! compare-and-swap and only as a fast-forward, and never touch `HEAD`,
+//! the index or a work tree (flyingrobots/taskalisk#378). Every call passes `--no-optional-locks`, so `status`
 //! never rewrites the index, and turns off `core.fsmonitor` and
 //! `core.untrackedCache`, so a configured monitor command never runs and a
 //! stale cache never hides an untracked file. One configured command can
@@ -31,12 +34,15 @@
 
 use core::fmt;
 use std::ffi::{OsStr, OsString};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use issue_dag_core::{
     AheadBehind, Branch, BranchScope, Checkout, LocalRepository, Observed, Worktree,
 };
+
+pub mod state_ref;
 
 /// The options every call starts with: take no optional lock (so `status`
 /// never rewrites the index), and run no configured file-system monitor or
@@ -112,6 +118,31 @@ pub enum GitError {
         /// What was wrong with the output.
         why: String,
     },
+    /// A ref or file name given to a state-branch helper is not one the
+    /// helpers accept: a ref outside `refs/heads/`, or a file name that is
+    /// empty, `.`, `..`, or holds `/`, a control character or NUL.
+    InvalidName {
+        /// The name given.
+        name: String,
+    },
+    /// A ref update would not be a fast-forward: the new commit does not
+    /// descend from the ref's current commit.
+    NotFastForward {
+        /// The ref.
+        reference: String,
+        /// Its current commit.
+        old: String,
+        /// The refused commit.
+        new: String,
+    },
+    /// A ref is not at the commit the update expected (absent, for a
+    /// create): another writer moved it first.
+    RefMoved {
+        /// The ref.
+        reference: String,
+        /// The commit the update expected, `None` for absent.
+        expected: Option<String>,
+    },
 }
 
 impl fmt::Display for GitError {
@@ -166,6 +197,23 @@ impl fmt::Display for GitError {
                     "{command} answered in a shape that cannot be read: {why}"
                 )
             }
+            Self::InvalidName { name } => write!(f, "{name:?} is not an accepted name"),
+            Self::NotFastForward {
+                reference,
+                old,
+                new,
+            } => write!(
+                f,
+                "updating {reference} from {old} to {new} is not a fast-forward"
+            ),
+            Self::RefMoved {
+                reference,
+                expected: Some(expected),
+            } => write!(f, "{reference} is no longer at {expected}"),
+            Self::RefMoved {
+                reference,
+                expected: None,
+            } => write!(f, "{reference} already exists"),
         }
     }
 }
@@ -693,13 +741,54 @@ fn command(at: At<'_>, args: &[&str], inherited: impl IntoIterator<Item = OsStri
 
 /// Runs one call and returns its standard output.
 fn git(at: At<'_>, args: &[&str]) -> Result<Vec<u8>, GitError> {
+    git_with(at, args, None, &[])
+}
+
+/// Runs one call with `input` on its standard input (none when `None`) and
+/// the variables `env` set after the inherited `GIT_*` ones are removed,
+/// and returns its standard output.
+fn git_with(
+    at: At<'_>,
+    args: &[&str],
+    input: Option<&[u8]>,
+    env: &[(&str, &str)],
+) -> Result<Vec<u8>, GitError> {
     let inherited = std::env::vars_os().map(|(name, _)| name);
-    let output = command(at, args, inherited)
-        .output()
-        .map_err(|error| GitError::Spawn {
-            command: command_line(at, args),
-            message: error.to_string(),
-        })?;
+    let mut built = command(at, args, inherited);
+    built.envs(env.iter().copied());
+    let spawn_error = |error: std::io::Error| GitError::Spawn {
+        command: command_line(at, args),
+        message: error.to_string(),
+    };
+    let output = match input {
+        None => built.output().map_err(spawn_error)?,
+        Some(input) => {
+            let mut child = built
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(spawn_error)?;
+            let stdin = child.stdin.take();
+            let output = std::thread::scope(|scope| {
+                // Write on another thread, so a child that fills its output
+                // before reading all its input never deadlocks.
+                let writer =
+                    scope.spawn(move || stdin.map_or(Ok(()), |mut stdin| stdin.write_all(input)));
+                let output = child.wait_with_output();
+                (writer.join(), output)
+            });
+            match output {
+                (Ok(Ok(())), Ok(output)) => output,
+                (Ok(Err(error)), _) | (_, Err(error)) => return Err(spawn_error(error)),
+                (Err(_), _) => {
+                    return Err(spawn_error(std::io::Error::other(
+                        "the input writer panicked",
+                    )));
+                }
+            }
+        }
+    };
     if output.status.success() {
         Ok(output.stdout)
     } else {
