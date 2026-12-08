@@ -117,13 +117,17 @@ impl<'a> UnixSeatbeltBrokerService<'a> {
     /// Bind a service to the authorized task, checkout, repositories, and duration.
     ///
     /// # Errors
-    /// Refuses an unavailable checkout, missing authorization, or zero maximum duration.
+    /// Refuses an unavailable checkout, missing authorization, or a maximum
+    /// duration the protocol cannot encode exactly: less than one millisecond,
+    /// or with a fraction of a millisecond.
     pub fn new(
         approved: &'a AgentTarget<'a>,
         provider: &'a dyn UnixSeatbeltBrokerProvider,
         max_duration: Duration,
     ) -> io::Result<Self> {
-        if !approved.repositories.contains(&Repo::of(approved.issue)) || max_duration.is_zero() {
+        if !approved.repositories.contains(&Repo::of(approved.issue))
+            || whole_millis(max_duration).is_err()
+        {
             return Err(refused(
                 "broker service requires an authorized task and duration",
             ));
@@ -316,8 +320,7 @@ impl SeatbeltBroker for UnixSeatbeltBroker {
     }
 
     fn grant(&self, target: &AgentTarget<'_>, timeout: Duration) -> io::Result<SeatbeltGrant> {
-        let timeout_ms = u64::try_from(timeout.as_nanos().div_ceil(1_000_000))
-            .map_err(|_| invalid("broker timeout exceeds the protocol range"))?;
+        let timeout_ms = whole_millis(timeout)?;
         let (reply, started) = self.request(target, Operation::Grant, Some(timeout_ms))?;
         let socket = reply
             .socket
@@ -493,6 +496,20 @@ fn remaining(deadline: Instant) -> io::Result<Duration> {
         ));
     }
     Ok(remaining)
+}
+
+/// Encode a broker duration as the control protocol carries it: a whole
+/// number of milliseconds, at least one. The client and the service both
+/// apply this rule, so neither side rounds a value the other would judge
+/// differently.
+fn whole_millis(duration: Duration) -> io::Result<u64> {
+    if duration < Duration::from_millis(1) || !duration.subsec_nanos().is_multiple_of(1_000_000) {
+        return Err(invalid(
+            "broker durations must be a whole number of milliseconds",
+        ));
+    }
+    u64::try_from(duration.as_millis())
+        .map_err(|_| invalid("broker duration exceeds the protocol range"))
 }
 
 pub(super) fn refused(reason: &'static str) -> io::Error {
