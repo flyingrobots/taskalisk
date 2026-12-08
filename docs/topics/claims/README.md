@@ -66,7 +66,7 @@ The adapter enforces exclusion between cooperating Taskalisk processes on one ho
 | Limit | Owner |
 | --- | --- |
 | Renewal. Each reservation lives for the single TTL given to `reserve`, so choose one that covers the run, stop margin included, and call `verify_current` before each effect. ADR 0015 D6 sets a 60-second lease renewed every 15 seconds as its pilot defaults; on one host that cadence waits for guarded renewal. Git Locks 0.9.0 `extend --acquisition` renews a job's task path and holds under the acquisition guard, but leaves its weighted meter slots at their original expiry, and the client has no guarded slot renewal. | Renewal under the acquisition guard: flyingrobots/taskalisk#246 |
-| `git locks with` does not stop the wrapped work at expiry. | Stopping a run on loss of the claim: flyingrobots/taskalisk#193 |
+| `git locks with` does not stop the wrapped work at expiry. [`taskalisk::claim_watch`](#stopping-a-run-when-its-claim-lapses) stops it, but no command constructs a watch yet. | The executor lifecycle that owns a watch: flyingrobots/taskalisk#10 |
 | Git Locks 0.9.0 can initialize a store path that is moved after discovery. Keep store maintenance to a frozen, drained deployment. | git-stunts/locks#200 |
 | Settling an admission intent left by a crashed worker needs the host recovery path. `observe_pending_task_lease` reports the stored lease without changing anything. | flyingrobots/taskalisk#195 |
 | The integrated two-worker rollout evidence for the same-host gate. | flyingrobots/taskalisk#196 |
@@ -98,3 +98,37 @@ TASKALISK_TEST_GIT_LOCKS="${TASKALISK_TEST_GIT_LOCKS:?set to a verified Git Lock
 _Listing 1. Running the pinned-client reservation tests. The variable must name a client whose SHA-256 matches Table 2._
 
 These tests are the evidence a dependent issue can cite for one-owner admission, independent siblings and atomic resources on one host.
+
+## Stopping a run when its claim lapses
+
+`taskalisk::claim_watch` stops a claimed task when it loses eligibility or ownership (ADR 0015 D3 and D6, flyingrobots/taskalisk#193). A `ClaimWatch` belongs to one acquired task. It neither acquires, renews nor releases a claim; the executor lifecycle in flyingrobots/taskalisk#10 creates one after admission, and the [rollout gates](../../decisions/0015-task-claiming.md#rollout-gates) still decide when a scope may use it.
+
+Each check reads, within one read deadline:
+
+1. the canonical issue, which must be open, at the same address, and whose body must still have the approved C9 digest;
+2. the expected draft, once there is one: the same pull request number, open, trusted, not parked, with the approved branch as its head (the resume phase, or the start phase after `draft_created`);
+3. the exact acquisition at its authority, through the `Acquisition` trait: `GitLocksAcquisition` calls `GitLocksStore::verify_current`, and `AuthorityAcquisition` observes a claim `Authority` and requires the same subject, the same acquisition and a deadline later than the observation;
+4. the local deadline: the monotonic instant read before the grant or renewal request, plus the confirmed lease, less the stop margin. A lease no longer than the margin leaves no time to run.
+
+`ClaimWatch::guard` runs that check at the point of use, before each protected setup step, launch and forge write, and starts the effect only if it passes. `ClaimWatch::supervise` and `ClaimWatch::run_agent` check before launch, then repeat the check on a background thread every poll interval. The runner (`AgentRunner::run_until`) stops the worker's whole process group as soon as the watch stops, the local deadline passes, or a running check outlives its read deadline. Table 6 lists the configuration a dependent issue relies on.
+
+| Setting | Value |
+| --- | --- |
+| `Policy::ADR_0015.poll_interval` | 15 seconds between running checks |
+| `Policy::ADR_0015.read_deadline` | 5 seconds for one complete check; a read that answers later counts as unavailable |
+| `Policy::ADR_0015.stop_margin` | 10 seconds before the conservative lease deadline |
+| Local deadline | `Grant::new(requested_at, lease).stop_at(stop_margin)`; `ClaimWatch::renewed` only moves it later |
+
+_Table 6. The watch's configuration. The values are the ADR 0015 pilot defaults._
+
+The first failure latches as a `StopReason`: `Ineligible` (closed, transferred, approval changed, or a draft that was replaced, closed, untrusted, parked or moved), `Unavailable` (issue, draft, read deadline or acquisition), `AcquisitionLost`, or `DeadlinePassed`. A stopped watch admits nothing more, even if the issue or claim recovers; the worker goes through admission again. Every admitted effect stays in `ClaimWatch::admitted`, so a forge write sent before a human closed the issue is reconciled before any handoff (ADR 0015 D3). `Check::eligibility` converts a check into the `Eligibility` that `claim_authority::attempt` takes.
+
+| Acceptance case of flyingrobots/taskalisk#193 | Tests in `crates/taskalisk/tests/claim_watch.rs` |
+| --- | --- |
+| No new worktree, launch or publication starts after loss or unavailability | `no_worktree_launch_or_forge_write_starts_after_the_claim_is_lost`; `no_worktree_launch_or_forge_write_starts_when_evidence_is_unavailable`; `a_launch_after_loss_starts_no_agent_process`; `effects_stop_at_the_local_deadline_unless_a_renewal_is_confirmed`; `the_local_deadline_counts_from_the_grant_request_less_the_stop_margin`; `an_authority_acquisition_is_current_only_for_the_exact_live_lease`; `a_watched_git_locks_acquisition_is_current_until_its_reservation_is_released` (pinned client, in `git_locks_reservations.rs`) |
+| A paused setup process is refused when it resumes after losing the claim | `a_paused_setup_is_refused_when_it_resumes_after_losing_the_claim` |
+| The worker process group stops on missed renewal, closure or a changed approval digest | `the_worker_group_stops_when_renewal_is_missed`; `the_worker_group_stops_when_the_issue_closes`; `the_worker_group_stops_when_the_approval_digest_changes`; also `the_worker_group_stops_when_the_issue_is_transferred`, `the_worker_group_stops_when_the_acquisition_is_lost`, `the_worker_group_stops_when_a_running_read_hangs`, `a_supervised_run_is_cancelled_within_the_poll_interval_after_closure` and `a_run_that_keeps_its_claim_is_polled_and_finishes_normally` |
+| Fixtures cover valid start and resume phases, closed or transferred issues, and an approval mismatch | `a_valid_start_phase_is_eligible`; `a_valid_resume_phase_is_eligible`; `a_closed_issue_is_ineligible_in_start_and_resume`; `a_transferred_issue_is_ineligible_in_start_and_resume`; `an_approval_mismatch_is_ineligible_in_start_and_resume`; `a_resume_phase_refuses_a_draft_that_is_no_longer_the_trusted_open_one`; `an_unreadable_issue_or_draft_is_unavailable`; `a_read_that_finishes_after_its_deadline_is_unavailable`; `once_its_draft_exists_the_start_phase_requires_that_draft` |
+| An issue may close after a forge operation was submitted | `a_forge_write_admitted_before_closure_is_kept_for_reconciliation` |
+
+_Table 7. Acceptance cases and the tests that show them. The process tests launch real process groups through `AgentRunner::run_until` and check that the worker's descendant is gone._
