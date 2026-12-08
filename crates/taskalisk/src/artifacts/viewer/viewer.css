@@ -83,3 +83,9 @@ footer pre { white-space: pre-wrap; font-size: 0.75rem; }
   main { padding: 0.5rem 1rem; }
   aside { padding: 0 1rem; }
 }
+.filters { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.filters button[aria-pressed="true"] {
+  background: var(--focus); border-color: var(--focus); color: var(--bg); font-weight: 600;
+  text-decoration: underline; text-underline-offset: 0.2em;
+}
+#filter-status { color: var(--muted); margin: 0; font-size: 0.875rem; }
