@@ -519,6 +519,12 @@ impl<'a> ClaimWatch<'a> {
         }
     }
 
+    /// The canonical issue this watch is for.
+    #[must_use]
+    pub fn issue(&self) -> IssueRef {
+        lock(&self.state).expected.issue.clone()
+    }
+
     /// Records the run's own draft. From now on every check requires it,
     /// as in the resume phase.
     pub fn draft_created(&self, draft: ExpectedDraft) {

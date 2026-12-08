@@ -35,6 +35,8 @@ pub mod parley;
 mod preflight;
 #[cfg(target_os = "macos")]
 mod progress;
+#[cfg(unix)]
+pub mod publisher;
 pub mod render;
 mod replay;
 mod repository_moves;
