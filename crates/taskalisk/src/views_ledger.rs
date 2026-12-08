@@ -26,17 +26,36 @@
 //! verified one is [`IntentDecision::Unchanged`], and settling with no open
 //! intent is [`Settlement::NothingPending`].
 //!
+//! A `failed` receipt closes the intent with the previous body still
+//! verified. If the write it recorded as not visible shows up later, the
+//! next intent sees a body that is not the verified one and is refused as
+//! drift, although Taskalisk made the write: a late write is treated as an
+//! unauthorized change and needs repair. This fails closed; the owner may
+//! rule otherwise.
+//!
 //! Within one open [`Ledger`], every read is fast-forward-only: each
 //! operation re-reads the branch and refuses
 //! ([`LedgerError::NotFastForward`]) when it no longer descends from the
-//! commit this ledger last saw. A new `Ledger` starts from whatever the
-//! local branch holds; checking it against an earlier run's tip or the
-//! remote's, and pushing it, belong to the publisher
-//! (flyingrobots/taskalisk#279). Every commit is a compare-and-swap
+//! commit this ledger last saw. Every commit is a compare-and-swap
 //! fast-forward through [`GitRepository::update_ref_fast_forward`], so a
 //! writer that moved the branch first is refused
-//! ([`LedgerError::Contended`]), never overwritten. Missing or unreadable
-//! evidence is never an empty ledger: it is `view.unverified`.
+//! ([`LedgerError::Contended`]), never overwritten. A git failure while
+//! reading evidence (a symbolic or dangling branch, a branch naming a
+//! missing or non-commit object, a missing or irregular log) is
+//! `view.unverified`, never an empty ledger. A failure while writing, such
+//! as a ref lock another process holds, is [`LedgerError::Git`].
+//!
+//! # Trust boundary
+//!
+//! The ledger's content is not authenticated. A new `Ledger` starts from
+//! whatever the local branch holds, and any job with `contents: write` or
+//! any collaborator with write access can append a descendant commit that
+//! replaces a target's log, erasing a `mismatch` receipt or an open intent,
+//! and this module cannot tell. The guarantees here hold only while
+//! Taskalisk alone writes the branch. Checking the branch against an
+//! earlier run's tip or the remote's, pushing it, and the ruleset that
+//! restricts updates to `refs/heads/taskalisk/views-state` belong to the
+//! publisher (flyingrobots/taskalisk#279).
 //!
 //! This module only reads and writes the local state branch. Fetching and
 //! pushing it, the comment preflight and the comment writes belong to the
@@ -634,7 +653,8 @@ pub enum LedgerError {
     /// and its update; nothing was written. Retryable: calling the
     /// operation again re-reads the branch (refused if that is not a
     /// fast-forward) and checks the target's evidence again before any
-    /// commit.
+    /// commit. A run that stops here instead reports `view.unverified`
+    /// ([`LedgerError::finding`]).
     Contended {
         /// The commit the update expected, `None` for a create.
         expected: Option<String>,
@@ -647,8 +667,11 @@ impl LedgerError {
     /// The `docs/views.md` finding this refusal is, when it is one:
     /// `view.drifted`, or `view.unverified` for missing, unreadable or
     /// unresolved evidence and for a branch that moved other than by this
-    /// ledger's own fast-forward. A recapture and a git failure are the
-    /// caller's own errors.
+    /// ledger's own fast-forward. [`LedgerError::Contended`] is
+    /// `view.unverified` only for a run that stops on it: a run may instead
+    /// retry the operation, and a retry that succeeds leaves no finding. A
+    /// recapture and a git failure while writing are the caller's own
+    /// errors.
     #[must_use]
     pub const fn finding(&self) -> Option<&'static str> {
         match self {
@@ -711,6 +734,17 @@ impl From<GitError> for LedgerError {
     }
 }
 
+/// Maps any git failure while reading the ledger's evidence (a symbolic or
+/// dangling state ref, a ref to a missing or non-commit object, a missing
+/// or irregular log, git that cannot run) to `view.unverified`: evidence
+/// that cannot be read is never verified.
+fn evidence<T>(read: Result<T, GitError>) -> Result<T, LedgerError> {
+    read.map_err(|error| LedgerError::Unverified {
+        subject: STATE_REF.to_owned(),
+        why: error.to_string(),
+    })
+}
+
 fn unverified(subject: impl fmt::Display, why: &str) -> LedgerError {
     LedgerError::Unverified {
         subject: subject.to_string(),
@@ -735,12 +769,13 @@ impl<'a> Ledger<'a> {
     ///
     /// # Errors
     ///
-    /// [`LedgerError::Unverified`] when the branch is symbolic or not a
-    /// commit; [`LedgerError::Git`] when it cannot be read.
+    /// [`LedgerError::Unverified`] when the branch cannot be read as a
+    /// commit: it is symbolic (dangling or not), names a missing or
+    /// non-commit object, or git fails reading it.
     pub fn open(repo: &'a GitRepository) -> Result<Self, LedgerError> {
         Ok(Self {
             repo,
-            tip: repo.read_ref(STATE_REF)?,
+            tip: evidence(repo.read_ref(STATE_REF))?,
             #[cfg(test)]
             before_update: None,
         })
@@ -755,12 +790,12 @@ impl<'a> Ledger<'a> {
     /// Re-reads the state branch, accepting only a fast-forward from the
     /// commit last read.
     fn refresh(&mut self) -> Result<(), LedgerError> {
-        let current = self.repo.read_ref(STATE_REF)?;
+        let current = evidence(self.repo.read_ref(STATE_REF))?;
         if let Some(from) = &self.tip {
             let forward = match &current {
                 None => false,
                 Some(to) if to == from => true,
-                Some(to) => self.repo.read_ahead_behind(to, from)?.behind == 0,
+                Some(to) => evidence(self.repo.read_ahead_behind(to, from))?.behind == 0,
             };
             if !forward {
                 return Err(LedgerError::NotFastForward {
@@ -776,10 +811,23 @@ impl<'a> Ledger<'a> {
     /// The target's log at the commit last read, `None` when the branch or
     /// the target's file is missing.
     fn read(&self, target: &CommentIdentity) -> Result<Option<TargetLog>, LedgerError> {
+        let log = self.read_named(target)?;
+        if log.as_ref().is_some_and(|log| log.target != *target) {
+            return Err(unverified(
+                target,
+                "its receipt log is corrupt: it names another target",
+            ));
+        }
+        Ok(log)
+    }
+
+    /// The log in `target`'s file, decoded and replayed, whatever target
+    /// it names, provided that target's file is this file.
+    fn read_named(&self, target: &CommentIdentity) -> Result<Option<TargetLog>, LedgerError> {
         let Some(tip) = &self.tip else {
             return Ok(None);
         };
-        let Some(bytes) = self.repo.read_file_at(tip, &target.file_name())? else {
+        let Some(bytes) = evidence(self.repo.read_file_at(tip, &target.file_name()))? else {
             return Ok(None);
         };
         let corrupt =
@@ -792,7 +840,7 @@ impl<'a> Ledger<'a> {
                 file.version
             )));
         }
-        if file.target != *target {
+        if file.target.file_name() != target.file_name() {
             return Err(corrupt("it names another target".to_owned()));
         }
         TargetLog::replay(file.target, file.entries)
@@ -809,9 +857,7 @@ impl<'a> Ledger<'a> {
             return Ok(false);
         };
         let suffix = format!("~{comment_id}.json");
-        Ok(self
-            .repo
-            .read_file_names_at(tip)?
+        Ok(evidence(self.repo.read_file_names_at(tip))?
             .iter()
             .any(|name| name.ends_with(&suffix)))
     }
@@ -860,8 +906,8 @@ impl<'a> Ledger<'a> {
     /// # Errors
     ///
     /// [`LedgerError::Unverified`] when the branch or the target's evidence
-    /// is missing or corrupt; [`LedgerError::NotFastForward`] or
-    /// [`LedgerError::Git`] when the branch cannot be read.
+    /// is missing, unreadable or corrupt; [`LedgerError::NotFastForward`]
+    /// when the branch is no longer a fast-forward of the last read.
     pub fn log(&mut self, target: &CommentIdentity) -> Result<TargetLog, LedgerError> {
         self.require(target)
     }
@@ -872,10 +918,12 @@ impl<'a> Ledger<'a> {
     ///
     /// # Errors
     ///
-    /// [`LedgerError::Recapture`] when the target, or any target with the
-    /// same comment ID, already has evidence;
-    /// [`LedgerError::Unverified`] when its existing log is corrupt; a
-    /// branch or git error otherwise. Nothing is written after an error.
+    /// [`LedgerError::Unverified`] when the target's file holds a log that
+    /// cannot be read, decoded or replayed (checked first);
+    /// [`LedgerError::Recapture`] when that file holds a valid log, for any
+    /// author, or another target's file names the same comment ID; a
+    /// branch error, or [`LedgerError::Git`] for a failed write, otherwise.
+    /// Nothing is written after an error.
     pub fn capture(
         &mut self,
         publication: &Publication,
@@ -883,7 +931,9 @@ impl<'a> Ledger<'a> {
     ) -> Result<(), LedgerError> {
         self.refresh()?;
         let target = &publication.target;
-        if self.comment_has_evidence(target.comment_id())? || self.read(target)?.is_some() {
+        // The target's own file first, so a corrupt log is unverified; a
+        // valid one, even for another author, is a recapture.
+        if self.read_named(target)?.is_some() || self.comment_has_evidence(target.comment_id())? {
             return Err(LedgerError::Recapture {
                 subject: target.to_string(),
             });

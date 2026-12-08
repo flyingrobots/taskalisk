@@ -161,6 +161,9 @@ fn interrupted(repo: &GitRepository) -> (Digest, Digest, Digest) {
     (previous, intended, other)
 }
 
+/// The issue's golden case: the initial capture is one commit, the intent
+/// and its settlement are two more, and an unchanged re-run adds none, so
+/// the branch ends with three commits.
 #[test]
 fn golden_intent_then_settlement_then_unchanged_rerun_commits_twice_then_never() {
     let scratch = Scratch::new("golden");
