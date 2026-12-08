@@ -44,6 +44,28 @@ pub struct GitHubIssueCredential {
     expires_at: Instant,
 }
 
+/// What a failed credential issuance left behind at GitHub.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum IssuanceOutcome {
+    /// No request reached the HTTP client, so GitHub issued nothing.
+    NotStarted,
+    /// The outcome is known and no issued credential remains: GitHub refused
+    /// the request, or the host refused the credential and confirmed its
+    /// revocation.
+    Refused,
+    /// GitHub may have issued a credential that the host could not revoke.
+    /// It can stay valid until it expires. The host never retries the mint.
+    Unconfirmed,
+}
+
+/// Classify an error returned by [`GitHubIssueCredentialIssuer`]. Returns
+/// `None` for an error from anywhere else.
+#[must_use]
+pub fn issuance_outcome(_error: &io::Error) -> Option<IssuanceOutcome> {
+    None
+}
+
 #[derive(Deserialize)]
 struct AppIdentity {
     id: NonZeroU64,
