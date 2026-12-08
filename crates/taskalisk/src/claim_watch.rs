@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, IssueState};
 
-use crate::claim_authority::{AcquisitionId, Authority, Eligibility, Observation, Subject};
+use crate::claim_authority::{self, AcquisitionId, Authority, Eligibility, Outcome, Subject};
 use crate::git_locks_reservations::{GitLocksStore, Reservation, ReservationError};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use crate::runner::{AgentOutcome, AgentRun, AgentRunner, AgentSandbox, RunError};
@@ -126,7 +126,8 @@ pub struct IssueReading {
     pub address: IssueRef,
     /// Open or closed.
     pub state: IssueState,
-    /// The current body text.
+    /// The current body text. [`check`] compares its [`approval_digest`]
+    /// with the approved one.
     pub body: String,
 }
 
@@ -216,6 +217,14 @@ impl Check {
     }
 }
 
+/// The C9 approval digest of a body: the lowercase hex SHA-256 of its text
+/// after CRLF and lone CR are turned into LF. It is the digest
+/// `execute --dry-run` reports and `--approved-body` takes.
+#[must_use]
+pub fn approval_digest(body: &str) -> String {
+    crate::task_body::approval_digest(body)
+}
+
 /// Checks the issue, its approval and the expected draft, all within one
 /// read deadline.
 #[must_use]
@@ -241,7 +250,7 @@ pub fn check(
     if issue.state != IssueState::Open {
         return No(Ineligible::Closed);
     }
-    if crate::sha256::hex(issue.body.as_bytes()) != expected.approved_body_sha256 {
+    if approval_digest(&issue.body) != expected.approved_body_sha256 {
         return No(Ineligible::ApprovalChanged);
     }
     let Some(draft) = &expected.draft else {
@@ -283,6 +292,12 @@ pub enum Ownership {
 pub trait Acquisition {
     /// Confirms the exact acquisition against its authority now. Never
     /// answers [`Ownership::Current`] from an earlier observation.
+    ///
+    /// An implementation must return by `deadline`, the end of the check's
+    /// read deadline, answering [`Ownership::Unavailable`] when it cannot
+    /// confirm in time. The watch stops the worker at the read deadline
+    /// either way, but [`ClaimWatch::supervise`] returns only after the
+    /// check in flight returns.
     fn confirm(&mut self, deadline: Instant) -> Ownership;
 }
 
@@ -305,32 +320,22 @@ impl<'a, A: Authority> AuthorityAcquisition<'a, A> {
 }
 
 impl<A: Authority> Acquisition for AuthorityAcquisition<'_, A> {
+    /// [`Authority::observe`] takes no deadline, so the authority adapter
+    /// must bound its own read; a late answer still counts as unavailable
+    /// because the whole check is measured against its read deadline.
     fn confirm(&mut self, _deadline: Instant) -> Ownership {
-        match self.authority.observe(&self.subject) {
-            Observation::Available {
-                revision: None,
-                lease: Some(_),
-                ..
-            }
-            | Observation::Unavailable => Ownership::Unavailable,
-            Observation::Available {
-                subject,
-                observed_at,
-                lease: Some(lease),
-                ..
-            } if subject == self.subject
-                && lease.acquisition == self.acquisition
-                && observed_at < lease.expires_at =>
-            {
-                Ownership::Current
-            }
-            _ => Ownership::Lost,
+        let observation = self.authority.observe(&self.subject);
+        match claim_authority::confirm_current(&self.subject, &self.acquisition, &observation) {
+            Ok(()) => Ownership::Current,
+            Err(Outcome::Unavailable) => Ownership::Unavailable,
+            Err(_) => Ownership::Lost,
         }
     }
 }
 
 /// A same-host Git Locks reservation, confirmed at its store with
-/// [`GitLocksStore::verify_current`].
+/// [`GitLocksStore::confirm_current`], which bounds its own read by the
+/// adapter's 5-second operation deadline.
 pub struct GitLocksAcquisition<'a> {
     store: &'a GitLocksStore,
     reservation: &'a mut Reservation,
@@ -345,7 +350,7 @@ impl<'a> GitLocksAcquisition<'a> {
 
 impl Acquisition for GitLocksAcquisition<'_> {
     fn confirm(&mut self, _deadline: Instant) -> Ownership {
-        match self.store.verify_current(self.reservation) {
+        match self.store.confirm_current(self.reservation) {
             Ok(()) => Ownership::Current,
             Err(ReservationError::Unavailable) => Ownership::Unavailable,
             Err(_) => Ownership::Lost,

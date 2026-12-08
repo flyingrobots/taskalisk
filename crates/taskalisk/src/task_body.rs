@@ -9,6 +9,14 @@ use issue_dag_core::{
 use serde_json::{Value, json};
 
 use crate::render::{message_at, object};
+use crate::sha256;
+
+/// The C9 approval digest of an issue body: the SHA-256 of its text after
+/// CRLF and lone CR are turned into LF, so the editor that last saved the
+/// body does not change its approval.
+pub fn approval_digest(text: &str) -> String {
+    sha256::hex(text.replace("\r\n", "\n").replace('\r', "\n").as_bytes())
+}
 
 /// The finding schema of a task-writing warning.
 const WARNING_VERSION: &str = "1.2.0";

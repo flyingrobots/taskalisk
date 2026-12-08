@@ -307,6 +307,25 @@ impl GitLocksStore {
         self.verify_before(grant, &self.clock.deadline(WAIT))
     }
 
+    /// Checks ownership like [`GitLocksStore::verify_current`], but reports
+    /// a read that ran past the operation deadline as `Unavailable`: the
+    /// store may still hold the grant, so the outcome is unknown rather
+    /// than lost. Every other refusal stays `Unconfirmed`.
+    ///
+    /// # Errors
+    ///
+    /// `Unavailable` for an unavailable store or a read out of time;
+    /// `Unconfirmed` for a lost process or a stale acquisition.
+    pub fn confirm_current(&self, grant: &mut Reservation) -> Result<(), ReservationError> {
+        let deadline = self.clock.deadline(WAIT);
+        match self.verify_before(grant, &deadline) {
+            Err(ReservationError::Unconfirmed) if deadline.expired() => {
+                Err(ReservationError::Unavailable)
+            }
+            verified => verified,
+        }
+    }
+
     fn is_live(&self, lease: &Lease) -> bool {
         self.clock
             .wall_millis()

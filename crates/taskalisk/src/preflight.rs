@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use crate::cli::{self, SECRETS, TOOL, VERSION};
 use crate::parley::{self, Run, Start, StartupFailure, schema_ref, schemas};
 use crate::runner::{OperatorSettings, load_operator_settings};
-use crate::{human, render, sha256};
+use crate::{human, render, task_body};
 
 const COMMAND: &str = "execute";
 const RESULT: (&str, &str) = ("taskalisk.preflight", "1.0.0");
@@ -339,12 +339,7 @@ fn select_candidates(
             return Err(PLAN);
         };
         let key = issue.to_string();
-        let hash = sha256::hex(
-            body.text
-                .replace("\r\n", "\n")
-                .replace('\r', "\n")
-                .as_bytes(),
-        );
+        let hash = task_body::approval_digest(&body.text);
         let node = graph.nodes.get(&issue).ok_or(PLAN)?;
         let reason = unavailable_for_start(node, leases.contains(&issue)).or_else(|| match options
             .approvals

@@ -250,6 +250,13 @@ impl dyn AgentSandbox + '_ {
         cleanup_lease: Option<OwnedFd>,
         cancelled: &dyn Fn() -> bool,
     ) -> io::Result<AgentOutcome> {
+        // Preparing a command can issue the run's scoped credential.
+        if cancelled() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "host operation cancelled",
+            ));
+        }
         let needs_credential = matches!(&operation, SandboxOperation::Invoke { .. });
         let launch = self.prepare(target, operation)?;
         if !launch.executable.is_absolute() {
