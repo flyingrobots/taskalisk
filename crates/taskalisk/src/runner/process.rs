@@ -41,7 +41,11 @@ pub(super) fn supervise_agent(
     environment: &[(OsString, OsString)],
     timeout: Duration,
     cleanup_lease: Option<OwnedFd>,
+    cancelled: &dyn Fn() -> bool,
 ) -> io::Result<AgentOutcome> {
+    if cancelled() {
+        return Err(cancelled_error());
+    }
     // The watcher owns the process group and holds its identity until cleanup.
     // Its input pipe belongs to this runner. The runtime stays owned until
     // the watcher can signal the process group, even if the runner is killed.
@@ -66,7 +70,7 @@ pub(super) fn supervise_agent(
         .stderr(Stdio::null())
         .process_group(group.as_raw_pid())
         .spawn();
-    let outcome = agent.and_then(|child| wait_for_group(child, group, timeout, &|| false));
+    let outcome = agent.and_then(|child| wait_for_group(child, group, timeout, cancelled));
     // wait closes the runner's pipe even if spawning or waiting for the agent failed.
     let cleanup = watcher.wait();
     let outcome = outcome?;
@@ -335,6 +339,7 @@ mod tests {
             ],
             Duration::from_secs(2),
             None,
+            &|| false,
         )
         .expect("supervise the environment fixture");
         assert!(matches!(outcome, AgentOutcome::Exited(status) if status.success()));
@@ -409,6 +414,7 @@ done"#,
             &[],
             Duration::from_secs(10),
             Some(prompt.cleanup_lease().expect("runtime cleanup lease")),
+            &|| false,
         )
         .expect("supervise parent-exit fixture");
         drop(prompt);
