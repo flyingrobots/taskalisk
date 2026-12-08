@@ -420,9 +420,27 @@ var T = (function () {
         return { id: o.id, node: o.getAttribute("data-node"), text: o.textContent,
                  selected: o.getAttribute("aria-selected") };
       }),
+      filters: [].map.call(document.querySelectorAll("#filters button"), function (b) {
+        return { id: b.id, text: b.textContent, pressed: b.getAttribute("aria-pressed"),
+                 tag: b.tagName, type: b.getAttribute("type"), tabIndex: b.tabIndex,
+                 disabled: b.disabled };
+      }),
+      filterGroup: (function () { var g = document.getElementById("filters");
+        return g ? { role: g.getAttribute("role"), label: g.getAttribute("aria-label") } : null; })(),
+      filterStatus: (function () { var s = document.getElementById("filter-status");
+        return s ? { text: s.textContent, role: s.getAttribute("role") } : null; })(),
     };
   }
-  return { type: type, key: key, snap: snap };
+  // Presses a filter button as the keyboard does: it takes the focus, and
+  // Enter or Space activates a button with a click.
+  function press(id) {
+    var button = document.getElementById(id);
+    if (!button) throw new Error("no button " + id);
+    button.focus();
+    if (document.activeElement !== button) throw new Error(id + " cannot take the focus");
+    button.click();
+  }
+  return { type: type, key: key, snap: snap, press: press };
 })();
 "##;
 
@@ -896,4 +914,320 @@ fn five_hundred_nodes_respond_within_100_ms() {
     for step in ["typed", "chose", "cleared"] {
         assert!(float(&out[step]) < 100.0, "{step} took {} ms", out[step]);
     }
+}
+
+// Filters (flyingrobots/taskalisk#238). Four toggle buttons: All, Open
+// Frontier, Closed Issues and Critical Path. Each lights exactly the set
+// `dag.json` records for it (`frontier`, the nodes whose `state` is
+// `done`, `critical_path`) and dims the rest; no node moves.
+
+/// The filter buttons' ids, in the page's order, with what each lights.
+const FILTERS: [&str; 4] = [
+    "filter-all",
+    "filter-frontier",
+    "filter-closed",
+    "filter-critical",
+];
+
+/// The issue references a filter should light, read from `dag.json`.
+fn filter_set(graph: &Value, filter: &str) -> BTreeSet<String> {
+    let ids = |value: &Value| -> BTreeSet<String> {
+        value
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|id| id.as_str().expect("an id").to_owned())
+            .collect()
+    };
+    let nodes = graph["nodes"].as_array().expect("nodes");
+    match filter {
+        "filter-all" => nodes
+            .iter()
+            .map(|n| n["id"].as_str().expect("an id").to_owned())
+            .collect(),
+        "filter-frontier" => ids(&graph["frontier"]),
+        "filter-closed" => nodes
+            .iter()
+            .filter(|n| n["state"] == "done")
+            .map(|n| n["id"].as_str().expect("an id").to_owned())
+            .collect(),
+        "filter-critical" => ids(&graph["critical_path"]),
+        other => panic!("no filter {other}"),
+    }
+}
+
+fn lit(snap: &Value) -> BTreeSet<String> {
+    all_nodes(snap).difference(&dimmed(snap)).cloned().collect()
+}
+
+/// The pressed filter buttons of a snapshot.
+fn pressed(snap: &Value) -> Vec<String> {
+    snap["filters"]
+        .as_array()
+        .expect("filters")
+        .iter()
+        .filter(|b| b["pressed"] == "true")
+        .map(|b| b["id"].as_str().expect("an id").to_owned())
+        .collect()
+}
+
+/// A driver that presses each filter in turn and snaps the page after
+/// each, starting with the page as it loads.
+const EACH_FILTER: &str = r#"var shots = { loaded: T.snap() };
+    ["filter-frontier", "filter-closed", "filter-critical", "filter-all"].forEach(function (id) {
+      T.press(id); shots[id] = T.snap();
+    });
+    out = shots;"#;
+
+/// Golden: on the fixture plan, each button lights exactly its set from
+/// `dag.json`, is the one pressed button, and moves no node.
+#[test]
+#[ignore = "needs TASKALISK_TEST_CHROME"]
+fn each_filter_lights_exactly_its_set_from_dag_json() {
+    let (graph, page) = fixture_page("golden-plan-rich--every-status");
+    for filter in &FILTERS[1..] {
+        assert!(
+            !filter_set(&graph, filter).is_empty(),
+            "the fixture has a non-empty set for {filter}"
+        );
+    }
+    let out = drive(&page, EACH_FILTER);
+    let loaded = &out["loaded"];
+    assert_eq!(pressed(loaded), ["filter-all"], "{loaded}");
+    assert!(dimmed(loaded).is_empty(), "{loaded}");
+    for filter in FILTERS {
+        let snap = &out[filter];
+        assert_eq!(lit(snap), filter_set(&graph, filter), "{filter}: {snap}");
+        assert_eq!(pressed(snap), [filter], "{filter}");
+        for id in all_nodes(loaded) {
+            assert_eq!(
+                loaded["nodes"][id.as_str()]["transform"],
+                snap["nodes"][id.as_str()]["transform"],
+                "{id} moved under {filter}"
+            );
+        }
+    }
+    assert_eq!(
+        out["filter-frontier"]["filterStatus"]["text"],
+        format!(
+            "Open Frontier: {} shown, {} dimmed.",
+            filter_set(&graph, "filter-frontier").len(),
+            all_nodes(loaded).len() - filter_set(&graph, "filter-frontier").len()
+        ),
+        "the filter is announced"
+    );
+}
+
+/// The sets are read from `dag.json`, never computed: a frontier and a
+/// critical path written into the data block by hand are what the buttons
+/// light, and a node whose state is `done` is what Closed Issues lights.
+#[test]
+#[ignore = "needs TASKALISK_TEST_CHROME"]
+fn the_sets_are_read_from_dag_json_not_computed() {
+    let page = artifacts::html(&network_graph());
+    let edited = with_data(&page, |data| {
+        data["graph"]["frontier"] = json!([echo(12)]);
+        data["graph"]["critical_path"] = json!([echo(30), echo(13)]);
+        data["graph"]["nodes"][2]["state"] = json!("done");
+        assert_eq!(data["graph"]["nodes"][2]["id"], echo(30));
+    });
+    let out = drive(&edited, EACH_FILTER);
+    assert_eq!(lit(&out["filter-frontier"]), BTreeSet::from([echo(12)]));
+    assert_eq!(
+        lit(&out["filter-critical"]),
+        BTreeSet::from([echo(30), echo(13)])
+    );
+    assert_eq!(lit(&out["filter-closed"]), BTreeSet::from([echo(30)]));
+}
+
+/// Edges: an empty frontier and a plan with no closed node light nothing,
+/// say so, and leave the page working.
+#[test]
+#[ignore = "needs TASKALISK_TEST_CHROME"]
+fn an_empty_frontier_and_no_closed_node_light_nothing() {
+    let mut graph = network_graph();
+    graph["frontier"] = json!([]);
+    assert!(
+        graph["nodes"]
+            .as_array()
+            .expect("nodes")
+            .iter()
+            .all(|n| n["state"] != "done"),
+        "the fixture has no closed node"
+    );
+    let out = drive(&artifacts::html(&graph), EACH_FILTER);
+    for filter in ["filter-frontier", "filter-closed", "filter-critical"] {
+        let snap = &out[filter];
+        assert!(lit(snap).is_empty(), "{filter}: {snap}");
+        assert_eq!(pressed(snap), [filter]);
+    }
+    assert_eq!(
+        out["filter-frontier"]["filterStatus"]["text"],
+        "Open Frontier: no issue in this plan; 10 dimmed."
+    );
+    assert_eq!(
+        out["filter-closed"]["filterStatus"]["text"],
+        "Closed Issues: no issue in this plan; 10 dimmed."
+    );
+    let all = &out["filter-all"];
+    assert!(dimmed(all).is_empty(), "{all}");
+    assert_eq!(all["filterStatus"]["text"], "All: 10 shown.");
+}
+
+/// Known failure mode: a filter combined with an active search. A node is
+/// lit only when it is in both the filter's set and the chosen network;
+/// clearing the search keeps the filter, and All keeps the search.
+#[test]
+#[ignore = "needs TASKALISK_TEST_CHROME"]
+fn a_filter_combines_with_an_active_search() {
+    let graph = network_graph();
+    let out = drive(
+        &artifacts::html(&graph),
+        r#"T.press("filter-frontier"); var filtered = T.snap();
+           T.type("focus target"); var typing = T.snap();
+           T.key("Enter"); var both = T.snap();
+           T.key("Escape"); var cleared = T.snap();
+           T.type("focus target"); T.key("Enter"); T.press("filter-all"); var all = T.snap();
+           T.press("filter-critical"); T.press("filter-frontier"); var again = T.snap();
+           out = { filtered: filtered, typing: typing, both: both, cleared: cleared,
+                   all: all, again: again };"#,
+    );
+    let frontier = filter_set(&graph, "filter-frontier");
+    let both: BTreeSet<String> = frontier.intersection(&network()).cloned().collect();
+    assert_eq!(both, BTreeSet::from([echo(1)]), "the fixture's overlap");
+    assert_eq!(lit(&out["filtered"]), frontier);
+    assert_eq!(lit(&out["typing"]), frontier, "typing chooses nothing");
+    assert_eq!(lit(&out["both"]), both, "{}", out["both"]);
+    assert_eq!(out["both"]["focus"], echo(10));
+    assert_eq!(pressed(&out["both"]), ["filter-frontier"]);
+    assert_eq!(lit(&out["cleared"]), frontier, "Escape keeps the filter");
+    assert!(out["cleared"]["focus"].is_null());
+    assert_eq!(lit(&out["all"]), network(), "All keeps the search");
+    assert_eq!(out["all"]["focus"], echo(10));
+    assert_eq!(lit(&out["again"]), both);
+    // An arrow is lit only when both its ends are.
+    for (name, dim) in out["both"]["arrows"].as_object().expect("arrows") {
+        assert_eq!(dim, true, "{name} is lit with one lit node");
+    }
+}
+
+/// The buttons are toggle buttons in a labelled group: native buttons,
+/// reachable by Tab, with `aria-pressed`, one pressed at a time; pressing
+/// the pressed filter again returns to All, and the change is announced
+/// in a live region.
+#[test]
+#[ignore = "needs TASKALISK_TEST_CHROME"]
+fn the_filters_are_toggle_buttons_that_work_by_keyboard() {
+    let out = drive(
+        &artifacts::html(&network_graph()),
+        r#"var loaded = T.snap(); T.press("filter-frontier"); var on = T.snap();
+           T.press("filter-frontier"); var off = T.snap();
+           out = { loaded: loaded, on: on, off: off };"#,
+    );
+    let loaded = &out["loaded"];
+    assert_eq!(
+        loaded["filterGroup"],
+        json!({"role": "group", "label": "Filter the diagram"}),
+        "{loaded}"
+    );
+    let buttons = loaded["filters"].as_array().expect("filters");
+    let ids: Vec<&str> = buttons
+        .iter()
+        .map(|b| b["id"].as_str().expect("an id"))
+        .collect();
+    assert_eq!(ids, FILTERS);
+    let words: Vec<&str> = buttons
+        .iter()
+        .map(|b| b["text"].as_str().expect("text"))
+        .collect();
+    assert_eq!(
+        words,
+        ["All", "Open Frontier", "Closed Issues", "Critical Path"]
+    );
+    for button in buttons {
+        assert_eq!(button["tag"], "BUTTON", "{button}");
+        assert_eq!(button["type"], "button", "{button}");
+        assert_eq!(button["tabIndex"], 0, "{button}");
+        assert_eq!(button["disabled"], false, "{button}");
+        assert!(
+            button["pressed"] == "true" || button["pressed"] == "false",
+            "{button}"
+        );
+    }
+    assert_eq!(loaded["filterStatus"]["role"], "status");
+    assert_eq!(pressed(&out["on"]), ["filter-frontier"]);
+    assert_eq!(
+        pressed(&out["off"]),
+        ["filter-all"],
+        "a second press toggles it off"
+    );
+    assert!(dimmed(&out["off"]).is_empty());
+}
+
+/// A screenshot of `page` after `driver` ran, as PNG bytes.
+fn screenshot(page: &str, driver: &str) -> Vec<u8> {
+    let script = format!("{PRELUDE}\n{driver}");
+    let policy = "script-src ";
+    let page = page
+        .replacen(
+            policy,
+            &format!("{policy}{} ", common::script_hash(&script)),
+            1,
+        )
+        .replacen("</body>", &format!("<script>{script}</script>\n</body>"), 1);
+    let _one = BROWSER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let scratch = Scratch::new();
+    let file = scratch.0.join("dag.html");
+    fs::write(&file, page).expect("the page is written");
+    let png = scratch.0.join("shot.png");
+    let output = Command::new(chrome())
+        .args([
+            "--headless",
+            "--disable-gpu",
+            "--no-first-run",
+            "--hide-scrollbars",
+            "--host-resolver-rules=MAP * ~NOTFOUND",
+            "--proxy-server=127.0.0.1:9",
+            "--window-size=1280,900",
+            "--virtual-time-budget=10000",
+        ])
+        .arg(format!(
+            "--user-data-dir={}",
+            scratch.0.join("profile").display()
+        ))
+        .arg(format!("--screenshot={}", png.display()))
+        .arg(url(&file))
+        .output()
+        .expect("Chrome runs");
+    assert!(
+        output.status.success(),
+        "Chrome failed:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    fs::read(&png).expect("a screenshot")
+}
+
+/// Golden: one screenshot of the fixture plan per button. The four differ,
+/// because each lights a different set. With
+/// `TASKALISK_VIEWER_SCREENSHOTS` set to a directory, they are kept there
+/// as `filter-*.png` for a reviewer to look at.
+#[test]
+#[ignore = "needs TASKALISK_TEST_CHROME"]
+fn one_screenshot_per_filter() {
+    let (_, page) = fixture_page("golden-plan-rich--every-status");
+    let keep = std::env::var_os("TASKALISK_VIEWER_SCREENSHOTS").map(PathBuf::from);
+    let mut shots = BTreeMap::new();
+    for filter in FILTERS {
+        let png = screenshot(&page, &format!("T.press({filter:?});"));
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"), "{filter}: a PNG");
+        if let Some(dir) = &keep {
+            fs::create_dir_all(dir).expect("the screenshot directory");
+            fs::write(dir.join(format!("{filter}.png")), &png).expect("kept");
+        }
+        shots.insert(filter, png);
+    }
+    let distinct: BTreeSet<&Vec<u8>> = shots.values().collect();
+    assert_eq!(distinct.len(), FILTERS.len(), "each filter looks different");
 }
