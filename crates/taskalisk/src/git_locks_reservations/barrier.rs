@@ -234,31 +234,45 @@ fn same_file(_file: &File, _path: &Path) -> Result<bool, ReservationError> {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::time::{SystemTime, UNIX_EPOCH};
-
     use super::super::process::store_identity;
     use super::*;
 
-    fn scratch_store() -> PathBuf {
-        // Parallel tests share the process ID, and some clocks report only
-        // microseconds, so a sequence number separates same-tick directories.
-        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("working clock")
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "taskalisk-barrier-{}-{nonce}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).expect("create scratch store");
-        path
+    /// A fresh store directory under the temporary directory. The returned
+    /// guard removes it when the test ends, including by panic.
+    fn scratch_store() -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix("taskalisk-barrier-")
+            .tempdir()
+            .expect("unique scratch store")
+    }
+
+    /// The scratch store goes when its test ends, and also when its test
+    /// fails by panicking (flyingrobots/taskalisk#270).
+    #[test]
+    fn the_scratch_store_fixture_removes_its_directory() {
+        for panics in [false, true] {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let test = std::thread::spawn(move || {
+                let scratch = scratch_store();
+                let store = scratch.path().to_path_buf();
+                assert!(store.is_dir(), "the fixture created its store");
+                sender.send(store).expect("report the store");
+                assert!(!panics, "intended failure while the fixture is in scope");
+            });
+            assert_eq!(test.join().is_err(), panics, "the test ended as intended");
+            let store = receiver.recv().expect("the fixture reported its store");
+            assert!(
+                !store.exists(),
+                "panics={panics}: the fixture left {} behind",
+                store.display()
+            );
+        }
     }
 
     #[test]
     fn stale_cleanup_cannot_remove_the_successor_intent() {
-        let store = scratch_store();
+        let scratch = scratch_store();
+        let store = scratch.path().to_path_buf();
         let identity = store_identity(&store).expect("scratch directory identity");
         let task = IssueRef::parse("example/taskalisk#15").expect("canonical task");
         let mut first = Barrier::acquire(&store, identity, &task, AttemptId::from_bytes([1; 16]))
@@ -282,7 +296,8 @@ mod tests {
     fn a_process_holding_the_released_guard_cannot_block_the_successor() {
         use std::process::{Command, Stdio};
 
-        let store = scratch_store();
+        let scratch = scratch_store();
+        let store = scratch.path().to_path_buf();
         let identity = store_identity(&store).expect("scratch directory identity");
         let task = IssueRef::parse("example/taskalisk#15").expect("canonical task");
         let mut first = Barrier::acquire(&store, identity, &task, AttemptId::from_bytes([1; 16]))
@@ -314,7 +329,8 @@ mod tests {
 
     #[test]
     fn the_guard_remains_owned_until_the_deleted_intent_is_synced() {
-        let store = scratch_store();
+        let scratch = scratch_store();
+        let store = scratch.path().to_path_buf();
         let identity = store_identity(&store).expect("scratch directory identity");
         let task = IssueRef::parse("example/taskalisk#15").expect("canonical task");
         let mut first = Barrier::acquire(&store, identity, &task, AttemptId::from_bytes([1; 16]))
@@ -340,7 +356,8 @@ mod tests {
 
     #[test]
     fn complete_json_without_the_terminator_cannot_prove_an_intent() {
-        let store = scratch_store();
+        let scratch = scratch_store();
+        let store = scratch.path().to_path_buf();
         let identity = store_identity(&store).expect("scratch directory identity");
         let task = IssueRef::parse("example/taskalisk#15").expect("canonical task");
         let attempt = AttemptId::from_bytes([3; 16]);

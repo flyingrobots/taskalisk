@@ -39,6 +39,9 @@ test-clock = []
 
 [dev-dependencies]
 taskalisk = { path = ".", features = ["test-clock"] }
+# Scratch-directory guards for test fixtures on every target
+# (flyingrobots/taskalisk#270).
+tempfile = "3.27"
 
 [target.'cfg(unix)'.dependencies]
 tempfile = "3.27"
