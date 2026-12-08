@@ -48,7 +48,7 @@ pub use github_writer::{GitHubWriteCredential, ScopedGitHubDraftWriter};
 #[cfg(target_os = "macos")]
 pub use host_broker::{
     ConfiguredGitHubBroker, GitHubProgressApproval, GitHubScopeAuthority, HostGitHubIssueBroker,
-    LegacyGitHubAccess,
+    LegacyGitHubAccess, PublishedProgress,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use invocation::{
