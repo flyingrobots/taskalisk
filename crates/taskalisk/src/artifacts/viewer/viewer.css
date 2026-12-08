@@ -30,7 +30,7 @@ body {
 header { grid-area: header; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--rule); }
 h1 { font-size: 1.15rem; margin: 0; }
 h2 { font-size: 1rem; margin: 0 0 0.5rem; }
-.summary, .keys, #status { color: var(--muted); margin: 0; font-size: 0.875rem; }
+.summary, .keys, #status, #search-status { color: var(--muted); margin: 0; font-size: 0.875rem; }
 .controls { margin-left: auto; display: flex; gap: 0.25rem; }
 button {
   font: inherit; color: var(--fg); background: var(--panel);
@@ -52,6 +52,22 @@ main { grid-area: main; display: flex; flex-direction: column; min-height: 0; pa
 #diagram a:focus-visible { outline: none; }
 #diagram a:focus-visible rect { stroke: var(--focus) !important; stroke-width: 4px !important; }
 .viewer-mark { font-size: 13px; font-weight: 700; pointer-events: none; }
+.viewer-dim { opacity: 0.25; }
+.viewer-chosen rect { stroke: var(--focus) !important; stroke-width: 4px !important; }
+.search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.5rem; font-size: 0.875rem; }
+.combo { position: relative; }
+#search {
+  font: inherit; color: var(--fg); background: var(--bg); width: 22rem; max-width: 70vw;
+  border: 1px solid var(--rule); border-radius: 6px; padding: 0.25rem 0.5rem;
+}
+#search-results {
+  position: absolute; z-index: 2; top: 100%; left: 0; width: 32rem; max-width: 90vw; max-height: 20rem;
+  overflow-y: auto; margin: 0.25rem 0 0; padding: 0.25rem 0; list-style: none;
+  background: var(--bg); border: 1px solid var(--rule); border-radius: 6px;
+}
+#search-results[hidden] { display: none; }
+#search-results li { padding: 0.25rem 0.75rem; cursor: pointer; overflow-wrap: anywhere; }
+#search-results li[aria-selected="true"] { background: var(--panel); outline: 2px solid var(--focus); outline-offset: -2px; }
 aside { grid-area: aside; padding: 0.75rem 1rem 0.75rem 0; }
 .legend { list-style: none; margin: 0 0 0.75rem; padding: 0; display: grid; gap: 0.4rem; font-size: 0.875rem; }
 .legend li { display: flex; align-items: center; gap: 0.5rem; }

@@ -12,6 +12,14 @@
 <header>
 <h1>{{title}}</h1>
 <p class="summary">{{summary}}</p>
+<form role="search" id="search-form" class="search" aria-label="Find an issue">
+<label for="search">Find an issue</label>
+<div class="combo">
+<input id="search" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results" aria-describedby="search-help" autocomplete="off" spellcheck="false" placeholder="Reference, title, repository or milestone">
+<ul id="search-results" role="listbox" aria-label="Matching issues" hidden></ul>
+</div>
+<p id="search-status" role="status"></p>
+</form>
 <div class="controls" role="toolbar" aria-label="Diagram view">
 <button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in (+)">+</button>
 <button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out (-)">&minus;</button>
@@ -24,6 +32,7 @@
 </div>
 <p id="status" role="status"></p>
 <p id="keys" class="keys">Drag or use the arrow keys to pan, the wheel or + and &minus; to zoom, 0 to fit all. Tab moves from issue to issue; Enter opens one in a new tab.</p>
+<p id="search-help" class="keys">Find an issue (/ moves there) searches references, titles, repositories and milestones. The up and down arrows move through the matches and Enter shows the chosen issue with its prerequisites and dependents, dimming the rest; Escape clears the search and shows everything.</p>
 </main>
 <aside aria-labelledby="legend-title">
 <h2 id="legend-title">Legend</h2>

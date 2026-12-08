@@ -14,7 +14,7 @@
 #[allow(dead_code, reason = "each test crate uses part of the shared fixtures")]
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -65,6 +65,12 @@ struct Loaded {
 }
 
 fn load(page: &str) -> Loaded {
+    load_timed(page, true)
+}
+
+/// Loads a page; with `virtual_time` false, Chrome dumps the DOM once the
+/// page has loaded and the page's clock is the real one.
+fn load_timed(page: &str, virtual_time: bool) -> Loaded {
     let _one = BROWSER
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -87,8 +93,8 @@ fn load(page: &str) -> Loaded {
             "--enable-logging=stderr",
             "--v=0",
             "--window-size=1280,900",
-            "--virtual-time-budget=10000",
         ])
+        .args(virtual_time.then_some("--virtual-time-budget=10000"))
         .arg(format!("--user-data-dir={}", profile.display()))
         .arg("--dump-dom")
         .arg(url(&file))
@@ -344,4 +350,550 @@ fn the_log_shows_a_console_message_a_refused_script_and_a_refused_load() {
         "{}",
         loaded.log
     );
+}
+
+// Search (flyingrobots/taskalisk#237). `--dump-dom` cannot type, so each
+// test adds a driver script after the viewer's own, allowed by its hash
+// in an otherwise unchanged policy. The driver works the page through
+// keyboard events on the search box alone, and writes what the page then
+// shows, as JSON, into an element the test reads back from the DOM.
+
+/// Helpers every driver may use: `type(text)` puts text in the search box
+/// as typing does, `key(name)` presses a key in it, and `snap()` records
+/// the page: the view box, each node's box, position and dimming (by
+/// issue reference), the chosen node, the results and what the status
+/// says.
+const PRELUDE: &str = r##"
+var T = (function () {
+  var input = document.getElementById("search");
+  var keys = {};
+  var block = JSON.parse(document.getElementById("dag-data").textContent);
+  block.nodes.forEach(function (n) { keys[n.key] = n.id; });
+  var keyOf = {};
+  block.nodes.forEach(function (n) { keyOf[n.id] = n.key; });
+  var named = {};
+  ["declared", "reduced", "completed"].forEach(function (kind) {
+    block.graph.edges[kind].forEach(function (e) {
+      named["L_" + keyOf[e.from] + "_" + keyOf[e.to]] = e.from + " -> " + e.to;
+    });
+  });
+  function type(text) {
+    input.focus();
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  function key(name) {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+  }
+  function snap() {
+    var svg = document.querySelector("#diagram svg");
+    var vb = svg.viewBox.baseVal;
+    var nodes = {};
+    svg.querySelectorAll("g.pele-node[data-id]").forEach(function (g) {
+      var m = g.transform.baseVal.consolidate().matrix;
+      var r = g.querySelector("rect");
+      nodes[keys[g.getAttribute("data-id")]] = {
+        cx: m.e, cy: m.f,
+        x: m.e + r.x.baseVal.value, y: m.f + r.y.baseVal.value,
+        w: r.width.baseVal.value, h: r.height.baseVal.value,
+        transform: g.getAttribute("transform"),
+        dim: g.classList.contains("viewer-dim"),
+      };
+    });
+    var arrows = {};
+    svg.querySelectorAll("g.pele-edge[data-id]").forEach(function (g) {
+      arrows[named[g.getAttribute("data-id").replace(/_[0-9]+$/, "")]] = g.classList.contains("viewer-dim");
+    });
+    var list = document.getElementById("search-results");
+    return {
+      arrows: arrows,
+      view: { x: vb.x, y: vb.y, w: vb.width, h: vb.height },
+      port: (function () { var r = document.getElementById("viewport").getBoundingClientRect(); var hd = document.querySelector("header").getBoundingClientRect(); return { w: r.width, h: r.height, header: hd.height }; })(),
+      nodes: nodes,
+      focus: document.documentElement.getAttribute("data-focus"),
+      status: document.getElementById("search-status").textContent,
+      live: document.getElementById("search-status").getAttribute("role"),
+      expanded: input.getAttribute("aria-expanded"),
+      active: input.getAttribute("aria-activedescendant"),
+      hidden: list.hidden,
+      options: [].map.call(list.querySelectorAll("[role=option]"), function (o) {
+        return { id: o.id, node: o.getAttribute("data-node"), text: o.textContent,
+                 selected: o.getAttribute("aria-selected") };
+      }),
+    };
+  }
+  return { type: type, key: key, snap: snap };
+})();
+"##;
+
+/// Runs `driver` after the viewer's script, with [`PRELUDE`]; the driver
+/// sets `out` to what the test reads back.
+fn drive_timed(page: &str, driver: &str, virtual_time: bool) -> Value {
+    let script = format!(
+        "{PRELUDE}\nvar out = null;\ntry {{\n{driver}\n}} catch (e) {{ out = {{ error: String(e && e.stack || e) }}; }}\ndocument.getElementById(\"test-out\").textContent = JSON.stringify(out);"
+    );
+    let policy = "script-src ";
+    assert!(page.contains(policy), "the page has a script policy");
+    let page = page
+        .replacen(
+            policy,
+            &format!("{policy}{} ", common::script_hash(&script)),
+            1,
+        )
+        .replacen(
+            "</body>",
+            &format!("<pre id=\"test-out\" hidden></pre>\n<script>{script}</script>\n</body>"),
+            1,
+        );
+    let loaded = load_timed(&page, virtual_time);
+    let complaints = complaints(&loaded.log);
+    assert!(complaints.is_empty(), "{}", complaints.join("\n"));
+    let start = loaded
+        .dom
+        .find(r#"<pre id="test-out" hidden="">"#)
+        .expect("the output element")
+        + r#"<pre id="test-out" hidden="">"#.len();
+    let end = loaded.dom[start..].find("</pre>").expect("its end") + start;
+    let text = loaded.dom[start..end]
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", "\u{a0}")
+        .replace("&amp;", "&");
+    let out: Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
+    assert!(
+        out.get("error").is_none(),
+        "the driver failed: {}",
+        out["error"]
+    );
+    out
+}
+
+fn drive(page: &str, driver: &str) -> Value {
+    drive_timed(page, driver, true)
+}
+
+fn echo(n: u32) -> String {
+    format!("flyingrobots/echo#{n}")
+}
+
+/// A graph with a known network around `flyingrobots/echo#10`, "Focus
+/// target": two ancestors (#1, #2) and three descendants (#11, #12, #13).
+/// Outside it: #20, a descendant of an ancestor; #21, an ancestor of a
+/// descendant; #30, isolated; and `flyingrobots/bunny#5`, isolated in
+/// another repository, whose title holds markup.
+fn network_graph() -> Value {
+    let bunny = "flyingrobots/bunny#5".to_owned();
+    // (id, title, milestone, wave)
+    let rows: Vec<(String, &str, Value, usize)> = vec![
+        (echo(1), "Lay the foundation", json!("Alpha"), 0),
+        (echo(21), "Order the bricks", Value::Null, 0),
+        (echo(30), "Stand alone", Value::Null, 0),
+        (bunny, "Paint the <b>bold</b> bunny", json!("Gamma"), 0),
+        (echo(2), "Raise the frame", json!("Alpha"), 1),
+        (echo(20), "Search widget sibling", Value::Null, 1),
+        (echo(10), "Focus target", json!("Alpha"), 2),
+        (echo(11), "Search widget input", json!("Beta"), 3),
+        (echo(13), "Wire the roof", Value::Null, 3),
+        (echo(12), "Search widget results", json!("Beta"), 4),
+    ];
+    let edges: Vec<Value> = [
+        (1, 2),
+        (2, 10),
+        (10, 11),
+        (11, 12),
+        (10, 13),
+        (1, 20),
+        (21, 11),
+    ]
+    .iter()
+    .map(|&(from, to)| json!({"from": echo(from), "to": echo(to)}))
+    .collect();
+    let nodes: Vec<Value> = rows
+        .iter()
+        .map(|(id, title, milestone, wave)| {
+            let state = if *wave == 0 { "open" } else { "blocked" };
+            json!({
+                "id": id, "title": title, "url": null, "state": state, "status": state,
+                "wave": wave, "rank": Value::Null, "milestone": milestone,
+                "opaque": false, "untrusted": false,
+            })
+        })
+        .collect();
+    let waves: Vec<Value> = (0..5)
+        .map(|k| {
+            let ids: Vec<&String> = rows.iter().filter(|r| r.3 == k).map(|r| &r.0).collect();
+            json!({"wave": k, "label": format!("Wave {k}"), "ids": ids})
+        })
+        .collect();
+    json!({
+        "_schema": {"id": "taskalisk.dag", "version": "1.0.0"},
+        "artifact_hash": "0".repeat(64),
+        "source": {"repository": "flyingrobots/echo", "roots": []},
+        "nodes": nodes,
+        "edges": {"declared": edges, "reduced": edges, "redundant": [], "completed": []},
+        "waves": waves,
+        "frontier": rows.iter().filter(|r| r.3 == 0).map(|r| &r.0).collect::<Vec<_>>(),
+        "critical_path": [],
+    })
+}
+
+fn network() -> BTreeSet<String> {
+    [1, 2, 10, 11, 12, 13].into_iter().map(echo).collect()
+}
+
+/// The issue references of the dimmed nodes in a snapshot.
+fn dimmed(snap: &Value) -> BTreeSet<String> {
+    snap["nodes"]
+        .as_object()
+        .expect("nodes")
+        .iter()
+        .filter(|(_, n)| n["dim"] == true)
+        .map(|(id, _)| id.clone())
+        .collect()
+}
+
+fn all_nodes(snap: &Value) -> BTreeSet<String> {
+    snap["nodes"]
+        .as_object()
+        .expect("nodes")
+        .keys()
+        .cloned()
+        .collect()
+}
+
+fn float(value: &Value) -> f64 {
+    value.as_f64().expect("a number")
+}
+
+/// Checks that the view is centred on `chosen`, holds every node of
+/// `members`, and is zoomed to them: across or down, it is no more than a
+/// margin wider than the smallest view centred on `chosen` that holds
+/// them.
+fn assert_focused_on(snap: &Value, chosen: &str, members: &BTreeSet<String>) {
+    let view = &snap["view"];
+    let (vx, vy, vw, vh) = (
+        float(&view["x"]),
+        float(&view["y"]),
+        float(&view["w"]),
+        float(&view["h"]),
+    );
+    let node = &snap["nodes"][chosen];
+    let (cx, cy) = (float(&node["cx"]), float(&node["cy"]));
+    let (mut across, mut down) = (0.0_f64, 0.0_f64);
+    assert!((vx + vw / 2.0 - cx).abs() < 1.0, "centred across: {snap}");
+    assert!((vy + vh / 2.0 - cy).abs() < 1.0, "centred down: {snap}");
+    for id in members {
+        let member = &snap["nodes"][id.as_str()];
+        let (x, y, w, h) = (
+            float(&member["x"]),
+            float(&member["y"]),
+            float(&member["w"]),
+            float(&member["h"]),
+        );
+        assert!(
+            x >= vx && y >= vy && x + w <= vx + vw && y + h <= vy + vh,
+            "{id} ({x},{y},{w},{h}) is outside the view ({vx},{vy},{vw},{vh})"
+        );
+        across = across.max((x - cx).abs()).max((x + w - cx).abs());
+        down = down.max((y - cy).abs()).max((y + h - cy).abs());
+    }
+    let margin = |needed: f64| needed.mul_add(1.25, 20.0);
+    assert!(
+        vw <= margin(2.0 * across) || vh <= margin(2.0 * down),
+        "the view ({vw} by {vh}) is not zoomed to the network ({} by {})",
+        2.0 * across,
+        2.0 * down
+    );
+}
+
+/// Golden: one node with two ancestors and three descendants. Choosing it
+/// by keyboard centres it and fits its network in the viewport.
+#[test]
+#[ignore = "needs TASKALISK_TEST_CHROME"]
+fn choosing_a_node_centres_it_and_fits_its_network() {
+    let page = artifacts::html(&network_graph());
+    let out = drive(
+        &page,
+        r#"var before = T.snap(); T.type("focus target"); T.key("ArrowDown"); T.key("Enter");
+           out = { before: before, after: T.snap() };"#,
+    );
+    let after = &out["after"];
+    assert_eq!(after["focus"], echo(10), "{after}");
+    assert_focused_on(after, &echo(10), &network());
+}
+
+/// Exactly the nodes outside the network are dimmed, and no node moves.
+#[test]
+#[ignore = "needs TASKALISK_TEST_CHROME"]
+fn exactly_the_nodes_outside_the_network_are_dimmed_and_none_moves() {
+    let page = artifacts::html(&network_graph());
+    let out = drive(
+        &page,
+        r#"var before = T.snap(); T.type("focus target"); T.key("Enter");
+           out = { before: before, after: T.snap() };"#,
+    );
+    let (before, after) = (&out["before"], &out["after"]);
+    assert!(dimmed(before).is_empty(), "{before}");
+    let outside: BTreeSet<String> = all_nodes(after).difference(&network()).cloned().collect();
+    assert_eq!(outside.len(), 4, "the fixture has four nodes outside");
+    assert_eq!(dimmed(after), outside);
+    for id in all_nodes(before) {
+        assert_eq!(
+            before["nodes"][id.as_str()]["transform"],
+            after["nodes"][id.as_str()]["transform"],
+            "{id} moved"
+        );
+    }
+    assert_eq!(
+        after["status"],
+        "Showing flyingrobots/echo#10 with 2 prerequisites and 3 dependents; 4 other issues dimmed.",
+        "the choice is announced"
+    );
+    // An arrow stays lit only between two nodes of the network.
+    let arrows: BTreeMap<&str, bool> = after["arrows"]
+        .as_object()
+        .expect("arrows")
+        .iter()
+        .map(|(name, dim)| (name.as_str(), dim == true))
+        .collect();
+    let want: BTreeMap<&str, bool> = [
+        ("flyingrobots/echo#1 -> flyingrobots/echo#2", false),
+        ("flyingrobots/echo#2 -> flyingrobots/echo#10", false),
+        ("flyingrobots/echo#10 -> flyingrobots/echo#11", false),
+        ("flyingrobots/echo#11 -> flyingrobots/echo#12", false),
+        ("flyingrobots/echo#10 -> flyingrobots/echo#13", false),
+        ("flyingrobots/echo#1 -> flyingrobots/echo#20", true),
+        ("flyingrobots/echo#21 -> flyingrobots/echo#11", true),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(arrows, want);
+}
+
+/// The data block's value and the page with `data` in its place.
+fn with_data(page: &str, edit: impl FnOnce(&mut Value)) -> String {
+    let open = r#"<script type="application/json" id="dag-data">"#;
+    let start = page.find(open).expect("a data block") + open.len();
+    let end = page[start..].find("</script>").expect("its end") + start;
+    let mut data: Value = serde_json::from_str(&page[start..end]).expect("JSON");
+    edit(&mut data);
+    let text = serde_json::to_string(&data)
+        .expect("JSON")
+        .replace('<', "\\u003c")
+        .replace('>', "\\u003e")
+        .replace('&', "\\u0026");
+    format!("{}{text}{}", &page[..start], &page[end..])
+}
+
+/// The network comes from the edges of `dag.json`, not from the drawing:
+/// with every arrow taken out of the diagram the network is the same, and
+/// an edge in `dag.json` that is not drawn joins it.
+#[test]
+#[ignore = "needs TASKALISK_TEST_CHROME"]
+fn the_network_comes_from_dag_json_not_the_drawing() {
+    let page = artifacts::html(&network_graph());
+    let undrawn = with_data(&page, |data| {
+        let diagram = data["diagram"].as_str().expect("a diagram");
+        let kept: Vec<&str> = diagram
+            .lines()
+            .filter(|l| !l.contains("-->") && !l.contains("-.->"))
+            .collect();
+        assert!(
+            kept.len() < diagram.lines().count(),
+            "the diagram had arrows"
+        );
+        data["diagram"] = json!(kept.join("\n"));
+        data["graph"]["edges"]["declared"]
+            .as_array_mut()
+            .expect("edges")
+            .push(json!({"from": echo(30), "to": echo(1)}));
+    });
+    let out = drive(
+        &undrawn,
+        r#"T.type("focus target"); T.key("Enter"); out = T.snap();"#,
+    );
+    let mut members = network();
+    members.insert(echo(30));
+    let outside: BTreeSet<String> = all_nodes(&out).difference(&members).cloned().collect();
+    assert_eq!(dimmed(&out), outside, "{out}");
+    assert_focused_on(&out, &echo(10), &members);
+}
+
+/// Search by keyboard alone: typing lists and counts the matches for
+/// assistive technology, the arrow keys move through them, Enter chooses
+/// one, and Escape clears the search and restores the full view.
+#[test]
+#[ignore = "needs TASKALISK_TEST_CHROME"]
+fn search_works_by_keyboard_alone_and_announces_the_count() {
+    let page = artifacts::html(&network_graph());
+    let out = drive(
+        &page,
+        r#"var full = T.snap();
+           T.type("WIDGET"); var typed = T.snap();
+           T.key("ArrowDown"); T.key("ArrowDown"); var moved = T.snap();
+           T.key("Enter"); var chosen = T.snap();
+           T.key("Escape"); var cleared = T.snap();
+           T.type("flyingrobots/bunny"); var repo = T.snap();
+           T.type("beta"); var milestone = T.snap();
+           T.type("echo#13"); var reference = T.snap();
+           out = { full: full, typed: typed, moved: moved, chosen: chosen, cleared: cleared,
+                   repo: repo, milestone: milestone, reference: reference };"#,
+    );
+    let full = &out["full"];
+    assert_eq!(full["expanded"], "false", "{full}");
+    assert_eq!(full["live"], "status", "the count is a live region");
+
+    // Several matches: three titles hold "widget", in any case.
+    let typed = &out["typed"];
+    let matched: BTreeSet<&str> = typed["options"]
+        .as_array()
+        .expect("options")
+        .iter()
+        .map(|o| o["node"].as_str().expect("a node"))
+        .collect();
+    assert_eq!(
+        matched,
+        BTreeSet::from([
+            "flyingrobots/echo#11",
+            "flyingrobots/echo#12",
+            "flyingrobots/echo#20"
+        ])
+    );
+    assert_eq!(typed["status"], "3 issues match.", "{typed}");
+    assert_eq!(typed["expanded"], "true");
+    assert_eq!(typed["hidden"], false);
+    assert!(dimmed(typed).is_empty(), "typing chooses nothing");
+
+    // The arrow keys move the active option.
+    let moved = &out["moved"];
+    let second = &moved["options"][1];
+    assert_eq!(moved["active"], second["id"], "{moved}");
+    assert_eq!(second["selected"], "true");
+
+    // Enter chooses it.
+    let chosen = &out["chosen"];
+    let node = second["node"].as_str().expect("a node");
+    assert_eq!(chosen["focus"], node, "{chosen}");
+    assert!(!dimmed(chosen).is_empty());
+    assert!(!dimmed(chosen).contains(node));
+
+    // Escape restores the full view.
+    let cleared = &out["cleared"];
+    assert!(dimmed(cleared).is_empty(), "{cleared}");
+    assert!(cleared["focus"].is_null(), "{cleared}");
+    assert_eq!(
+        cleared["view"], full["view"],
+        "the full view is back: {} {}",
+        full["port"], cleared["port"]
+    );
+    assert_eq!(cleared["expanded"], "false");
+
+    // Repository, milestone and issue reference are searched too.
+    let found = |name: &str| -> Vec<String> {
+        out[name]["options"]
+            .as_array()
+            .expect("options")
+            .iter()
+            .map(|o| o["node"].as_str().expect("a node").to_owned())
+            .collect()
+    };
+    assert_eq!(found("repo"), ["flyingrobots/bunny#5"]);
+    assert_eq!(out["repo"]["status"], "1 issue matches.");
+    assert_eq!(found("milestone").len(), 2, "{}", out["milestone"]);
+    assert_eq!(found("reference"), [echo(13)]);
+}
+
+/// Edges: an isolated node is its own network; a search with no match
+/// says so and dims nothing.
+#[test]
+#[ignore = "needs TASKALISK_TEST_CHROME"]
+fn an_isolated_node_and_no_match() {
+    let page = artifacts::html(&network_graph());
+    let out = drive(
+        &page,
+        r#"T.type("stand alone"); T.key("Enter"); var alone = T.snap();
+           T.type("no such issue"); var none = T.snap(); T.key("Enter"); var still = T.snap();
+           out = { alone: alone, none: none, still: still };"#,
+    );
+    let alone = &out["alone"];
+    let others: BTreeSet<String> = all_nodes(alone)
+        .into_iter()
+        .filter(|id| *id != echo(30))
+        .collect();
+    assert_eq!(dimmed(alone), others, "{alone}");
+    assert_focused_on(alone, &echo(30), &BTreeSet::from([echo(30)]));
+
+    let none = &out["none"];
+    assert_eq!(none["status"], "No issue matches.", "{none}");
+    assert_eq!(none["options"].as_array().expect("options").len(), 0);
+    assert_eq!(none["expanded"], "false");
+    // Enter with nothing to choose changes nothing; a new search has
+    // already lifted the last choice.
+    let still = &out["still"];
+    assert!(still["focus"].is_null(), "{still}");
+    assert!(dimmed(still).is_empty(), "{still}");
+}
+
+/// Known failure mode: a search string with markup, and a title with
+/// markup, stay text.
+#[test]
+#[ignore = "needs TASKALISK_TEST_CHROME"]
+fn markup_in_a_search_or_a_title_stays_text() {
+    let page = artifacts::html(&network_graph());
+    let out = drive(
+        &page,
+        r#"T.type("<img src=x onerror=alert(1)>"); var hostile = T.snap();
+           T.type("<b>"); var bold = T.snap();
+           out = { hostile: hostile, bold: bold,
+                   html: document.getElementById("search-results").innerHTML,
+                   status: document.getElementById("search-status").innerHTML };"#,
+    );
+    assert_eq!(out["hostile"]["status"], "No issue matches.");
+    let bold = &out["bold"];
+    assert_eq!(bold["options"][0]["node"], "flyingrobots/bunny#5", "{bold}");
+    assert!(
+        bold["options"][0]["text"]
+            .as_str()
+            .is_some_and(|t| t.contains("<b>bold</b>")),
+        "the title is shown as text: {bold}"
+    );
+    let html = out["html"].as_str().expect("markup");
+    assert!(!html.contains("<b>") && !html.contains("<img"), "{html}");
+    assert!(html.contains("&lt;b&gt;"), "{html}");
+    assert!(!out["status"].as_str().expect("markup").contains('<'));
+}
+
+/// Stress: on 500 nodes, a search and a choice each answer within 100 ms,
+/// on the page's real clock.
+#[test]
+#[ignore = "needs TASKALISK_TEST_CHROME"]
+fn five_hundred_nodes_respond_within_100_ms() {
+    let graph = synthetic(
+        500,
+        |i| format!("task {i} with a title long enough to wrap in its box"),
+        |i| json!(format!("M{}", i % 12)),
+    );
+    let out = drive_timed(
+        &artifacts::html(&graph),
+        r#"function time(f) { var t = performance.now(); f(); return performance.now() - t; }
+           var spin = time(function () { var s = 0; for (var i = 0; i < 2e6; i++) s += i; out = s; });
+           var typed = time(function () { T.type("task"); });
+           var count = T.snap().status;
+           var chose = time(function () { T.type("echo#250"); T.key("Enter"); });
+           var snap = T.snap();
+           var cleared = time(function () { T.key("Escape"); });
+           out = { spin: spin, typed: typed, count: count, chose: chose, cleared: cleared,
+                   focus: snap.focus, dimmed: Object.keys(snap.nodes).filter(function (k) { return snap.nodes[k].dim; }).length };"#,
+        false,
+    );
+    assert!(float(&out["spin"]) > 0.0, "the clock is real: {out}");
+    assert_eq!(out["count"], "500 issues match.", "{out}");
+    assert_eq!(out["focus"], "flyingrobots/echo#250");
+    // The synthetic graph joins #k to #k + 50, so #250's network is its
+    // ancestors #50, #100, #150 and #200, itself, and its descendants
+    // #300 to #500: ten nodes.
+    assert_eq!(out["dimmed"], 490, "{out}");
+    for step in ["typed", "chose", "cleared"] {
+        assert!(float(&out[step]) < 100.0, "{step} took {} ms", out[step]);
+    }
 }

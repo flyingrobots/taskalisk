@@ -216,3 +216,31 @@ pub fn synthetic(
         "critical_path": [],
     })
 }
+
+/// Standard base64 with padding, the encoding of a CSP hash source.
+#[allow(dead_code, reason = "only the viewer tests hash scripts")]
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(ALPHABET[(n >> (18 - 6 * i) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// The CSP hash source of an inline script's text.
+#[allow(dead_code, reason = "only the viewer tests hash scripts")]
+pub fn script_hash(script: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("'sha256-{}'", base64(&Sha256::digest(script.as_bytes())))
+}
