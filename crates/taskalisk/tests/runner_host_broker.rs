@@ -12,18 +12,28 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::sync::mpsc;
+use std::sync::{Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use issue_dag_core::{IssueRef, Repo};
+use issue_dag_core::{IssueRef, IssueState, Repo};
+use taskalisk::claim_authority::AcquisitionId;
+use taskalisk::claim_watch::{
+    Acquisition, ClaimWatch, DraftReading, EligibilitySource, Expected, ExpectedDraft, Grant,
+    IssueReading, Ownership, Policy, approval_digest,
+};
+use taskalisk::publisher::{
+    Disposition, EffectRecord, Forge, Lookup, ProtectedRequest, Publication, PublicationKind,
+    Publisher, Sent, inspect,
+};
 use taskalisk::runner::{
     AgentOutcome, AgentRun, AgentRunner, AgentSettings, AgentTarget, ConfiguredGitHubBroker,
     GitHubProgressApproval, GitHubScopeAuthority, HostGitHubIssueBroker, LegacyGitHubAccess,
-    OperatorSettings, ScopedGitHubIssueReader, SeatbeltBroker, SeatbeltSandbox,
-    load_operator_settings, post_broker_progress, read_broker_issue,
+    OperatorSettings, ProgressSubmissionError, PublishedProgress, ScopedGitHubIssueReader,
+    SeatbeltBroker, SeatbeltSandbox, load_operator_settings, post_broker_progress,
+    read_broker_issue,
 };
 
 #[test]
@@ -87,6 +97,19 @@ fn ending_the_broker_session_cancels_the_final_progress_rule_check() {
     exercise_broker(false, CredentialFixture::ProgressInterrupted);
 }
 
+// flyingrobots/taskalisk#291: a mediated scope keeps its protected write
+// credential with the trusted publisher, so the host broker must not open a
+// direct progress writer for it.
+#[test]
+fn a_mediated_progress_session_without_publisher_admission_records_zero_provider_writes() {
+    exercise_broker(false, CredentialFixture::MediatedProgress);
+}
+
+#[test]
+fn a_mediated_progress_post_is_written_only_after_publisher_admission() {
+    exercise_broker(false, CredentialFixture::PublishedProgress);
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum CredentialFixture {
     Fixed,
@@ -94,6 +117,8 @@ enum CredentialFixture {
     Progress,
     ProgressUnconfirmed,
     ProgressInterrupted,
+    MediatedProgress,
+    PublishedProgress,
     Rotating,
     CancelRenewal,
     CancelRead,
@@ -337,6 +362,7 @@ esac
 printf '%s' "$request" > "$root/mint-request"
 case "$request" in
 *'\"contents\":\"write\"'*)
+    : > "$root/writer-minted"
     expires=$(/bin/date -u -v+30M '+%Y-%m-%dT%H:%M:%SZ') || exit 71
     printf '{"token":"ghs_fixture_writer","expires_at":"%s","permissions":{"contents":"write","issues":"write","pull_requests":"write"}}\n201' "$expires"
     exit ;;
@@ -404,13 +430,30 @@ esac
         repositories: &repositories,
     };
     let configured = configured_broker(host.path(), &key, &http_client, &reader, worktree.path());
-    let authority = configured.for_scope(&mappings, GitHubScopeAuthority::Mediated);
+    // The direct progress writer serves only an existing-authority scope; a
+    // mediated scope publishes through the trusted publisher (#291).
+    let direct_progress = matches!(
+        credentials,
+        CredentialFixture::Progress
+            | CredentialFixture::ProgressInterrupted
+            | CredentialFixture::ProgressUnconfirmed
+    );
+    let authority = configured.for_scope(
+        &mappings,
+        if direct_progress {
+            GitHubScopeAuthority::Existing
+        } else {
+            GitHubScopeAuthority::Mediated
+        },
+    );
     let timeout = match credentials {
         CredentialFixture::Fixed
         | CredentialFixture::Legacy
         | CredentialFixture::Progress
         | CredentialFixture::ProgressInterrupted
         | CredentialFixture::ProgressUnconfirmed
+        | CredentialFixture::MediatedProgress
+        | CredentialFixture::PublishedProgress
         | CredentialFixture::CancelRead => Duration::from_secs(30),
         CredentialFixture::Rotating | CredentialFixture::CancelRenewal => Duration::from_mins(90),
     };
@@ -537,12 +580,17 @@ esac
         return;
     }
 
-    if matches!(
-        credentials,
-        CredentialFixture::Progress
-            | CredentialFixture::ProgressInterrupted
-            | CredentialFixture::ProgressUnconfirmed
-    ) {
+    if credentials == CredentialFixture::MediatedProgress {
+        prove_mediated_progress_needs_publisher(&authority, &target, timeout, host.path());
+        return;
+    }
+
+    if credentials == CredentialFixture::PublishedProgress {
+        prove_published_progress(&authority, &target, timeout, host.path());
+        return;
+    }
+
+    if direct_progress {
         prove_progress(
             &authority,
             &target,
@@ -677,6 +725,192 @@ esac
         .find_map(|line| line.strip_prefix("header = \"Authorization: Bearer "))
         .expect("private assertion");
     assert_eq!(header.trim_end_matches('"').split('.').count(), 3);
+}
+
+/// The old behavior opened a session, minted an installation writer and let
+/// the agent's progress post reach the provider. The refusal must come before
+/// any of that: no callback, no credential and no provider write.
+fn prove_mediated_progress_needs_publisher(
+    authority: &HostGitHubIssueBroker<'_>,
+    target: &AgentTarget<'_>,
+    timeout: Duration,
+    host: &Path,
+) {
+    let approval = GitHubProgressApproval {
+        number: NonZeroU32::new(161).expect("approved PR number"),
+        branch: "task/13-runner",
+        policy_token: "fixture_policy",
+    };
+    let mut reached = false;
+    let session = authority.with_progress_session(target, timeout, &approval, |broker| {
+        reached = true;
+        let grant = broker.grant(target, timeout).expect("progress grant");
+        post_broker_progress(&grant.socket, TASK_HEAD)
+    });
+    assert!(
+        !host.join("progress").exists(),
+        "a mediated session without publisher admission wrote progress to the provider"
+    );
+    assert!(
+        !reached,
+        "a mediated session without publisher admission reached the agent"
+    );
+    assert_eq!(
+        session
+            .expect_err("mediated progress requires publisher admission")
+            .kind(),
+        ErrorKind::PermissionDenied
+    );
+    assert!(
+        !host.join("mint-request").exists(),
+        "a refused mediated session minted a credential"
+    );
+    assert!(!host.join("writer-minted").exists());
+}
+
+const APPROVED_BODY: &str = "## Outcome\n\nMediated progress goes through the publisher.\n";
+
+/// The approved issue, open, with the approved body.
+struct ApprovedIssue(IssueRef);
+
+impl EligibilitySource for ApprovedIssue {
+    fn issue(&self, _issue: &IssueRef, _deadline: Instant) -> Option<IssueReading> {
+        Some(IssueReading {
+            address: self.0.clone(),
+            state: IssueState::Open,
+            body: APPROVED_BODY.to_owned(),
+        })
+    }
+
+    fn draft(&self, _draft: &ExpectedDraft, _deadline: Instant) -> Option<DraftReading> {
+        None
+    }
+}
+
+/// The claim authority confirms the acquisition at every check.
+struct CurrentAcquisition;
+
+impl Acquisition for CurrentAcquisition {
+    fn confirm(&mut self, _deadline: Instant) -> Ownership {
+        Ownership::Current
+    }
+}
+
+/// The publisher's forge: it applies and records every write it is sent.
+#[derive(Default)]
+struct RecordingForge(Mutex<Vec<Publication>>);
+
+impl RecordingForge {
+    fn sent(&self) -> Vec<Publication> {
+        self.0.lock().expect("sent writes").clone()
+    }
+}
+
+impl Forge for RecordingForge {
+    fn send(&self, publication: &Publication) -> Sent {
+        self.0
+            .lock()
+            .expect("sent writes")
+            .push(publication.clone());
+        Sent::Applied {
+            provider_operation: Some("99".to_owned()),
+        }
+    }
+
+    fn reconcile(&self, _effect: &EffectRecord) -> Lookup {
+        Lookup::Unknown
+    }
+}
+
+/// A mediated progress post reaches the provider only through
+/// `Publisher::publish`, so the publisher's admission decides it. The host
+/// broker mints no write credential and posts nothing itself.
+fn prove_published_progress(
+    authority: &HostGitHubIssueBroker<'_>,
+    target: &AgentTarget<'_>,
+    timeout: Duration,
+    host: &Path,
+) {
+    let ledger = tempfile::tempdir().expect("publisher ledger");
+    let publisher =
+        Publisher::open(ledger.path(), RecordingForge::default()).expect("open publisher");
+    let acquisition = AcquisitionId::from_backend_handle(b"run-13").expect("acquisition");
+    let request = ProtectedRequest {
+        task: target.issue.clone(),
+        acquisition: acquisition.clone(),
+    };
+    let source = ApprovedIssue(target.issue.clone());
+    let mut owned = CurrentAcquisition;
+    let watch = ClaimWatch::new(
+        Expected::start(target.issue.clone(), approval_digest(APPROVED_BODY)),
+        &source,
+        &mut owned,
+        Grant::new(Instant::now(), Duration::from_mins(1)),
+        Policy::default(),
+    );
+    let pull_request = NonZeroU32::new(161).expect("approved PR number");
+    let post = |progress: &PublishedProgress<'_, RecordingForge>| {
+        authority.with_published_progress_session(target, timeout, progress, |broker| {
+            let grant = broker.grant(target, timeout).expect("progress grant");
+            post_broker_progress(&grant.socket, TASK_HEAD)
+        })
+    };
+
+    let other_task = ProtectedRequest {
+        task: IssueRef::parse("flyingrobots/taskalisk#14").expect("other task"),
+        acquisition: acquisition.clone(),
+    };
+    let error = authority
+        .with_published_progress_session(
+            target,
+            timeout,
+            &PublishedProgress {
+                publisher: &publisher,
+                request: &other_task,
+                watch: &watch,
+                pull_request,
+            },
+            |_| panic!("another task's admission reached the agent"),
+        )
+        .expect_err("admission names another task");
+    assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+
+    let progress = PublishedProgress {
+        publisher: &publisher,
+        request: &request,
+        watch: &watch,
+        pull_request,
+    };
+    // The acquisition is not the publisher's holder yet: admission refuses.
+    assert_eq!(
+        post(&progress).expect("mediated session"),
+        Err(ProgressSubmissionError::Refused)
+    );
+    assert!(publisher.forge().sent().is_empty(), "unadmitted write sent");
+
+    publisher
+        .transfer(target.issue, None, acquisition)
+        .expect("the acquisition becomes the holder");
+    assert_eq!(post(&progress).expect("mediated session"), Ok(()));
+    let sent = publisher.forge().sent();
+    assert_eq!(sent.len(), 1, "one admitted write");
+    assert_eq!(sent[0].kind, PublicationKind::Comment);
+    assert_eq!(sent[0].target, "flyingrobots/taskalisk#161");
+    assert_eq!(sent[0].content, TASK_HEAD);
+    let settled = inspect(ledger.path(), target.issue)
+        .expect("ledger")
+        .settled;
+    assert_eq!(settled.len(), 1);
+    assert_eq!(settled[0].disposition, Some(Disposition::Applied));
+
+    assert!(
+        !host.join("progress").exists(),
+        "the host broker posted progress itself"
+    );
+    assert!(
+        !host.join("writer-minted").exists(),
+        "the host broker minted a write credential"
+    );
 }
 
 fn prove_progress(

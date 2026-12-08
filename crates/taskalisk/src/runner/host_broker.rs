@@ -23,9 +23,15 @@ use rustix::io::Errno;
 use super::broker_data::ProgressWrite;
 use super::github_egress::{GitHubEgress, with_github_egress};
 use super::github_issuer::unconfirmed_cleanup;
-use super::github_writer::valid_head;
+use super::github_writer::{ProgressWriteFailure, valid_head};
 use super::settings::path_within;
 use super::unix_broker::refused;
+use crate::claim_authority::OperationId;
+use crate::claim_watch::ClaimWatch;
+use crate::publisher::{
+    Forge, ProtectedRequest, Publication, PublicationKind, Published, Publisher,
+};
+
 use super::{
     AgentTarget, GitHubAppSigner, GitHubBrokerSettings, GitHubIssueCredentialIssuer,
     GitHubWriteCredential, ScopedGitHubIssueReader, SeatbeltBroker, SeatbeltGrant,
@@ -171,6 +177,32 @@ pub struct GitHubProgressApproval<'a> {
     pub policy_token: &'a str,
 }
 
+/// The trusted publisher's admission for progress in a mediated scope
+/// (ADR 0015 C14, flyingrobots/taskalisk#291).
+///
+/// Each progress post becomes one [`Publisher::publish`] call for this
+/// request, so the publisher decides it at its point of use: the request's
+/// acquisition must be the task's holder, no earlier write may be pending,
+/// and the watch must confirm the issue, its approval and the acquisition.
+pub struct PublishedProgress<'a, F> {
+    /// The scope's trusted publisher, which alone holds the write credential.
+    pub publisher: &'a Publisher<F>,
+    /// The task and the acquisition the run holds.
+    pub request: &'a ProtectedRequest,
+    /// The run's claim watch.
+    pub watch: &'a ClaimWatch<'a>,
+    /// The task's draft pull request, where the progress comment lands.
+    pub pull_request: NonZeroU32,
+}
+
+/// Where a session's progress posts go, if anywhere.
+#[derive(Clone, Copy)]
+enum Progress<'p> {
+    None,
+    Direct(&'p GitHubProgressApproval<'p>),
+    Published(&'p ProgressWrite<'p>),
+}
+
 struct Session<'a> {
     target: &'a AgentTarget<'a>,
     maximum_duration: Duration,
@@ -211,7 +243,7 @@ impl<'a> HostGitHubIssueBroker<'a> {
         maximum_duration: Duration,
         run: impl FnOnce(&dyn SeatbeltBroker) -> T,
     ) -> io::Result<T> {
-        self.run_session(target, maximum_duration, None, run)
+        self.run_session(target, maximum_duration, Progress::None, run)
     }
 
     /// Open a bounded agent credential and GitHub route for an existing authority scope.
@@ -270,13 +302,18 @@ impl<'a> HostGitHubIssueBroker<'a> {
         }
     }
 
-    /// Enable SHA progress comments on one approved draft for this run.
-    /// The confined agent can submit a SHA to the bound socket. The host
-    /// retains the GitHub App and ruleset credentials.
+    /// Enable SHA progress comments on one approved draft for this run of an
+    /// existing-authority scope. The confined agent can submit a SHA to the
+    /// bound socket. The host retains the GitHub App and ruleset credentials.
+    ///
+    /// A mediated scope keeps its write credential with the trusted
+    /// publisher, so it reports progress through
+    /// [`Self::with_published_progress_session`] instead.
     ///
     /// # Errors
-    /// Refuses an unapproved target, an unverifiable write scope or branch,
-    /// or a session that cannot establish the approved broker authority.
+    /// Refuses a mediated scope before minting any credential, and an
+    /// unapproved target, an unverifiable write scope or branch, or a session
+    /// that cannot establish the approved broker authority.
     pub fn with_progress_session<T>(
         &self,
         target: &AgentTarget<'_>,
@@ -284,17 +321,46 @@ impl<'a> HostGitHubIssueBroker<'a> {
         approval: &GitHubProgressApproval<'_>,
         run: impl FnOnce(&dyn SeatbeltBroker) -> T,
     ) -> io::Result<T> {
+        if self.authority != GitHubScopeAuthority::Existing {
+            return Err(refused(
+                "mediated progress writes require the trusted publisher's admission",
+            ));
+        }
         if !valid_head(approval.branch) {
             return Err(refused("progress requires a valid approved task branch"));
         }
-        self.run_session(target, maximum_duration, Some(approval), run)
+        self.run_session(target, maximum_duration, Progress::Direct(approval), run)
+    }
+
+    /// Enable SHA progress comments on the task's draft, each one published
+    /// through the trusted publisher's admission. The host broker mints no
+    /// write credential for the session.
+    ///
+    /// # Errors
+    /// Refuses an admission for another task, and an unapproved target or a
+    /// session that cannot establish the approved broker authority.
+    pub fn with_published_progress_session<F: Forge, T>(
+        &self,
+        target: &AgentTarget<'_>,
+        maximum_duration: Duration,
+        progress: &PublishedProgress<'_, F>,
+        run: impl FnOnce(&dyn SeatbeltBroker) -> T,
+    ) -> io::Result<T> {
+        if progress.request.task != *target.issue {
+            return Err(refused(
+                "publisher admission does not name the session's task",
+            ));
+        }
+        let pull_request = format!("{}#{}", Repo::of(target.issue), progress.pull_request);
+        let write = |commit: &str| publish_progress(progress, &pull_request, commit);
+        self.run_session(target, maximum_duration, Progress::Published(&write), run)
     }
 
     fn run_session<T>(
         &self,
         target: &AgentTarget<'_>,
         maximum_duration: Duration,
-        approval: Option<&GitHubProgressApproval<'_>>,
+        progress: Progress<'_>,
         run: impl FnOnce(&dyn SeatbeltBroker) -> T,
     ) -> io::Result<T> {
         self.verify_target_scope(target, maximum_duration)?;
@@ -312,6 +378,10 @@ impl<'a> HostGitHubIssueBroker<'a> {
                 || deadline.get().is_some_and(|end| *end <= Instant::now())
         };
         let current = Mutex::new(self.mint_reader(&gh, &cancelled)?);
+        let approval = match progress {
+            Progress::Direct(approval) => Some(approval),
+            Progress::None | Progress::Published(_) => None,
+        };
         let writer = approval
             .map(|approval| {
                 let limit = Instant::now() + WRITE_TIMEOUT;
@@ -355,7 +425,11 @@ impl<'a> HostGitHubIssueBroker<'a> {
                     &cancelled,
                 )
         };
-        let publish = writer.as_ref().map(|_| &publish as &ProgressWrite<'_>);
+        let publish = match progress {
+            Progress::None => None,
+            Progress::Direct(_) => writer.as_ref().map(|_| &publish as &ProgressWrite<'_>),
+            Progress::Published(write) => Some(write),
+        };
         let lookup = |issue: &issue_dag_core::IssueRef| {
             let mut reader = current
                 .lock()
@@ -442,6 +516,38 @@ impl<'a> HostGitHubIssueBroker<'a> {
         self.signer.verify_worktree(worktree)?;
         self.issuer.verify_worktree(worktree)?;
         host_gh_path(self.gh, worktree)
+    }
+}
+
+/// Publishes one progress comment through the publisher's admission. A
+/// refusal or an established non-application reports a refusal; a lost reply
+/// stays unconfirmed, and the publisher holds the task until it is reconciled.
+fn publish_progress<F: Forge>(
+    progress: &PublishedProgress<'_, F>,
+    pull_request: &str,
+    commit: &str,
+) -> Result<(), ProgressWriteFailure> {
+    let mut operation = [0; 16];
+    getrandom::fill(&mut operation)
+        .map_err(|_| io::Error::other("could not create a progress operation ID"))?;
+    let publication = Publication {
+        operation: OperationId::from_bytes(operation),
+        kind: PublicationKind::Comment,
+        target: pull_request.to_owned(),
+        content: commit.to_owned(),
+    };
+    match progress
+        .publisher
+        .publish(progress.request, progress.watch, &publication)
+    {
+        Ok(Published::Applied { .. }) => Ok(()),
+        Ok(Published::NotApplied) => {
+            Err(refused("GitHub did not apply the progress comment").into())
+        }
+        Ok(Published::Unconfirmed) => Err(ProgressWriteFailure::Unconfirmed(io::Error::other(
+            "the progress comment's outcome is unconfirmed",
+        ))),
+        Err(_) => Err(refused("the trusted publisher refused the progress write").into()),
     }
 }
 
