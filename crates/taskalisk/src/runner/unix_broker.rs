@@ -19,7 +19,11 @@ use serde::{Deserialize, Serialize};
 use super::settings::path_within;
 use super::{AgentTarget, SeatbeltBroker, SeatbeltGrant};
 
-const MAX_FRAME: usize = 128 * 1024;
+/// The largest broker frame, in bytes, including its newline delimiter.
+///
+/// Both sockets carry one JSON frame each way per connection. A reply that
+/// would exceed this limit is never sent in part.
+pub const BROKER_FRAME_LIMIT: usize = 128 * 1024;
 const REPLY_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Talks to a trusted service over a private Unix control socket.
@@ -403,7 +407,7 @@ pub(super) fn write_frame(
     let mut frame =
         serde_json::to_vec(value).map_err(|_| invalid("could not encode broker frame"))?;
     frame.push(b'\n');
-    if frame.len() > MAX_FRAME {
+    if frame.len() > BROKER_FRAME_LIMIT {
         return Err(invalid("broker frame exceeds the limit"));
     }
     let deadline = started + REPLY_TIMEOUT;
@@ -455,7 +459,7 @@ pub(super) fn read_frame_until<T: DeserializeOwned>(
         let received = &buffer[..length];
         if let Some(end) = received.iter().position(|&byte| byte == b'\n') {
             bytes.extend_from_slice(&received[..end]);
-            if bytes.len() >= MAX_FRAME
+            if bytes.len() >= BROKER_FRAME_LIMIT
                 || received[end + 1..]
                     .iter()
                     .any(|byte| !byte.is_ascii_whitespace())
@@ -465,7 +469,7 @@ pub(super) fn read_frame_until<T: DeserializeOwned>(
             return serde_json::from_slice(&bytes).map_err(|_| invalid("invalid broker JSON"));
         }
         bytes.extend_from_slice(received);
-        if bytes.len() >= MAX_FRAME {
+        if bytes.len() >= BROKER_FRAME_LIMIT {
             return Err(invalid("broker frame exceeds the limit"));
         }
     }
