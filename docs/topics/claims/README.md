@@ -148,7 +148,7 @@ Each check reads, within one read deadline:
 
 _Table 6. The watch's configuration. The values are the ADR 0015 pilot defaults._
 
-The first failure latches as a `StopReason`: `Ineligible` (closed, transferred, approval changed, or a draft that was replaced, closed, untrusted, parked or moved), `Unavailable` (issue, draft, read deadline or acquisition), `AcquisitionLost`, or `DeadlinePassed`. A stopped watch admits nothing more, even if the issue or claim recovers; the worker goes through admission again. A forge write sent before a human closed the issue may still land, and the executor lifecycle (flyingrobots/taskalisk#10) must reconcile it before any handoff (ADR 0015 D3). `ClaimWatch::admitted` lists the kinds of effect the watch admitted, in memory only, with no operation identity; it is not the durable effect-intent record that ADR 0015 D7 requires. A check that outlives its read deadline stops the worker at once, but `supervise` returns only after that check returns, so every `EligibilitySource` and `Acquisition` must bound its reads by the deadline it is given. `Check::eligibility` converts a check into the `Eligibility` that `claim_authority::attempt` takes.
+The first failure latches as a `StopReason`: `Ineligible` (closed, transferred, approval changed, or a draft that was replaced, closed, untrusted, parked or moved), `Unavailable` (issue, draft, read deadline or acquisition), `AcquisitionLost`, or `DeadlinePassed`. A stopped watch admits nothing more, even if the issue or claim recovers; the worker goes through admission again. A forge write sent before a human closed the issue may still land, and the executor lifecycle (flyingrobots/taskalisk#10) must reconcile it before any handoff (ADR 0015 D3). `ClaimWatch::admitted` lists the kinds of effect the watch admitted, in memory only, with no operation identity; it is not the durable effect-intent record that ADR 0015 D7 requires; the [trusted publisher](#publishing-through-the-trusted-publisher) keeps that record. A check that outlives its read deadline stops the worker at once, but `supervise` returns only after that check returns, so every `EligibilitySource` and `Acquisition` must bound its reads by the deadline it is given. `Check::eligibility` converts a check into the `Eligibility` that `claim_authority::attempt` takes.
 
 | Acceptance case of flyingrobots/taskalisk#193 | Tests in `crates/taskalisk/tests/claim_watch.rs` |
 | --- | --- |
@@ -159,3 +159,40 @@ The first failure latches as a `StopReason`: `Ineligible` (closed, transferred, 
 | An issue may close after a forge operation was submitted | `a_forge_write_admitted_before_closure_is_kept_for_reconciliation` |
 
 _Table 7. Acceptance cases and the tests that show them. The process tests launch real process groups through `AgentRunner::run_until` and check that the worker's descendant is gone._
+
+## Publishing through the trusted publisher
+
+`taskalisk::publisher` gates protected task writes for scopes enabled under ADR 0015 (C14 and D7, flyingrobots/taskalisk#194). The `Publisher` owns the `Forge`, the write path and its credentials; a worker never receives either. A worker asks the publisher to set up, launch or publish for one `ProtectedRequest`: the canonical task and the exact acquisition it holds. The launch callback receives only the watch's cancellation test. No CLI command calls the publisher yet: the executor lifecycle in flyingrobots/taskalisk#10 is its first caller, and the [rollout gates](../../decisions/0015-task-claiming.md#rollout-gates) still decide when a scope may use it.
+
+The publisher keeps one ledger file per task in an operator-chosen directory, created with mode `0700`. A per-task guard file, locked with `flock`, serializes claim transfer and release against setup and publication admission, across threads and processes. Table 8 lists the names it writes.
+
+| Item | Value |
+| --- | --- |
+| Ledger | `<sha256 of task/owner/repo#N>.json`, format `taskalisk.publisher-ledger/1`: one JSON object with `format`, `task`, `holder` (the current acquisition, or `null`), `pending` and `settled`, ending in a newline. It is replaced atomically through `<name>.json.next`, then the file and the directory are synced. |
+| Effect record | `operation` (the caller's operation ID), `acquisition`, `kind` (`push`, `draft_pull_request`, `pull_request_update` or `comment`), `target` (a branch or reference of at most 256 bytes, no control characters), `content_sha256`, `provider_operation` (the forge's own identifier, once known) and `disposition` (`applied`, `not_applied`, or `null` while pending). The written content itself is never stored. |
+| Guard | `<name>.guard`, a permanent file beside the ledger. |
+
+_Table 8. The names the publisher writes. A ledger that is missing reads as a task with no holder; one that cannot be read or parsed, or names another task, fails every operation as `Unavailable`._
+
+A protected request is admitted only when all of the following hold, in order, under the task's guard: the watch is for the same task; no write is pending; the request's acquisition is the ledger's holder; and `ClaimWatch::guard` confirms the issue, the approval and the acquisition at its authority at that moment. `Publisher::transfer` moves the holder after the claim authority granted a successor, and `Publisher::release` clears it; both require the exact current holder and no pending write.
+
+`Publisher::publish` then syncs the write's intent to the ledger and only afterwards calls `Forge::send`. The guard is held until the outcome is recorded. A confirmed (`Sent::Applied`) or definitely refused (`Sent::NotApplied`) write moves from `pending` to `settled` in one atomic replacement, so its disposition is durable before the barrier clears. A lost reply (`Sent::Unconfirmed`) stays pending, with the forge's operation identifier when the reply carried one. While any write is pending the task admits no transfer, release, setup, launch or publication, including after a restart and after the issue closes. `Publisher::reconcile` looks each pending write up with `Forge::reconcile` and settles it only on `Lookup::Applied` or the authoritative `Lookup::Excluded`; `Lookup::Unknown`, which includes a lookup that found nothing, leaves it pending. An operation ID is never sent twice.
+
+| Result | Meaning |
+| --- | --- |
+| `Stale` | The request's acquisition is not the task's holder: it arrived before its acquisition was transferred in, or after a successor's. Nothing ran. |
+| `Stopped(StopReason)` | The claim watch refused at the point of use. Nothing ran. |
+| `ReconciliationRequired` | A write is pending. Reconcile it first. |
+| `InvalidRequest` | The watch is for another task, the target is not representable, or the operation ID was used before. |
+| `Unavailable` | The ledger could not be read or written. Nothing was sent. |
+| `Published::Unconfirmed` | The write may still land; the task is held until it is reconciled. |
+
+_Table 9. Publisher refusals and the one ambiguous result._
+
+| Acceptance case of flyingrobots/taskalisk#194 | Tests in `crates/taskalisk/tests/publisher.rs` |
+| --- | --- |
+| An early stale request cannot create a worktree, start the worker or publish. Workers have no protected write token. | `an_early_stale_request_cannot_set_up_launch_or_publish`; `a_lost_acquisition_at_the_authority_refuses_the_holder_at_the_point_of_use`; `a_request_for_another_task_is_refused`; a `Mediated` scope refuses an agent credential in `runner_host_broker.rs` |
+| A lost Git or GitHub reply holds successor publication until the recorded operation is reconciled. | `a_lost_reply_holds_successor_publication_until_it_is_reconciled`; `the_intent_is_on_stable_storage_before_the_write_is_sent`; `claim_transfer_waits_for_publication_admission_on_the_same_task`; `a_refused_write_settles_as_not_applied` |
+| Restart evidence shows the same barrier, including when the old issue closes immediately after an operation was submitted. | `a_restart_keeps_the_barrier_when_the_issue_closes_right_after_submission`; `an_unreadable_ledger_fails_closed` |
+
+_Table 10. Acceptance cases and the tests that show them._

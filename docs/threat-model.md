@@ -11,7 +11,7 @@ The policy sections ("must", "never") are binding on the script, on
 test. A control marked *planned* names the issue that must implement it; that
 issue is not done until the control has a test. A control marked *policy*
 binds operators and executor issues through review rather than through
-code. Issue #13 owns sandbox and scoped-authority admission. Issue #194 owns the publisher's C14 write controls for scopes enabled under ADR 0015. Every change to `docs/frontmatter-model.md` owes C17.
+code. Issue #13 owns sandbox and scoped-authority admission. The publisher's C14 write controls for scopes enabled under ADR 0015 are implemented in `taskalisk::publisher` (#194, [claims reference](topics/claims/README.md#publishing-through-the-trusted-publisher)); the executor lifecycle (#10) is its first caller. Every change to `docs/frontmatter-model.md` owes C17.
 
 ## 1. The execution path
 

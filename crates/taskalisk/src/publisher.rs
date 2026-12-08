@@ -25,13 +25,16 @@
 //! nothing is not absence: only [`Lookup::Applied`] and [`Lookup::Excluded`]
 //! settle an intent.
 
+use std::fs::{self, File, OpenOptions};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
 use issue_dag_core::IssueRef;
 use serde::{Deserialize, Serialize};
 
 use crate::claim_authority::{AcquisitionId, OperationId};
-use crate::claim_watch::{ClaimWatch, StopReason, Supervised};
+use crate::claim_watch::{ClaimWatch, Effect, StopReason, Supervised};
+use crate::sha256;
 
 /// The format of one task's publisher ledger.
 pub const LEDGER_FORMAT: &str = "taskalisk.publisher-ledger/1";
@@ -211,10 +214,17 @@ impl<F: Forge> Publisher<F> {
     ///
     /// # Errors
     ///
+    /// [`PublisherError::InvalidRequest`] for a relative path, and
     /// [`PublisherError::Unavailable`] when the directory cannot be used.
     pub fn open(ledger: &Path, forge: F) -> Result<Self, PublisherError> {
-        let _ = (ledger, forge);
-        Err(PublisherError::Unavailable)
+        if !ledger.is_absolute() {
+            return Err(PublisherError::InvalidRequest);
+        }
+        private_directory(ledger)?;
+        Ok(Self {
+            ledger: ledger.to_path_buf(),
+            forge,
+        })
     }
 
     /// The forge, for the host lifecycle that owns the publisher.
@@ -235,8 +245,11 @@ impl<F: Forge> Publisher<F> {
         from: Option<&AcquisitionId>,
         to: AcquisitionId,
     ) -> Result<(), PublisherError> {
-        let _ = (task, from, to, &self.ledger);
-        Err(PublisherError::Unavailable)
+        let locked = Locked::acquire(&self.ledger, task)?;
+        let mut ledger = locked.load()?;
+        settled_holder(&ledger, from)?;
+        ledger.holder = Some(to);
+        locked.save(&ledger)
     }
 
     /// Clears the holder after the exact acquisition was released.
@@ -249,11 +262,15 @@ impl<F: Forge> Publisher<F> {
         task: &IssueRef,
         acquisition: &AcquisitionId,
     ) -> Result<(), PublisherError> {
-        let _ = (task, acquisition);
-        Err(PublisherError::Unavailable)
+        let locked = Locked::acquire(&self.ledger, task)?;
+        let mut ledger = locked.load()?;
+        settled_holder(&ledger, Some(acquisition))?;
+        ledger.holder = None;
+        locked.save(&ledger)
     }
 
-    /// Runs one protected setup step, such as creating the worktree.
+    /// Runs one protected setup step, such as creating the worktree. The
+    /// task's guard is held while it runs, so no transfer interleaves.
     ///
     /// # Errors
     ///
@@ -264,12 +281,21 @@ impl<F: Forge> Publisher<F> {
         watch: &ClaimWatch<'_>,
         op: impl FnOnce() -> T,
     ) -> Result<T, PublisherError> {
-        let _ = (request, watch, op);
-        Err(PublisherError::Unavailable)
+        let (locked, _) = self.admit(request, watch)?;
+        let result = watch
+            .guard(Effect::Setup, op)
+            .map_err(PublisherError::Stopped);
+        drop(locked);
+        result
     }
 
     /// Launches the worker under the watch. The worker receives only the
     /// cancellation test, never a credential.
+    ///
+    /// The task's guard is released before the worker starts, so the worker
+    /// can publish through this publisher while it runs. The watch confirms
+    /// the acquisition at its authority again before launch, and a successor
+    /// is granted there only after this acquisition is lost.
     ///
     /// # Errors
     ///
@@ -280,11 +306,16 @@ impl<F: Forge> Publisher<F> {
         watch: &ClaimWatch<'_>,
         run: impl FnOnce(&dyn Fn() -> bool) -> T,
     ) -> Result<Supervised<T>, PublisherError> {
-        let _ = (request, watch, run);
-        Err(PublisherError::Unavailable)
+        let (locked, _) = self.admit(request, watch)?;
+        drop(locked);
+        watch.supervise(run).map_err(PublisherError::Stopped)
     }
 
     /// Admits, records and sends one protected write.
+    ///
+    /// The task's guard is held from admission until the write's outcome is
+    /// recorded. The watch's check, the intent's sync and the send happen in
+    /// that order inside it.
     ///
     /// # Errors
     ///
@@ -295,20 +326,134 @@ impl<F: Forge> Publisher<F> {
         watch: &ClaimWatch<'_>,
         publication: &Publication,
     ) -> Result<Published, PublisherError> {
-        let _ = (request, watch, publication);
-        Err(PublisherError::Unavailable)
+        if !valid_target(&publication.target) {
+            return Err(PublisherError::InvalidRequest);
+        }
+        let (locked, mut ledger) = self.admit(request, watch)?;
+        if ledger
+            .settled
+            .iter()
+            .any(|effect| effect.operation == publication.operation)
+        {
+            return Err(PublisherError::InvalidRequest);
+        }
+        let mut record = EffectRecord {
+            operation: publication.operation,
+            acquisition: request.acquisition.clone(),
+            kind: publication.kind,
+            target: publication.target.clone(),
+            content_sha256: sha256::hex(publication.content.as_bytes()),
+            provider_operation: None,
+            disposition: None,
+        };
+        let sent = watch
+            .guard(Effect::ForgeWrite, || {
+                ledger.pending.push(record.clone());
+                locked.save(&ledger)?;
+                Ok(self.forge.send(publication))
+            })
+            .map_err(PublisherError::Stopped)??;
+        ledger.pending.clear();
+        let (provider_operation, published) = match sent {
+            Sent::Applied { provider_operation } => {
+                record.disposition = Some(Disposition::Applied);
+                (
+                    provider_operation.clone(),
+                    Published::Applied { provider_operation },
+                )
+            }
+            Sent::NotApplied => {
+                record.disposition = Some(Disposition::NotApplied);
+                (None, Published::NotApplied)
+            }
+            Sent::Unconfirmed { provider_operation } => {
+                (provider_operation, Published::Unconfirmed)
+            }
+        };
+        record.provider_operation = provider_operation;
+        if record.disposition.is_some() {
+            ledger.settled.push(record);
+        } else {
+            ledger.pending.push(record);
+        }
+        match locked.save(&ledger) {
+            Ok(()) => Ok(published),
+            // The synced intent is still pending, so the task stays held
+            // until reconciliation establishes the outcome again.
+            Err(_) => Ok(Published::Unconfirmed),
+        }
     }
 
     /// Looks up every pending write of the task at the forge and records
-    /// each one whose disposition is now established.
+    /// each one whose disposition is now established. A lookup that finds
+    /// nothing leaves the write pending.
     ///
     /// # Errors
     ///
     /// [`PublisherError::Unavailable`] when the ledger cannot be used.
     pub fn reconcile(&self, task: &IssueRef) -> Result<Reconciled, PublisherError> {
-        let _ = task;
-        Err(PublisherError::Unavailable)
+        let locked = Locked::acquire(&self.ledger, task)?;
+        let mut ledger = locked.load()?;
+        let mut settled = 0;
+        let mut remaining = Vec::new();
+        for mut effect in std::mem::take(&mut ledger.pending) {
+            match self.forge.reconcile(&effect) {
+                Lookup::Applied { provider_operation } => {
+                    if provider_operation.is_some() {
+                        effect.provider_operation = provider_operation;
+                    }
+                    effect.disposition = Some(Disposition::Applied);
+                }
+                Lookup::Excluded => effect.disposition = Some(Disposition::NotApplied),
+                Lookup::Unknown => {
+                    remaining.push(effect);
+                    continue;
+                }
+            }
+            ledger.settled.push(effect);
+            settled += 1;
+        }
+        ledger.pending = remaining;
+        if settled > 0 {
+            locked.save(&ledger)?;
+        }
+        Ok(Reconciled {
+            settled,
+            remaining: ledger.pending.len(),
+        })
     }
+
+    fn admit(
+        &self,
+        request: &ProtectedRequest,
+        watch: &ClaimWatch<'_>,
+    ) -> Result<(Locked, TaskLedger), PublisherError> {
+        if watch.issue() != request.task {
+            return Err(PublisherError::InvalidRequest);
+        }
+        let locked = Locked::acquire(&self.ledger, &request.task)?;
+        let ledger = locked.load()?;
+        settled_holder(&ledger, Some(&request.acquisition))?;
+        Ok((locked, ledger))
+    }
+}
+
+/// Requires no pending write, then the exact holder.
+fn settled_holder(
+    ledger: &TaskLedger,
+    holder: Option<&AcquisitionId>,
+) -> Result<(), PublisherError> {
+    if !ledger.pending.is_empty() {
+        Err(PublisherError::ReconciliationRequired)
+    } else if ledger.holder.as_ref() == holder {
+        Ok(())
+    } else {
+        Err(PublisherError::Stale)
+    }
+}
+
+fn valid_target(target: &str) -> bool {
+    !target.is_empty() && target.len() <= MAX_TARGET_BYTES && !target.chars().any(char::is_control)
 }
 
 /// Reads one task's ledger without taking its guard, for inspection. The
@@ -318,6 +463,138 @@ impl<F: Forge> Publisher<F> {
 ///
 /// [`PublisherError::Unavailable`] when the ledger cannot be read or parsed.
 pub fn inspect(ledger: &Path, task: &IssueRef) -> Result<TaskLedger, PublisherError> {
-    let _ = (ledger, task);
-    Err(PublisherError::Unavailable)
+    load(&Files::new(ledger, task), task)
+}
+
+const MAX_LEDGER_BYTES: u64 = 1 << 20;
+const MAX_TARGET_BYTES: usize = 256;
+
+struct Files {
+    directory: PathBuf,
+    record: PathBuf,
+    temporary: PathBuf,
+    guard: PathBuf,
+}
+
+impl Files {
+    fn new(directory: &Path, task: &IssueRef) -> Self {
+        let name = sha256::hex(format!("task/{task}").as_bytes());
+        Self {
+            directory: directory.to_path_buf(),
+            record: directory.join(format!("{name}.json")),
+            temporary: directory.join(format!("{name}.json.next")),
+            guard: directory.join(format!("{name}.guard")),
+        }
+    }
+}
+
+/// One task's guard, held. Dropping it unlocks the guard file before closing
+/// it, so a descriptor a forked child still holds cannot keep the task
+/// locked (flyingrobots/taskalisk#382).
+struct Locked {
+    files: Files,
+    task: IssueRef,
+    guard: File,
+}
+
+impl Locked {
+    fn acquire(directory: &Path, task: &IssueRef) -> Result<Self, PublisherError> {
+        let files = Files::new(directory, task);
+        let guard = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(&files.guard)
+            .map_err(|_| PublisherError::Unavailable)?;
+        let metadata =
+            fs::symlink_metadata(&files.guard).map_err(|_| PublisherError::Unavailable)?;
+        if !metadata.is_file() {
+            return Err(PublisherError::Unavailable);
+        }
+        guard.lock().map_err(|_| PublisherError::Unavailable)?;
+        Ok(Self {
+            files,
+            task: task.clone(),
+            guard,
+        })
+    }
+
+    fn load(&self) -> Result<TaskLedger, PublisherError> {
+        load(&self.files, &self.task)
+    }
+
+    /// Replaces the record atomically and syncs it and its directory.
+    fn save(&self, ledger: &TaskLedger) -> Result<(), PublisherError> {
+        let mut encoded = serde_json::to_vec(ledger).map_err(|_| PublisherError::Unavailable)?;
+        encoded.push(b'\n');
+        if encoded.len() as u64 > MAX_LEDGER_BYTES {
+            return Err(PublisherError::Unavailable);
+        }
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&self.files.temporary)
+            .map_err(|_| PublisherError::Unavailable)?;
+        file.write_all(&encoded)
+            .and_then(|()| file.sync_all())
+            .and_then(|()| fs::rename(&self.files.temporary, &self.files.record))
+            .and_then(|()| File::open(&self.files.directory)?.sync_all())
+            .map_err(|_| PublisherError::Unavailable)
+    }
+}
+
+impl Drop for Locked {
+    fn drop(&mut self) {
+        // A failed unlock leaves the close to release the lock.
+        let _ = self.guard.unlock();
+    }
+}
+
+fn load(files: &Files, task: &IssueRef) -> Result<TaskLedger, PublisherError> {
+    match fs::symlink_metadata(&files.record) {
+        Ok(metadata) if metadata.is_file() => {}
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            return Ok(TaskLedger {
+                format: LEDGER_FORMAT.to_owned(),
+                task: task.to_string(),
+                ..TaskLedger::default()
+            });
+        }
+        _ => return Err(PublisherError::Unavailable),
+    }
+    let mut bytes = Vec::new();
+    File::open(&files.record)
+        .and_then(|file| file.take(MAX_LEDGER_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(|_| PublisherError::Unavailable)?;
+    if bytes.len() as u64 > MAX_LEDGER_BYTES {
+        return Err(PublisherError::Unavailable);
+    }
+    let text = std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(|text| text.strip_suffix('\n'))
+        .ok_or(PublisherError::Unavailable)?;
+    let parsed = issue_dag_bundle::parse_strict_json(text, "publisher ledger")
+        .map_err(|_| PublisherError::Unavailable)?;
+    let ledger: TaskLedger =
+        serde_json::from_value(parsed).map_err(|_| PublisherError::Unavailable)?;
+    if ledger.format != LEDGER_FORMAT || ledger.task != task.to_string() {
+        return Err(PublisherError::Unavailable);
+    }
+    Ok(ledger)
+}
+
+fn private_directory(path: &Path) -> Result<(), PublisherError> {
+    use std::os::unix::fs::DirBuilderExt;
+
+    match fs::DirBuilder::new().mode(0o700).create(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+            match fs::symlink_metadata(path) {
+                Ok(metadata) if metadata.is_dir() => Ok(()),
+                _ => Err(PublisherError::Unavailable),
+            }
+        }
+        Err(_) => Err(PublisherError::Unavailable),
+    }
 }

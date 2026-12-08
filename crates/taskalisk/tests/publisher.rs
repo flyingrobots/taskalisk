@@ -227,7 +227,7 @@ fn an_early_stale_request_cannot_set_up_launch_or_publish() {
         0,
         "a stale request reached the forge"
     );
-    assert!(pending(directory.path()).is_empty());
+    assert_eq!(pending(directory.path()), Vec::<EffectRecord>::new());
     assert!(watch.admitted().is_empty(), "a stale request was admitted");
 
     // The holder's own request is admitted.
@@ -265,7 +265,7 @@ fn a_lost_acquisition_at_the_authority_refuses_the_holder_at_the_point_of_use() 
     );
     assert_eq!(publisher.publish(&request(held), &watch, &push(1)), refused);
     assert_eq!(publisher.forge().sent(), 0);
-    assert!(pending(directory.path()).is_empty());
+    assert_eq!(pending(directory.path()), Vec::<EffectRecord>::new());
 }
 
 #[test]
@@ -344,7 +344,7 @@ fn the_intent_is_on_stable_storage_before_the_write_is_sent() {
     );
 
     let after = inspect(directory.path(), &task()).expect("ledger after send");
-    assert!(after.pending.is_empty());
+    assert_eq!(after.pending, Vec::<EffectRecord>::new());
     let [settled] = after.settled.as_slice() else {
         panic!("one settled write: {after:?}");
     };
@@ -469,7 +469,7 @@ fn a_refused_write_settles_as_not_applied() {
         Ok(Published::NotApplied)
     );
     let after = inspect(directory.path(), &task()).expect("ledger");
-    assert!(after.pending.is_empty());
+    assert_eq!(after.pending, Vec::<EffectRecord>::new());
     assert_eq!(after.settled[0].disposition, Some(Disposition::NotApplied));
     // The same operation ID is never sent twice.
     assert_eq!(
