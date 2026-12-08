@@ -314,3 +314,24 @@ fn names_and_revisions_that_are_not_plain_are_refused() {
     }
     assert_eq!(opened.read_ref(STATE), Ok(None));
 }
+
+#[test]
+fn a_symbolic_ref_is_refused_and_its_target_never_moves() {
+    let scratch = Scratch::new("symref");
+    let (repo, opened) = fixture(&scratch);
+    let main = git(&repo, &["rev-parse", "main"]);
+    git(&repo, &["symbolic-ref", STATE, "refs/heads/main"]);
+    let read = opened.read_ref(STATE);
+    assert!(matches!(read, Err(GitError::Unreadable { .. })), "{read:?}");
+    let child = opened
+        .commit_files(Some(&main), &[("a.json", b"1".as_slice())], "child")
+        .expect("commit");
+    let refused = opened.update_ref_fast_forward(STATE, &child, Some(&main));
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(git(&repo, &["rev-parse", "main"]), main, "main never moves");
+    assert_eq!(
+        git(&repo, &["symbolic-ref", STATE]),
+        "refs/heads/main",
+        "the symbolic ref is left as it was"
+    );
+}
