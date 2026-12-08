@@ -877,6 +877,11 @@ and the template beside it, `crates/taskalisk/src/artifacts/viewer/`.
   reader's light or dark theme; its legend text meets WCAG AA contrast in
   both. Drag or the arrow keys pan, the wheel or `+` and `-` zoom, `0` or
   *Fit all* fits the diagram; Tab moves from issue to issue.
+- **Filters.** Four toggle buttons (flyingrobots/taskalisk#238), All, Open
+  Frontier, Closed Issues and Critical Path, light `graph.frontier`, the
+  `graph.nodes` whose `state` is `done`, or `graph.critical_path`, and dim
+  the rest without moving a node. They combine with a search's chosen
+  network (flyingrobots/taskalisk#237).
 - **Titles.** No title reaches the markup. In the data block, `<`, `>`,
   `&` and the line separators are `\u` escapes; in the diagram, labels are
   the status diagram's (C5), which Pele escapes again as SVG text. The

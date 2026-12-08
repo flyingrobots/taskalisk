@@ -2,10 +2,12 @@
 // diagram the compiler wrote into the data block with Pele, then adds what
 // Pele does not: a mark per state, links that open in a new tab, a
 // viewBox controller for pan, zoom and fit, and a search that focuses the
-// view on one issue's network (flyingrobots/taskalisk#237). It computes
-// nothing about the plan: every state, link, group and edge comes from
-// the data block, and a network is walked over dag.json's edges, never
-// read from the drawing. Text from the data, and the search text, is only
+// view on one issue's network (flyingrobots/taskalisk#237), and filters
+// that light the frontier, the closed issues or the critical path
+// (flyingrobots/taskalisk#238). It computes nothing about the plan: every
+// state, link, group, edge and filtered set comes from the data block,
+// and a network is walked over dag.json's edges, never read from the
+// drawing. Text from the data, and the search text, is only
 // ever set as text or as an attribute value, never parsed as markup, and
 // nothing is written to the console.
 (function () {
@@ -318,14 +320,45 @@
     show({ x: centre.cx - across, y: centre.cy - down, w: 2 * across, h: 2 * down });
   }
 
+  // Filters (flyingrobots/taskalisk#238). Each set is read from dag.json:
+  // its frontier, its nodes whose state is done, and its critical path.
+  // All has no set: it keeps every node.
+  var filters = [
+    { id: "filter-all", words: "All", set: null },
+    { id: "filter-frontier", words: "Open Frontier", set: new Set(data.graph.frontier || []) },
+    {
+      id: "filter-closed",
+      words: "Closed Issues",
+      set: new Set(data.graph.nodes.filter(function (node) { return node.state === "done"; })
+        .map(function (node) { return node.id; })),
+    },
+    { id: "filter-critical", words: "Critical Path", set: new Set(data.graph.critical_path || []) },
+  ];
+  var filter = filters[0];
+
+  // Whether a node is lit: inside the filter's set, and inside the chosen
+  // network when there is one.
+  function lit(id) {
+    return (!filter.set || filter.set.has(id)) && (!chosen || chosen.network.has(id));
+  }
+
+  // Dims every node that is not lit, and every arrow with an end that is
+  // not; moves nothing.
+  function paint() {
+    elements.forEach(function (group, id) {
+      group.classList.toggle("viewer-dim", !lit(id));
+      group.classList.toggle("viewer-chosen", chosen !== null && id === chosen.id);
+    });
+    arrows.forEach(function (arrow) {
+      arrow.group.classList.toggle("viewer-dim", !(lit(arrow.from) && lit(arrow.to)));
+    });
+  }
+
   function lift() {
     if (!chosen) return;
-    elements.forEach(function (group) {
-      group.classList.remove("viewer-dim", "viewer-chosen");
-    });
-    arrows.forEach(function (arrow) { arrow.group.classList.remove("viewer-dim"); });
     root.removeAttribute("data-focus");
     chosen = null;
+    paint();
   }
 
   function choose(id) {
@@ -337,16 +370,10 @@
     after.forEach(function (other) { network.add(other); });
     var dimmed = 0;
     elements.forEach(function (group, other) {
-      var outside = !network.has(other);
-      if (outside) dimmed += 1;
-      group.classList.toggle("viewer-dim", outside);
-      group.classList.toggle("viewer-chosen", other === id);
-    });
-    // An arrow stays lit when both its ends are in the network.
-    arrows.forEach(function (arrow) {
-      arrow.group.classList.toggle("viewer-dim", !(network.has(arrow.from) && network.has(arrow.to)));
+      if (!network.has(other)) dimmed += 1;
     });
     chosen = { id: id, network: network };
+    paint();
     root.setAttribute("data-focus", id);
     close();
     input.value = id;
@@ -447,6 +474,28 @@
     event.preventDefault();
     input.focus();
   });
+  // A filter button is a toggle: pressing the pressed filter returns to
+  // All. Exactly one button is pressed at a time.
+  var said = document.getElementById("filter-status");
+  function pick(next) {
+    filter = next === filter ? filters[0] : next;
+    filters.forEach(function (entry) {
+      document.getElementById(entry.id).setAttribute("aria-pressed", String(entry === filter));
+    });
+    paint();
+    var shown = 0;
+    elements.forEach(function (group, id) {
+      if (!filter.set || filter.set.has(id)) shown += 1;
+    });
+    var dimmed = elements.size - shown;
+    if (!filter.set) said.textContent = filter.words + ": " + shown + " shown.";
+    else if (shown === 0) said.textContent = filter.words + ": no issue in this plan; " + dimmed + " dimmed.";
+    else said.textContent = filter.words + ": " + shown + " shown, " + dimmed + " dimmed.";
+  }
+  filters.forEach(function (entry) {
+    document.getElementById(entry.id).addEventListener("click", function () { pick(entry); });
+  });
+
   window.addEventListener("resize", function () {
     if (chosen) frame(); else fit();
   });
