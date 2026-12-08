@@ -7,6 +7,8 @@ source: flyingrobots/taskalisk#278
 
 # ADR 0017. Witnessed view publication, external drift ledger, and explicit drift repair
 
+Status: Accepted. Amended on 2026-12-07, with the owner's approval (see *Amendment*).
+
 A generated view comment is a projection, not a source of truth. It must be replaceable, recoverable, independently verifiable, and incapable of influencing the plan from which it was generated. Prior-content evidence cannot live solely inside the comment it guards, because an editor who alters or destroys the comment can alter or destroy that evidence too.
 
 This decision resolves the three open design questions and subsidiary checks in [flyingrobots/taskalisk#278](https://github.com/flyingrobots/taskalisk/issues/278), unblocking the view publisher ([flyingrobots/taskalisk#279](https://github.com/flyingrobots/taskalisk/issues/279)) and CI sync workflow ([flyingrobots/taskalisk#280](https://github.com/flyingrobots/taskalisk/issues/280)). Production enablement remains conditional on the required acceptance witnesses and live platform checks.
@@ -145,3 +147,10 @@ The workflow permission contract is amended to isolate ledger writes from commen
 - Automatically recreate missing comments or rebind comment IDs.
 - Introduce a new database or GitHub App for this feature.
 - Expand v1 into a general-purpose publication framework.
+
+## Amendment
+
+The publication ledger built for [flyingrobots/taskalisk#378](https://github.com/flyingrobots/taskalisk/issues/378) records two outcomes differently from sections 3 and 6. The owner's ruling of 2026-12-07 on the views publication work ratified that implementation ("I agree with the implementation here") and asked for this amendment. Only the points below change; the rest of this record stands.
+
+1. **An unknown outcome is recorded only by its open intent.** When a publication's outcome cannot be observed, nothing is committed. The intent stays open, and that open intent is the record of the unknown outcome. It blocks every later write to the target (`view.unverified`) until a run observes the comment and reconciles the intent. No `outcome-unknown` receipt is committed. This supersedes section 6's "(or `outcome-unknown` / `mismatch` records)", which now covers verified receipts and `mismatch` records only. It also supersedes the `Option` in section 3's `observed_body_digest: Option<Digest>`: every committed receipt carries an observed digest, and a receipt without one is refused as corrupt evidence.
+2. **`failed` is an observation, not proof of rejection.** A `failed` receipt records that the read-back showed the previous body, so the intended change was not visible. It does not prove that the API rejected the write. A write whose comment cannot be read back is an unknown outcome (item 1), whatever the API answered. If the write becomes visible after its `failed` receipt, the next run observes a body that is not the verified one and is refused as `view.drifted`, although Taskalisk made it. This fails closed until a repair transition can clear it.
