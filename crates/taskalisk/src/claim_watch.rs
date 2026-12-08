@@ -12,9 +12,19 @@
 //!
 //! The first failure latches. A stopped watch never admits another effect,
 //! even if the issue or the claim later looks healthy again: a worker that
-//! recovers goes through admission again (RFC 0007). An effect admitted
-//! before the stop stays in [`ClaimWatch::admitted`], so a forge write that
-//! may still land is reconciled rather than forgotten.
+//! recovers goes through admission again (RFC 0007).
+//!
+//! A forge write admitted before the stop may still land, and the executor
+//! lifecycle (flyingrobots/taskalisk#10) must reconcile it before any
+//! handoff. [`ClaimWatch::admitted`] only lists, in memory, the kinds of
+//! effect this watch admitted. It carries no operation identity and is lost
+//! when the process exits, so it is not the durable effect-intent record
+//! that ADR 0015 D7 requires.
+//!
+//! A running check that outlives its read deadline stops the worker at
+//! once, but [`ClaimWatch::supervise`] returns only after that check
+//! returns, so every [`EligibilitySource`] and [`Acquisition`] must bound
+//! its own reads by the deadline it is given.
 //!
 //! Nothing here acquires, renews or releases a claim. Renewal under the
 //! acquisition guard is flyingrobots/taskalisk#246; the lifecycle that owns a
@@ -521,8 +531,10 @@ impl<'a> ClaimWatch<'a> {
         *lock(&self.stop)
     }
 
-    /// Every effect admitted so far, in order. An admitted forge write may
-    /// still land after a stop and must be reconciled before handoff.
+    /// The kinds of effect admitted so far, in order. An admitted forge
+    /// write may still land after a stop; the executor lifecycle
+    /// (flyingrobots/taskalisk#10) must reconcile it before handoff. This
+    /// in-memory list is not the durable effect-intent record of ADR 0015 D7.
     #[must_use]
     pub fn admitted(&self) -> Vec<Effect> {
         lock(&self.admitted).clone()
