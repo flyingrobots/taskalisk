@@ -21,6 +21,7 @@ For the operator procedure and a worked name-reuse example, see [Validate retire
 | [`views render --roadmap OWNER/REPO#N`](#generated-view-comments) | the live inputs to `plan` | nothing |
 | `create --repo OWNER/REPO --title TITLE --body-file FILE` | a local task draft | nothing |
 | `create ... --approve DIGEST` | the same draft and the GitHub writer's access | a new issue and its self ID |
+| [`rfc --rfc FILE --repo OWNER/REPO [--filed ROW=OWNER/REPO#N]`](#draft-tasks-from-an-rfc) | one local RFC | nothing |
 | `doctor` | GitHub observations for the home repository or `--repo OWNER/NAME` | nothing |
 | `doctor --bundle FILE` | a saved observation bundle | nothing |
 | `doctor --repository-moves --repo OWNER/NAME` | GitHub repository identities, an optional graph capture, and an optional baseline | nothing |
@@ -268,6 +269,49 @@ the second write to detect an intervening change. That check is optimistic.
 If creation is unconfirmed or the second write fails, inspect GitHub before
 trying another create. The error names the issue when its reference is known.
 
+## Draft tasks from an RFC
+
+Run `taskalisk rfc --rfc FILE --repo OWNER/REPO` to draft one task issue for
+each row of an RFC's task table. The command reads only that file. It makes
+no `gh` or `git` call and writes nothing to GitHub. Filing a draft is a
+separate `taskalisk create`, which needs its own approval.
+
+The task table is the one table whose header names a `Task`, a `Depends on`
+and a `Done when` column. A `#` column names each row; without one, a row is
+named by its position. The command refuses an RFC with no such table
+(`rfc.no_task_table`) or with more than one (`rfc.task_tables_ambiguous`), a
+row named twice (`rfc.duplicate_row`), and a `Depends on` cycle (`rfc.cycle`,
+with the rows that cannot be ordered in `detail.rows`).
+
+Each row becomes one `taskalisk.rfc_draft` line. The lines come in filing
+order: each row after the rows it depends on, otherwise in table order. A
+draft's body is the canonical task template. It fills Outcome from the Task
+cell, Acceptance from the Done when cell, and Prerequisites from the Depends
+on cell; every other section keeps its template prompt. Its title is the
+Task cell's opening bold text. Its frontmatter omits `.id`, keeps the
+template's `.size_hours: 2`, and carries two notes:
+
+- `rfc`: the row marker `PATH#SECTION/ROW`, where SECTION is the number of
+  the heading above the table (`PATH#ROW` when the heading has none). The
+  marker survives a reworded row.
+- `rfc_row_sha256`: the SHA-256 of the row's cells, which changes when the
+  row is reworded.
+
+Each entry of a `Depends on` cell, split at commas and semicolons, resolves
+to one of three things:
+
+- a row of the table, optionally written `task N` or `row N`;
+- an issue, written `OWNER/REPO#N`, or `#N` for an issue in `--repo`;
+- otherwise, `unresolved`, kept as written. `none` and an empty cell name nothing.
+
+A row that is not filed yet cannot be a `.blocked_by` entry, so the draft
+lists it in `waits_on_rows` instead. After filing that row, run the command
+again with `--filed ROW=OWNER/REPO#N`: later drafts then name that issue in
+`.blocked_by`, and the filed row is not drafted again. A draft is `ready` when
+it waits on no row and has no unresolved entry. Only then is its `.blocked_by`
+complete. Like `create`'s preview, the drafts appear on stdout and their bodies
+do not enter the local receipt.
+
 ## Messages
 
 Each message type is versioned on its own, independently of the compiler's version.
@@ -284,6 +328,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.edge` | 1.0.0 | `edge` | edge of the reduced graph, with its evidence |
 | `taskalisk.finding` | 1.0.0, 1.1.0 with qualified PR identities, 1.2.0 for task-writing warnings, 1.3.0 for a title join with its `detail`, 1.4.0 for an empty Outcome | `finding` | thing a reader must see (codes below) |
 | `taskalisk.create` | 1.0.0 | `create` | exact draft and approval digest, or the completed issue reference |
+| `taskalisk.rfc_draft` | 1.0.0 | `rfc_draft` | row of an RFC's task table, in filing order (see *Draft tasks from an RFC*) |
 | `taskalisk.artifact` | 1.0.0 | `artifact` | build artifact an `ok` plan wrote beside its receipt: `dag.json`, `dag.md`, `dag.dot`, then `manifest.json` (see *Build artifacts*) |
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 2.0.0 | `edge_edit` | edit (first among an edit's results) |

@@ -355,6 +355,7 @@ Result lines by command (a schema with several versions is one id: match
 | `plan` | the lines under *Reading a plan*; with `--explain` and a plan without a blocking error finding, `taskalisk.explanation` alone in place of the plan lines; with a blocking error finding, the full plan lines (`ok: false`) and no explanation line; with `--alias-settings FILE --check-alias-destination ISSUE`, one `taskalisk.repository_alias_destination` after the plan's results (`launch_authorized` is always `false`) |
 | `edit` | `taskalisk.edge_edit` (`type`, `parent`, `child`, `changed`, `recorded_in`), then the plan lines |
 | `create` | `taskalisk.create`: `status` `approval_required` (the draft and its `approval` digest) or `created` (the `issue`) |
+| `rfc` | `taskalisk.rfc_draft`: one task draft per row of an RFC's task table, in filing order (`row`, `marker`, `title`, `blocked_by`, `waits_on_rows`, `unresolved`, `ready`, `body`); it writes nothing to GitHub |
 | `doctor` | `taskalisk.doctor` (`outcome`, `errors`, `warnings`, `strict`, `ok`), then one `taskalisk.doctor.issue` for each subject that has findings, with its `findings`; `taskalisk.doctor.repositories` reports repository identity, never approving an alias |
 | `compare-plans` | `taskalisk.plan_comparison`: what two profiles' plans of one bundle change |
 | `compare-repo-moves` | `taskalisk.repository_move_comparison`: baseline, candidate, graph and destination preflight |
@@ -453,7 +454,7 @@ the result. Report the receipt path, from your run's bootstrap line, with
 the machine-local prefix rewritten.
 
 - Never run a command again only to display it unless it is read-only:
-  `plan`, `doctor`, `compare-plans`, `compare-repo-moves` and `budget-plan`.
+  `plan`, `doctor`, `compare-plans`, `compare-repo-moves`, `budget-plan` and `rfc`.
   A second `create`, `edit` or `progress` repeats its GitHub write (a
   `create` approval is not single-use, and `progress` is not idempotent).
   For those, show the JSON lines you acted on.
@@ -721,6 +722,15 @@ the command adds one `.id` line using the issue reference returned by GitHub.
 The user's approval can cover that specified insertion together with creation.
 Rerun with `--approve DIGEST` from the preview. Any other change needs its
 own approval. If the write result is uncertain, inspect GitHub before retrying.
+
+**Drafting tasks from an RFC.** `taskalisk rfc --rfc FILE --repo OWNER/REPO`
+drafts one task per row of the RFC's task table (Task, Depends on, Done when),
+in filing order. It writes nothing. File the drafts one at a time with
+`create`, in the order shown, each with its own approval. A draft that is not
+`ready` waits on an unfiled row or has an unresolved prerequisite. After
+filing a row, rerun with `--filed ROW=OWNER/REPO#N` so later drafts name its
+issue in `.blocked_by`. Show the user each `unresolved` entry; never guess
+which issue it means.
 
 **Doctor checks.** Run `taskalisk doctor` before each live plan and after each
 approved issue write. Check the repository the plan covers or the write changes.
