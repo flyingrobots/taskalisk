@@ -608,12 +608,26 @@ fn a_competing_fast_forward_is_read_and_built_on() {
 /// Builds well-formed log files whose histories the protocol cannot
 /// produce, so each reaches the replay rather than failing to decode.
 mod forged {
-    use super::{Digest, LedgerEntry, PublicationOutcome, bodies, publication, target};
+    use super::{
+        CommentIdentity, Digest, LedgerEntry, ProfileIdentity, PublicationOutcome,
+        RendererIdentity, RunIdentity, bodies, publication, target,
+    };
     use taskalisk::views_ledger::{PublicationIntent, PublicationReceipt};
 
-    pub fn intent(previous: &Digest, intended: &Digest) -> LedgerEntry {
+    /// The same comment with another expected author: the same file name,
+    /// another target.
+    pub fn other_author() -> CommentIdentity {
+        CommentIdentity::new("owner/repo", 146, 1, "someone-else").expect("target")
+    }
+
+    /// An intent, after `bend` changes it.
+    pub fn intent_with(
+        previous: &Digest,
+        intended: &Digest,
+        bend: impl FnOnce(&mut PublicationIntent),
+    ) -> LedgerEntry {
         let p = publication(target(1), "run-1");
-        LedgerEntry::Intent(PublicationIntent {
+        let mut intent = PublicationIntent {
             target: p.target,
             previous_body_digest: previous.clone(),
             intended_body_digest: intended.clone(),
@@ -621,7 +635,38 @@ mod forged {
             renderer: p.renderer,
             profile: p.profile,
             run: p.run,
-        })
+        };
+        bend(&mut intent);
+        LedgerEntry::Intent(intent)
+    }
+
+    pub fn intent(previous: &Digest, intended: &Digest) -> LedgerEntry {
+        intent_with(previous, intended, |_| {})
+    }
+
+    /// A receipt observing `observed` (nothing, when `None`), after `bend`
+    /// changes it.
+    pub fn receipt_with(
+        previous: &Digest,
+        intended: &Digest,
+        observed: Option<&Digest>,
+        outcome: PublicationOutcome,
+        bend: impl FnOnce(&mut PublicationReceipt),
+    ) -> LedgerEntry {
+        let p = publication(target(1), "run-1");
+        let mut receipt = PublicationReceipt {
+            target: p.target,
+            previous_body_digest: previous.clone(),
+            intended_body_digest: intended.clone(),
+            observed_body_digest: observed.cloned(),
+            view_digest: p.view_digest,
+            renderer: p.renderer,
+            profile: p.profile,
+            run: p.run,
+            outcome,
+        };
+        bend(&mut receipt);
+        LedgerEntry::Receipt(receipt)
     }
 
     pub fn receipt(
@@ -630,18 +675,7 @@ mod forged {
         observed: &Digest,
         outcome: PublicationOutcome,
     ) -> LedgerEntry {
-        let p = publication(target(1), "run-1");
-        LedgerEntry::Receipt(PublicationReceipt {
-            target: p.target,
-            previous_body_digest: previous.clone(),
-            intended_body_digest: intended.clone(),
-            observed_body_digest: Some(observed.clone()),
-            view_digest: p.view_digest,
-            renderer: p.renderer,
-            profile: p.profile,
-            run: p.run,
-            outcome,
-        })
+        receipt_with(previous, intended, Some(observed), outcome, |_| {})
     }
 
     pub fn capture(body: &Digest) -> LedgerEntry {
@@ -649,19 +683,123 @@ mod forged {
     }
 
     pub fn file(entries: &[LedgerEntry]) -> Vec<u8> {
+        file_version(1, entries)
+    }
+
+    pub fn file_version(version: u64, entries: &[LedgerEntry]) -> Vec<u8> {
         let json = serde_json::json!({
-            "version": 1,
+            "version": version,
             "target": target(1),
             "entries": entries,
         });
         serde_json::to_vec_pretty(&json).expect("serialize")
     }
 
+    /// A capture, an intent from `p` to `i`, and a `written-and-verified`
+    /// receipt observing `i` that `bend` unbinds from the intent.
+    fn unbound(
+        p: &Digest,
+        i: &Digest,
+        bend: impl FnOnce(&mut PublicationReceipt),
+    ) -> Vec<LedgerEntry> {
+        vec![
+            capture(p),
+            intent(p, i),
+            receipt_with(p, i, Some(i), PublicationOutcome::WrittenAndVerified, bend),
+        ]
+    }
+
     /// Each impossible history, named, as a list of entries.
+    #[allow(clippy::too_many_lines)]
     pub fn impossible() -> Vec<(&'static str, Vec<LedgerEntry>)> {
-        use PublicationOutcome::{Failed, Mismatch, WrittenAndVerified};
+        use PublicationOutcome::{Captured, Failed, Mismatch, WrittenAndVerified};
         let (p, i, o) = bodies();
         vec![
+            (
+                "a capture for another author",
+                vec![receipt_with(&p, &p, Some(&p), Captured, |r| {
+                    r.target = other_author();
+                })],
+            ),
+            (
+                "a capture whose intended body is not its previous body",
+                vec![receipt_with(&p, &i, Some(&p), Captured, |_| {})],
+            ),
+            (
+                "a capture that observed another body",
+                vec![receipt_with(&p, &p, Some(&o), Captured, |_| {})],
+            ),
+            (
+                "a capture that observed nothing",
+                vec![receipt_with(&p, &p, None, Captured, |_| {})],
+            ),
+            (
+                "an intent for another author",
+                vec![
+                    capture(&p),
+                    intent_with(&p, &i, |intent| intent.target = other_author()),
+                ],
+            ),
+            (
+                "an intent that changes nothing",
+                vec![capture(&p), intent(&p, &p)],
+            ),
+            (
+                "a receipt for another author",
+                unbound(&p, &i, |r| r.target = other_author()),
+            ),
+            (
+                "a receipt from another previous body",
+                unbound(&p, &i, |r| r.previous_body_digest = o.clone()),
+            ),
+            (
+                "a receipt towards another intended body",
+                unbound(&p, &i, |r| r.intended_body_digest = o.clone()),
+            ),
+            (
+                "a receipt for another view",
+                unbound(&p, &i, |r| r.view_digest = Digest::of(b"another view")),
+            ),
+            (
+                "a receipt from another renderer",
+                unbound(&p, &i, |r| r.renderer = RendererIdentity::new(2)),
+            ),
+            (
+                "a receipt under another profile",
+                unbound(&p, &i, |r| r.profile = ProfileIdentity::new("another")),
+            ),
+            (
+                "a receipt from another run",
+                unbound(&p, &i, |r| r.run = RunIdentity::new("another run")),
+            ),
+            (
+                "written-and-verified that observed nothing",
+                vec![
+                    capture(&p),
+                    intent(&p, &i),
+                    receipt_with(&p, &i, None, WrittenAndVerified, |_| {}),
+                ],
+            ),
+            (
+                "failed that observed nothing",
+                vec![
+                    capture(&p),
+                    intent(&p, &i),
+                    receipt_with(&p, &i, None, Failed, |_| {}),
+                ],
+            ),
+            (
+                "mismatch that observed nothing",
+                vec![
+                    capture(&p),
+                    intent(&p, &i),
+                    receipt_with(&p, &i, None, Mismatch, |_| {}),
+                ],
+            ),
+            (
+                "mismatch observing the intended body",
+                vec![capture(&p), intent(&p, &i), receipt(&p, &i, &i, Mismatch)],
+            ),
             ("no leading capture", vec![intent(&p, &i)]),
             ("two captures", vec![capture(&p), capture(&p)]),
             (
@@ -741,6 +879,125 @@ fn a_well_formed_history_the_protocol_cannot_produce_is_unverified() {
         assert!(
             matches!(&refused, Err(LedgerError::Unverified { why, .. }) if why.contains("corrupt")),
             "{name}: {refused:?}"
+        );
+    }
+
+    // The valid history under any other log version.
+    for version in [0, 2] {
+        overwrite_log(
+            &repo,
+            &forged::file_version(version, &[forged::capture(&previous)]),
+        );
+        let refused = ledger.log(&target(1));
+        assert!(
+            matches!(&refused, Err(LedgerError::Unverified { why, .. }) if why.contains("version")),
+            "version {version}: {refused:?}"
+        );
+    }
+}
+
+/// A log is evidence for the target it names, author included: the same
+/// comment under another expected author shares the file but is not the
+/// same target, and is never read as one.
+#[test]
+fn a_log_is_never_read_for_another_author() {
+    let scratch = Scratch::new("author");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, intended, _) = bodies();
+    let mut ledger = Ledger::open(&opened).expect("open");
+    ledger
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    let tip = state_tip(&repo);
+    let other = forged::other_author();
+    let read = ledger.log(&other);
+    assert!(
+        matches!(&read, Err(LedgerError::Unverified { .. })),
+        "log: {read:?}"
+    );
+    let settled = ledger.settle(&other, Some(&previous));
+    assert!(
+        matches!(&settled, Err(LedgerError::Unverified { .. })),
+        "settle: {settled:?}"
+    );
+    let intent = ledger.record_intent(&publication(other, "run-1"), Some(&previous), &intended);
+    assert!(
+        matches!(&intent, Err(LedgerError::Unverified { .. })),
+        "record_intent: {intent:?}"
+    );
+    assert_eq!(state_tip(&repo), tip);
+}
+
+#[test]
+fn comment_identities_outside_github_names_are_refused() {
+    for (repository, issue, comment_id, author) in [
+        ("ownerrepo", 146, 1, "a"),
+        ("owner/", 146, 1, "a"),
+        ("/repo", 146, 1, "a"),
+        ("own er/repo", 146, 1, "a"),
+        ("owner/repo", 0, 1, "a"),
+        ("owner/repo", 146, 0, "a"),
+        ("owner/repo", 146, 1, ""),
+        ("owner/repo", 146, 1, "some one"),
+        ("owner/repo", 146, 1, "some\none"),
+    ] {
+        assert!(
+            CommentIdentity::new(repository, issue, comment_id, author).is_err(),
+            "{repository}#{issue} comment {comment_id} by {author:?}"
+        );
+    }
+    assert_eq!(
+        CommentIdentity::new("owner/repo", 146, 1, "GitHub-Actions[bot]").expect("target"),
+        target(1),
+        "a login is compared in lower case"
+    );
+}
+
+#[test]
+fn a_digest_is_exactly_64_lower_case_hexadecimal_digits() {
+    assert!(Digest::try_from("a".repeat(64)).is_ok());
+    for text in [
+        "a".repeat(63),
+        "a".repeat(65),
+        "A".repeat(64),
+        "g".repeat(64),
+    ] {
+        assert!(Digest::try_from(text.clone()).is_err(), "{text}");
+    }
+}
+
+/// One open ledger never re-creates a branch deleted under it: capture,
+/// record_intent and settle each refuse, and the branch stays absent.
+#[test]
+fn a_deleted_state_branch_is_never_recreated_by_an_open_ledger() {
+    let scratch = Scratch::new("deleted");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, intended, _) = bodies();
+    let mut ledger = Ledger::open(&opened).expect("open");
+    ledger
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    git(&repo, &["update-ref", "-d", STATE_REF]);
+    let refusals = [
+        ledger
+            .capture(&publication(target(2), "run-1"), &previous)
+            .map(|()| "captured"),
+        ledger
+            .record_intent(&publication(target(1), "run-1"), Some(&previous), &intended)
+            .map(|_| "recorded"),
+        ledger
+            .settle(&target(1), Some(&previous))
+            .map(|_| "settled"),
+    ];
+    for refused in refusals {
+        assert!(
+            matches!(&refused, Err(LedgerError::NotFastForward { to: None, .. })),
+            "{refused:?}"
+        );
+        assert_eq!(
+            git(&repo, &["for-each-ref", "--format=%(refname)", STATE_REF]),
+            "",
+            "the branch stays absent"
         );
     }
 }
