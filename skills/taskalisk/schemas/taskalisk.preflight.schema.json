@@ -142,6 +142,66 @@
     "sandbox": {
       "const": "configured",
       "description": "The operator settings configure the production sandbox and its GitHub App broker. The dry run creates no task checkout, so the runner verifies the sandbox against each checkout at launch."
+    },
+    "unpushed_branches": {
+      "description": "Local branches of the home checkout with commits that no remote-tracking branch reaches, whatever their upstream (flyingrobots/taskalisk#259).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "branch",
+          "commits"
+        ],
+        "properties": {
+          "branch": {
+            "type": "string",
+            "minLength": 1
+          },
+          "commits": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How many of its commits no remote holds."
+          }
+        }
+      }
+    },
+    "stale_worktrees": {
+      "description": "Registered worktrees whose directory is missing or whose checked-out branch no longer exists, in path order (flyingrobots/taskalisk#259).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "branch",
+          "reasons"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The directory git records, with the home directory written as ~."
+          },
+          "branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The checked-out branch; null for a detached or bare worktree."
+          },
+          "reasons": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "enum": [
+                "directory-missing",
+                "branch-missing"
+              ]
+            }
+          }
+        }
+      }
     }
   },
   "required": [
@@ -157,6 +217,8 @@
     "_schema",
     "planning_profile",
     "rejected_pull_requests",
-    "sandbox"
+    "sandbox",
+    "unpushed_branches",
+    "stale_worktrees"
   ]
 }
