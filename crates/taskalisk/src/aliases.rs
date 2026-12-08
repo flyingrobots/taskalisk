@@ -3,7 +3,9 @@
 use std::path::Path;
 
 use issue_dag_bundle::{AliasCapture, AliasOperatorSettings, HomeInventory};
-use issue_dag_core::{Bundle, EdgeEdit, IssueRef, PlanningProfile, Repo, RepositoryBinding};
+use issue_dag_core::{
+    AliasRefusal, Bundle, EdgeEdit, IssueRef, PlanningProfile, Repo, RepositoryBinding,
+};
 use issue_dag_gh::{
     AliasEffectError, AliasEffectKind, AliasEffectSettings, GhForge, LiveAliasEditError,
     LiveAliasError, LiveAliasPlan,
@@ -177,10 +179,16 @@ fn live_plan(
             None
         }
         Err(error) => {
+            let remedy = match &error {
+                LiveAliasError::Plan(refusal) => scope_remedy(settings, refusal),
+                _ => None,
+            };
             run.error(
                 "repository_alias.refused",
                 "the live evidence did not verify the approved repository interpretation",
-                Some("inspect the configured metadata scope, approvals and live GitHub identity"),
+                Some(remedy.as_deref().unwrap_or(
+                    "inspect the configured metadata scope, approvals and live GitHub identity",
+                )),
                 Some(false),
                 Some(match error {
                     LiveAliasError::Plan(refusal) => issue_dag_bundle::alias_refusal(&refusal),
@@ -190,6 +198,45 @@ fn live_plan(
             None
         }
     }
+}
+
+/// The remedy for an approved alias whose destination is outside the read
+/// scope (flyingrobots/taskalisk#282): the aliases that point there and the
+/// settings member that grants it. An alias never extends trust (ADR 0016),
+/// so the run still refuses; this only says what the operator can pass.
+/// `None` for any other refusal, including a destination that is in the
+/// scope but not approved.
+fn scope_remedy(settings: &AliasOperatorSettings, refusal: &AliasRefusal) -> Option<String> {
+    let AliasRefusal::DestinationOutsideScope(destination) = refusal else {
+        return None;
+    };
+    if settings.parameters.read_scope.contains(destination) {
+        return None;
+    }
+    let mut aliases: Vec<String> = settings
+        .inputs
+        .approvals
+        .iter()
+        .filter(|alias| &alias.canonical == destination)
+        .map(|alias| format!("{} -> {}", alias.historical, alias.canonical))
+        .collect();
+    aliases.sort();
+    aliases.dedup();
+    let (named, verb) = match aliases.as_slice() {
+        [] => return None,
+        [one] => (format!("the approved alias {one}"), "points"),
+        [rest @ .., last] => (
+            format!("the approved aliases {} and {last}", rest.join(", ")),
+            "point",
+        ),
+    };
+    let owner = destination.owner();
+    Some(format!(
+        "{named} {verb} outside the read scope, and an alias never extends trust: in the alias \
+         settings file, add \"{destination}\" to parameters.read_scope.repositories (as \
+         --trust-repo {destination} does for a plain plan) or \"{owner}\" to \
+         parameters.read_scope.owners (as --trust-owner {owner} does)"
+    ))
 }
 
 const fn effect_settings(settings: &AliasOperatorSettings) -> AliasEffectSettings<'_> {
