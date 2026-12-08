@@ -1,6 +1,6 @@
 # Views: the generated comment on a container
 
-Reference for the view contract. [ADR 0003](decisions/0003-milestone-and-roadmap-upkeep.md) proposes the views, ADRs [0004](decisions/0004-views-live-in-a-generated-comment.md) to [0013](decisions/0013-define-the-root-failure-scope-and-board-partition.md) decide where they are published, by whom and under what limits, and [ADR 0017](adr/0017-witnessed-view-publication-and-drift-repair.md) establishes the external Git publication ledger, failure precedence, and explicit drift repair. The exact failure matrix and board predicates were adopted in the [decision rulings](decisions/decision-rulings.md). Status: the renderer is implemented as `taskalisk views render` (flyingrobots/taskalisk#277; see [The renderer](#the-renderer-taskalisk-views-render)). Enrolment, the writer, the workflow and the doctor rules are not built yet; each rule names the witness that will show it.
+Reference for the view contract. [ADR 0003](decisions/0003-milestone-and-roadmap-upkeep.md) proposes the views, ADRs [0004](decisions/0004-views-live-in-a-generated-comment.md) to [0013](decisions/0013-define-the-root-failure-scope-and-board-partition.md) decide where they are published, by whom and under what limits, and [ADR 0017](adr/0017-witnessed-view-publication-and-drift-repair.md) establishes the external Git publication ledger, failure precedence, and explicit drift repair. The exact failure matrix and board predicates were adopted in the [decision rulings](decisions/decision-rulings.md). Status: the renderer is implemented as `taskalisk views render` (flyingrobots/taskalisk#277; see [The renderer](#the-renderer-taskalisk-views-render)), and the publication ledger's storage as a library (flyingrobots/taskalisk#378; see [The publication ledger](#the-publication-ledger)). Enrolment, the writer, the workflow and the doctor rules are not built yet; each rule names the witness that will show it.
 
 ## Roles and scope
 
@@ -249,6 +249,17 @@ GitHub offers no transaction across comments. The zero-write guarantee belongs t
 
 The update in step 10 is the only step that writes to GitHub comments. Rate limits are measured against the real API before the job is enabled; the fake `gh` is not evidence for production cost.
 
+### The publication ledger
+
+The ledger's storage is implemented as a library, `taskalisk::views_ledger` over the state-branch helpers of `issue-dag-git` (flyingrobots/taskalisk#378). Nothing calls it yet: the writer (flyingrobots/taskalisk#279) and the workflow will, and they fetch and push the branch. Its witnesses are `crates/taskalisk/tests/views_ledger.rs` and `crates/issue-dag-git/tests/state_ref.rs`.
+
+- **Layout.** `refs/heads/taskalisk/views-state` holds one flat tree with one JSON log per enrolled target, `OWNER~REPO~ISSUE~COMMENT_ID.json` (`~` is in no GitHub owner or repository name): `version` (1), `target` (`repository`, `issue`, `comment_id`, `expected_author`) and `entries`, oldest first. An entry is an `intent` (the target, `previous_body_digest`, `intended_body_digest`, `view_digest`, `renderer`, `profile`, `run`) or a `receipt` (the same, plus `observed_body_digest` and `outcome`). Witness: `the_ledger_file_is_one_json_log_per_target`.
+- **Capture.** The first entry is a `captured` receipt of the enrolled comment's initial body; a target is never captured twice. Witness: `a_captured_target_is_never_captured_again`.
+- **Intent and settlement.** An intent is recorded only when the observed body is the last verified one and no intent is open; settling it records a receipt. An unchanged run commits nothing. Witnesses: `golden_intent_then_settlement_then_unchanged_rerun_commits_twice_then_never`, `an_intent_is_refused_unless_the_observed_body_is_the_verified_one`.
+- **Reconciliation.** Settling in the same run and reconciling an interrupted run on the next one are the same step. The previous digest records a `failed` receipt (the change is not visible; the previous body stays verified and a new publication may be attempted); the intended digest records `written-and-verified`; neither records `mismatch` and refuses as `view.drifted`, which every later intent also is until repair; a comment that cannot be observed writes nothing, keeps the intent open and refuses as `view.unverified`. Only outcomes that change the evidence are recorded: `unchanged`, `refused` and `outcome-unknown` write nothing, and an open intent is the record of an unknown outcome. Witnesses: `reconcile_previous_closes_the_intent_and_keeps_the_previous_baseline`, `reconcile_intended_settles_through_observation`, `reconcile_neither_records_the_mismatch_and_refuses_as_drift`, `reconcile_cannot_observe_keeps_the_intent_open_and_refuses_as_unverified`.
+- **Missing or corrupt evidence** is `view.unverified`, never an empty ledger: a missing branch, a target with no log, or a log that does not parse, names another target or records a history the protocol cannot produce. Witnesses: `a_missing_state_branch_is_unverified`, `a_target_without_evidence_is_unverified`, `a_corrupted_receipt_log_is_unverified`.
+- **Fast-forward only.** Each operation re-reads the branch and refuses one that no longer descends from the commit it last read; each commit is a compare-and-swap fast-forward, so a writer that moved the branch first is refused and nothing is overwritten. Ledger commits never touch `HEAD`, the index or a work tree. Witnesses: `a_rewritten_state_branch_is_refused_as_non_fast_forward`, `a_competing_fast_forward_is_read_and_built_on`, and `a_competing_update_is_refused_and_leaves_the_ref`, `a_non_fast_forward_update_is_refused_even_from_the_current_value`, `commits_files_without_touching_head_index_or_work_tree` in `state_ref.rs`.
+
 ## Failures
 
 The scope of a failure depends on what failed. A semantic, authority or guard failure stops the whole run. A presentation problem in one known comment stops that comment only ([0013](decisions/0013-define-the-root-failure-scope-and-board-partition.md)).
@@ -330,7 +341,7 @@ Stale, drifted and unverified are different states, and the doctor reports them 
 
 ## Acceptance witnesses
 
-Each witness is a test or a recorded live check, named when it is implemented. The renderer's witnesses are implemented in `crates/taskalisk/tests/views_render.rs`; the rest have not run.
+Each witness is a test or a recorded live check, named when it is implemented. The renderer's witnesses are implemented in `crates/taskalisk/tests/views_render.rs`, and the publication ledger's are listed under [The publication ledger](#the-publication-ledger); the rest have not run.
 
 - A membership change without a dependency change: affected views change, and the planning result is unchanged. Planning means the frontier, the ranking and the batch. Implemented: `a_membership_change_changes_the_affected_views_and_not_the_plan`.
 - A second sync with no input change writes nothing.

@@ -184,7 +184,9 @@ fn golden_intent_then_settlement_then_unchanged_rerun_commits_twice_then_never()
         IntentDecision::Recorded
     );
     assert_eq!(
-        ledger.settle(&first.target, Some(&intended)).expect("settle"),
+        ledger
+            .settle(&first.target, Some(&intended))
+            .expect("settle"),
         Settlement::Settled
     );
     assert_eq!(ledger_commits(&repo) - captured, 2);
@@ -194,7 +196,9 @@ fn golden_intent_then_settlement_then_unchanged_rerun_commits_twice_then_never()
     let mut again = Ledger::open(&opened).expect("reopen");
     let second = publication(target(1), "run-2");
     assert_eq!(
-        again.settle(&second.target, Some(&intended)).expect("nothing pending"),
+        again
+            .settle(&second.target, Some(&intended))
+            .expect("nothing pending"),
         Settlement::NothingPending
     );
     assert_eq!(
@@ -240,7 +244,10 @@ fn the_ledger_file_is_one_json_log_per_target() {
         .expect("capture");
     let tree = git(&repo, &["ls-tree", "--name-only", STATE_REF]);
     assert_eq!(tree, "owner~repo~146~1234.json");
-    let text = git(&repo, &["show", &format!("{STATE_REF}:owner~repo~146~1234.json")]);
+    let text = git(
+        &repo,
+        &["show", &format!("{STATE_REF}:owner~repo~146~1234.json")],
+    );
     let json: serde_json::Value = serde_json::from_str(&text).expect("json");
     assert_eq!(json["version"], 1);
     assert_eq!(json["target"]["repository"], "owner/repo");
@@ -297,7 +304,9 @@ fn reconcile_previous_closes_the_intent_and_keeps_the_previous_baseline() {
     let before = ledger_commits(&repo);
     let mut next_run = Ledger::open(&opened).expect("open");
     assert_eq!(
-        next_run.settle(&target(1), Some(&previous)).expect("reconcile"),
+        next_run
+            .settle(&target(1), Some(&previous))
+            .expect("reconcile"),
         Settlement::NotVisible
     );
     assert_eq!(ledger_commits(&repo), before + 1);
@@ -326,7 +335,9 @@ fn reconcile_intended_settles_through_observation() {
     let before = ledger_commits(&repo);
     let mut next_run = Ledger::open(&opened).expect("open");
     assert_eq!(
-        next_run.settle(&target(1), Some(&intended)).expect("reconcile"),
+        next_run
+            .settle(&target(1), Some(&intended))
+            .expect("reconcile"),
         Settlement::Settled
     );
     assert_eq!(ledger_commits(&repo), before + 1);
@@ -353,7 +364,11 @@ fn reconcile_neither_records_the_mismatch_and_refuses_as_drift() {
         "{refused:?}"
     );
     assert_eq!(refused.unwrap_err().finding(), Some("view.drifted"));
-    assert_eq!(ledger_commits(&repo), before + 1, "the mismatch is evidence");
+    assert_eq!(
+        ledger_commits(&repo),
+        before + 1,
+        "the mismatch is evidence"
+    );
     let log = next_run.log(&target(1)).expect("log");
     assert_eq!(log.pending(), None);
     let Some(LedgerEntry::Receipt(receipt)) = log.entries().last() else {
@@ -460,7 +475,8 @@ fn a_target_without_evidence_is_unverified() {
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
-    let refused = ledger.record_intent(&publication(target(2), "run-1"), Some(&previous), &intended);
+    let refused =
+        ledger.record_intent(&publication(target(2), "run-1"), Some(&previous), &intended);
     assert!(
         matches!(refused, Err(LedgerError::Unverified { .. })),
         "{refused:?}"
@@ -487,16 +503,28 @@ fn a_corrupted_receipt_log_is_unverified() {
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
-    let original = git(&repo, &["show", &format!("{STATE_REF}:owner~repo~146~1.json")]);
+    let original = git(
+        &repo,
+        &["show", &format!("{STATE_REF}:owner~repo~146~1.json")],
+    );
     let corruptions = [
         b"{not json".to_vec(),
         b"{}".to_vec(),
         original.replace("captured", "invented").into_bytes(),
-        original.replace("\"issue\": 146", "\"issue\": 147").into_bytes(),
-        original.replace(&previous.to_string(), "not-a-digest").into_bytes(),
+        original
+            .replace("\"issue\": 146", "\"issue\": 147")
+            .into_bytes(),
+        original
+            .replace(&previous.to_string(), "not-a-digest")
+            .into_bytes(),
         format!("{original}{original}").into_bytes(),
     ];
     for corrupt in corruptions {
+        assert_ne!(
+            corrupt,
+            original.as_bytes(),
+            "each corruption changes the log"
+        );
         overwrite_log(&repo, &corrupt);
         let tip = state_tip(&repo);
         let refused =
@@ -530,7 +558,8 @@ fn a_rewritten_state_branch_is_refused_as_non_fast_forward() {
         ],
     );
     git(&repo, &["update-ref", STATE_REF, &forged]);
-    let refused = ledger.record_intent(&publication(target(1), "run-1"), Some(&previous), &intended);
+    let refused =
+        ledger.record_intent(&publication(target(1), "run-1"), Some(&previous), &intended);
     let error = refused.expect_err("refused");
     assert!(
         matches!(error, LedgerError::NotFastForward { .. }),
@@ -565,5 +594,10 @@ fn a_competing_fast_forward_is_read_and_built_on() {
         after_theirs,
         "our commit's parent is their commit, never a sibling"
     );
-    assert!(ours.log(&target(2)).expect("their target").verified().is_some());
+    assert!(
+        ours.log(&target(2))
+            .expect("their target")
+            .verified()
+            .is_some()
+    );
 }
