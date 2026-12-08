@@ -57,6 +57,8 @@ State shape:
                                   "comments": [{"author": str|null, "type": "User"|"Bot", "body": str,
                                                 "hidden": bool, "edited_at": str|null}],
                                   "comments_total": int,                             # pads with filler comments
+                                  "comments_page_totals": [int, ...],                # the totalCount each comment page reports, by page
+                                  "graphql_errors": bool,                            # the pull request read answers errors beside its data
                                   "contexts": null | [{"kind": "check_run", "name": str, "status": str,
                                                        "conclusion": str|null, "app": int|null,
                                                        "started": str|null, "completed": str|null}
@@ -68,6 +70,8 @@ State shape:
                                                       # reread, which answers "moved_head"
    "pull_gate_rules": {"owner/repo": {"branch": [rule, ...]}},  # rules/branches/<branch>?per_page=100
    "classic_protection": {"refs/heads/<branch>": rule},  # classic branch protection by the query's $qualified ref
+   "branches": {"owner/repo": {"branch": {...}}},     # repos/<owner>/<repo>/branches/<branch> answers this; any other branch
+                                                      # answers an unprotected branch (protection.enabled false)
    "record_env": [str, ...]}                          # appends these variables' values, JSON, to $FAKE_GH_LOG.env
 """
 import json, os, re, sys
@@ -271,15 +275,20 @@ def graphql_merge_gate(state, query, variables):
         start = int(variables.get("after") or 0)
         page = comments[start:start + first]
         end = start + len(page)
+        reported = gate.get("comments_page_totals", [])
+        index = start // first
         print(json.dumps({"data": {"repository": {"pullRequest": {"comments": {
-            "totalCount": total, "pageInfo": {"hasNextPage": end < total, "endCursor": str(end)},
+            "totalCount": reported[index] if index < len(reported) else total,
+            "pageInfo": {"hasNextPage": end < total, "endCursor": str(end)},
             "nodes": page}}}}}))
         return
     threads = gate.get("threads", [])
     last = re.search(r"comments\(last:(\d+)\)", query)
     shown = comments[-int(last.group(1)):] if last else comments
     author = gate.get("author", "author")
-    print(json.dumps({"data": {"repository": {"pullRequest": {
+    errors = {"errors": [{"type": "INTERNAL", "path": ["repository", "pullRequest", "reviewThreads"],
+                          "message": "Something went wrong"}]} if gate.get("graphql_errors") else {}
+    print(json.dumps({**errors, "data": {"repository": {"pullRequest": {
         "number": int(variables["number"]),
         "author": None if author is None else {"login": author, "__typename": gate.get("author_type", "User")},
         "state": gate.get("state", "OPEN"),
@@ -464,8 +473,17 @@ def main(argv):
     path = args[0]
     if path in state.get("fail_paths", {}):
         fail(state["fail_paths"][path])
-    if "main_ci" in state and path == f"repos/{state['home']}/branches/main":
-        print(json.dumps({"commit": {"sha": "a" * 40}}))
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/branches/([^?]+)", path)
+    if m:
+        # A branch: as "branches" gives it, else unprotected; with "main_ci", main's tip is "a" * 40.
+        branch = state.get("branches", {}).get(m.group(1).lower(), {}).get(m.group(2))
+        if branch is None:
+            branch = {"name": m.group(2), "protected": False, "protection": {
+                "enabled": False,
+                "required_status_checks": {"enforcement_level": "off", "contexts": [], "checks": []}}}
+        if "main_ci" in state and path == f"repos/{state['home']}/branches/main":
+            branch = dict(branch, commit={"sha": "a" * 40})
+        print(json.dumps(branch))
         return
     if "main_ci" in state and path == f"repos/{state['home']}/rules/branches/main?per_page=100":
         print(json.dumps([state.get("main_rules", [])]))

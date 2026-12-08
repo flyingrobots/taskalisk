@@ -587,6 +587,7 @@ fn trust_app_name_names_the_bot() {
     });
     let fixture = Fixture::new(&state(&person));
     let result = fixture.gate(&[PR, "--trust", "app/helper"]).result();
+    fixture.assert_only_github_reads();
     assert_eq!(result["review"]["status"], "missing", "{result}");
     assert_eq!(result["review"]["untrusted_receipts"], 1, "{result}");
 }
@@ -704,7 +705,9 @@ fn a_bot_receipt_counts_when_the_bot_is_named_with_trust() {
 }
 
 /// A comment with the marker whose receipt does not parse, names another
-/// pull request, or holds an unknown decision is counted and ignored.
+/// pull request, or holds an unknown decision is counted and ignored. So is
+/// one that holds the marker anywhere but on its first line (round 3 F5):
+/// it may be a receipt that cannot be read.
 #[test]
 fn a_malformed_receipt_or_one_for_another_pull_request_is_ignored() {
     let gate = with(ready(), |g| {
@@ -724,7 +727,7 @@ fn a_malformed_receipt_or_one_for_another_pull_request_is_ignored() {
     });
     let result = report(&gate);
     assert_eq!(result["review"]["status"], "missing", "{result}");
-    assert_eq!(result["review"]["malformed_receipts"], 4, "{result}");
+    assert_eq!(result["review"]["malformed_receipts"], 5, "{result}");
 }
 
 /// Edge: the head moves during the read. The inputs belong to no single
@@ -750,6 +753,7 @@ fn checks_read_for_another_commit_are_refused() {
         "{}",
         run.explain()
     );
+    fixture.assert_only_github_reads();
 }
 
 /// A list that may be truncated fails closed (threat model C15).
@@ -765,6 +769,7 @@ fn a_truncated_list_fails_closed() {
             "{field}: {}",
             run.explain()
         );
+        fixture.assert_only_github_reads();
     }
 }
 
@@ -790,6 +795,7 @@ fn the_human_rendering_says_the_report_is_evidence_not_authorization() {
     let fixture = Fixture::new(&state(&ready()));
     let run = fixture.gate(&[PR, "--human"]);
     assert_eq!(run.status(), 0, "{}", run.explain());
+    fixture.assert_only_github_reads();
     let text = run.text();
     assert!(text.contains(HEAD), "{text}");
     assert!(text.contains("not authorization"), "{text}");
@@ -993,6 +999,7 @@ fn a_required_check_pinned_to_an_app_needs_that_app() {
     });
     let fixture = Fixture::new(&requiring_app(&gate));
     let result = fixture.gate(&[PR]).result();
+    fixture.assert_only_github_reads();
     assert_eq!(result["required_missing"], json!(["test"]), "{result}");
     assert_eq!(result["ci"], "not_started", "{result}");
     for check in result["checks"].as_array().expect("checks") {
@@ -1000,6 +1007,7 @@ fn a_required_check_pinned_to_an_app_needs_that_app() {
     }
     let fixture = Fixture::new(&requiring_app(&ready()));
     let result = fixture.gate(&[PR]).result();
+    fixture.assert_only_github_reads();
     assert_eq!(result["required_missing"], json!([]), "{result}");
     assert_eq!(result["ci"], "passed", "{result}");
     assert_eq!(check(&result, "test")["required"], true, "{result}");
@@ -1056,11 +1064,12 @@ fn a_base_branch_that_cannot_be_put_in_a_path_is_refused() {
         "{}",
         run.explain()
     );
+    fixture.assert_only_github_reads();
     assert!(
         fixture
             .calls()
             .iter()
-            .all(|call| !call.iter().any(|arg| arg.contains("/rules/branches/"))),
+            .all(|call| !call.iter().any(|arg| arg.contains("/branches/"))),
         "{:?}",
         fixture.calls()
     );
@@ -1099,8 +1108,251 @@ fn with_nothing_required_the_check_runs_gate_ci() {
         });
         let fixture = Fixture::new(&requiring(&gate, &[]));
         let result = fixture.gate(&[PR]).result();
+        fixture.assert_only_github_reads();
         assert_eq!(result["ci"], expected, "{status} {run}: {result}");
     }
+}
+
+/// The REST shape of a branch whose classic protection is `enabled`, with
+/// `required` checks (none pinned to an app).
+fn rest_branch(protected: bool, enabled: bool, required: &[&str]) -> Value {
+    let checks: Vec<Value> = required
+        .iter()
+        .map(|c| json!({"context": c, "app_id": null}))
+        .collect();
+    json!({
+        "name": "main",
+        "commit": {"sha": HEAD},
+        "protected": protected,
+        "protection": {
+            "enabled": enabled,
+            "required_status_checks": {
+                "enforcement_level": if enabled { "non_admins" } else { "off" },
+                "contexts": required,
+                "checks": checks,
+            },
+        },
+    })
+}
+
+/// Round 3 F1: GraphQL answers `branchProtectionRule: null` when the token
+/// cannot administer the repository, though classic protection requires
+/// checks. The REST branch read shows them, so a required check that never
+/// reported keeps CI from passing.
+#[test]
+fn classic_checks_hidden_from_graphql_are_read_from_the_branch() {
+    let mut state = requiring(&ready(), &[]);
+    state["branches"] = json!({"o/r": {"main": rest_branch(true, true, &["lint"])}});
+    let fixture = Fixture::new(&state);
+    let result = fixture.gate(&[PR]).result();
+    fixture.assert_only_github_reads();
+    assert_eq!(result["required_missing"], json!(["lint"]), "{result}");
+    assert_eq!(result["ci"], "pending", "{result}");
+    assert!(
+        fixture
+            .calls()
+            .iter()
+            .any(|call| call == &["api", "repos/o/r/branches/main"]),
+        "{:?}",
+        fixture.calls()
+    );
+}
+
+/// Round 3 F1: this repository's shape. `main` is `protected` by a ruleset
+/// while its classic protection is not enabled, and GraphQL answers null:
+/// the ruleset's checks are the required ones, and the gate reports.
+#[test]
+fn a_branch_protected_only_by_a_ruleset_still_reports() {
+    let mut state = state(&ready());
+    state["branches"] = json!({"o/r": {"main": rest_branch(true, false, &[])}});
+    let fixture = Fixture::new(&state);
+    let result = fixture.gate(&[PR]).result();
+    fixture.assert_only_github_reads();
+    assert_eq!(result["required_missing"], json!([]), "{result}");
+    assert_eq!(check(&result, "test")["required"], true, "{result}");
+    assert_eq!(result["ci"], "passed", "{result}");
+}
+
+/// Round 3 F1: when neither GraphQL nor REST can say what the branch
+/// requires, the gate fails closed; the required set is never read as empty.
+#[test]
+fn a_branch_whose_protection_cannot_be_read_fails_closed() {
+    let mut state = requiring(&ready(), &[]);
+    state["fail_paths"] = json!({"repos/o/r/branches/main": "gh: Not Found (HTTP 404)"});
+    let fixture = Fixture::new(&state);
+    let run = fixture.gate(&[PR]);
+    assert_eq!(
+        run.refused(),
+        vec!["gh.command_failed"],
+        "{}",
+        run.explain()
+    );
+    fixture.assert_only_github_reads();
+    let mut state = requiring(&ready(), &[]);
+    state["branches"] = json!({"o/r": {"main": {"name": "main", "protected": true}}});
+    let fixture = Fixture::new(&state);
+    let run = fixture.gate(&[PR]);
+    assert_eq!(
+        run.refused(),
+        vec!["gh.response_invalid"],
+        "{}",
+        run.explain()
+    );
+}
+
+/// Round 3 F2: GraphQL `errors` beside `data` may mean partial data; the
+/// gate refuses rather than report from it.
+#[test]
+fn graphql_errors_beside_data_are_refused() {
+    let gate = with(ready(), |g| g["graphql_errors"] = json!(true));
+    let fixture = Fixture::new(&state(&gate));
+    let run = fixture.gate(&[PR]);
+    assert_eq!(
+        run.refused(),
+        vec!["gh.response_invalid"],
+        "{}",
+        run.explain()
+    );
+    fixture.assert_only_github_reads();
+}
+
+/// Round 3 F2: comments that change while they are paged belong to no one
+/// read; a count that does not match the comments listed is refused too.
+#[test]
+fn a_comment_count_that_changes_or_does_not_match_is_refused() {
+    for (totals, reason) in [
+        (
+            json!([151, 150]),
+            "the comment count changed during the read",
+        ),
+        (json!([151, 151]), "incomplete comment list"),
+    ] {
+        let gate = with(ready(), |g| {
+            g["comments_total"] = json!(150);
+            g["comments_page_totals"] = totals.clone();
+        });
+        let fixture = Fixture::new(&state(&gate));
+        let run = fixture.gate(&[PR]);
+        assert_eq!(
+            run.refused(),
+            vec!["gh.response_invalid"],
+            "{totals}: {}",
+            run.explain()
+        );
+        assert!(
+            String::from_utf8_lossy(&run.output.stderr).contains(reason),
+            "{totals}: {}",
+            run.explain()
+        );
+        fixture.assert_only_github_reads();
+    }
+}
+
+/// Round 3 F2: a `STALE` conclusion is not a pass (GitHub marks a check run
+/// stale when it was not completed in time).
+#[test]
+fn a_stale_check_run_fails_ci() {
+    let gate = with(ready(), |g| {
+        g["contexts"] = json!([check_run("test", "COMPLETED", Some("STALE"))]);
+    });
+    let result = report(&gate);
+    assert_eq!(result["ci"], "failed", "{result}");
+    assert_eq!(check(&result, "test")["state"], "failed", "{result}");
+}
+
+/// Round 3 F3: a completed run without a start time has still run; it is
+/// placed by its completion time, never as a run that has not started.
+#[test]
+fn a_completed_run_without_a_start_time_is_placed_by_its_completion() {
+    let mut old_success = check_run("test", "COMPLETED", Some("SUCCESS"));
+    old_success["completed"] = json!("2026-12-07T10:05:00Z");
+    let later_failure = timed(
+        check_run("test", "COMPLETED", Some("FAILURE")),
+        "2026-12-07T11:00:00Z",
+    );
+    for contexts in [
+        json!([old_success.clone(), later_failure.clone()]),
+        json!([later_failure, old_success]),
+    ] {
+        let gate = with(ready(), |g| g["contexts"] = contexts.clone());
+        let result = report(&gate);
+        assert_eq!(result["ci"], "failed", "{contexts}: {result}");
+    }
+}
+
+/// Round 3 F4: of two runs that started at the same time, the worse state
+/// counts, whatever order GitHub lists them in (fail closed).
+#[test]
+fn runs_that_started_together_count_as_the_worse() {
+    let at = "2026-12-07T10:00:00Z";
+    let failure = timed(check_run("test", "COMPLETED", Some("FAILURE")), at);
+    let success = timed(check_run("test", "COMPLETED", Some("SUCCESS")), at);
+    for contexts in [
+        json!([failure.clone(), success.clone()]),
+        json!([success, failure]),
+    ] {
+        let gate = with(ready(), |g| g["contexts"] = contexts.clone());
+        let result = report(&gate);
+        assert_eq!(result["ci"], "failed", "{contexts}: {result}");
+    }
+}
+
+/// Round 3 F5: a trusted reviewer's later comment that holds the receipt
+/// marker anywhere, but not as a receipt can be read, may be a decision the
+/// command cannot read: the review is unsettled, never the older `READY`.
+#[test]
+fn a_near_miss_marker_from_a_trusted_reviewer_unsettles_the_review() {
+    let blocked = receipt(PR, HEAD, "BLOCKED");
+    let unmarked = blocked
+        .strip_prefix("<!-- taskalisk.review_receipt -->")
+        .expect("the marker")
+        .to_owned();
+    for (variant, body) in [
+        ("leading blank line", format!("\n{blocked}")),
+        ("leading space", format!(" {blocked}")),
+        ("byte order mark", format!("\u{feff}{blocked}")),
+        ("heading above", format!("## Review\n{blocked}")),
+        (
+            "no spaces",
+            format!("<!--taskalisk.review_receipt-->{unmarked}"),
+        ),
+    ] {
+        let gate = with(ready(), |g| {
+            g["comments"] = json!([
+                comment("reviewer", &receipt(PR, HEAD, "READY")),
+                comment("owner", &body),
+            ]);
+        });
+        let result = report(&gate);
+        assert_eq!(
+            result["review"]["status"], "unsettled",
+            "{variant}: {result}"
+        );
+        assert_eq!(
+            result["review"]["malformed_receipts"], 1,
+            "{variant}: {result}"
+        );
+        assert_eq!(
+            result["review"]["decision"],
+            Value::Null,
+            "{variant}: {result}"
+        );
+    }
+}
+
+/// Round 3 F7 (golden): GitHub has not computed mergeability yet.
+#[test]
+fn mergeability_not_yet_computed_is_unknown() {
+    let gate = with(ready(), |g| g["mergeable"] = json!("UNKNOWN"));
+    let result = report(&gate);
+    assert_eq!(result["mergeable"], "unknown", "{result}");
+}
+
+/// Round 3 F7 (golden): a closed pull request reports its state.
+#[test]
+fn a_closed_pull_request_reports_its_state() {
+    let gate = with(ready(), |g| g["state"] = json!("CLOSED"));
+    assert_eq!(report(&gate)["state"], "closed");
 }
 
 /// The text of the section of `markdown` under the heading line `heading`,
@@ -1182,6 +1434,77 @@ fn the_merge_gate_docs_state_who_posts_the_review_receipt() {
     assert!(
         !contributing.contains("post its findings"),
         "CONTRIBUTING.md still accepts a prose verdict: {contributing}"
+    );
+    // Round 3 F6: the receipt format's own pages say the same, so a reviewer
+    // that follows the format link does not post a receipt itself.
+    let receipts = section(
+        &read("docs/topics/output/README.md"),
+        "#### Review receipts",
+    );
+    let schema: Value = serde_json::from_str(&read(
+        "skills/taskalisk/schemas/taskalisk.review_receipt.schema.json",
+    ))
+    .expect("the receipt schema");
+    let description = schema["description"].as_str().expect("a description");
+    for (name, text) in [
+        ("output reference", receipts.as_str()),
+        ("receipt schema", description),
+    ] {
+        for phrase in [
+            "The coordinator or a maintainer posts",
+            "word for word",
+            "never its own judgment",
+        ] {
+            assert!(text.contains(phrase), "{name}: {phrase:?} is missing");
+        }
+        for stale in ["A reviewer records its decision", "The reviewer posts it"] {
+            assert!(!text.contains(stale), "{name} still says {stale:?}");
+        }
+    }
+}
+
+/// Round 3 F9 to F11: the merge-gate docs name the base branch, say what
+/// gates CI when nothing is required, and give a next step for each state
+/// that stops a merge.
+#[test]
+fn the_merge_gate_docs_give_a_next_step_for_each_stop() {
+    let skill = section(
+        &read("skills/taskalisk-execute/SKILL.md"),
+        "## Review and merge gate",
+    );
+    for phrase in [
+        "merge the base branch into the pull request first",
+        "re-run the workflow",
+        "`ci_trusted: false`",
+        "a maintainer pushes the fork's head to a branch of this repository",
+        "the coordinator or a maintainer posts a fresh receipt",
+        "`self_receipt: true`",
+    ] {
+        assert!(
+            skill.contains(phrase),
+            "execute skill: {phrase:?} is missing"
+        );
+    }
+    assert!(!skill.contains("merge `main` into the branch"), "{skill}");
+    let agents = section(&read("AGENTS.md"), "## Merge gate");
+    assert!(
+        agents.contains("When the base branch requires no check, every check run gates CI"),
+        "AGENTS.md: {agents}"
+    );
+    let reference = read("docs/topics/output/README.md");
+    let receipts = section(&reference, "#### Review receipts");
+    for phrase in [
+        "the coordinator or a maintainer posts a fresh receipt",
+        "check that the receipt quotes a fresh-context reviewer",
+    ] {
+        assert!(
+            receipts.contains(phrase),
+            "output reference: {phrase:?} is missing"
+        );
+    }
+    assert!(
+        !receipts.contains("so the operator checks it"),
+        "{receipts}"
     );
 }
 

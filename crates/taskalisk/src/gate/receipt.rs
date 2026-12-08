@@ -249,10 +249,30 @@ mod tests {
         }
     }
 
+    /// Round 3 F5 (fail closed): a comment that holds the marker anywhere
+    /// but not as a receipt can be read may be a decision the command cannot
+    /// read, so it is malformed, never "not a receipt". The schema's id
+    /// alone, outside an HTML comment, is no marker.
     #[test]
-    fn a_marker_after_the_first_line_is_not_a_receipt() {
-        assert_eq!(parse(&format!("> {MARKER}"), &pr()), Parsed::NotReceipt);
-        assert_eq!(parse(&format!("\n{MARKER}"), &pr()), Parsed::NotReceipt);
-        assert_eq!(parse("", &pr()), Parsed::NotReceipt);
+    fn a_marker_anywhere_but_as_a_readable_receipt_is_malformed() {
+        for text in [
+            format!("> {MARKER}"),
+            format!("\n{MARKER}"),
+            format!(" {MARKER}"),
+            format!("\u{feff}{MARKER}"),
+            format!("## Review\n{MARKER}"),
+            "<!--taskalisk.review_receipt-->".to_owned(),
+            "Quoted: <!--  TASKALISK.review_receipt\n-->".to_owned(),
+        ] {
+            assert_eq!(parse(&text, &pr()), Parsed::Malformed, "{text:?}");
+        }
+        for text in [
+            "",
+            "The `taskalisk.review_receipt` schema",
+            "<!-- taskalisk.review_receipts -->",
+            "<!-- other -->",
+        ] {
+            assert_eq!(parse(text, &pr()), Parsed::NotReceipt, "{text:?}");
+        }
     }
 }
