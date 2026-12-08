@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "macos")]
 mod broker_data;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod containment;
 #[cfg(target_os = "macos")]
 mod github_egress;
 #[cfg(target_os = "macos")]
