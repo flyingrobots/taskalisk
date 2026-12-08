@@ -3,9 +3,16 @@
 //! Git Locks 0.9.0 `extend --acquisition` rewrites a job's record with a
 //! later expiry and moves its path refs to the new record in one ref
 //! transaction, but only while the job's current record carries that
-//! acquisition. It leaves the job's meter slots at their original expiry,
-//! and the client's only slot refresh, `sem acquire`, has no acquisition
-//! guard and mints a new acquisition. So a metered reservation is refused.
+//! acquisition. It leaves the job's meter slots at their original expiry.
+//! The client's only slot refresh, `sem acquire`, has no acquisition guard:
+//! it commits separately from `extend` and refreshes any live slot held
+//! under the job name, whoever calls it. So a metered reservation is
+//! refused.
+//!
+//! The conservative deadline after an unconfirmed renewal assumes one host
+//! and one wall clock that does not step backwards: Git Locks reads its time
+//! with `date +%s` no earlier than the request started, so a committed
+//! renewal expires no earlier than the start, in whole seconds, plus the TTL.
 
 use std::io::Read;
 use std::process::{Command, Stdio};
@@ -24,14 +31,19 @@ const MAX_OUTPUT: u64 = 64 * 1024;
 
 /// Why a renewal did not confirm a longer hold.
 ///
-/// Every error leaves the reservation's lease as it was before the call.
+/// Every error except [`RenewalError::Unconfirmed`] leaves the
+/// reservation's lease as it was before the call. `Unconfirmed` may follow a
+/// committed renewal, so it shortens the lease to the conservative deadline
+/// described on [`GitLocksStore::renew`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RenewalError {
     /// The reservation holds meter slots. Git Locks 0.9.0 renews a job and
     /// its paths under the acquisition guard but not its meter slots, and
     /// its only slot refresh is unguarded. Nothing was submitted.
     Metered,
-    /// The TTL cannot be represented. Nothing was submitted.
+    /// The TTL is zero, or the expiry it gives (now, plus the operation
+    /// deadline, plus the TTL) does not fit a signed 64-bit epoch in seconds
+    /// or a lease in milliseconds. Nothing was submitted.
     InvalidRequest,
     /// This handle no longer holds its reservation: it was released or its
     /// hold process ended. Nothing was submitted.
@@ -44,7 +56,7 @@ pub enum RenewalError {
     Expired,
     /// The authority holds no job for this reservation.
     Missing,
-    /// The renewal's outcome is not proven.
+    /// The renewal was submitted and its outcome is not proven.
     Unconfirmed,
 }
 
@@ -57,9 +69,24 @@ impl GitLocksStore {
     /// Refuses a metered reservation as [`RenewalError::Metered`]. A renewal
     /// answered `superseded`, `expired` or `missing` yields no confirmed hold.
     ///
+    /// Before submitting, it checks in this order and stops at the first
+    /// failure: meters ([`RenewalError::Metered`]), the wall clock
+    /// ([`RenewalError::Unavailable`] when unusable), the TTL
+    /// ([`RenewalError::InvalidRequest`]), the hold process
+    /// ([`RenewalError::NotHeld`]), the store
+    /// ([`RenewalError::Unavailable`]), and the lease by this handle's clock
+    /// ([`RenewalError::Expired`]).
+    ///
     /// On success the handle carries the renewed lease, which one current
-    /// state tree confirmed, and the returned lease is a copy of it. On any
-    /// error the handle keeps its previous lease. Call this every
+    /// state tree confirmed, and the returned lease is a copy of it. A
+    /// definite answer and every refusal before submission leave the
+    /// handle's lease unchanged. After [`RenewalError::Unconfirmed`] the
+    /// renewal may have committed a shorter lease than the handle held, so
+    /// the handle's deadline becomes the earlier of its previous deadline
+    /// and the request's start, floored to whole seconds, plus the TTL. It
+    /// never adopts an expiry the client reported but no state tree
+    /// confirmed. That bound assumes one host and one wall clock that does
+    /// not step backwards. Call this every
     /// [`RENEWAL_INTERVAL`](super::super::RENEWAL_INTERVAL) with
     /// [`RENEWAL_LEASE_SECONDS`](super::super::RENEWAL_LEASE_SECONDS) to
     /// follow ADR 0015 D6.
@@ -68,16 +95,17 @@ impl GitLocksStore {
         if grant.expected.meters().next().is_some() {
             return Err(RenewalError::Metered);
         }
-        if ttl_seconds == 0 || i64::try_from(ttl_seconds).is_err() {
-            return Err(RenewalError::InvalidRequest);
-        }
+        let started_ms = self.clock.wall_millis().ok_or(RenewalError::Unavailable)?;
+        let floor_ms = conservative_expiry(started_ms, ttl_seconds)?;
         if !grant.process.is_running() {
             return Err(RenewalError::NotHeld);
         }
         if grant.store != self.identity {
             return Err(RenewalError::Unavailable);
         }
-        // An expired lease opens recovery (ADR 0015 D6); never extend it.
+        // An expired lease opens recovery (ADR 0015 D6), so this handle
+        // never submits its renewal. A lease that expires after this check
+        // is refused by Git Locks, which renews only a live record.
         if !self.is_live(&grant.lease) {
             return Err(RenewalError::Expired);
         }
@@ -91,16 +119,49 @@ impl GitLocksStore {
             "--acquisition",
             &grant.private_handle,
         ]);
-        let (exit, stdout, stderr) = run(command, &deadline)?;
-        let expires_at = classify(&grant.expected.job, exit, &stdout, &stderr)?;
-        let renewed = Lease::new(grant.lease.acquisition.clone(), expires_at);
-        let previous = std::mem::replace(&mut grant.lease, renewed);
-        if self.verify_before(grant, &deadline).is_ok() {
-            Ok(grant.lease.clone())
-        } else {
-            grant.lease = previous;
-            Err(RenewalError::Unconfirmed)
+        let outcome = run(command, &deadline)
+            .and_then(|(exit, stdout, stderr)| {
+                classify(&grant.expected.job, exit, &stdout, &stderr)
+            })
+            .and_then(|expires_at| {
+                let renewed = Lease::new(grant.lease.acquisition.clone(), expires_at);
+                let previous = std::mem::replace(&mut grant.lease, renewed);
+                if self.verify_before(grant, &deadline).is_ok() {
+                    Ok(grant.lease.clone())
+                } else {
+                    grant.lease = previous;
+                    Err(RenewalError::Unconfirmed)
+                }
+            });
+        if outcome == Err(RenewalError::Unconfirmed) {
+            grant.lease.expires_at = grant.lease.expires_at.min(floor_ms);
         }
+        outcome
+    }
+}
+
+/// The earliest expiry, in milliseconds, that Git Locks can commit for a
+/// renewal of `ttl_seconds` requested at `started_ms`: the start floored to
+/// whole seconds, as `date +%s` reads it, plus the TTL.
+///
+/// Refuses a zero TTL, and a TTL whose latest possible expiry, allowing for
+/// the operation deadline, does not fit a signed 64-bit epoch in seconds or
+/// a lease in milliseconds.
+fn conservative_expiry(started_ms: u128, ttl_seconds: u64) -> Result<u64, RenewalError> {
+    let start = u64::try_from(started_ms / 1000).ok();
+    let latest = start
+        .and_then(|seconds| seconds.checked_add(WAIT.as_secs()))
+        .and_then(|seconds| seconds.checked_add(ttl_seconds));
+    match (start, latest) {
+        (Some(start), Some(latest))
+            if ttl_seconds > 0
+                && i64::try_from(latest).is_ok()
+                && latest.checked_mul(1000).is_some() =>
+        {
+            // Below `latest`, so it fits too.
+            Ok((start + ttl_seconds) * 1000)
+        }
+        _ => Err(RenewalError::InvalidRequest),
     }
 }
 
@@ -235,6 +296,43 @@ mod tests {
     use super::*;
 
     const JOB: &str = "taskalisk-0123";
+
+    #[test]
+    fn the_conservative_expiry_floors_the_start_to_whole_seconds() {
+        assert_eq!(
+            conservative_expiry(1_700_000_000_999, 60),
+            Ok(1_700_000_060_000)
+        );
+        assert_eq!(
+            conservative_expiry(1_700_000_000_000, 60),
+            Ok(1_700_000_060_000)
+        );
+    }
+
+    #[test]
+    fn a_ttl_whose_expiry_does_not_fit_a_lease_is_refused() {
+        let now = 1_700_000_000_000;
+        let fits = u64::MAX / 1000 - 1_700_000_000 - WAIT.as_secs();
+        assert!(conservative_expiry(now, fits).is_ok());
+        for ttl in [
+            0,
+            fits + 1,
+            100_000_000_000_000_000,
+            i64::MAX.unsigned_abs(),
+            u64::MAX,
+        ] {
+            assert_eq!(
+                conservative_expiry(now, ttl),
+                Err(RenewalError::InvalidRequest),
+                "{ttl}"
+            );
+        }
+        // The epoch bound applies too: a start near the end of time.
+        assert_eq!(
+            conservative_expiry(u128::from(i64::MAX.unsigned_abs()) * 1000, 1),
+            Err(RenewalError::InvalidRequest)
+        );
+    }
 
     #[test]
     fn an_extended_line_for_this_job_confirms_the_new_expiry() {

@@ -450,7 +450,10 @@ pub struct Reservation {
 }
 
 impl Reservation {
-    /// Returns the public acquisition fingerprint and original deadline.
+    /// Returns the public acquisition fingerprint and the current deadline:
+    /// the granted one, the last renewal a state tree confirmed, or the
+    /// conservative deadline left by an unconfirmed renewal
+    /// ([`GitLocksStore::renew`]).
     #[must_use]
     pub const fn lease(&self) -> &Lease {
         &self.lease
