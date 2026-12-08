@@ -23,6 +23,10 @@ use super::observer::read_output;
 use super::snapshot::Snapshot;
 use super::{ReservationError, in_task_namespace, task_job, wrapper_args};
 
+mod renewal;
+
+pub use renewal::RenewalError;
+
 const READY: &str = "taskalisk-reserved-v1";
 const WAIT: Duration = Duration::from_secs(5);
 const MAX_LIFECYCLE_LINE: u64 = 64 * 1024;
@@ -465,7 +469,10 @@ pub struct Reservation {
 }
 
 impl Reservation {
-    /// Returns the public acquisition fingerprint and original deadline.
+    /// Returns the public acquisition fingerprint and the current deadline:
+    /// the granted one, the last renewal a state tree confirmed, or the
+    /// conservative deadline left by an unconfirmed renewal
+    /// ([`GitLocksStore::renew`]).
     #[must_use]
     pub const fn lease(&self) -> &Lease {
         &self.lease

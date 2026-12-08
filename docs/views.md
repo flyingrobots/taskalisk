@@ -1,6 +1,6 @@
 # Views: the generated comment on a container
 
-Reference for the view contract. [ADR 0003](decisions/0003-milestone-and-roadmap-upkeep.md) proposes the views, ADRs [0004](decisions/0004-views-live-in-a-generated-comment.md) to [0013](decisions/0013-define-the-root-failure-scope-and-board-partition.md) decide where they are published, by whom and under what limits, and [ADR 0017](adr/0017-witnessed-view-publication-and-drift-repair.md) establishes the external Git publication ledger, failure precedence, and explicit drift repair. The exact failure matrix and board predicates were adopted in the [decision rulings](decisions/decision-rulings.md). Status: the renderer is implemented as `taskalisk views render` (flyingrobots/taskalisk#277; see [The renderer](#the-renderer-taskalisk-views-render)). Enrolment, the writer, the workflow and the doctor rules are not built yet; each rule names the witness that will show it.
+Reference for the view contract. [ADR 0003](decisions/0003-milestone-and-roadmap-upkeep.md) proposes the views, ADRs [0004](decisions/0004-views-live-in-a-generated-comment.md) to [0013](decisions/0013-define-the-root-failure-scope-and-board-partition.md) decide where they are published, by whom and under what limits, and [ADR 0017](adr/0017-witnessed-view-publication-and-drift-repair.md) establishes the external Git publication ledger, failure precedence, and explicit drift repair. The exact failure matrix and board predicates were adopted in the [decision rulings](decisions/decision-rulings.md). Status: the renderer is implemented as `taskalisk views render` (flyingrobots/taskalisk#277; see [The renderer](#the-renderer-taskalisk-views-render)), and the publication ledger's storage as a library (flyingrobots/taskalisk#378; see [The publication ledger](#the-publication-ledger)). Enrolment, the writer, the workflow and the doctor rules are not built yet; each rule names the witness that will show it.
 
 ## Roles and scope
 
@@ -121,7 +121,7 @@ Witnesses:
 | A task moves between two milestones | Both milestones' views and the ROADMAP's change; the planning result may not |
 | An open member closes as not planned | `open` falls by one and `not_planned` rises by one; `done` is unchanged |
 | An unrelated issue changes | No view of an unaffected milestone changes |
-| The sync writes a view | A second sync with no input change writes nothing |
+| The sync writes a view | A second sync with no input change makes zero comment mutations |
 | A prerequisite edge moves between two members, every other input unchanged | The milestone's digest changes, and its graph changes |
 | A task's estimate changes | Its milestone's view and the ROADMAP's row both change |
 | The generated comment is edited | The planning result and the completion evidence are unchanged |
@@ -134,14 +134,14 @@ Every selected member is assigned exactly one column, closed members included. C
 | --- | --- | --- |
 | 1 | Closed, with the compiler's reason completed | Done |
 | 2 | Closed, with the compiler's reason not planned | Not planned |
-| Guard | Closed with an unrecognised reason, or an unsupported or incomplete compiler state | Finding; the run writes nothing |
+| Guard | Closed with an unrecognised reason, or an unsupported or incomplete compiler state | Finding; the run makes zero comment mutations |
 | 3 | Open, status `in-review` | In review |
 | 4 | Open, status `wip` or `in-progress` | Active |
 | 5 | Open, status `parked` | Parked |
 | 6 | Open, status `blocked`, including an opaque blocker reported this way | Blocked |
 | 7 | Open, in the frontier (Q1) and dispatchable (Q2) | Ready |
 | 8 | Open, not in the frontier, with no earlier match | Waiting |
-| Guard | Any state no rule matches, such as in the frontier but not dispatchable with no earlier status | Finding; the run writes nothing |
+| Guard | Any state no rule matches, such as in the frontier but not dispatchable with no earlier status | Finding; the run makes zero comment mutations |
 
 The classification reads the compiler's outputs. It never inspects pull requests and never reimplements admission or a profile rule. Three consequences follow:
 
@@ -201,8 +201,8 @@ The writer has two phases. Preflight decides what the run may write and can refu
 
 **Preflight, before the first mutation:**
 
-1. Reconcile any interrupted or `outcome-unknown` publication intent recorded in `refs/heads/taskalisk/views-state` before attempting new writes. If reconciliation observes neither the previous nor intended body digest (unexpected mutation) or cannot observe the comment, refuse the run.
-2. Compile once. Every view in the run is rendered from this one observation set.
+1. Reconcile every open publication intent (an interrupted run or an `outcome-unknown` target) recorded in `refs/heads/taskalisk/views-state` before attempting new writes. If reconciliation observes neither the previous nor intended body digest (unexpected mutation) or cannot observe the comment, refuse the run.
+2. Compile once. Every view in the run is rendered from this one observation set. One compile is one collected observation set, not an atomic GitHub snapshot: its reads happen one after another, and GitHub can change between them.
 3. Check the basis and the hierarchy. A failure here is global (see *Failures*).
 4. Check every enrolled target's identity. A failure here is global.
 5. Read each enrolled target comment (its full body bytes) and compare its digest against the external publication ledger's last verified `body_digest`.
@@ -215,14 +215,14 @@ The writer has two phases. Preflight decides what the run may write and can refu
    | --- | --- | --- |
    | Unchanged | Unchanged, and the rendered text equals the stored text | `unchanged`; nothing to write |
    | Unchanged | Changed | Write |
-   | Changed | Unchanged | Needs an explicit reviewed run; otherwise the run writes nothing |
-   | Changed | Changed | Needs an explicit reviewed run; otherwise the run writes nothing |
-   | Unchanged | Unchanged, but the rendered text differs from the stored text | Refuse (`view.divergence`); the run writes nothing |
+   | Changed | Unchanged | Needs an explicit reviewed run; otherwise the run makes zero comment mutations |
+   | Changed | Changed | Needs an explicit reviewed run; otherwise the run makes zero comment mutations |
+   | Unchanged | Unchanged, but the rendered text differs from the stored text | Refuse (`view.divergence`); the run makes zero comment mutations |
 
    A version change needs the explicit run whether or not the inputs changed too, so an input change cannot carry a renderer upgrade through ([0007](decisions/0007-the-bulk-write-guard-classifies-changes.md), amended). `view.divergence` (identical rendering inputs and identities producing different output) indicates potential renderer nondeterminism and must be investigated and fixed rather than cleared by repair.
-8. Apply the backstop. Count the comments the run would write, not their sections. The bound is derived from the reviewed enrolment inventory in `.taskalisk/views/enrollments.json`. If the count exceeds the bound, the run writes nothing. A locally refused target is never removed from the count to bring a run under the bound.
+8. Apply the backstop. Count the comments the run would write, not their sections. The bound is derived from the reviewed enrolment inventory in `.taskalisk/views/enrollments.json`. If the count exceeds the bound, the run makes zero comment mutations. A locally refused target is never removed from the count to bring a run under the bound.
 
-A refusal in steps 1, 3, 4, 5, 7 (version/divergence) or 8 means zero writes for the run. Drift is cleared only by a separate, explicitly approved, digest-bound repair command (`taskalisk views repair --propose OWNER/REPO#N` followed by `taskalisk views repair --apply <proposal-digest>`), never by a generic `--force` flag.
+A refusal in steps 1, 3, 4, 5, 7 (version/divergence) or 8 means zero comment mutations for the run; reconciliation in step 1 may still append ledger receipts. Drift is cleared only by a separate, explicitly approved, digest-bound repair command (`taskalisk views repair --propose OWNER/REPO#N` followed by `taskalisk views repair --apply <proposal-digest>`), never by a generic `--force` flag.
 
 **Publication, batched intents before and settlement after comment writes:**
 
@@ -230,24 +230,42 @@ Because ledger writes (`contents: write`) and comment writes (`issues: write`) r
 
 9. In the preflight/intent job, persist a publication intent on `refs/heads/taskalisk/views-state` for every target that will be written, binding `previous_body_digest`, `intended_body_digest`, `view_digest`, `renderer`, `profile`, and `run`. Ordinary unchanged runs avoid ledger commits.
 10. In the comment publisher job, recheck each target comment immediately before writing and update the comment by its ID with the intended text. (GitHub's comment update API offers no body-digest compare-and-swap; rechecking narrows the race window without claiming atomicity.)
-11. Read the comment back, compare it with the intended text, and record the per-target outcome (`unchanged`, `written-and-verified`, `refused`, `failed`, `mismatch`, or `outcome-unknown`) for the settlement job to commit to `refs/heads/taskalisk/views-state`.
-12. Record the outcome:
+11. Read the comment back and hand its full-body digest, or the fact that it could not be read, to the settlement job. The settlement job settles each open intent from that observation ([The publication ledger](#the-publication-ledger)); the observation, not the API response, decides the outcome.
+12. Each target ends with one outcome in the run report. The ledger records only the outcomes that change a target's evidence:
 
-    | Outcome | Meaning |
-    | --- | --- |
-    | `unchanged` | The stored text already equals the intended text; nothing was written |
-    | `written-and-verified` | Written, and the read-back matches |
-    | `refused` | Preflight refused this comment |
-    | `failed` | The write was rejected |
-    | `mismatch` | The update was accepted, but the read-back differs from the intended text |
-    | `outcome-unknown` | The request timed out or its response was lost |
+    | Outcome | Meaning | Ledger record |
+    | --- | --- | --- |
+    | `unchanged` | The intended text equals the verified text; nothing was written | None: no intent was recorded |
+    | `refused` | Preflight refused this comment | None: no intent was recorded |
+    | `written-and-verified` | The read-back is the intended body | A `written-and-verified` receipt; the intended body becomes the verified one |
+    | `failed` | The read-back is still the previous body: the write was rejected or is not visible | A `failed` receipt; the previous body stays the verified one, and a later run may publish again. If the write shows up after this receipt, the next run sees a body that is not the verified one and is refused as `view.drifted`, although Taskalisk wrote it |
+    | `mismatch` | The read-back is neither the previous nor the intended body | A `mismatch` receipt; the target has drifted, and, while only Taskalisk writes the ledger, every later write is `view.drifted` until repair |
+    | `outcome-unknown` | The comment could not be read back (the request timed out, its response was lost, or the read failed) | None: the intent stays open, and that open intent is the record; while only Taskalisk writes the ledger, every later write is `view.unverified` until a run reconciles it |
 
+    The open intent as the only record of `outcome-unknown`, and `failed` as an observation rather than proof of rejection, are ratified in [ADR 0017's amendment](adr/0017-witnessed-view-publication-and-drift-repair.md#amendment).
 13. On `outcome-unknown`, observe the comment again (and reconcile against the recorded intent on the next run) before any retry. Never retry a write blind. If the run ends before the outcome is known, it ends unsuccessful and reports the target as unknown.
 14. On `mismatch`, do not write again. Report both texts in the job summary.
 
-GitHub offers no transaction across comments. The zero-write guarantee belongs to preflight. After publication starts, a failure can leave some comments written and others not. The run reports every target's outcome, is marked unsuccessful if any target ended `refused`, `failed`, `mismatch` or `outcome-unknown`, and never claims atomicity. The intended outputs of a run share one compile, but the comments visible at one moment can come from different runs.
+GitHub offers no transaction across comments. The guarantee of zero comment mutations belongs to preflight. After publication starts, a failure can leave some comments written and others not. The run reports every target's outcome, is marked unsuccessful if any target ended `refused`, `failed`, `mismatch` or `outcome-unknown`, and never claims atomicity. The intended outputs of a run share one compile, but the comments visible at one moment can come from different runs.
 
 The update in step 10 is the only step that writes to GitHub comments. Rate limits are measured against the real API before the job is enabled; the fake `gh` is not evidence for production cost.
+
+### The publication ledger
+
+The ledger's storage is implemented as a library, `taskalisk::views_ledger` over the state-branch helpers of `issue-dag-git` (flyingrobots/taskalisk#378). Nothing calls it yet: the writer (flyingrobots/taskalisk#279) and the workflow will, and they fetch and push the branch. Its witnesses are `crates/taskalisk/tests/views_ledger.rs` and `crates/issue-dag-git/tests/state_ref.rs`.
+
+- **Layout.** `refs/heads/taskalisk/views-state` holds one flat tree with one JSON log per enrolled target, `OWNER~REPO~ISSUE~COMMENT_ID.json` (`~` is in no GitHub owner or repository name): `version` (1), `target` (`repository`, `issue`, `comment_id`, `expected_author`) and `entries`, oldest first. An entry is an `intent` (the target, `previous_body_digest`, `intended_body_digest`, `view_digest`, `renderer`, `profile`, `run`) or a `receipt` (the same, plus `observed_body_digest` and `outcome`). Witness: `the_ledger_file_is_one_json_log_per_target`.
+- **Capture.** The first entry is a `captured` receipt of the enrolled comment's initial body. A target is never captured twice, and neither is its comment ID under another issue, repository or author, because a GitHub comment ID names one comment. Owner, repository and author are compared in lower case, and a log is never read for another author. Capture creates a missing branch and cannot tell a deleted branch from one never created, so a writer must not capture over an unexplained missing branch. Witnesses: `a_captured_target_is_never_captured_again`, `a_comment_id_is_captured_for_one_target_only`, `owner_and_repository_case_never_make_a_second_target`, `a_log_is_never_read_for_another_author`, `comment_identities_outside_github_names_are_refused`.
+- **Intent and settlement.** An intent is recorded only when the observed body is the last verified one and no intent is open; settling it records a receipt. An unchanged run commits nothing: the capture is one commit, an intent and its settlement two more, and an unchanged re-run none. Witnesses: `golden_intent_then_settlement_then_unchanged_rerun_commits_twice_then_never`, `an_intent_is_refused_unless_the_observed_body_is_the_verified_one`.
+- **Reconciliation.** Settling in the same run and reconciling an interrupted run on the next one are the same step. The previous digest records a `failed` receipt (the change is not visible; the previous body stays verified and a new publication may be attempted; a write that shows up after the receipt is then refused as `view.drifted`, although Taskalisk made it, which fails closed as [ADR 0017's amendment](adr/0017-witnessed-view-publication-and-drift-repair.md#amendment), item 2, records); the intended digest records `written-and-verified`; neither records `mismatch` and refuses as `view.drifted`, which, while only Taskalisk writes the ledger, every later intent also is until repair; a comment that cannot be observed writes nothing, keeps the intent open and refuses as `view.unverified`. Only outcomes that change the evidence are recorded: `unchanged`, `refused` and `outcome-unknown` write nothing, and an open intent is the record of an unknown outcome. Witnesses: `reconcile_previous_closes_the_intent_and_keeps_the_previous_baseline`, `reconcile_intended_settles_through_observation`, `reconcile_neither_records_the_mismatch_and_refuses_as_drift`, `reconcile_cannot_observe_keeps_the_intent_open_and_refuses_as_unverified`, `a_write_visible_after_a_failed_receipt_is_refused_as_drift`.
+- **Missing, unreadable or corrupt evidence** is `view.unverified`, never an empty ledger. Any git failure while reading the ledger counts:
+  - a missing branch, or a target with no log. Capture creates a missing branch and cannot tell a deleted branch from one never created, so a writer must not capture over an unexplained missing branch; one open `Ledger` refuses a branch deleted under it as `NotFastForward`. Witnesses: `a_missing_state_branch_is_unverified`, `a_target_without_evidence_is_unverified`, `a_deleted_state_branch_is_never_recreated_by_an_open_ledger`.
+  - a symbolic state branch, dangling or not, a branch that points at something other than a commit or at an object the store does not hold, a log that is not a regular file, or a log whose blob is missing. Witnesses: `a_symbolic_state_ref_is_unverified_and_never_moves_its_target`, `unreadable_evidence_is_unverified`, `evidence_git_cannot_read_is_unverified`.
+  - a log that does not decode or names another target, including when `capture` meets it. Witnesses: `a_corrupted_receipt_log_is_unverified`, `a_capture_over_a_corrupt_log_is_unverified`.
+  - a well-formed log of another version, or one that records a history the protocol cannot produce: no leading capture, two captures, a capture for another target or that does not observe its own body, an intent for another target, from a body that is not the verified one or that changes nothing, a receipt with no open intent or that differs from its intent in any bound field, a receipt with no observed body or one that does not match its outcome, an entry after a mismatch, or two open intents. Witnesses: `a_well_formed_history_the_protocol_cannot_produce_is_unverified`, and `a_digest_is_exactly_64_lower_case_hexadecimal_digits` for the digests in it.
+- **Fast-forward only, within one open ledger.** Each operation of an open `Ledger` re-reads the branch and refuses one that no longer descends from the commit it last read; each commit is a compare-and-swap fast-forward, so a writer that moved the branch first is refused (`Contended`, which may be retried: the retry re-reads and re-checks) and nothing is overwritten. A rewritten branch (`NotFastForward`) is not retried. A new `Ledger` starts from whatever the local branch holds. Checking it against an earlier run's tip or the remote's is not yet assigned to any issue; the owner's ruling of 2026-12-07 (M2) requires it before automatic publication. Ledger commits never touch `HEAD`, the index or a work tree, and never follow a symbolic ref. Witnesses: `a_rewritten_state_branch_is_refused_as_non_fast_forward`, `a_competing_fast_forward_is_read_and_built_on`, `a_writer_that_moves_the_branch_first_makes_the_update_contended` (a unit test in `crates/taskalisk/src/views_ledger.rs`), and `a_symbolic_ref_is_refused_and_its_target_never_moves`, `a_competing_update_is_refused_and_leaves_the_ref`, `a_non_fast_forward_update_is_refused_even_from_the_current_value`, `commits_files_without_touching_head_index_or_work_tree` in `state_ref.rs`.
+- **Failures while writing.** A ref lock another process holds fails the update as a git error with no finding; nothing is written, and the caller reports or retries it. `Contended` is `view.unverified` for a run that stops on it; a retry that succeeds leaves no finding. File names on the branch are one plain path component, never a dot file or `.git` under any case or its short name `GIT~1`. Witnesses: `a_held_ref_lock_is_a_git_error_and_writes_nothing`, and `names_and_revisions_that_are_not_plain_are_refused`, `a_dangling_symbolic_ref_is_refused_not_absent` in `state_ref.rs`.
+- **Trust boundary.** Ledger content is not authenticated, and fast-forward-only holds only within one open `Ledger`. Any job with `contents: write`, or any collaborator with write access, can append a descendant commit that replaces a target's log, for example erasing a `mismatch` receipt or an open intent, unless a ruleset restricts updates to `refs/heads/taskalisk/views-state`. The guarantees on this page hold only while Taskalisk alone writes the ledger. Checking the branch against an earlier run's tip or the remote's, and that ruleset, are not yet assigned to any issue; the owner's ruling of 2026-12-07 (M2) requires them before automatic publication.
 
 ## Failures
 
@@ -255,17 +273,17 @@ The scope of a failure depends on what failed. A semantic, authority or guard fa
 
 | Condition | Result | Finding |
 | --- | --- | --- |
-| Invalid frontmatter, a cycle, or an incomplete observation (`gh` or `git` failure) | The run writes nothing | The compiler's own finding |
-| A required prerequisite that is unresolved or cannot be read, including one in another repository | The run writes nothing; the edge is kept and reported as incomplete | The compiler's own finding |
-| No root, or more than one root named | The run writes nothing | `roadmap.none`, `roadmap.multiple` |
-| The root holds a task, a milestone holds a container, a task is in two selected milestones, or a member is in another repository | The run writes nothing | `view.topology`, `milestone.mixed_children`, `milestone.multi_membership`, `view.cross_repo` |
-| A member that no board rule classifies, including an unrecognised close reason | The run writes nothing | `view.unclassified` |
-| A target whose repository, parent, comment ID or author does not match, a missing target, or an ambiguous enrolment | The run writes nothing | `view.identity` |
-| A renderer or profile change without an explicit reviewed run | The run writes nothing | `view.upgrade` |
-| Missing prior-content evidence in the publication ledger, or an unresolved interrupted publication | The run writes nothing | `view.unverified` |
-| Observed comment bytes differ from the ledger's last verified digest (takes precedence over presentation defects) | The run writes nothing; requires `taskalisk views repair` | `view.drifted` |
-| Rendered text differs with every identity and input unchanged | The run writes nothing; investigate and fix the renderer | `view.divergence` |
-| The backstop count is exceeded | The run writes nothing | `view.bulk` |
+| Invalid frontmatter, a cycle, or an incomplete observation (`gh` or `git` failure) | The run makes zero comment mutations | The compiler's own finding |
+| A required prerequisite that is unresolved or cannot be read, including one in another repository | The run makes zero comment mutations; the edge is kept and reported as incomplete | The compiler's own finding |
+| No root, or more than one root named | The run makes zero comment mutations | `roadmap.none`, `roadmap.multiple` |
+| The root holds a task, a milestone holds a container, a task is in two selected milestones, or a member is in another repository | The run makes zero comment mutations | `view.topology`, `milestone.mixed_children`, `milestone.multi_membership`, `view.cross_repo` |
+| A member that no board rule classifies, including an unrecognised close reason | The run makes zero comment mutations | `view.unclassified` |
+| A target whose repository, parent, comment ID or author does not match, a missing target, or an ambiguous enrolment | The run makes zero comment mutations | `view.identity` |
+| A renderer or profile change without an explicit reviewed run | The run makes zero comment mutations | `view.upgrade` |
+| Missing prior-content evidence in the publication ledger, or an unresolved interrupted publication | The run makes zero comment mutations | `view.unverified` |
+| Observed comment bytes differ from the ledger's last verified digest (takes precedence over presentation defects) | The run makes zero comment mutations; requires `taskalisk views repair` | `view.drifted` |
+| Rendered text differs with every identity and input unchanged | The run makes zero comment mutations; investigate and fix the renderer | `view.divergence` |
+| The backstop count is exceeded | The run makes zero comment mutations | `view.bulk` |
 | A known enrolled comment whose bytes match the ledger is malformed, uses an unknown protocol, has a renderer newer than the binary's, or is over budget after degradation | That comment is refused; valid peers may publish; the run is unsuccessful | `view.malformed`, `view.version`, `view.size` |
 | An API or network failure after preflight | Earlier writes may remain; each outcome is recorded | Per-target outcome |
 | An untrusted member | Its identifier is shown, without its title | None |
@@ -330,10 +348,10 @@ Stale, drifted and unverified are different states, and the doctor reports them 
 
 ## Acceptance witnesses
 
-Each witness is a test or a recorded live check, named when it is implemented. The renderer's witnesses are implemented in `crates/taskalisk/tests/views_render.rs`; the rest have not run.
+Each witness is a test or a recorded live check, named when it is implemented. The renderer's witnesses are implemented in `crates/taskalisk/tests/views_render.rs`, and the publication ledger's are listed under [The publication ledger](#the-publication-ledger); the rest have not run.
 
 - A membership change without a dependency change: affected views change, and the planning result is unchanged. Planning means the frontier, the ranking and the batch. Implemented: `a_membership_change_changes_the_affected_views_and_not_the_plan`.
-- A second sync with no input change writes nothing.
+- A second sync with no input change makes zero comment mutations.
 - Every board overlap above, an empty milestone, and unique membership. Implemented: `each_member_is_in_exactly_one_column_by_the_first_rule_that_applies`, `the_roadmap_and_its_milestones_render_as_the_golden_comments`, `a_task_in_two_milestones_is_refused`.
 - Wrong repository, wrong parent, wrong comment ID and wrong author are each refused, and so are an ambiguous enrolment and a deleted target. None is rebound.
 - A run of the publisher leaves every issue body and every human-authored comment byte for byte unchanged.
@@ -341,7 +359,7 @@ Each witness is a test or a recorded live check, named when it is implemented. T
 - A comment edited by hand is never overwritten by an ordinary run; independently established drift causes global preflight refusal and requires `taskalisk views repair`.
 - One comment whose bytes match the publication ledger but whose record cannot be parsed is refused locally while two valid peers publish, and the run is unsuccessful.
 - An update whose read-back differs ends `mismatch`, and a lost response that is never resolved ends `outcome-unknown`; each makes the run unsuccessful.
-- A topology error, a missing required prerequisite, an identity failure and a guard refusal each produce zero writes. The renderer's part, a topology error rendering no view, is implemented: the `*_is_refused` tests.
+- A topology error, a missing required prerequisite, an identity failure and a guard refusal each produce zero comment mutations. The renderer's part, a topology error rendering no view, is implemented: the `*_is_refused` tests.
 - The first target is written and the second request fails or is lost: the run reports both, and the unknown outcome is observed before any retry.
 - A long comment stays within budget by degrading, or is refused. Implemented: `a_graph_over_its_section_budget_is_dropped_whole`, `a_board_over_budget_goes_after_the_graph`, `a_comment_that_cannot_fit_is_refused` (unit tests in `crates/taskalisk/src/view_comments.rs`).
 - A pull request changes the sync code: the workflow still runs the pinned revision, and the run records the executable's digest.

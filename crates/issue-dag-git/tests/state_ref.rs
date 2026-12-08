@@ -1,0 +1,370 @@
+//! The state-branch write helpers over real temporary repositories
+//! (flyingrobots/taskalisk#378): exact ref reads, files read from a commit,
+//! commits built without the index or the work tree, and fast-forward-only
+//! ref updates that refuse a competing change.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use issue_dag_git::{GitError, GitRepository};
+
+const STATE: &str = "refs/heads/taskalisk/views-state";
+
+/// A directory that is removed when the test ends.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(label: &str) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let base = std::env::temp_dir().join(format!(
+            "issue-dag-git-state-{label}-{}-{n}",
+            std::process::id()
+        ));
+        if base.exists() {
+            fs::remove_dir_all(&base).expect("clear a stale scratch directory");
+        }
+        fs::create_dir_all(&base).expect("create a scratch directory");
+        Self(base.canonicalize().expect("canonical scratch path"))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Runs git for the fixture, isolated from the caller's configuration.
+fn git(dir: &Path, args: &[&str]) -> String {
+    let mut command = Command::new("git");
+    for (name, _) in std::env::vars_os() {
+        if name.as_encoded_bytes().starts_with(b"GIT_") {
+            command.env_remove(name);
+        }
+    }
+    let output = command
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c",
+            "init.defaultBranch=main",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_AUTHOR_NAME", "Fixture")
+        .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
+        .env("GIT_COMMITTER_NAME", "Fixture")
+        .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
+        .output()
+        .expect("run git");
+    assert!(
+        output.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .expect("utf-8")
+        .trim()
+        .to_owned()
+}
+
+/// A repository with one commit on `main` and an untracked file, opened.
+fn fixture(scratch: &Scratch) -> (PathBuf, GitRepository) {
+    let repo = scratch.0.join("repo");
+    fs::create_dir(&repo).expect("create repo dir");
+    git(&repo, &["init", "-q"]);
+    fs::write(repo.join("a.txt"), "a\n").expect("write");
+    git(&repo, &["add", "a.txt"]);
+    git(&repo, &["commit", "-q", "-m", "first"]);
+    fs::write(repo.join("untracked.txt"), "u\n").expect("write");
+    let opened = GitRepository::open(&repo).expect("open");
+    (repo, opened)
+}
+
+#[test]
+fn a_missing_ref_reads_as_none_and_an_exact_ref_as_its_commit() {
+    let scratch = Scratch::new("read-ref");
+    let (repo, opened) = fixture(&scratch);
+    assert_eq!(opened.read_ref(STATE), Ok(None));
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    git(
+        &repo,
+        &["update-ref", "refs/heads/taskalisk/views-statex", &head],
+    );
+    assert_eq!(
+        opened.read_ref(STATE),
+        Ok(None),
+        "a longer ref name is another ref"
+    );
+    git(&repo, &["update-ref", STATE, &head]);
+    assert_eq!(opened.read_ref(STATE), Ok(Some(head)));
+}
+
+#[test]
+fn commits_files_without_touching_head_index_or_work_tree() {
+    let scratch = Scratch::new("commit");
+    let (repo, opened) = fixture(&scratch);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    let status = git(&repo, &["status", "--porcelain"]);
+
+    let first = opened
+        .commit_files(None, &[("a~b.json", b"one\n".as_slice())], "views: first")
+        .expect("root commit");
+    assert_eq!(git(&repo, &["rev-list", "--count", &first]), "1");
+    assert_eq!(
+        opened.read_file_at(&first, "a~b.json"),
+        Ok(Some(b"one\n".to_vec()))
+    );
+    assert_eq!(opened.read_file_at(&first, "missing.json"), Ok(None));
+
+    let second = opened
+        .commit_files(
+            Some(&first),
+            &[
+                ("c~d.json", b"two\n".as_slice()),
+                ("a~b.json", b"three\n".as_slice()),
+            ],
+            "views: second",
+        )
+        .expect("child commit");
+    assert_eq!(git(&repo, &["rev-parse", &format!("{second}^")]), first);
+    assert_eq!(
+        opened.read_file_at(&second, "a~b.json"),
+        Ok(Some(b"three\n".to_vec()))
+    );
+    assert_eq!(
+        opened.read_file_at(&second, "c~d.json"),
+        Ok(Some(b"two\n".to_vec()))
+    );
+    assert_eq!(
+        git(&repo, &["log", "-1", "--format=%s", &second]),
+        "views: second"
+    );
+
+    assert_eq!(git(&repo, &["rev-parse", "HEAD"]), head, "HEAD never moves");
+    assert_eq!(git(&repo, &["symbolic-ref", "HEAD"]), "refs/heads/main");
+    assert_eq!(
+        git(&repo, &["status", "--porcelain"]),
+        status,
+        "the index and work tree are untouched"
+    );
+    assert_eq!(opened.read_ref(STATE), Ok(None), "a commit moves no ref");
+}
+
+#[test]
+fn creates_and_fast_forwards_the_ref() {
+    let scratch = Scratch::new("fast-forward");
+    let (repo, opened) = fixture(&scratch);
+    let first = opened
+        .commit_files(None, &[("a.json", b"1".as_slice())], "one")
+        .expect("commit");
+    opened
+        .update_ref_fast_forward(STATE, &first, None)
+        .expect("create");
+    assert_eq!(opened.read_ref(STATE), Ok(Some(first.clone())));
+    let second = opened
+        .commit_files(Some(&first), &[("a.json", b"2".as_slice())], "two")
+        .expect("commit");
+    opened
+        .update_ref_fast_forward(STATE, &second, Some(&first))
+        .expect("fast-forward");
+    assert_eq!(opened.read_ref(STATE), Ok(Some(second)));
+    assert_eq!(git(&repo, &["symbolic-ref", "HEAD"]), "refs/heads/main");
+}
+
+#[test]
+fn a_create_over_an_existing_ref_is_refused() {
+    let scratch = Scratch::new("create-exists");
+    let (_repo, opened) = fixture(&scratch);
+    let first = opened
+        .commit_files(None, &[("a.json", b"1".as_slice())], "one")
+        .expect("commit");
+    opened
+        .update_ref_fast_forward(STATE, &first, None)
+        .expect("create");
+    let other = opened
+        .commit_files(None, &[("a.json", b"other".as_slice())], "other")
+        .expect("commit");
+    let refused = opened.update_ref_fast_forward(STATE, &other, None);
+    assert!(
+        matches!(refused, Err(GitError::RefMoved { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(opened.read_ref(STATE), Ok(Some(first)));
+}
+
+#[test]
+fn a_competing_update_is_refused_and_leaves_the_ref() {
+    let scratch = Scratch::new("competing");
+    let (repo, opened) = fixture(&scratch);
+    let base = opened
+        .commit_files(None, &[("a.json", b"base".as_slice())], "base")
+        .expect("commit");
+    opened
+        .update_ref_fast_forward(STATE, &base, None)
+        .expect("create");
+    // Two writers read `base`; the other one lands first.
+    let theirs = opened
+        .commit_files(Some(&base), &[("a.json", b"theirs".as_slice())], "theirs")
+        .expect("commit");
+    let ours = opened
+        .commit_files(Some(&base), &[("a.json", b"ours".as_slice())], "ours")
+        .expect("commit");
+    git(&repo, &["update-ref", STATE, &theirs, &base]);
+    let refused = opened.update_ref_fast_forward(STATE, &ours, Some(&base));
+    assert!(
+        matches!(refused, Err(GitError::RefMoved { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(opened.read_ref(STATE), Ok(Some(theirs)));
+}
+
+#[test]
+fn a_non_fast_forward_update_is_refused_even_from_the_current_value() {
+    let scratch = Scratch::new("non-ff");
+    let (_repo, opened) = fixture(&scratch);
+    let base = opened
+        .commit_files(None, &[("a.json", b"base".as_slice())], "base")
+        .expect("commit");
+    let tip = opened
+        .commit_files(Some(&base), &[("a.json", b"tip".as_slice())], "tip")
+        .expect("commit");
+    opened
+        .update_ref_fast_forward(STATE, &tip, None)
+        .expect("create");
+    let unrelated = opened
+        .commit_files(None, &[("a.json", b"unrelated".as_slice())], "unrelated")
+        .expect("commit");
+    for target in [&base, &unrelated] {
+        let refused = opened.update_ref_fast_forward(STATE, target, Some(&tip));
+        assert!(
+            matches!(refused, Err(GitError::NotFastForward { .. })),
+            "{refused:?}"
+        );
+        assert_eq!(opened.read_ref(STATE), Ok(Some(tip.clone())));
+    }
+}
+
+#[test]
+fn names_and_revisions_that_are_not_plain_are_refused() {
+    let scratch = Scratch::new("names");
+    let (_repo, opened) = fixture(&scratch);
+    let first = opened
+        .commit_files(None, &[("a.json", b"1".as_slice())], "one")
+        .expect("commit");
+    for reference in [
+        "HEAD",
+        "refs/tags/x",
+        "refs/heads/a..b",
+        "-x",
+        "refs/heads/",
+    ] {
+        assert!(
+            matches!(
+                opened.read_ref(reference),
+                Err(GitError::InvalidName { .. })
+            ),
+            "{reference}"
+        );
+        assert!(
+            matches!(
+                opened.update_ref_fast_forward(reference, &first, None),
+                Err(GitError::InvalidName { .. })
+            ),
+            "{reference}"
+        );
+    }
+    // `.git` in any case, any other dot file (`.gitmodules`), and the
+    // NTFS short name of `.git` are names a checkout must never meet.
+    for name in [
+        "",
+        ".",
+        "..",
+        "a/b",
+        "a\0b",
+        "a\nb",
+        ".git",
+        ".GIT",
+        ".Git",
+        ".gitmodules",
+        "GIT~1",
+        "git~1",
+    ] {
+        assert!(
+            matches!(
+                opened.commit_files(None, &[(name, b"x".as_slice())], "bad"),
+                Err(GitError::InvalidName { .. })
+            ),
+            "{name:?}"
+        );
+        assert!(
+            matches!(
+                opened.read_file_at(&first, name),
+                Err(GitError::InvalidName { .. })
+            ),
+            "{name:?}"
+        );
+    }
+    for revision in ["--all", "HEAD", "main", "", "abc"] {
+        assert!(
+            matches!(
+                opened.update_ref_fast_forward(STATE, revision, None),
+                Err(GitError::InvalidRevision { .. })
+            ),
+            "{revision}"
+        );
+        assert!(
+            matches!(
+                opened.read_file_at(revision, "a.json"),
+                Err(GitError::InvalidRevision { .. })
+            ),
+            "{revision}"
+        );
+    }
+    assert_eq!(opened.read_ref(STATE), Ok(None));
+}
+
+#[test]
+fn a_symbolic_ref_is_refused_and_its_target_never_moves() {
+    let scratch = Scratch::new("symref");
+    let (repo, opened) = fixture(&scratch);
+    let main = git(&repo, &["rev-parse", "main"]);
+    git(&repo, &["symbolic-ref", STATE, "refs/heads/main"]);
+    let read = opened.read_ref(STATE);
+    assert!(matches!(read, Err(GitError::Unreadable { .. })), "{read:?}");
+    let child = opened
+        .commit_files(Some(&main), &[("a.json", b"1".as_slice())], "child")
+        .expect("commit");
+    let refused = opened.update_ref_fast_forward(STATE, &child, Some(&main));
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(git(&repo, &["rev-parse", "main"]), main, "main never moves");
+    assert_eq!(
+        git(&repo, &["symbolic-ref", STATE]),
+        "refs/heads/main",
+        "the symbolic ref is left as it was"
+    );
+}
+
+#[test]
+fn a_dangling_symbolic_ref_is_refused_not_absent() {
+    let scratch = Scratch::new("dangling");
+    let (repo, opened) = fixture(&scratch);
+    git(&repo, &["symbolic-ref", STATE, "refs/heads/nothere"]);
+    let read = opened.read_ref(STATE);
+    assert!(matches!(read, Err(GitError::Unreadable { .. })), "{read:?}");
+    let first = opened
+        .commit_files(None, &[("a.json", b"1".as_slice())], "one")
+        .expect("commit");
+    assert!(opened.update_ref_fast_forward(STATE, &first, None).is_err());
+    assert_eq!(
+        git(&repo, &["symbolic-ref", STATE]),
+        "refs/heads/nothere",
+        "the symbolic ref is left as it was"
+    );
+}
