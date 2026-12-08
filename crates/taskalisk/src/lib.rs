@@ -30,6 +30,8 @@ mod explain;
 mod gate;
 pub mod git_locks_reservations;
 mod human;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod lifecycle;
 mod not_found;
 mod parked;
 pub mod parley;
@@ -45,6 +47,7 @@ mod rfc;
 pub mod runner;
 mod sha256;
 mod task_body;
+pub mod task_lease;
 pub mod view_comments;
 pub mod views;
 mod views_command;
