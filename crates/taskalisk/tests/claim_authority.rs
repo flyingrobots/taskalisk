@@ -310,10 +310,21 @@ fn produced_records_match_the_published_evidence_schema() {
     second.attempt = AttemptId::from_bytes([3; 16]);
     authority.mutation = Mutation::Granted(Lease::new(acquisition(5), EXPIRY));
     let acquired = attempt(&mut authority, &second, Eligibility::Eligible);
+    let mut expired = fake(
+        subject(1, 1),
+        Some(Lease::new(acquisition(5), INSTANT)),
+        Mutation::Released(acquisition(5)),
+    );
+    let recovered = attempt(
+        &mut expired,
+        &request(Operation::Recover(acquisition(5))),
+        Eligibility::Eligible,
+    );
     let records = [
         pending,
         acquired,
         attempt(&mut authority, &current, Eligibility::Ineligible),
+        recovered,
     ];
     let mut validator = Command::new("python3")
         .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
@@ -595,4 +606,50 @@ fn a_coordinated_lease_is_not_renewed_after_its_canonical_address_changed() {
     assert_eq!(live.receipt().outcome(), Outcome::Ineligible);
     assert_eq!(json["receipt"]["reason"], "canonical_address_changed");
     assert_eq!(authority.calls, Vec::<Request>::new());
+}
+
+#[test]
+fn recovery_clears_only_the_current_acquisition_after_its_deadline() {
+    let operation = Operation::Recover(acquisition(5));
+
+    // A live lease is held: nothing is submitted.
+    let mut live = fake(
+        subject(1, 1),
+        Some(Lease::new(acquisition(5), EXPIRY)),
+        Mutation::Released(acquisition(5)),
+    );
+    let held = attempt(
+        &mut live,
+        &request(operation.clone()),
+        Eligibility::Eligible,
+    );
+    assert_eq!(held.receipt().outcome(), Outcome::Held);
+    assert_eq!(live.calls, Vec::new());
+
+    // Another acquisition is current: nothing is submitted.
+    let mut other = fake(
+        subject(1, 1),
+        Some(Lease::new(acquisition(6), INSTANT)),
+        Mutation::Released(acquisition(5)),
+    );
+    let superseded = attempt(
+        &mut other,
+        &request(operation.clone()),
+        Eligibility::Eligible,
+    );
+    assert_eq!(superseded.receipt().outcome(), Outcome::Superseded);
+    assert_eq!(other.calls, Vec::new());
+
+    // The named lease has passed its deadline: recovery is submitted and
+    // needs no eligibility, as a release does.
+    let mut expired = fake(
+        subject(1, 1),
+        Some(Lease::new(acquisition(5), INSTANT)),
+        Mutation::Released(acquisition(5)),
+    );
+    let recovered = attempt(&mut expired, &request(operation), Eligibility::Unavailable);
+    assert_eq!(recovered.receipt().outcome(), Outcome::Released);
+    assert_eq!(expired.calls.len(), 1);
+    let replayed = replay(&recovered.to_json().expect("record")).expect("replay");
+    assert_eq!(replayed.outcome(), Outcome::Released);
 }

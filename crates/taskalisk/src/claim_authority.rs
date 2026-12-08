@@ -31,6 +31,10 @@ pub enum Operation {
     Renew(AcquisitionId),
     /// Clear the exact acquisition after protected work ends.
     Release(AcquisitionId),
+    /// Clear the exact acquisition after its deadline passed, once operator
+    /// recovery has positive evidence that its run stopped or its host is
+    /// isolated and its effects are resolved (ADR 0015 D6).
+    Recover(AcquisitionId),
 }
 
 /// The operation and its identity within one explicitly bound scope.

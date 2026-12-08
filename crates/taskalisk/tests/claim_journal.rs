@@ -977,3 +977,77 @@ fn a_claim_watch_confirms_a_journal_acquisition_until_it_is_released() {
     let mut watch = AuthorityAcquisition::new(&mut b, subject(7), acquisition(1));
     assert_eq!(watch.confirm(deadline), Ownership::Lost);
 }
+
+// --- Operator recovery of an expired lease (flyingrobots/taskalisk#199).
+
+#[test]
+fn an_expired_lease_is_recovered_only_after_its_deadline() {
+    let fx = fixture();
+    let mut a = fx.journal("a");
+    let tip = acquire(&fx, &mut a, 7, 1);
+
+    let early = attempt(
+        &mut a,
+        &request(7, 2, Operation::Recover(acquisition(1))),
+        Eligibility::Eligible,
+    );
+    assert_eq!(early.receipt().outcome(), Outcome::Held);
+    // The journal refuses an early recovery even when it is submitted
+    // directly, and writes nothing.
+    let direct = transition(&mut a, request(7, 3, Operation::Recover(acquisition(1))));
+    assert_eq!(
+        a.mutate(&direct).map(|reply| reply.outcome),
+        Some(Mutation::Contended)
+    );
+    let other = transition(&mut a, request(7, 4, Operation::Recover(acquisition(9))));
+    assert_eq!(
+        a.mutate(&other).map(|reply| reply.outcome),
+        Some(Mutation::Superseded)
+    );
+    assert_eq!(fx.remote_history(7).len(), 1);
+
+    fx.advance(LEASE);
+    let recovered = attempt(
+        &mut a,
+        &request(7, 5, Operation::Recover(acquisition(1))),
+        Eligibility::Eligible,
+    );
+    assert_eq!(recovered.receipt().outcome(), Outcome::Released);
+    let history = fx.remote_history(7);
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[1], tip);
+    let record = fx.record(&history[0]);
+    assert_eq!(record["request"]["operation"]["kind"], "recover");
+    assert!(record["expires_at"].is_null());
+
+    // An independent clone verifies the recovery and acquires the task.
+    let mut b = fx.journal("b");
+    let next = attempt(
+        &mut b,
+        &request(7, 6, Operation::Acquire),
+        Eligibility::Eligible,
+    );
+    assert_eq!(next.receipt().outcome(), Outcome::Acquired);
+}
+
+#[test]
+fn a_recovery_recorded_before_the_deadline_is_an_illegal_transition() {
+    let fx = fixture();
+    let mut a = fx.journal("a");
+    let tip = acquire(&fx, &mut a, 7, 1);
+    let mut early = fx.record(&tip);
+    early["request"]["attempt"] = bytes(2);
+    early["request"]["operation"] = serde_json::json!({
+        "kind": "recover",
+        "acquisition": serde_json::to_value(acquisition(1)).expect("JSON"),
+    });
+    early["at"] = serde_json::json!(START + LEASE - 1);
+    early["expires_at"] = serde_json::Value::Null;
+    let forged = fx.craft(&[&tip], early.to_string().as_bytes(), Some(&fx.trusted));
+    fx.set_remote_ref(7, &forged);
+    let mut fresh = fx.journal("fresh");
+    assert_eq!(
+        fresh.verify(&subject(7)),
+        Err(JournalError::IllegalTransition { commit: forged })
+    );
+}

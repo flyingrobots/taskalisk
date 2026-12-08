@@ -26,8 +26,9 @@ _Table 1. The names and record the journal writes. The record fields reuse the c
 | --- | --- |
 | The attempt is already in the verified history | The disposition recorded there. Nothing is pushed. |
 | The tip is not the observed predecessor | `Contended`. Nothing is written. |
-| An acquisition while any lease, live or expired, is recorded | `Contended`. An expired lease opens recovery, never an automatic takeover (ADR 0015 D6). |
-| A renewal or release that names another acquisition, or no lease is recorded | `Superseded`. Nothing is written. |
+| An acquisition while any lease, live or expired, is recorded | `Contended`. An expired lease opens recovery, never an automatic takeover (ADR 0015 D6). The [coordinator](coordinator.md) recovers it with a `recover` transition after positive shutdown or isolation evidence. |
+| A renewal, release or recovery that names another acquisition, or no lease is recorded | `Superseded`. Nothing is written. |
+| A recovery while the named lease is still live | `Contended`. Nothing is written. |
 | A renewal at or after the recorded deadline | `Expired`. Nothing is written. |
 | The history fails verification, the clock is unusable or runs backwards, or the attempt ID was already used for another transition | `Unavailable`. Nothing is written. |
 | The remote accepts the push, or already has the commit | `Granted` or `Released`, read from the signed record. |
@@ -47,7 +48,7 @@ A pushed commit is only Git history. Ownership needs a verified history. `GitJou
 3. Every commit has a trusted signature: `git verify-commit` succeeds against the configured allowed-signers file at full trust.
 4. Every tree is exactly one `claim.json` with a well-formed record. A record must have no unknown or repeated members, must use the right format, and must be internally consistent.
 5. Every record names this task's stable ID, scope and store.
-6. Every transition is legal. Time does not run backwards, and each attempt ID appears only once. An acquisition starts only from a free task. A renewal names the current acquisition before its deadline and extends that deadline. A release names the current acquisition.
+6. Every transition is legal. Time does not run backwards, and each attempt ID appears only once. An acquisition starts only from a free task. A renewal names the current acquisition before its deadline and extends that deadline. A release names the current acquisition. A recovery names the current acquisition at or after its deadline.
 
 The first failure refuses the whole history: `UnexpectedAncestry`, `BadSignature`, `Malformed` or `IllegalTransition`, naming the commit. An observation of a refused history is `Unavailable`, never a free task, so no claim can be acquired, renewed or released through it. The observed subject carries the last recorded display address. A request that names another address is therefore refused as a changed canonical address until the alias is reconciled.
 
@@ -73,7 +74,7 @@ The journal always passes the signing and verification settings on the command l
 | Limit | Owner |
 | --- | --- |
 | The journal checks only what it can see. A coordinator that has never fetched a ref cannot tell a rewritten history from the original, so the remote's protection rules carry that guarantee. | Remote configuration for the multi-host staging gate |
-| A refused history stays refused. Repairing a malformed, forged or rewound ref, and releasing an expired lease after verified shutdown, need operator recovery. | Recovery and migration (ADR 0015 D6, D9) |
+| A refused history stays refused. Repairing a malformed, forged or rewound ref needs operator recovery. The journal records a `recover` transition for an expired lease; deciding when one is safe belongs to the [coordinator](coordinator.md) (flyingrobots/taskalisk#199). | Migration (ADR 0015 D9) |
 | Fetches and pushes have no deadline of their own beyond Git's transport settings. `claim_watch` stops a worker when a check outlives its read deadline, but `ClaimWatch::supervise` returns only after the fetch does, and `AuthorityAcquisition` expects the authority to bound its own reads. A caller that abandons a push treats it as unconfirmed and reconciles. | Not yet assigned. A bounded fetch and push is needed before the multi-host staging gate. |
 | Each observation re-verifies every signature in the ref's history. | A cached verified tip, if pilot measurements need one |
 
@@ -90,5 +91,6 @@ The tests in `crates/taskalisk/tests/claim_journal.rs` run against real Git. A b
 | A timed-out push may still land; a replay converges or stays unresolved without a second claim | `a_push_whose_reply_is_lost_converges_without_a_second_claim`, `a_timed_out_push_stays_unresolved_until_it_lands_once` (restart replays the durable intent), `a_delayed_push_excluded_by_a_successor_is_definitely_contended` |
 | Identity: provider namespace, stable ID, full key and last display address; refused transfers and unresolved aliases | `the_record_names_the_provider_stable_id_full_key_and_display_address`, `a_same_host_or_foreign_store_subject_is_refused`, `a_moved_issue_is_refused_until_its_alias_is_reconciled` |
 | The lease lifecycle | `renewal_and_release_append_signed_transitions`, `an_expired_lease_is_not_renewed`, `a_claim_watch_confirms_a_journal_acquisition_until_it_is_released` (`claim_watch::AuthorityAcquisition` over the journal) |
+| Operator recovery of an expired lease (flyingrobots/taskalisk#199) | `an_expired_lease_is_recovered_only_after_its_deadline`, `a_recovery_recorded_before_the_deadline_is_an_illegal_transition` |
 
 _Table 5. Acceptance cases and the tests that show them. They run in the default `cargo test --workspace --locked` and need `git` and `ssh-keygen` on `PATH`._
