@@ -442,3 +442,35 @@ fn distinct_target_sessions_share_the_executor_concurrency_limit() {
         Ok(AgentOutcome::Exited(status)) if status.code() == Some(23)
     ));
 }
+
+#[test]
+fn a_cancelled_run_prepares_no_sandbox_command() {
+    // Preparing a command issues the run's scoped credential, so a stopped
+    // run must not reach the adapter at all.
+    let sandbox = FixtureSandbox::default();
+    let runner = AgentRunner::new(settings());
+    let worktree = tempfile::tempdir().expect("fixture worktree");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
+    let outcome = runner.run_until(
+        Some(&sandbox),
+        &AgentRun {
+            target: AgentTarget {
+                issue: &issue,
+                worktree: worktree.path(),
+                repositories: &repositories,
+            },
+            prompt: "fixture prompt",
+        },
+        &|| true,
+    );
+    assert!(
+        matches!(outcome, Err(RunError::Io(ref error)) if error.kind() == io::ErrorKind::Interrupted),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        *sandbox.operations.lock().expect("fixture operations"),
+        Vec::<String>::new(),
+        "no probe or invocation was prepared"
+    );
+}

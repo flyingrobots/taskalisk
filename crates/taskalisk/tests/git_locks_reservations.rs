@@ -1183,3 +1183,38 @@ fn reopened_worker_checks_persisted_admission() {
         Err(ReserveFailure::Rejected(ReservationError::RecoveryRequired))
     ));
 }
+
+#[test]
+#[ignore = "requires the pinned Git Locks 0.9.0 executable and access to process state"]
+fn a_watched_git_locks_acquisition_is_current_until_its_reservation_is_released() {
+    use taskalisk::claim_watch::{Acquisition, GitLocksAcquisition, Ownership};
+
+    let bin =
+        PathBuf::from(std::env::var_os("TASKALISK_TEST_GIT_LOCKS").expect("trusted test binary"));
+    let path = std::env::var_os("PATH").expect("trusted utilities");
+    let authority = native_store(&bin);
+    let backend = GitLocksStore::open(&bin, &authority, &path).expect("open exact isolated store");
+    let task = IssueRef::parse("example/taskalisk#21").expect("canonical task");
+    let mut claim = backend
+        .reserve(
+            &task,
+            AttemptId::from_bytes([21; 16]),
+            "watched",
+            45,
+            &BTreeSet::new(),
+            &[],
+        )
+        .expect("task grant");
+    assert_eq!(
+        GitLocksAcquisition::new(&backend, &mut claim)
+            .confirm(Instant::now() + Duration::from_secs(5)),
+        Ownership::Current
+    );
+    claim.release().expect("guarded task release");
+    assert_eq!(
+        GitLocksAcquisition::new(&backend, &mut claim)
+            .confirm(Instant::now() + Duration::from_secs(5)),
+        Ownership::Lost,
+        "a released reservation no longer authorizes the run"
+    );
+}

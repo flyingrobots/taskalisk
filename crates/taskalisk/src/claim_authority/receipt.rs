@@ -271,6 +271,10 @@ impl Decision {
     const fn new(outcome: Outcome, reason: Reason) -> Self {
         Self { outcome, reason }
     }
+
+    pub(super) const fn outcome(&self) -> Outcome {
+        self.outcome
+    }
 }
 
 pub(super) fn permission(

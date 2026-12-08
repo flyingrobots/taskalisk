@@ -252,3 +252,27 @@ pub fn attempt(
 pub fn reconcile(authority: &mut impl Authority, evidence: &Evidence) -> Evidence {
     evidence.reconcile(authority)
 }
+
+/// Checks a fresh observation for the exact current acquisition.
+///
+/// It applies the rules a renewal is admitted by: the same scope, store and canonical
+/// task, a consistent snapshot, the named acquisition, and an authority
+/// deadline later than the observation.
+///
+/// # Errors
+///
+/// The outcome that refuses the acquisition, such as `Superseded`,
+/// `Expired`, `Ineligible` or `Unavailable`.
+pub fn confirm_current(
+    subject: &Subject,
+    acquisition: &AcquisitionId,
+    observation: &Observation,
+) -> Result<(), Outcome> {
+    let request = Request::new(
+        subject.clone(),
+        OperationId::from_bytes([0; 16]),
+        AttemptId::from_bytes([0; 16]),
+        Operation::Renew(acquisition.clone()),
+    );
+    permission(&request, Eligibility::Eligible, observation).map_err(|decision| decision.outcome())
+}
