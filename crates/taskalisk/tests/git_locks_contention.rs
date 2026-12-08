@@ -478,11 +478,14 @@ struct MovingRef {
     reservation: taskalisk::git_locks_reservations::Reservation,
     job: String,
     granted: String,
+    /// Removes the scratch store when dropped; declared last, so it outlives
+    /// the backend and reservation that use the store.
+    _scratch: tempfile::TempDir,
 }
 
 fn granted_behind_a_moving_ref() -> MovingRef {
     let bin = pinned_client();
-    let (_scratch, authority) = scratch_store(&bin);
+    let (scratch, authority) = scratch_store(&bin);
     let (helper, path) = ref_moving_git(&authority);
     // A manual clock: only the test decides when a verification deadline passes.
     let clock = Clock::manual();
@@ -519,6 +522,7 @@ fn granted_behind_a_moving_ref() -> MovingRef {
         reservation,
         job,
         granted,
+        _scratch: scratch,
     }
 }
 
