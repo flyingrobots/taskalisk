@@ -873,6 +873,7 @@ fn configured_alias_runs_directly_and_through_subprocess_lookup() {
         max_concurrent_agents: std::num::NonZeroUsize::MIN,
         seatbelt: None,
         github_broker: None,
+        disk: None,
         ignored_repository_settings: false,
     });
     let issue = IssueRef::parse("flyingrobots/taskalisk#293").expect("issue");
