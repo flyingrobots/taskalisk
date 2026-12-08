@@ -267,6 +267,22 @@ fn preflight(line: &Value) -> String {
             reasons.join(", ")
         ));
     }
+    for item in line["disk"]["volumes"].as_array().into_iter().flatten() {
+        lines.push(format!(
+            "Free disk for {} {}: {} bytes (floor {})",
+            hs(&item["role"]),
+            hs(&item["path"]),
+            hs(&item["free_bytes"]),
+            hs(&line["disk"]["required_bytes"])
+        ));
+    }
+    for item in line["build_outputs"].as_array().into_iter().flatten() {
+        lines.push(format!(
+            "Build output {}: {} bytes",
+            hs(&item["path"]),
+            hs(&item["bytes"])
+        ));
+    }
     lines.join("\n")
 }
 

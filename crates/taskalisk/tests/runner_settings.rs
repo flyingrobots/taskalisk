@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use issue_dag_core::IssueRef;
-use taskalisk::runner::{AgentSettings, OperatorSettings, SettingsError, load_operator_settings};
+use taskalisk::runner::{
+    AgentSettings, DiskSettings, OperatorSettings, SettingsError, load_operator_settings,
+};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
@@ -69,6 +71,7 @@ fn repository_settings_cannot_replace_an_operator_agent_command() {
             max_concurrent_agents: NonZeroUsize::MIN,
             seatbelt: None,
             github_broker: None,
+            disk: None,
             ignored_repository_settings: true,
         }),
     );
@@ -282,6 +285,77 @@ fn trust_entries_that_are_empty_blank_or_control_characters_are_refused() {
             load_operator_settings(&fixture.operator(), &fixture.worktree()),
             Err(SettingsError::Invalid),
             "trust entry {entry:?}"
+        );
+    }
+}
+
+// flyingrobots/taskalisk#258: the operator's disk floor, in MiB, and where
+// build output goes: relative to each worktree, or one absolute directory.
+#[test]
+fn an_operator_can_configure_a_disk_floor_and_its_build_output() {
+    for (table, build_output) in [
+        ("[disk]\nmin_free_mib = 2048\n", "target"),
+        (
+            "[disk]\nmin_free_mib = 2048\nbuild_output = \"/operator/cargo-target\"\n",
+            "/operator/cargo-target",
+        ),
+        (
+            "[disk]\nmin_free_mib = 2048\nbuild_output = \"build/out\"\n",
+            "build/out",
+        ),
+    ] {
+        let fixture = SettingsFixture::new();
+        SettingsFixture::write(
+            &fixture.operator(),
+            &format!("{table}[[agent]]\nname = \"a\"\nargv = [\"agent\"]\n"),
+        );
+        let settings = load_operator_settings(&fixture.operator(), &fixture.worktree())
+            .expect("valid operator settings");
+        assert_eq!(
+            settings.disk,
+            Some(DiskSettings {
+                min_free_bytes: 2048 * 1024 * 1024,
+                build_output: PathBuf::from(build_output),
+            }),
+            "{table}"
+        );
+    }
+}
+
+#[test]
+fn a_disk_floor_is_optional() {
+    let fixture = SettingsFixture::new();
+    SettingsFixture::write(
+        &fixture.operator(),
+        "[[agent]]\nname = \"a\"\nargv = [\"agent\"]\n",
+    );
+    let settings = load_operator_settings(&fixture.operator(), &fixture.worktree())
+        .expect("valid operator settings");
+    assert_eq!(settings.disk, None);
+}
+
+#[test]
+fn an_invalid_disk_floor_is_refused() {
+    for table in [
+        "[disk]\n",
+        "[disk]\nmin_free_mib = 0\n",
+        "[disk]\nmin_free_mib = -1\n",
+        "[disk]\nmin_free_mib = 18446744073709551615\n",
+        "[disk]\nmin_free_mib = 1\nbuild_output = \"\"\n",
+        "[disk]\nmin_free_mib = 1\nbuild_output = \"../elsewhere\"\n",
+        "[disk]\nmin_free_mib = 1\nbuild_output = \"target/../..\"\n",
+        "[disk]\nmin_free_mib = 1\nbuild_output = \"./target\"\n",
+        "[disk]\nmin_free_mib = 1\nunknown = true\n",
+    ] {
+        let fixture = SettingsFixture::new();
+        SettingsFixture::write(
+            &fixture.operator(),
+            &format!("{table}[[agent]]\nname = \"a\"\nargv = [\"agent\"]\n"),
+        );
+        assert_eq!(
+            load_operator_settings(&fixture.operator(), &fixture.worktree()),
+            Err(SettingsError::Invalid),
+            "{table}"
         );
     }
 }

@@ -96,6 +96,7 @@ fn settings(timeout: Duration) -> OperatorSettings {
         max_concurrent_agents: NonZeroUsize::MIN,
         seatbelt: None,
         github_broker: None,
+        disk: None,
         ignored_repository_settings: false,
     }
 }
