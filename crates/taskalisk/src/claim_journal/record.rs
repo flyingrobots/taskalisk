@@ -59,7 +59,7 @@ impl Record {
         }
         let extends = self.expires_at.is_some_and(|expires| expires > self.at);
         match &self.request.operation {
-            Operation::Observe => false,
+            Operation::Observe | Operation::Recover(_) => false,
             Operation::Acquire => {
                 extends
                     && super::acquisition_for(&self.request.attempt).as_ref()

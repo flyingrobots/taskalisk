@@ -23,6 +23,8 @@ pub mod claim_journal;
 pub mod claim_watch;
 pub mod cli;
 mod compare;
+#[cfg(unix)]
+pub mod coordinator;
 mod create;
 mod doctor;
 mod edit;

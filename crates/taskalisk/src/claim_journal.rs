@@ -610,7 +610,7 @@ impl GitJournal {
                 (named.clone(), Some(expires))
             }
             (Operation::Release(named), Some(_)) => (named.clone(), None),
-            (Operation::Observe, _) => return Err(Mutation::Unavailable),
+            (Operation::Observe | Operation::Recover(_), _) => return Err(Mutation::Unavailable),
         };
         Ok(Record {
             format: record::FORMAT.to_owned(),
@@ -649,6 +649,7 @@ impl GitJournal {
             Operation::Acquire => "acquire",
             Operation::Renew(_) => "renew",
             Operation::Release(_) => "release",
+            Operation::Recover(_) => "recover",
             Operation::Observe => "observe",
         };
         let message = format!("taskalisk claim: {kind} {}", record.task_key);
