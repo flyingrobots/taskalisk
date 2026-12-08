@@ -109,7 +109,8 @@ fn show(bin: &Path, authority: &Path) -> Value {
 
 fn held_until(bin: &Path, authority: &Path, path: &str) -> u64 {
     let (code, lines) = locks(bin, authority, &["check", path]);
-    assert_eq!(code, Some(0), "{lines:?}");
+    // `check` exits 1 when any path it names is held.
+    assert_eq!(code, Some(1), "{lines:?}");
     assert_eq!(lines[0]["state"], "held", "{path}: {lines:?}");
     assert_eq!(lines[0]["job"], job().as_str(), "{path}: {lines:?}");
     lines[0]["expires"].as_u64().expect("path expiry")
@@ -369,7 +370,7 @@ fn a_metered_reservation_is_refused_renewal_with_a_stated_reason() {
             .as_array()
             .expect("slots")
             .iter()
-            .map(|slot| identity(slot))
+            .map(identity)
             .collect::<Vec<_>>()
     };
     assert_eq!(slot_identity(&slots_after), slot_identity(&slots_before));

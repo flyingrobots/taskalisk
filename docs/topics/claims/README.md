@@ -55,17 +55,36 @@ _Table 3. Reservation results. Every result other than a verified handle leaves 
 
 `verify_current` reads the whole reservation from one immutable state tree and succeeds only if that tree is still current when the read ends. When an unrelated job commits during the read, it verifies again on the newer tree within the same deadline, so independent siblings do not invalidate each other.
 
+## Renewal
+
+`GitLocksStore::renew(&mut reservation, ttl_seconds)` renews a held reservation's task lease and path holds together, to `ttl_seconds` from the authority's current time. It runs one `git locks extend --job <job> --ttl <ttl> --acquisition <acquisition>`, which rewrites the job record and moves every path ref to it in one ref transaction, and only while the job's current record still carries this reservation's acquisition. The acquisition survives renewal, so the wrapper's guarded cleanup still releases a renewed reservation. ADR 0015 D6's pilot cadence is exported as `RENEWAL_LEASE_SECONDS` (60) and `RENEWAL_INTERVAL` (15 seconds). The caller schedules the renewals; the adapter does not run a timer.
+
+A metered reservation is refused renewal. Git Locks 0.9.0 `extend` leaves a job's meter slots at their original expiry, and the client's only slot refresh, `sem acquire`, has no acquisition guard and mints a new acquisition. Renewing the job alone would keep the task lease while its slots expired and became free to others, so the adapter refuses before it submits anything. A metered task keeps the single TTL given to `reserve` until Git Locks can renew slots under the guard.
+
+`renew` returns the renewed lease and stores it in the handle only after one current state tree shows the job and every path under this acquisition at the new expiry. Every error leaves the handle's lease as it was:
+
+- `Metered`: the reservation holds meter slots. Nothing was submitted.
+- `InvalidRequest`: a zero TTL or one above the signed 64-bit range. Nothing was submitted.
+- `NotHeld`: the handle was released or its hold process ended. Nothing was submitted.
+- `Unavailable`: the store identity changed, the client could not start, or the deadline had passed. Nothing was submitted.
+- `Expired`: the lease had expired by the handle's clock, and nothing was submitted; or the client exited 1 reporting `{"event":"refused","reason":"expired"}` for this job.
+- `Superseded`: the client exited 1 reporting `{"event":"refused","reason":"superseded"}` for this job. The job belongs to another acquisition, which is left intact.
+- `Missing`: the client exited 1 reporting `{"event":"missing"}` for this job, for example after a release committed first.
+- `Unconfirmed`: anything else, including a `transaction` refusal, every exit 2, a timeout, or a renewal the state tree did not confirm.
+
+`Superseded`, `Expired` and `Missing` mean the reservation is lost and yields no confirmed hold. After `Unconfirmed` the reservation may still be held, possibly at a later expiry than the handle records; the handle's earlier deadline stays the conservative one. Stopping the run when renewal fails belongs to flyingrobots/taskalisk#193.
+
 ## Separate resource authorities
 
 The `staged` module defines the protocol for a scope whose resources live in a different authority from its task claim. It takes the task claim first, then submits the entire resource set in one request. It refuses a resource set split across more than one resource authority before any submission. It unwinds by exact acquisition, and retains an unknown submission for read-only reconciliation. The protocol runs over the `ReservationAuthority` trait. The only implementation is the test authority in `crates/taskalisk/tests/git_locks_staged.rs`, because no deployment configures a separate resource authority yet.
 
 ## Limits
 
-The adapter enforces exclusion between cooperating Taskalisk processes on one host. A reservation is taken with one TTL that covers the whole run, and the adapter neither renews nor fences work. Table 4 lists what it leaves to other work.
+The adapter enforces exclusion between cooperating Taskalisk processes on one host. It renews an unmetered reservation under its acquisition guard, but does not fence work. Table 4 lists what it leaves to other work.
 
 | Limit | Owner |
 | --- | --- |
-| Renewal. Each reservation lives for the single TTL given to `reserve`, so choose one that covers the run, stop margin included, and call `verify_current` before each effect. ADR 0015 D6 sets a 60-second lease renewed every 15 seconds as its pilot defaults; on one host that cadence waits for guarded renewal. Git Locks 0.9.0 `extend --acquisition` renews a job's task path and holds under the acquisition guard, but leaves its weighted meter slots at their original expiry, and the client has no guarded slot renewal. | Renewal under the acquisition guard: flyingrobots/taskalisk#246 |
+| Metered renewal. `renew` refuses a reservation with meter slots, so a metered reservation lives for the single TTL given to `reserve`: choose one that covers the run, stop margin included, and call `verify_current` before each effect. Git Locks 0.9.0 `extend --acquisition` renews a job's task path and holds under the guard but leaves its weighted meter slots at their original expiry, and the client has no guarded slot renewal. | Guarded whole-job renewal, meter slots included: an upstream change to git-stunts/locks |
 | `git locks with` does not stop the wrapped work at expiry. | Stopping a run on loss of the claim: flyingrobots/taskalisk#193 |
 | Git Locks 0.9.0 can initialize a store path that is moved after discovery. Keep store maintenance to a frozen, drained deployment. | git-stunts/locks#200 |
 | Settling an admission intent left by a crashed worker needs the host recovery path. `observe_pending_task_lease` reports the stored lease without changing anything. | flyingrobots/taskalisk#195 |
@@ -85,16 +104,21 @@ The tests in Table 5 show the acceptance cases of flyingrobots/taskalisk#192. Th
 | Committed reservation with a lost acknowledgement | `a_lost_resource_reply_preserves_the_task_until_the_exact_attempt_is_settled` (its staged fixture commits the grant and then reports `Unknown`, through `commit_then_lose_ack`); `recovery_observation_verifies_the_exact_tree_and_intent` (a committed job record for an unacknowledged attempt is identified by its exact lease) |
 | Exact-acquisition unwind preserving unrelated grants | `staged_refusal_unwinds_the_task_and_preserves_unrelated_grants`; `a_committed_release_with_a_lost_reply_preserves_its_successor` |
 | Resource sets split across authorities are refused | `split_resource_authorities_are_refused_before_admission` |
+| Renewing an unmetered reservation extends its job and path leases (flyingrobots/taskalisk#246) | `renewing_an_unmetered_reservation_twice_extends_its_job_and_path_leases` (pinned client; two renewals, then the wrapper's guarded release); `the_renewal_cadence_is_the_adr_0015_pilot_default`; `an_extended_line_for_this_job_confirms_the_new_expiry` and `an_extension_that_does_not_name_this_job_exactly_is_unconfirmed` |
+| A renewal under a different acquisition is refused and leaves the holder intact (flyingrobots/taskalisk#246) | `a_renewal_under_a_different_acquisition_is_refused_and_leaves_the_holder_intact` (pinned client) |
+| Renewal after release, after expiry, or racing release fails with no confirmed hold (flyingrobots/taskalisk#246) | `renewal_after_release_fails`, `a_renewal_that_loses_the_race_with_release_is_missing`, `renewal_after_the_authority_expired_the_lease_is_refused` and `a_lease_expired_by_the_local_clock_is_not_submitted` (pinned client); `a_correlated_refusal_with_exit_1_is_definitive` and `any_other_answer_is_unconfirmed` |
+| A metered reservation is refused renewal with a stated reason, never renewed without its slots (flyingrobots/taskalisk#246) | `a_metered_reservation_is_refused_renewal_with_a_stated_reason` (pinned client; the job and slot records are unchanged); `a_ttl_that_cannot_be_represented_is_refused_before_submission` |
 
-_Table 5. Acceptance cases and the tests that show them. The pinned-client tests are in `git_locks_contention.rs` and `git_locks_reservations.rs`; the staged tests are in `git_locks_staged.rs`._
+_Table 5. Acceptance cases and the tests that show them. The pinned-client tests are in `git_locks_contention.rs`, `git_locks_reservations.rs` and `git_locks_renewal.rs`; the staged tests are in `git_locks_staged.rs`; the renewal classifier tests are in `git_locks_reservations/process/renewal.rs`._
 
 Run the pinned-client tests locally with a verified 0.9.0 client, as in Listing 1. They create their own scratch stores and never touch a host store.
 
 ```sh
 TASKALISK_TEST_GIT_LOCKS="${TASKALISK_TEST_GIT_LOCKS:?set to a verified Git Locks 0.9.0 client}" \
-  cargo test -p taskalisk --locked --test git_locks_reservations --test git_locks_contention -- --ignored
+  cargo test -p taskalisk --locked --test git_locks_reservations --test git_locks_contention \
+  --test git_locks_renewal -- --ignored
 ```
 
 _Listing 1. Running the pinned-client reservation tests. The variable must name a client whose SHA-256 matches Table 2._
 
-These tests are the evidence a dependent issue can cite for one-owner admission, independent siblings and atomic resources on one host.
+These tests are the evidence a dependent issue can cite for one-owner admission, independent siblings, atomic resources and guarded renewal on one host.

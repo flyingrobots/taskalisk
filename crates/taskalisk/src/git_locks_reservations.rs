@@ -19,11 +19,11 @@ pub use process::{GitLocksStore, PendingReservation, RenewalError, Reservation, 
 
 /// The lease, in seconds, that a renewal requests: ADR 0015 D6's pilot
 /// default.
-pub const RENEWAL_LEASE_SECONDS: u64 = 0;
+pub const RENEWAL_LEASE_SECONDS: u64 = 60;
 
 /// How often a running task renews its reservation: ADR 0015 D6's pilot
 /// default.
-pub const RENEWAL_INTERVAL: std::time::Duration = std::time::Duration::ZERO;
+pub const RENEWAL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// A refused or incompletely observed reservation operation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
