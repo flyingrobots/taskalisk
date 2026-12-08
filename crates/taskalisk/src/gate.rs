@@ -399,13 +399,20 @@ fn latest(checks: &[HeadCheck]) -> Vec<&HeadCheck> {
 }
 
 /// CI at the head, from the latest run of each check. The gating checks are
-/// the required ones, or every reported check when the base branch requires
-/// none. `not_started` when no gating check reported; otherwise the worst
-/// gating state, a required check with no report counting as pending.
+/// the required ones, or, when the base branch requires none, every check
+/// run: a commit status alone never makes CI pass (fail closed). `not_started`
+/// when no gating check reported; otherwise the worst gating state, a
+/// required check with no report counting as pending.
 fn ci(observed: &PullRequestGate, checks: &[&HeadCheck], missing: &[String]) -> &'static str {
     let gating: Vec<CheckState> = checks
         .iter()
-        .filter(|check| observed.required.is_empty() || is_required(&observed.required, check))
+        .filter(|check| {
+            if observed.required.is_empty() {
+                check.kind == CheckKind::CheckRun
+            } else {
+                is_required(&observed.required, check)
+            }
+        })
         .map(|check| check.state)
         .collect();
     if gating.is_empty() {

@@ -184,14 +184,21 @@ names an older head, so its decision does not count; `missing` has none; and
 means GitHub has not computed mergeability yet: do not merge; run the gate once
 more later.
 `ci: not_started` means no gating check has reported for the head yet, which
-is what GitHub's missing run on a conflicting pull request looks like; on
-`mergeable: conflicting`, merge `main` into the branch first, whatever `ci`
-says. CI of a fork head does not count (`ci_trusted: false`, threat model C13).
-The reviewer records its decision as a review receipt comment pinned to the
-head it reviewed (the receipt format is in the output reference); prose is
-never read as a decision, and an edited or hidden receipt is ignored, so a
-changed decision is a new receipt. `self_receipt: true` means the pull
-request's author wrote the receipt: check that a fresh-context reviewer did.
+is what GitHub's missing run on a conflicting pull request looks like; when the
+base branch requires no checks, only check runs gate `ci`, so a commit status
+alone never makes it pass. On `mergeable: conflicting`, merge `main` into the
+branch first, whatever `ci` says. CI of a fork head does not count
+(`ci_trusted: false`, threat model C13).
+The coordinator posts the review receipt: a comment pinned to the head that was
+reviewed (the receipt format is in the output reference), quoting the
+fresh-context reviewer's decision word for word, never its own judgment, and
+citing the review case in the merge report. A prose-only verdict no longer
+satisfies `taskalisk gate`: prose is never read as a decision, and an edited or
+hidden receipt is ignored, so a changed decision is a new receipt.
+`self_receipt: true` is expected under this policy, because the coordinator
+posts as the same account that opened the pull request, and it does not by
+itself refuse a merge. Binding a receipt to the reviewer's own identity is
+threat model C12, owed by flyingrobots/taskalisk#14.
 Cite the result line, with its head, in the merge report. The line is
 evidence, never authorization: `authorizes_merge` is always `false`, and the
 merge stays your decision.

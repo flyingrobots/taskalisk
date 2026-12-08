@@ -244,7 +244,7 @@
         "passed",
         "failed"
       ],
-      "description": "Computed from the latest run of each check. not_started: none of the gating checks has reported for the head, as when GitHub starts no pull_request run on a conflicting pull request; failed: a gating check failed; pending: a gating check is not complete, waits for action, or a required check has not reported; passed: every gating check passed. The gating checks are the required ones, or every reported check when the base branch requires none."
+      "description": "Computed from the latest run of each check. not_started: none of the gating checks has reported for the head, as when GitHub starts no pull_request run on a conflicting pull request; failed: a gating check failed; pending: a gating check is not complete, waits for action, or a required check has not reported; passed: every gating check passed. The gating checks are the required ones; when the base branch requires none, they are the check runs, so a commit status alone never makes ci pass and with no check run reported ci is not_started."
     },
     "checks": {
       "type": "array",
