@@ -1350,6 +1350,59 @@ fn executor_distinguishes_an_absent_store_from_inventory_errors() {
     }
 }
 
+fn assert_lease_refusal(run: &Run) {
+    assert_ne!(run.status(), 0, "{}", run.explain());
+    assert!(
+        run.stderr()
+            .iter()
+            .any(|line| line["code"] == "preflight.leases"),
+        "{}",
+        run.explain()
+    );
+}
+
+// flyingrobots/taskalisk#10: a lease recorded under a non-canonical spelling
+// refuses dispatch; it is never read as "no lease".
+#[test]
+fn executor_refuses_dispatch_over_a_lease_under_a_non_canonical_spelling() {
+    for path in [
+        "task/FlyingRobots/Echo#5",
+        "task/flyingrobots/echo#05",
+        "task/flyingrobots/echo",
+    ] {
+        let fixture = executor_fixture(|_| {}, Some(json!({"state": "live", "paths": [path]})));
+        assert_lease_refusal(&executor_preflight(
+            &fixture,
+            &["--approve", EXECUTOR_ISSUE],
+        ));
+    }
+}
+
+// flyingrobots/taskalisk#10: once a lease was taken from a store, a missing
+// store refuses dispatch.
+#[test]
+fn executor_refuses_dispatch_when_the_store_is_missing_after_a_lease() {
+    use std::fmt::Write as _;
+    let fixture = executor_fixture(|_| {}, None);
+    let store = fixture.dir.join("operator/external-locks.git");
+    fs::write(
+        fixture
+            .dir
+            .join("operator/external-locks.git.taskalisk-leased"),
+        "",
+    )
+    .expect("record that a lease was taken");
+    let tool = fixture.dir.join("bin/git-locks");
+    let mut script = fs::read_to_string(&tool).expect("inventory fixture");
+    let status = json!({"event": "store-missing", "store": store});
+    writeln!(script, "printf '%s\\n' '{status}' >&2\nexit 1").expect("inventory reply");
+    fs::write(&tool, script).expect("set the inventory reply");
+    assert_lease_refusal(&executor_preflight(
+        &fixture,
+        &["--approve", EXECUTOR_ISSUE],
+    ));
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn executor_dry_run_never_adopts_a_fork_draft() {

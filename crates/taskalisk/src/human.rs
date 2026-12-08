@@ -93,6 +93,9 @@ pub fn render(line: &Value) -> Option<String> {
         "preflight" => Some(preflight(line)),
         "merge_gate" => Some(crate::gate::prose(line)),
         "merge_admission" => Some(crate::admit::prose(line)),
+        "review_finding" | "review_audit_pull_request" | "review_audit" => {
+            Some(crate::review_audit::prose(line))
+        }
         "parked" => Some(crate::parked::prose(line)),
         "view" => Some(crate::views_command::prose(line)),
         "plan_comparison" => Some(comparison(line)),

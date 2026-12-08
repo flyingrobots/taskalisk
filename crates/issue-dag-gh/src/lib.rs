@@ -42,6 +42,7 @@ mod error;
 mod gate;
 mod read;
 mod repository_aliases;
+mod review_audit;
 mod run;
 mod write;
 
@@ -67,6 +68,10 @@ pub use gate::{
 use read::Label;
 pub use read::{CODEOWNERS_PATHS, EDIT_HISTORY_QUERY};
 pub use repository_aliases::{LiveAliasError, LiveAliasPlan};
+pub use review_audit::{
+    AUDIT_PAGE, AuditComment, AuditReview, AuditThread, ClosedPullRequest, ClosedPullRequestPage,
+    Listed, parse_closed_pull_request_page,
+};
 use run::Runner;
 pub use write::WriteFailure;
 
@@ -276,6 +281,20 @@ impl GhForge {
     /// Refuses a failed or malformed read.
     pub fn pull_request_head(&self, number: u64) -> Result<String, GhError> {
         gate::pull_request_head(&self.runner, &self.home, number)
+    }
+
+    /// One page of the home repository's closed and merged pull requests,
+    /// after the cursor `after`, for the review audit
+    /// (flyingrobots/taskalisk#316). Makes no write and records no
+    /// observation.
+    ///
+    /// # Errors
+    /// Refuses a failed read and a response that is not the query's shape.
+    pub fn closed_pull_request_page(
+        &self,
+        after: Option<&str>,
+    ) -> Result<ClosedPullRequestPage, GhError> {
+        review_audit::closed_pull_request_page(&self.runner, &self.home, after)
     }
 
     /// The permission of `login` on the home repository, `None` when it is

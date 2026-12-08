@@ -3,7 +3,7 @@
 //! request comment. Version 1.1.0 also declares the review's scope and the
 //! findings it left unadjudicated (flyingrobots/taskalisk#313).
 //!
-//! The comment's first line is exactly [`MARKER`]; the next is a fence that
+//! The comment's first line is exactly `<!-- taskalisk.review_receipt -->`; the next is a fence that
 //! opens a JSON block holding the receipt object, which ends at the next
 //! fence; prose may follow. A comment that holds the marker anywhere (in
 //! any case or spacing) but is not exactly that layout, whose receipt is
@@ -15,8 +15,9 @@
 use issue_dag_core::IssueRef;
 use serde_json::Value;
 
-/// The first line of every review receipt comment.
-pub const MARKER: &str = "<!-- taskalisk.review_receipt -->";
+/// The marker name: every review receipt comment's first line is exactly
+/// `<!-- taskalisk.review_receipt -->`.
+pub const NAME: &str = "taskalisk.review_receipt";
 
 /// The decisions a receipt can hold.
 pub const DECISIONS: [&str; 5] = [
@@ -57,7 +58,7 @@ pub enum Parsed {
     Receipt(Receipt),
 }
 
-fn is_sha(text: &str) -> bool {
+pub fn is_sha(text: &str) -> bool {
     text.len() == 40
         && text
             .bytes()
@@ -66,29 +67,43 @@ fn is_sha(text: &str) -> bool {
 
 /// Whether `body` holds the marker anywhere: an HTML comment whose text is
 /// `taskalisk.review_receipt`, in any case and with any spacing.
-fn holds_marker(body: &str) -> bool {
-    const NAME: &str = "taskalisk.review_receipt";
+fn holds_marker(body: &str, name: &str) -> bool {
     body.match_indices("<!--").any(|(at, open)| {
         let inside = body[at + open.len()..].trim_start();
         inside
-            .get(..NAME.len())
-            .is_some_and(|name| name.eq_ignore_ascii_case(NAME))
-            && inside[NAME.len()..].trim_start().starts_with("-->")
+            .get(..name.len())
+            .is_some_and(|found| found.eq_ignore_ascii_case(name))
+            && inside[name.len()..].trim_start().starts_with("-->")
     })
 }
 
-/// Read one comment `body` as a receipt for `pull_request`.
-pub fn parse(body: &str, pull_request: &IssueRef) -> Parsed {
+/// What one comment holds for one marker name.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Block {
+    /// No marker of that name anywhere.
+    Unmarked,
+    /// The marker somewhere, but not a JSON object in the marker layout.
+    Malformed,
+    /// A JSON object in the marker layout, every key unique at any depth.
+    Object(serde_json::Map<String, Value>),
+}
+
+/// Read one comment `body` as a marker block named `name`: the first line
+/// is exactly `<!-- name -->`, the next a fence that opens a JSON block
+/// holding one object, which ends at the next fence. The review receipt
+/// and the finding disposition (flyingrobots/taskalisk#316) share this
+/// layout and its fail-closed rules.
+pub fn block(body: &str, name: &str) -> Block {
     let mut lines = body.lines().map(str::trim_end);
-    if lines.next() != Some(MARKER) {
-        return if holds_marker(body) {
-            Parsed::Malformed
+    if lines.next() != Some(format!("<!-- {name} -->").as_str()) {
+        return if holds_marker(body, name) {
+            Block::Malformed
         } else {
-            Parsed::NotReceipt
+            Block::Unmarked
         };
     }
     if lines.next() != Some("```json") {
-        return Parsed::Malformed;
+        return Block::Malformed;
     }
     let mut text = String::new();
     let mut closed = false;
@@ -100,10 +115,21 @@ pub fn parse(body: &str, pull_request: &IssueRef) -> Parsed {
         text.push_str(line);
         text.push('\n');
     }
-    if !closed {
-        return Parsed::Malformed;
+    match serde_json::from_str::<Unique>(&text) {
+        Ok(Unique(Value::Object(object))) if closed => Block::Object(object),
+        _ => Block::Malformed,
     }
-    receipt(&text, pull_request).map_or(Parsed::Malformed, Parsed::Receipt)
+}
+
+/// Read one comment `body` as a receipt for `pull_request`.
+pub fn parse(body: &str, pull_request: &IssueRef) -> Parsed {
+    match block(body, NAME) {
+        Block::Unmarked => Parsed::NotReceipt,
+        Block::Malformed => Parsed::Malformed,
+        Block::Object(object) => {
+            receipt(&object, pull_request).map_or(Parsed::Malformed, Parsed::Receipt)
+        }
+    }
 }
 
 /// A JSON value read with every object key unique, at any depth: a
@@ -178,10 +204,7 @@ impl<'de> serde::de::Visitor<'de> for UniqueVisitor {
     }
 }
 
-fn receipt(text: &str, pull_request: &IssueRef) -> Option<Receipt> {
-    let Ok(Unique(Value::Object(object))) = serde_json::from_str::<Unique>(text) else {
-        return None;
-    };
+fn receipt(object: &serde_json::Map<String, Value>, pull_request: &IssueRef) -> Option<Receipt> {
     let schema = object.get("_schema")?.as_object()?;
     if schema.len() != 2 || schema.get("id")?.as_str()? != "taskalisk.review_receipt" {
         return None;
@@ -233,6 +256,8 @@ fn receipt(text: &str, pull_request: &IssueRef) -> Option<Receipt> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const MARKER: &str = "<!-- taskalisk.review_receipt -->";
 
     fn pr() -> IssueRef {
         IssueRef::parse("o/r#5").expect("a reference")

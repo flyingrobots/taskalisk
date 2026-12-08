@@ -22,7 +22,7 @@ use crate::cli::{self, SECRETS, TOOL, VERSION};
 use crate::human;
 use crate::parley::{self, Run, Start, StartupFailure, schema_ref, schemas};
 
-mod receipt;
+pub mod receipt;
 
 pub use receipt::Receipt;
 
@@ -237,10 +237,26 @@ pub fn failed(run: &mut Run<'_>, error: &GhError) {
 /// for a person, holding write permission or more. A bot is trusted only
 /// when named (`NAME[bot]` or `app/NAME`, rule AD4), and a deleted account
 /// never.
-struct Trust<'a> {
-    forge: &'a GhForge,
+pub struct Trust<'a> {
+    source: &'a dyn Permissions,
     allowlist: Vec<Identity>,
     permissions: BTreeMap<String, bool>,
+}
+
+/// Where a login's permission on the repository is read: GitHub, or a
+/// recording of it (flyingrobots/taskalisk#316).
+pub trait Permissions {
+    /// The permission of `login`, `None` when it is not a collaborator.
+    ///
+    /// # Errors
+    /// The failed read.
+    fn permission(&self, login: &str) -> Result<Option<String>, GhError>;
+}
+
+impl Permissions for GhForge {
+    fn permission(&self, login: &str) -> Result<Option<String>, GhError> {
+        self.collaborator_permission(login)
+    }
 }
 
 pub fn identity(login: &str, bot: bool) -> Identity {
@@ -250,8 +266,25 @@ pub fn identity(login: &str, bot: bool) -> Identity {
     })
 }
 
-impl Trust<'_> {
-    fn trusted(&mut self, author: Option<&str>, bot: bool) -> Result<bool, GhError> {
+impl<'a> Trust<'a> {
+    /// Trust that reads permissions from `source` and names `trust`
+    /// (`--trust` entries).
+    pub fn new(source: &'a dyn Permissions, trust: &[String]) -> Self {
+        Self {
+            source,
+            allowlist: trust
+                .iter()
+                .map(|entry| Identity::of_entry(entry))
+                .collect(),
+            permissions: BTreeMap::new(),
+        }
+    }
+
+    /// Whether `author` is trusted.
+    ///
+    /// # Errors
+    /// A failed permission read.
+    pub fn trusted(&mut self, author: Option<&str>, bot: bool) -> Result<bool, GhError> {
         let Some(login) = author else {
             return Ok(false);
         };
@@ -265,7 +298,7 @@ impl Trust<'_> {
         if let Some(known) = self.permissions.get(&who.name) {
             return Ok(*known);
         }
-        let permission = self.forge.collaborator_permission(login)?;
+        let permission = self.source.permission(login)?;
         let known = permission.is_some_and(|p| TRUSTED_PERMISSIONS.contains(&p.as_str()));
         self.permissions.insert(who.name, known);
         Ok(known)
@@ -299,15 +332,7 @@ pub fn review(
     observed: &PullRequestGate,
     only: Option<&Identity>,
 ) -> Result<Review, GhError> {
-    let mut trust = Trust {
-        forge,
-        allowlist: request
-            .trust
-            .iter()
-            .map(|entry| Identity::of_entry(entry))
-            .collect(),
-        permissions: BTreeMap::new(),
-    };
+    let mut trust = Trust::new(forge, &request.trust);
     let (mut untrusted, mut malformed, mut hidden, mut edited) = (0, 0, 0, 0);
     let mut trusted: Vec<(usize, Chosen)> = Vec::new();
     let mut unreadable = Vec::new();

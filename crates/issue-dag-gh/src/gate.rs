@@ -119,7 +119,7 @@ pub struct PullRequestGate {
     pub required: BTreeSet<(String, Option<u64>)>,
 }
 
-fn query_args(query: &str, repo: &Repo, extra: &[String]) -> Vec<String> {
+pub fn query_args(query: &str, repo: &Repo, extra: &[String]) -> Vec<String> {
     let mut argv = args(&[
         "api",
         "graphql",
@@ -138,14 +138,14 @@ fn number_arg(number: u64) -> Vec<String> {
     args(&["-F", &format!("number={number}")])
 }
 
-fn is_sha(text: &str) -> bool {
+pub fn is_sha(text: &str) -> bool {
     text.len() == 40
         && text
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn read(runner: &Runner, source: &str, argv: &[String]) -> Result<Value, GhError> {
+pub fn read(runner: &Runner, source: &str, argv: &[String]) -> Result<Value, GhError> {
     let data = json(source, &runner.run_strict(source, argv)?)?;
     if !graphql_errors(source, &data)?.is_empty() {
         return Err(GhError::invalid(source, "the query returned errors"));
@@ -173,7 +173,7 @@ fn total(source: &str, connection: &Value, what: &str) -> Result<u64, GhError> {
         .ok_or_else(|| GhError::invalid(source, format!("{what} has no total count")))
 }
 
-fn nodes<'v>(source: &str, connection: &'v Value, what: &str) -> Result<&'v [Value], GhError> {
+pub fn nodes<'v>(source: &str, connection: &'v Value, what: &str) -> Result<&'v [Value], GhError> {
     connection["nodes"]
         .as_array()
         .map(Vec::as_slice)
@@ -203,13 +203,13 @@ fn complete<'v>(source: &str, connection: &'v Value, what: &str) -> Result<&'v [
     Ok(listed)
 }
 
-fn text<'v>(source: &str, value: &'v Value, what: &str) -> Result<&'v str, GhError> {
+pub fn text<'v>(source: &str, value: &'v Value, what: &str) -> Result<&'v str, GhError> {
     value
         .as_str()
         .ok_or_else(|| GhError::invalid(source, format!("{what} is not a string")))
 }
 
-fn optional_text(source: &str, value: &Value, what: &str) -> Result<Option<String>, GhError> {
+pub fn optional_text(source: &str, value: &Value, what: &str) -> Result<Option<String>, GhError> {
     match value {
         Value::Null => Ok(None),
         Value::String(text) => Ok(Some(text.clone())),
@@ -219,7 +219,7 @@ fn optional_text(source: &str, value: &Value, what: &str) -> Result<Option<Strin
 
 /// An actor's login, a bot's written `name[bot]`, and whether it is a bot;
 /// `None` for a deleted account.
-fn actor(source: &str, actor: &Value, what: &str) -> Result<(Option<String>, bool), GhError> {
+pub fn actor(source: &str, actor: &Value, what: &str) -> Result<(Option<String>, bool), GhError> {
     if actor.is_null() {
         return Ok((None, false));
     }
