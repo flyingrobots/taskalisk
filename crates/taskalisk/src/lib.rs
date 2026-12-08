@@ -10,8 +10,9 @@
 //! envelope ([`parley`]) with a receipt. Its `edit` command adds or removes one
 //! edge in a child issue's `.blocked_by`, checked before its one write
 //! (flyingrobots/taskalisk#1). [`artifacts`] projects an `ok` plan into the
-//! graph `dag.json` and renders `dag.md` and `dag.dot` from it, which `plan`
-//! writes beside its receipt (flyingrobots/taskalisk#234).
+//! graph `dag.json` and renders `dag.md`, `dag.dot` and the viewer `dag.html`
+//! from it, which `plan` writes beside its receipt (flyingrobots/taskalisk#234,
+//! flyingrobots/taskalisk#236).
 
 mod aliases;
 pub mod artifacts;

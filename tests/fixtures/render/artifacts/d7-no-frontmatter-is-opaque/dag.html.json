@@ -1,0 +1,151 @@
+{
+  "diagram": "flowchart TD\n  subgraph M1[\"No milestone\"]\n    subgraph M1W0[\"Wave 0: Open Frontier (Zero Incomplete Parents)\"]\n      N_o_2fr_232[\"o/r#2: (title not recorded)\"]:::blocked\n    end\n    subgraph M1W1[\"Wave 1\"]\n      N_o_2fr_231[\"o/r#1: (title not recorded)\"]:::blocked\n    end\n  end\n  N_o_2fr_232 --\u003e N_o_2fr_231\n  click N_o_2fr_232 \"https://github.com/o/r/issues/2\"\n  click N_o_2fr_231 \"https://github.com/o/r/issues/1\"\n  classDef done fill:#f6f8fa,stroke:#8c959f,stroke-width:1px,stroke-dasharray:4 3,color:#57606a\n  classDef blocked fill:#d0d7de,stroke:#6e7781,stroke-width:2px,color:#1f2328\n  classDef open fill:#aceebb,stroke:#1a7f37,stroke-width:2px,color:#0f2e17\n  classDef wip fill:#b6e3ff,stroke:#0969da,stroke-width:2px,color:#0a2540\n  classDef active fill:#a2f2ef,stroke:#1b7c83,stroke-width:2px,color:#07383c\n  classDef review fill:#e2d4ff,stroke:#8250df,stroke-width:2px,color:#2e1065\n  classDef parked fill:#fff8c5,stroke:#9a6700,stroke-width:2px,color:#3b2300",
+  "graph": {
+    "_schema": {
+      "id": "taskalisk.dag",
+      "version": "1.0.0"
+    },
+    "artifact_hash": "8d1102ddbe49fb02b599d8d152a333599bd1279144a28684cc84a59c0f36ea99",
+    "critical_path": [
+      "o/r#2",
+      "o/r#1"
+    ],
+    "edges": {
+      "completed": [],
+      "declared": [
+        {
+          "from": "o/r#2",
+          "to": "o/r#1"
+        }
+      ],
+      "reduced": [
+        {
+          "from": "o/r#2",
+          "to": "o/r#1"
+        }
+      ],
+      "redundant": []
+    },
+    "frontier": [
+      "o/r#2"
+    ],
+    "nodes": [
+      {
+        "id": "o/r#2",
+        "milestone": null,
+        "opaque": true,
+        "rank": 1,
+        "state": "blocked",
+        "status": "blocked",
+        "title": "(title not recorded)",
+        "untrusted": false,
+        "url": "https://github.com/o/r/issues/2",
+        "wave": 0
+      },
+      {
+        "id": "o/r#1",
+        "milestone": null,
+        "opaque": false,
+        "rank": null,
+        "state": "blocked",
+        "status": "open",
+        "title": "(title not recorded)",
+        "untrusted": false,
+        "url": "https://github.com/o/r/issues/1",
+        "wave": 1
+      }
+    ],
+    "source": {
+      "repository": "o/r",
+      "roots": [
+        "o/r#1"
+      ]
+    },
+    "waves": [
+      {
+        "ids": [
+          "o/r#2"
+        ],
+        "label": "Wave 0",
+        "wave": 0
+      },
+      {
+        "ids": [
+          "o/r#1"
+        ],
+        "label": "Wave 1",
+        "wave": 1
+      }
+    ]
+  },
+  "groups": [
+    {
+      "key": "M1",
+      "label": "No milestone"
+    }
+  ],
+  "legend": [
+    {
+      "mark": "✓",
+      "state": "done",
+      "text": "#57606a",
+      "words": "Done: grey, dashed outline"
+    },
+    {
+      "mark": "►",
+      "state": "open",
+      "text": "#0f2e17",
+      "words": "Open frontier, unclaimed: green"
+    },
+    {
+      "mark": "✎",
+      "state": "wip",
+      "text": "#0a2540",
+      "words": "Work in progress, draft pull request: blue"
+    },
+    {
+      "mark": "●",
+      "state": "active",
+      "text": "#07383c",
+      "words": "Active work in progress: teal"
+    },
+    {
+      "mark": "◎",
+      "state": "review",
+      "text": "#2e1065",
+      "words": "In review: purple"
+    },
+    {
+      "mark": "■",
+      "state": "blocked",
+      "text": "#1f2328",
+      "words": "Blocked: dark grey"
+    },
+    {
+      "mark": "‖",
+      "state": "parked",
+      "text": "#3b2300",
+      "words": "Parked or deferred: yellow"
+    }
+  ],
+  "nodes": [
+    {
+      "group": "M1",
+      "id": "o/r#2",
+      "key": "N_o_2fr_232",
+      "state": "blocked",
+      "url": "https://github.com/o/r/issues/2"
+    },
+    {
+      "group": "M1",
+      "id": "o/r#1",
+      "key": "N_o_2fr_231",
+      "state": "blocked",
+      "url": "https://github.com/o/r/issues/1"
+    }
+  ],
+  "pele": {
+    "sha256": "0b0a46c57a5a6971670c09f5ec4066705bd78505f90fd11adf6260325efa0910",
+    "version": "1.13.0"
+  }
+}

@@ -1,6 +1,6 @@
 //! This module owns writing a plan's artifacts beside its receipt.
 //!
-//! [`write`] stores `dag.json`, `dag.md` and `dag.dot`, then `manifest.json`,
+//! [`write`] stores `dag.json`, `dag.md`, `dag.dot` and `dag.html`, then `manifest.json`,
 //! through [`Run::store`]: into `.parley/receipts/<run>/`, each created new
 //! (`O_EXCL`), so retention deletes them with the receipt and
 //! `.parley/.gitignore` keeps them out of git. Each file written gets one
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use issue_dag_core::{Outcome, Parameters};
 use serde_json::{Map, Value, json};
 
-use super::{ARTIFACT_SCHEMA, MANIFEST_SCHEMA, dot, graph, json, markdown};
+use super::{ARTIFACT_SCHEMA, MANIFEST_SCHEMA, dot, graph, html, json, markdown};
 use crate::parley::Run;
 use crate::render::{Display, message_at};
 use crate::sha256;
@@ -53,6 +53,11 @@ pub fn write(run: &mut Run<'_>, parameters: &Parameters, outcome: &Outcome, disp
             name: "dag.dot",
             text: dot(&graph),
         },
+        File {
+            kind: "html",
+            name: "dag.html",
+            text: html(&graph),
+        },
     ];
     let mut listed = Vec::new();
     for file in &files {
@@ -76,7 +81,7 @@ pub fn write(run: &mut Run<'_>, parameters: &Parameters, outcome: &Outcome, disp
     if store(run, &manifest).is_some() {
         run.step(
             "wrote the plan's build artifacts",
-            "an ok plan writes its graph (dag.json), its diagrams (dag.md, dag.dot) and their manifest beside its receipt (paths relative to .parley/receipts/), where .parley/.gitignore keeps them out of git and retention deletes them with it; a declared secret's value is redacted first, at the pointers listed (flyingrobots/taskalisk#234)",
+            "an ok plan writes its graph (dag.json), its diagrams (dag.md, dag.dot), its viewer (dag.html) and their manifest beside its receipt (paths relative to .parley/receipts/), where .parley/.gitignore keeps them out of git and retention deletes them with it; a declared secret's value is redacted first, at the pointers listed (flyingrobots/taskalisk#234, flyingrobots/taskalisk#236)",
             Some(json!({"directory": run.id(), "redacted": redacted})),
         );
     }

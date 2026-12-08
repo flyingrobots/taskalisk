@@ -48,6 +48,60 @@ jobs:
         env:
           TASKALISK_UPSTREAM_CHECK: '1'
         run: python -m unittest tests/test_vendored_provenance.py
+      - name: Compare the vendored Pele with its published release
+        shell: bash
+        # The viewer's script and licence (flyingrobots/taskalisk#236) must be
+        # the bytes of the npm release crates/taskalisk/vendor/pele/RELEASE
+        # records, whose tarball digest is pinned there too.
+        run: |
+          release=crates/taskalisk/vendor/pele/RELEASE
+          field() { sed -n "s/^$1=//p" "$release"; }
+          work="$RUNNER_TEMP/pele"
+          mkdir -p "$work"
+          curl -fsSL --retry 3 -o "$work/pele.tgz" "$(field tarball)"
+          printf '%s  %s\n' "$(field tarball_sha256)" "$work/pele.tgz" | sha256sum -c -
+          tar -xzf "$work/pele.tgz" -C "$work"
+          printf '%s  %s\n' "$(field file_sha256)" "$work/$(field file)" | sha256sum -c -
+          printf '%s  %s\n' "$(field licence_sha256)" "$work/$(field licence_file)" | sha256sum -c -
+          cmp "$work/$(field file)" crates/taskalisk/vendor/pele/pele.global.js
+          cmp "$work/$(field licence_file)" crates/taskalisk/vendor/pele/LICENSE
+
+  viewer:
+    name: DAG viewer in a browser
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.16.0'
+          package-manager-cache: false
+      - name: Install the toolchain pinned in rust-toolchain.toml
+        run: |
+          channel="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          test -n "$channel"
+          rustup toolchain install "$channel" --profile minimal
+          rustup show active-toolchain
+      - name: Install the pinned headless Chrome
+        env:
+          PUPPETEER_CACHE_DIR: ${{ runner.temp }}/viewer-browser
+          PUPPETEER_CHROME_HEADLESS_SHELL_VERSION: '158.0.8127.88'
+        run: |
+          toolchain="$RUNNER_TEMP/viewer-toolchain"
+          npm install --prefix "$toolchain" --ignore-scripts --no-audit --no-fund puppeteer@25.19.0
+          "$toolchain/node_modules/.bin/puppeteer" browsers install \
+            "chrome-headless-shell@$PUPPETEER_CHROME_HEADLESS_SHELL_VERSION" | tee "$RUNNER_TEMP/browser.txt"
+          chrome="$(awk '/^chrome-headless-shell@/ { print $2 }' "$RUNNER_TEMP/browser.txt" | tail -n 1)"
+          test -x "$chrome"
+          echo "TASKALISK_TEST_CHROME=$chrome" >> "$GITHUB_ENV"
+      - name: Build the browser tests
+        run: cargo test -p taskalisk --locked --test viewer_browser --no-run
+      - name: Open dag.html from file:// with the network disabled
+        # crates/taskalisk/tests/viewer_browser.rs (flyingrobots/taskalisk#236).
+        # Ubuntu's Chrome AppArmor profile permits browser sandbox namespaces.
+        run: aa-exec --profile=chrome cargo test -p taskalisk --locked --test viewer_browser -- --ignored
 
   rust:
     name: Rust workspace

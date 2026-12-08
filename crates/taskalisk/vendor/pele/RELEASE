@@ -1,0 +1,9 @@
+name=pele
+version=1.13.0
+license=MIT
+tarball=https://registry.npmjs.org/pele/-/pele-1.13.0.tgz
+tarball_sha256=00f879d86c5a6ece897ef70e18fd228a9952bba338a0cb1293b373900d7414bd
+file=package/dist/pele.global.js
+file_sha256=0b0a46c57a5a6971670c09f5ec4066705bd78505f90fd11adf6260325efa0910
+licence_file=package/LICENSE
+licence_sha256=311bccc30de6f7b9cbfb64232bb0c911ccb2191abe316550813ae25b2c7925b9

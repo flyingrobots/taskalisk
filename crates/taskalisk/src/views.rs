@@ -492,24 +492,53 @@ pub(crate) fn status_flowchart(graph: &Value) -> String {
         for id in list(&wave["ids"]) {
             let id = str_of(id);
             let node = by_id.get(id).copied().unwrap_or(&Value::Null);
-            lines.push(format!(
-                "    {}[\"{}\"]:::{}",
-                node_key(id),
-                status_label(id, title(node)),
-                str_of(&node["state"])
-            ));
+            lines.push(format!("    {}", status_node(id, node)));
         }
         lines.push("  end".to_owned());
     }
-    let done = nodes.iter().filter(|n| n["state"] == "done");
-    for node in done.clone() {
-        let id = str_of(&node["id"]);
-        lines.push(format!(
-            "  {}[\"{}\"]:::done",
-            node_key(id),
-            safe_label(id, "done")
-        ));
+    for node in nodes.iter().filter(|n| n["state"] == "done") {
+        lines.push(format!("  {}", status_done_node(str_of(&node["id"]))));
     }
+    lines.extend(status_tail(graph));
+    lines.join("\n")
+}
+
+/// An open node of the status diagram, unindented: its key, its label and
+/// its state's class.
+pub(crate) fn status_node(id: &str, node: &Value) -> String {
+    format!(
+        "{}[\"{}\"]:::{}",
+        node_key(id),
+        status_label(id, title(node)),
+        str_of(&node["state"])
+    )
+}
+
+/// A completed prerequisite of the status diagram, unindented.
+pub(crate) fn status_done_node(id: &str) -> String {
+    format!("{}[\"{}\"]:::done", node_key(id), safe_label(id, "done"))
+}
+
+/// A subgraph label of the status diagram: `text` folded, with the
+/// characters a Mermaid label replaces or drops (C5) replaced or dropped,
+/// and escaped as a node's title is.
+pub(crate) fn status_heading(text: &str) -> String {
+    let text = label_text(text);
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    text.replace('#', "#35;")
+        .replace('&', "#38;")
+        .replace(':', "#58;")
+}
+
+/// What the status diagram draws after its nodes, each line indented by
+/// two spaces: the reduced edges, the dotted edges from completed
+/// prerequisites, each node's canonical issue link (the open nodes in wave
+/// order, then the completed prerequisites) and the class definitions.
+pub(crate) fn status_tail(graph: &Value) -> Vec<String> {
+    let mut lines = Vec::new();
+    let done = list(&graph["nodes"])
+        .iter()
+        .filter(|n| n["state"] == "done");
     let edges = |key: &str, arrow: &str| -> Vec<String> {
         list(&graph["edges"][key])
             .iter()
@@ -530,7 +559,7 @@ pub(crate) fn status_flowchart(graph: &Value) -> String {
     for (name, style) in CLASSES {
         lines.push(format!("  classDef {name} {style}"));
     }
-    lines.join("\n")
+    lines
 }
 
 /// Builds the link from a validated issue reference. Display metadata is

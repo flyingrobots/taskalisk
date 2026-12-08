@@ -171,3 +171,48 @@ pub fn hash_differs(python: &[Value]) -> bool {
         )
     })
 }
+
+/// A graph of `dag.json`'s shape (`taskalisk.dag` 1.0.0) with `n` open
+/// nodes `flyingrobots/echo#1` to `#n` in waves of 50, each node `i`
+/// unlocking `i + 50`, every title and milestone from the given functions
+/// (of the node's index, from 0). The viewer tests draw it.
+#[allow(dead_code, reason = "only the viewer tests draw it")]
+pub fn synthetic(
+    n: usize,
+    title: impl Fn(usize) -> String,
+    milestone: impl Fn(usize) -> Value,
+) -> Value {
+    use serde_json::json;
+    let ids: Vec<String> = (1..=n).map(|i| format!("flyingrobots/echo#{i}")).collect();
+    let nodes: Vec<Value> = ids
+        .iter()
+        .enumerate()
+        .map(|(i, id)| {
+            let wave = i / 50;
+            let state = if wave == 0 { "open" } else { "blocked" };
+            json!({
+                "id": id, "title": title(i), "url": null, "state": state, "status": state,
+                "wave": wave, "rank": if wave == 0 { json!(i + 1) } else { Value::Null },
+                "milestone": milestone(i), "opaque": false, "untrusted": false,
+            })
+        })
+        .collect();
+    let reduced: Vec<Value> = (0..n.saturating_sub(50))
+        .map(|i| json!({"from": ids[i], "to": ids[i + 50]}))
+        .collect();
+    let waves: Vec<Value> = ids
+        .chunks(50)
+        .enumerate()
+        .map(|(k, chunk)| json!({"wave": k, "label": format!("Wave {k}"), "ids": chunk}))
+        .collect();
+    json!({
+        "_schema": {"id": "taskalisk.dag", "version": "1.0.0"},
+        "artifact_hash": "0".repeat(64),
+        "source": {"repository": "flyingrobots/echo", "roots": []},
+        "nodes": nodes,
+        "edges": {"declared": reduced, "reduced": reduced, "redundant": [], "completed": []},
+        "waves": waves,
+        "frontier": ids.iter().take(50).collect::<Vec<_>>(),
+        "critical_path": [],
+    })
+}

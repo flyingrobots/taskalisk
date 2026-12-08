@@ -3,3 +3,13 @@ Copyright 2026 James Ross
 
 Licensed under the Apache License, Version 2.0.
 You may obtain a copy at http://www.apache.org/licenses/LICENSE-2.0
+
+This product includes third-party software:
+
+- Pele 1.13.0 (https://github.com/obsidianmd/pele), Copyright (c) 2026
+  kepano, under the MIT License, with the Lucide "rotate-ccw" icon under
+  the ISC License. The file crates/taskalisk/vendor/pele/pele.global.js is
+  its dist/pele.global.js, unmodified, as recorded in
+  crates/taskalisk/vendor/pele/RELEASE; the full notice is
+  crates/taskalisk/vendor/pele/LICENSE. Every dag.html a plan writes
+  inlines the file and the notice.
