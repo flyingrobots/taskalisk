@@ -8,7 +8,8 @@
 | [threat-model.md](threat-model.md) | The threat model and the binding security policy |
 | [topics/output/README.md](topics/output/README.md) | Reference: every line the compiler writes, its schemas, errors and exit statuses |
 | [topics/output/test-plan.md](topics/output/test-plan.md) | The output contract's requirements and the tests that implement them |
-| [topics/claims/README.md](topics/claims/README.md) | Reference: same-host task and resource reservations in Git Locks, their outcomes, guarded renewal, limits and verification evidence |
+| [topics/claims/README.md](topics/claims/README.md) | Reference: same-host task and resource reservations in Git Locks, their outcomes, guarded renewal, stopping a run when its claim lapses, limits and verification evidence |
+| [topics/claims/journal.md](topics/claims/journal.md) | Reference: the coordinated claim journal on a dedicated Git remote, its signed records, verification, outcomes, limits and verification evidence |
 | [topics/findings/README.md](topics/findings/README.md) | Reference: every finding code of `issue-dag-core` (document, run and body findings), its rule, and what to do about it |
 | [decisions/0001-rust-issue-dag-contract.md](decisions/0001-rust-issue-dag-contract.md) | Decision: rebuild Taskalisk in Rust around a versioned contract |
 | [decisions/0002-parley-output-contract.md](decisions/0002-parley-output-contract.md) | Decision: the output contract is Parley, and the Rust binary inherits it |

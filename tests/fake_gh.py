@@ -49,6 +49,29 @@ State shape:
    "repository_identity_after_pr_list": {"owner/repo": {"full_name": str, "id": int}},
    "private_repositories": ["owner/repo", ...],       # exist, but the token cannot see them: every lookup in them answers 404
    "fail_paths": {"users/owner": str, ...},           # these API paths fail with this text
+   "pull_gate": {"owner/repo#N": {"head": sha, "moved_head": sha, "commit": sha, "state": "OPEN"|"CLOSED"|"MERGED",
+                                  "author": str|null, "author_type": "User"|"Bot",     # the pull request's author
+                                  "draft": bool, "cross_repository": bool, "base": str,
+                                  "mergeable": "MERGEABLE"|"CONFLICTING"|"UNKNOWN", "review_requests": int,
+                                  "threads": [bool, ...], "threads_total": int,      # isResolved of each review thread
+                                  "comments": [{"author": str|null, "type": "User"|"Bot", "body": str,
+                                                "hidden": bool, "edited_at": str|null}],
+                                  "comments_total": int,                             # pads with filler comments
+                                  "comments_page_totals": [int, ...],                # the totalCount each comment page reports, by page
+                                  "graphql_errors": bool,                            # the pull request read answers errors beside its data
+                                  "contexts": null | [{"kind": "check_run", "name": str, "status": str,
+                                                       "conclusion": str|null, "app": int|null,
+                                                       "started": str|null, "completed": str|null}
+                                                      | {"kind": "status", "name": str, "state": str,
+                                                         "created": str|null}],
+                                  "contexts_total": int}},
+                                                      # the merge-gate GraphQL reads: the pull request, its comments
+                                                      # page by page, the checks of its head by oid, and the head
+                                                      # reread, which answers "moved_head"
+   "pull_gate_rules": {"owner/repo": {"branch": [rule, ...]}},  # rules/branches/<branch>?per_page=100
+   "classic_protection": {"refs/heads/<branch>": rule},  # classic branch protection by the query's $qualified ref
+   "branches": {"owner/repo": {"branch": {...}}},     # repos/<owner>/<repo>/branches/<branch> answers this; any other branch
+                                                      # answers an unprotected branch (protection.enabled false)
    "record_env": [str, ...]}                          # appends these variables' values, JSON, to $FAKE_GH_LOG.env
 """
 import json, os, re, sys
@@ -148,12 +171,19 @@ def graphql(state, args):
             i += 1
     query = variables.get("query", "")
     if query.startswith("query TaskaliskMainProtection("):
-        print(json.dumps({"data": {"repository": {"ref": {
-            "branchProtectionRule": state.get("main_classic_protection")
-        }}}}))
+        # The classic protection of the branch $qualified names: "classic_protection" by qualified ref, and
+        # "main_classic_protection" for refs/heads/main.
+        qualified = variables.get("qualified", "refs/heads/main")
+        rule = state.get("classic_protection", {}).get(qualified)
+        if rule is None and qualified == "refs/heads/main":
+            rule = state.get("main_classic_protection")
+        print(json.dumps({"data": {"repository": {"ref": {"branchProtectionRule": rule}}}}))
         return
     if query.startswith("query TaskaliskIssueMetadata("):
         graphql_issue_metadata(state, query, variables)
+        return
+    if query.startswith("query TaskaliskMergeGate"):
+        graphql_merge_gate(state, query, variables)
         return
     connection = re.search(r"\buserContentEdits\s*\(([^()]*)\)", query)
     first = re.search(r"\bfirst\s*:\s*(-?[0-9]+)(?=[\s,]|$)", connection[1]) if connection else None
@@ -210,6 +240,94 @@ def graphql(state, args):
     issue = graphql_history_page(state, key, requested, variables.get("after"))
     print(json.dumps({"data": {"repository": {"issue": issue}}}))
 
+
+def graphql_merge_gate(state, query, variables):
+    """The merge-gate reads of one pull request (`pull_gate`): its fields, its comments page by page,
+    the checks of a commit by oid, or its head alone. With "moved_head", the head-only reread answers
+    that head: the head moved during the read. "comments_total" pads the comments with filler."""
+    if query.startswith("query TaskaliskMergeGateChecks("):
+        repo = f"{variables['owner']}/{variables['name']}".lower()
+        gate = next((g for k, g in state.get("pull_gate", {}).items()
+                     if k.startswith(repo + "#") and g["head"] == variables["oid"]), None)
+        if gate is None:
+            print(json.dumps({"data": {"repository": {"object": None}}}))
+            return
+        print(json.dumps({"data": {"repository": {"object": {
+            "oid": gate.get("commit", gate["head"]), "statusCheckRollup": merge_gate_rollup(gate)}}}}))
+        return
+    key = f"{variables['owner']}/{variables['name']}#{variables['number']}".lower()
+    gate = state.get("pull_gate", {}).get(key)
+    if gate is None:
+        print(json.dumps({"data": {"repository": {"pullRequest": None}},
+                          "errors": [{"type": "NOT_FOUND", "path": ["repository", "pullRequest"],
+                                      "message": "Could not resolve to a PullRequest"}]}))
+        sys.exit(1)
+    if query.startswith("query TaskaliskMergeGateHead("):
+        print(json.dumps({"data": {"repository": {"pullRequest": {
+            "headRefOid": gate.get("moved_head", gate["head"])}}}}))
+        return
+    comments = [merge_gate_comment(c) for c in gate.get("comments", [])]
+    total = max(gate.get("comments_total", len(comments)), len(comments))
+    comments += [{"author": {"login": "someone", "__typename": "User"}, "body": f"comment {i}",
+                  "isMinimized": False, "lastEditedAt": None} for i in range(len(comments), total)]
+    if query.startswith("query TaskaliskMergeGateComments("):
+        first = int(re.search(r"comments\(first:(\d+)", query).group(1))
+        start = int(variables.get("after") or 0)
+        page = comments[start:start + first]
+        end = start + len(page)
+        reported = gate.get("comments_page_totals", [])
+        index = start // first
+        print(json.dumps({"data": {"repository": {"pullRequest": {"comments": {
+            "totalCount": reported[index] if index < len(reported) else total,
+            "pageInfo": {"hasNextPage": end < total, "endCursor": str(end)},
+            "nodes": page}}}}}))
+        return
+    threads = gate.get("threads", [])
+    last = re.search(r"comments\(last:(\d+)\)", query)
+    shown = comments[-int(last.group(1)):] if last else comments
+    author = gate.get("author", "author")
+    errors = {"errors": [{"type": "INTERNAL", "path": ["repository", "pullRequest", "reviewThreads"],
+                          "message": "Something went wrong"}]} if gate.get("graphql_errors") else {}
+    print(json.dumps({**errors, "data": {"repository": {"pullRequest": {
+        "number": int(variables["number"]),
+        "author": None if author is None else {"login": author, "__typename": gate.get("author_type", "User")},
+        "state": gate.get("state", "OPEN"),
+        "isDraft": gate.get("draft", False),
+        "isCrossRepository": gate.get("cross_repository", False),
+        "headRefOid": gate["head"],
+        "baseRefName": gate.get("base", "main"),
+        "mergeable": gate.get("mergeable", "MERGEABLE"),
+        "reviewRequests": {"totalCount": gate.get("review_requests", 0)},
+        "reviewThreads": {"totalCount": gate.get("threads_total", len(threads)),
+                          "nodes": [{"isResolved": resolved} for resolved in threads]},
+        "comments": {"totalCount": total, "nodes": shown},
+        "commits": {"nodes": [{"commit": {"oid": gate.get("listed_commit", gate.get("commit", gate["head"])),
+                                          "statusCheckRollup": merge_gate_rollup(gate)}}]},
+    }}}}))
+
+def merge_gate_comment(comment):
+    author = None if comment.get("author") is None else {
+        "login": comment["author"], "__typename": comment.get("type", "User")}
+    return {"author": author, "body": comment["body"], "isMinimized": comment.get("hidden", False),
+            "lastEditedAt": comment.get("edited_at")}
+
+def merge_gate_rollup(gate):
+    contexts = gate.get("contexts")
+    if contexts is None:
+        return None
+
+    def context(item):
+        if item["kind"] == "status":
+            return {"__typename": "StatusContext", "context": item["name"], "state": item["state"],
+                    "createdAt": item.get("created")}
+        app = item.get("app")
+        return {"__typename": "CheckRun", "name": item["name"], "status": item["status"],
+                "conclusion": item.get("conclusion"), "startedAt": item.get("started"),
+                "completedAt": item.get("completed"),
+                "checkSuite": {"app": None if app is None else {"databaseId": app}}}
+
+    return {"contexts": {"totalCount": gate.get("contexts_total", len(contexts)),
+                         "nodes": [context(c) for c in contexts]}}
 
 def graphql_issue_metadata(state, query, variables):
     rows = {}
@@ -355,8 +473,17 @@ def main(argv):
     path = args[0]
     if path in state.get("fail_paths", {}):
         fail(state["fail_paths"][path])
-    if "main_ci" in state and path == f"repos/{state['home']}/branches/main":
-        print(json.dumps({"commit": {"sha": "a" * 40}}))
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/branches/([^?]+)", path)
+    if m:
+        # A branch: as "branches" gives it, else unprotected; with "main_ci", main's tip is "a" * 40.
+        branch = state.get("branches", {}).get(m.group(1).lower(), {}).get(m.group(2))
+        if branch is None:
+            branch = {"name": m.group(2), "protected": False, "protection": {
+                "enabled": False,
+                "required_status_checks": {"enforcement_level": "off", "contexts": [], "checks": []}}}
+        if "main_ci" in state and path == f"repos/{state['home']}/branches/main":
+            branch = dict(branch, commit={"sha": "a" * 40})
+        print(json.dumps(branch))
         return
     if "main_ci" in state and path == f"repos/{state['home']}/rules/branches/main?per_page=100":
         print(json.dumps([state.get("main_rules", [])]))
@@ -409,6 +536,11 @@ def main(argv):
         if ruleset is None:
             fail("gh: Not Found (HTTP 404)")
         print(json.dumps(ruleset))
+        return
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/rules/branches/([^?]+)\?per_page=100", path)
+    if m and m.group(1).lower() in state.get("pull_gate_rules", {}):
+        # The active rules of a pull request's base branch, for the merge-gate read.
+        print(json.dumps([state["pull_gate_rules"][m.group(1).lower()].get(m.group(2), [])]))
         return
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/rules/branches/main", path)
     if m:

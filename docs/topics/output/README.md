@@ -28,6 +28,7 @@ For the operator procedure and a worked name-reuse example, see [Validate retire
 | [`compare-repo-moves --baseline FILE --candidate FILE`](repository-move-comparison.md) | two retained alias captures or evaluation records and optional execution scope | nothing |
 | `budget-plan --from-bundle FILE --catalog FILE [--order ISSUE,ISSUE]` | one saved observation bundle and one budget catalog | nothing |
 | `execute --dry-run --config-dir DIR` | a live plan, current main check runs, git-locks inventory and operator settings | nothing |
+| [`gate OWNER/REPO#N [--trust LOGIN]`](#merge-gate-report) | one pull request's head, threads, review requests, comments and head checks, its base branch's required checks, and the permission of each review receipt's author | nothing |
 
 Name the command before its flags. The legacy `--from-github`, `--add-edge`
 and `--remove-edge` forms still select a command. Use a command's `--help`
@@ -64,6 +65,71 @@ Main is green only when every one of these holds for the commit at the tip of `m
 | `preflight.sandbox` | The settings lack `[seatbelt]` or `[github_broker]`, or the platform has no production sandbox. The detail's `reason` says which. |
 
 _Table 1. The executor preflight's refusals. Each one exits non-zero before any candidate is reported._
+
+### Merge gate report
+
+`taskalisk gate OWNER/REPO#N` reports the merge-gate inputs of one pull request, each observed at the same head SHA. It reads and reports; it never merges, and its result is evidence for the operator, never authorization: `authorizes_merge` is always `false`. It reads GitHub only, and makes no GitHub write.
+
+One GraphQL query reads the pull request's head, author, base branch, state, draft flag, whether the head is in another repository, mergeability, open review requests and review threads. Further queries read its comments, page by page, and the checks and statuses of the head commit, by its SHA: the pull request's own commit list stops at 250 commits, so it is never used to find the head. The command then reads the checks the base branch requires (its active rulesets and classic branch protection, as `execute --dry-run` reads them for `main`; when GraphQL shows no classic rule, which it also does to a token that cannot administer the repository, the REST branch read says whether classic protection is enabled and which checks it requires, and a branch whose protection neither can read fails the run) and the permission of each review receipt's author, and reads the head again last. Threads and head checks are read in one page of 100, and comments up to 1,000 in pages of 100. Run the command once, right before a merge; it is a snapshot, never something to poll. Every error below exits 2 and reports no result:
+
+| Error code | When |
+| --- | --- |
+| `gate.head_moved` | The head moved during the read, so the inputs belong to no single head. Retryable. |
+| `gh.list_limit_reached` | A list is longer than the gate reads (100 threads, 100 head checks, 1,000 comments); it is never reported short (threat model C15). |
+| `gh.response_invalid` | GitHub answered in a shape the read does not expect, the checks read belong to another commit than the head, or the base branch's name cannot be put in a request path unescaped. |
+| `gh.command_failed` | `gh` failed, including a review receipt author's permission that cannot be read; it is never read as untrusted. |
+
+_Table 2. The merge gate report's errors._
+
+The `taskalisk.merge_gate` result carries:
+
+| Field | Meaning |
+| --- | --- |
+| `pull_request`, `pull_request_author`, `head`, `base` | The pull request, its author (a bot as `name[bot]`; null for a deleted account), the head SHA every field was observed at, and its base branch. |
+| `state`, `draft`, `cross_repository` | `open`, `closed` or `merged`; the draft flag; whether the head is in another repository, such as a fork. |
+| `ci_trusted` | `false` when `cross_repository` is true: CI of such a head runs that repository's workflow files, so its `ci` does not count toward the gate (threat model C13, owed by flyingrobots/taskalisk#14). |
+| `review` | `status` is `current` when a trusted review receipt names this head, `stale` when the latest trusted receipt names another head, `missing` when there is none, and `unsettled` when a trusted author posted a hidden, malformed or edited receipt after the one that would be reported (see *Review receipts*). Only `status: current` with `decision: READY` meets the Baker Street condition of the merge gate: a stale review's decision is for another head. `decision`, `receipt_head` and `reviewer` describe the receipt reported (the latest for this head, else the latest), and are null exactly when the review is missing or unsettled. `self_receipt` is true when the receipt's author is the pull request's author. `untrusted_receipts`, `malformed_receipts`, `hidden_receipts` and `edited_receipts` count the receipts ignored (see *Review receipts*). |
+| `unresolved_threads`, `open_review_requests` | The review threads not resolved, and the review requests still open. |
+| `mergeable` | `mergeable`, `conflicting` or `unknown`, as GitHub computes it. |
+| `ci` | Computed from the latest run of each check. `not_started` when none of the gating checks has reported for the head; `failed` when a gating check failed; `pending` when a gating check is not complete, waits for action (`ACTION_REQUIRED`), or a required check has not reported while another has; else `passed`. The gating checks are the required ones. When the base branch requires none, they are the check runs: a commit status alone never makes `ci` pass, and with no check run reported for the head `ci` is `not_started` (fail closed). GitHub starts no `pull_request` run on a conflicting pull request, so such a pull request reports `not_started`, even when another service posted a commit status for the head, unless the base branch requires that status. Act on `mergeable: conflicting` in any case: merge the base branch into the pull request first. |
+| `checks` | The latest run of each check run and status context of the head, in the order GitHub first listed each: `name`, `kind` (`check_run` or `status`), `required`, and `state` (`passed`, `pending` or `failed`; a neutral or skipped run passes, as GitHub counts a required check). GitHub lists every run of a check for a commit, a rerun included; only the latest counts. A run is later when it started later (a status: was created later), and a run that has not started yet, such as a queued rerun, is the latest. |
+| `required_missing` | The required checks with no report for the head, sorted. |
+
+_Table 3. The fields of a merge gate report._
+
+With `--human` the line prints as one sentence that starts `Merge gate of OWNER/REPO#N at HEAD (evidence, not authorization)`.
+
+#### Review receipts
+
+The review decision is read only from a review receipt, never from prose or from GitHub's review state. A reviewer records its decision for one head as a pull request comment that holds a [`taskalisk.review_receipt` 1.0.0](../../../skills/taskalisk/schemas/taskalisk.review_receipt.schema.json) object, laid out exactly so:
+
+1. The comment's first line is `<!-- taskalisk.review_receipt -->`. Nothing may come before it, not even a blank line.
+2. The second line is ```` ```json ````.
+3. The lines that follow, up to the first line that is ```` ``` ````, are one JSON object. That fence line must exist.
+4. Anything after it is prose and is not read.
+
+Lines end in LF or CRLF, and trailing blanks on a line are ignored. Any other layout of a comment that holds the marker is malformed.
+
+````markdown
+<!-- taskalisk.review_receipt -->
+```json
+{"_schema": {"id": "taskalisk.review_receipt", "version": "1.0.0"}, "pull_request": "flyingrobots/taskalisk#404", "head": "0123456789abcdef0123456789abcdef01234567", "decision": "READY"}
+```
+
+Baker Street reviewed this head.
+````
+
+_Listing 1. A review receipt comment._
+
+The object has exactly these four members, each once: a key repeated at any depth makes the receipt malformed, because JSON readers disagree on which copy counts. `_schema` is exactly `{"id": "taskalisk.review_receipt", "version": "1.0.0"}`. `pull_request` names the pull request read, compared without regard to case. `head` is the full lowercase head SHA the review covers, and `decision` is one of `READY`, `CHANGES_REQUIRED`, `INVESTIGATION_REQUIRED`, `BLOCKED` or `REFERRAL`. A comment holds the marker when it has an HTML comment anywhere whose text is `taskalisk.review_receipt`, in any case or spacing; a comment without one is not a receipt. A comment that holds the marker other than on its first line, after a blank line, a space, a byte order mark or a heading, or without the spaces, is malformed, never ignored as prose: it may hold a decision the command cannot read. Of the comments that hold the marker, whoever wrote them:
+
+- a hidden (minimized) comment is counted in `hidden_receipts` and ignored;
+- one that holds anything else, names another pull request, or holds another decision is counted in `malformed_receipts` and ignored;
+- one edited after it was posted is counted in `edited_receipts` and ignored. Threat model C1 trusts a body only when every editor is trusted, and GitHub lets an account with write access, an app included, edit another person's comment. The command does not judge the editors: no edited receipt is a decision. A reviewer who wants to change a decision posts a new receipt.
+
+Such an ignored comment may still hold a newer decision. When a trusted author (by the rule below) posted a hidden, malformed or edited marker comment after the receipt that would be reported, the review is `unsettled` and names no decision: an older `READY` is never reported over a later `BLOCKED` that the command cannot read. The same comment from an untrusted author, or one posted before the receipt reported, changes nothing. A fresh receipt posted after it settles the review again.
+
+Anyone can comment on a pull request (threat model T03), so a receipt counts only when its author has `write`, `maintain` or `admin` permission on the repository, or is named with `--trust LOGIN`; a named login is never looked up. A bot counts only when named as `--trust NAME[bot]` or `--trust app/NAME`, which name the same bot and never a person called `NAME`; a deleted account never counts. Any other receipt is counted in `untrusted_receipts` and ignored. A permission that cannot be read fails the run; it is never read as untrusted. A receipt from the pull request's own author counts, and `self_receipt` says so: binding a gate to a reviewer other than the author is threat model C12, which flyingrobots/taskalisk#14 owes, so the operator checks it. `taskalisk gate --help` prints both schemas.
 
 On macOS, an agent in a progress-enabled runner session uses `taskalisk progress COMMIT` to report the full current head SHA of its approved draft. The broker chooses the draft from the grant and checks its current state. A confirmed comment produces a receipt step and exits 0. A definitive refusal or an unconfirmed write exits 2 with a distinct error code. Check the draft before repeating an unconfirmed write.
 
@@ -295,6 +361,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.repository_alias_destination` | 1.0.0 | `repository_alias_destination` | live `plan --alias-settings FILE --check-alias-destination ISSUE` run, after the plan's results (see *Check live destination policy*) |
 | `taskalisk.preflight` | 1.0.0 | `preflight` | `execute --dry-run` run: its candidates and exclusions (see *Executor preflight*) |
 | `taskalisk.parked` | 1.0.0 | `parked` | `parked` run: its held tasks and warnings (see *Deliberately held tasks*) |
+| `taskalisk.merge_gate` | 1.0.0 | `merge_gate` | `gate` run: one pull request's merge-gate inputs at its exact head (see *Merge gate report*) |
 | `taskalisk.view` | 1.0.0 | `view` | generated comment of a `views render` run (see *Generated view comments*) |
 
 Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning` lines on stderr;
@@ -565,7 +632,7 @@ their receipts declare none.
 | `dag.dot` | `dot` | none | the same graph for Graphviz: a cluster per wave, each node with its state as `class` and that state's colours, dotted edges from completed prerequisites |
 | `manifest.json` | `manifest` | `taskalisk.artifact_manifest` 1.0.0 | the run, the plan's `artifact_hash`, the receipt's path, and each other file's kind, path, bytes and SHA-256; every path is relative to the manifest |
 
-_Table 2. The build artifacts of a plan, in the order they are written._
+_Table 4. The build artifacts of a plan, in the order they are written._
 
 Each file gets one `taskalisk.artifact` line, after the findings and
 before any `rendering` line, with the file's `kind`, absolute `path`,

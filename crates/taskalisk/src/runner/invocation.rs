@@ -156,6 +156,23 @@ impl AgentRunner {
         sandbox: Option<&dyn AgentSandbox>,
         request: &AgentRun<'_>,
     ) -> Result<AgentOutcome, RunError> {
+        self.run_until(sandbox, request, &|| false)
+    }
+
+    /// Runs like [`AgentRunner::run`], and stops the supervised process
+    /// group as soon as `cancelled` reports true. A cancelled run starts no
+    /// further process and returns an [`io::ErrorKind::Interrupted`] error
+    /// after the group is stopped.
+    ///
+    /// # Errors
+    /// Returns an error when the runner cannot admit or supervise the run,
+    /// or when it was cancelled.
+    pub fn run_until(
+        &self,
+        sandbox: Option<&dyn AgentSandbox>,
+        request: &AgentRun<'_>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<AgentOutcome, RunError> {
         let sandbox = sandbox.ok_or(RunError::SandboxRequired)?;
         let worktree = verified_worktree(sandbox, &request.target)?;
         let target = AgentTarget {
@@ -172,7 +189,13 @@ impl AgentRunner {
                 executable: OsStr::new(executable),
             };
             let result = sandbox
-                .run(&target, probe, agent.timeout.min(PROBE_TIMEOUT), None)
+                .run(
+                    &target,
+                    probe,
+                    agent.timeout.min(PROBE_TIMEOUT),
+                    None,
+                    cancelled,
+                )
                 .map_err(RunError::Io)?;
             if matches!(result, AgentOutcome::Exited(status) if status.success()) {
                 let prompt =
@@ -189,6 +212,7 @@ impl AgentRunner {
                     },
                     agent.timeout,
                     Some(prompt.cleanup_lease().map_err(RunError::Io)?),
+                    cancelled,
                 );
                 let cleanup = prompt.close();
                 let outcome = result.map_err(RunError::Io)?;
@@ -224,7 +248,15 @@ impl dyn AgentSandbox + '_ {
         operation: SandboxOperation<'_>,
         timeout: Duration,
         cleanup_lease: Option<OwnedFd>,
+        cancelled: &dyn Fn() -> bool,
     ) -> io::Result<AgentOutcome> {
+        // Preparing a command can issue the run's scoped credential.
+        if cancelled() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "host operation cancelled",
+            ));
+        }
         let needs_credential = matches!(&operation, SandboxOperation::Invoke { .. });
         let launch = self.prepare(target, operation)?;
         if !launch.executable.is_absolute() {
@@ -249,6 +281,7 @@ impl dyn AgentSandbox + '_ {
             &launch.environment,
             timeout,
             cleanup_lease,
+            cancelled,
         )
     }
 }
