@@ -304,6 +304,14 @@ the adapter refuses linked worktrees and Git alternates because those layouts
 expose state outside the task directory. One executor retains one runner and
 its concurrency limit across the per-task sandbox sessions.
 
+An allowlisted tool may be a symbolic link to its executable (#293). The
+adapter keeps the configured name and directory, so the agent and its
+subprocesses can call the tool by that name through `PATH`. A bare name that
+refers to two different executables is refused. The policy grants execution
+only on the resolved executable, and only metadata access on each link that
+leads to it. The tool directories and links must be outside the worktree.
+Tests: the alias cases in `crates/taskalisk/tests/runner_seatbelt.rs`.
+
 A run holds its concurrency slot until every supervised descendant has
 stopped after exit, cancellation, timeout or loss of the sandbox supervisor
 (#292). The runner's containment unit follows parent links as well as the

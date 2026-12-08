@@ -795,7 +795,7 @@ fn configured_alias_resolves_to_its_canonical_executable() {
         assert_eq!(probed_executable(&probe), Some(canonical.clone()), "{name}");
     }
     let probe = prepared_probe(&sandbox, &worktree, alias.to_str().expect("alias path"));
-    assert_eq!(probed_executable(&probe), Some(canonical.clone()));
+    assert_eq!(probed_executable(&probe), Some(canonical));
     let path = path_entries(&probe);
     assert!(
         path.contains(&alias.parent().expect("alias directory").to_path_buf()),
@@ -904,4 +904,68 @@ fn alias_agent_fixture() {
         .status()
         .expect("find the configured alias on PATH");
     assert!(status.success(), "{status}");
+}
+
+#[test]
+fn alias_directory_inside_the_worktree_is_refused() {
+    let (fixture, _, canonical) = alias_fixture();
+    let worktree = fixture.path().join("worktree");
+    fs::create_dir_all(worktree.join(".git/objects")).expect("standalone fixture");
+    let planted = worktree.join("agent");
+    std::os::unix::fs::symlink(&canonical, &planted).expect("alias in the worktree");
+    let provider = unused_broker(fixture.path());
+    let sandbox = SeatbeltSandbox::new(&provider, [planted]).expect("sandbox");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#293").expect("issue");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
+    let result = AgentSandbox::verify(
+        &sandbox,
+        &AgentTarget {
+            issue: &issue,
+            worktree: &worktree,
+            repositories: &repositories,
+        },
+    );
+    let error = result.expect_err("alias directory in the worktree");
+    assert_eq!(error.kind(), ErrorKind::PermissionDenied);
+    assert_eq!(
+        error.to_string(),
+        "Seatbelt tools and their data files must be outside the writable worktree"
+    );
+}
+
+#[test]
+fn every_link_in_an_alias_chain_is_admitted_for_lookup_only() {
+    let (fixture, alias, canonical) = alias_fixture();
+    let outer = fixture.path().join("outer");
+    fs::create_dir(&outer).expect("outer alias directory");
+    let chained = outer.join("agent-latest");
+    std::os::unix::fs::symlink(&alias, &chained).expect("chained alias");
+    let provider = unused_broker(fixture.path());
+    let sandbox = SeatbeltSandbox::new(&provider, [chained]).expect("sandbox");
+    let probe = prepared_probe(&sandbox, &fixture.path().join("worktree"), "agent-latest");
+    assert_eq!(probed_executable(&probe), Some(canonical));
+    let resolved = fixture.path().canonicalize().expect("resolved fixture");
+    let mut expected = BTreeSet::from([
+        resolved.join("bin/agent"),
+        resolved.join("outer/agent-latest"),
+    ]);
+    let mut arguments = probe.arguments.iter();
+    let profile = arguments.nth(1).expect("profile source").to_string_lossy();
+    for parameter in arguments.filter_map(|argument| argument.to_str()) {
+        if let Some((key, value)) = parameter.split_once('=')
+            && key.starts_with("ALIAS")
+        {
+            assert!(
+                profile.contains(&format!(
+                    "(allow file-read-metadata (literal (param \"{key}\")))"
+                )),
+                "{profile}"
+            );
+            assert!(!profile.contains(&format!(
+                "process-exec file-read* file-map-executable (literal (param \"{key}\"))"
+            )));
+            assert!(expected.remove(Path::new(value)), "{value}");
+        }
+    }
+    assert!(expected.is_empty(), "{expected:?}");
 }
