@@ -855,6 +855,7 @@ fn help_with_no_command_lists_the_supported_commands() {
             "execute",
             "gate",
             "admit",
+            "review-audit",
             #[cfg(target_os = "macos")]
             "progress",
         ],

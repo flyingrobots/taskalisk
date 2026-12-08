@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.review_finding/1.0.0",
+  "title": "Taskalisk review finding",
+  "description": "One review finding of a closed pull request, from taskalisk review-audit (flyingrobots/taskalisk#316): a review that asked for changes, an ordinary COMMENTED review with a body, a dismissed review, or a review thread. It carries the SHA reviewed, when it was posted against the merge, its current resolution and its declared disposition. No comment text is copied. The audit makes no GitHub write.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event", "t", "seq", "run", "_schema", "repository", "pull_request", "outcome", "merged_at", "closed_at", "kind", "finding", "author", "review_state", "reviewed_sha", "observed_at", "timing", "resolution", "resolved_by", "outdated", "blocking", "adjudication", "disposition", "untrusted_dispositions", "unknown_because", "url"],
+  "properties": {
+    "event": {"const": "review_finding"},
+    "t": {"type": "integer", "minimum": 0, "description": "POSIX time in milliseconds (Parley spec 1.3)."},
+    "seq": {"type": "integer", "minimum": 1, "description": "The run's single counter (Parley spec 1.3)."},
+    "run": {"type": "string", "minLength": 1, "description": "The execution this line belongs to (Parley spec 2.1)."},
+    "_schema": {
+      "type": "object",
+      "required": ["id", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"const": "taskalisk.review_finding"},
+        "version": {"const": "1.0.0", "description": "Full validation is against the schema for this exact id and version (Parley spec 4.5)."}
+      }
+    },
+    "repository": {"type": "string", "pattern": "^[^/#\\s]+/[^/#\\s]+$"},
+    "pull_request": {"type": "string", "pattern": "^[^/#\\s]+/[^/#\\s]+#[1-9][0-9]*$"},
+    "outcome": {"enum": ["merged", "closed_unmerged"]},
+    "merged_at": {"type": ["string", "null"], "description": "When the pull request was merged, ISO 8601 UTC; null when it was closed unmerged."},
+    "closed_at": {"type": ["string", "null"], "description": "When the pull request was closed, ISO 8601 UTC."},
+    "kind": {"enum": ["review", "thread"]},
+    "finding": {"type": "string", "minLength": 1, "description": "The GitHub node ID of the review or review thread; a taskalisk.finding_disposition names it."},
+    "author": {"type": ["string", "null"], "description": "The review's author, or the thread's first commenter; a bot as NAME[bot]; null for a deleted account or a thread with no comment read."},
+    "review_state": {"enum": ["COMMENTED", "CHANGES_REQUESTED", "DISMISSED", null], "description": "The review's state; null for a thread."},
+    "reviewed_sha": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}$", "description": "The commit the review covered, or the commit the thread's first comment was written against; null when GitHub names none."},
+    "observed_at": {"type": ["string", "null"], "description": "When the review was submitted or the thread's first comment posted, ISO 8601 UTC; null when unknown."},
+    "timing": {"enum": ["pre_merge", "post_merge", "unmerged", "unknown"], "description": "pre_merge: posted at or before the merge. post_merge: posted after it. unmerged: the pull request was closed without a merge. unknown: no time was read."},
+    "resolution": {"enum": ["standing", "dismissed", "resolved", "unresolved"], "description": "For a review, standing or dismissed; for a thread, resolved or unresolved, now."},
+    "resolved_by": {"type": ["string", "null"], "description": "Who resolved the thread, when GitHub names them."},
+    "outdated": {"type": ["boolean", "null"], "description": "Whether the thread's lines changed since; null for a review."},
+    "blocking": {"type": "boolean", "description": "True for a pre_merge standing change request or a pre_merge thread unresolved now: a finding visible at the merge that should have stopped it."},
+    "adjudication": {"enum": ["adjudicated", "unadjudicated", "unknown"], "description": "adjudicated: a trusted, readable taskalisk.finding_disposition names it. unadjudicated: none does, and every comment that could hold one was read. unknown: none was found, but evidence was not read in full (see unknown_because)."},
+    "disposition": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "evidence", "author", "at"],
+          "properties": {
+            "kind": {"enum": ["fixed", "superseded", "exception"]},
+            "evidence": {"type": "string", "minLength": 1},
+            "author": {"type": "string"},
+            "at": {"type": "string"}
+          }
+        }
+      ],
+      "description": "The latest trusted, readable disposition of this finding, or null."
+    },
+    "untrusted_dispositions": {"type": "integer", "minimum": 0, "description": "Well-formed dispositions of this finding by authors who are not trusted; they adjudicate nothing."},
+    "unknown_because": {
+      "type": "array",
+      "items": {"enum": ["comments_incomplete", "threads_incomplete", "thread_comments_incomplete", "unreadable_disposition"]},
+      "description": "Why the adjudication is unknown: a list of comments longer than the page read, or a disposition marker from a trusted author that cannot be read (malformed, edited or hidden). Empty unless adjudication is unknown."
+    },
+    "url": {"type": ["string", "null"]}
+  },
+  "allOf": [
+    {"if": {"properties": {"adjudication": {"const": "adjudicated"}}}, "then": {"properties": {"disposition": {"type": "object"}, "unknown_because": {"maxItems": 0}}}, "else": {"properties": {"disposition": {"type": "null"}}}},
+    {"if": {"properties": {"adjudication": {"const": "unknown"}}}, "then": {"properties": {"unknown_because": {"minItems": 1}}}},
+    {"if": {"properties": {"adjudication": {"const": "unadjudicated"}}}, "then": {"properties": {"unknown_because": {"maxItems": 0}}}},
+    {"if": {"properties": {"outcome": {"const": "closed_unmerged"}}}, "then": {"properties": {"merged_at": {"type": "null"}, "timing": {"const": "unmerged"}, "blocking": {"const": false}}}}
+  ]
+}
