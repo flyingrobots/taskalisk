@@ -844,6 +844,7 @@ fn direct_subcommand(name: &str) -> Option<DirectSubcommand> {
         "compare-plans" => crate::compare::main,
         crate::repository_moves::COMMAND => crate::repository_moves::main,
         "budget-plan" => crate::budget_plan::main,
+        crate::rfc::COMMAND => crate::rfc::main,
         crate::gate::COMMAND => crate::gate::main,
         "execute" => crate::preflight::main,
         #[cfg(target_os = "macos")]
@@ -860,6 +861,7 @@ fn list_subcommands(run: &mut Run<'_>) {
     crate::parked::describe(run, &READS, false);
     crate::views_command::describe(run, &READS, false);
     crate::create::describe(run, false);
+    crate::rfc::describe(run, false);
     crate::preflight::describe(run, false);
     crate::gate::describe(run, false);
     #[cfg(target_os = "macos")]

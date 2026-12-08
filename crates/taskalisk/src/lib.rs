@@ -37,6 +37,7 @@ mod progress;
 pub mod render;
 mod replay;
 mod repository_moves;
+mod rfc;
 pub mod runner;
 mod sha256;
 mod task_body;

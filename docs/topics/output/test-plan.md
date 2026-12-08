@@ -10,6 +10,7 @@ The current compiler tests are in the Rust workspace. Run them with
 | Deliberately held tasks, the parked-without-work warning, escaped `.deferred` reasons and a read-only call log | `crates/taskalisk/tests/parked.rs` |
 | Merge gate report: every gate state at the exact head, a stale or unsettled review receipt, app-pinned and base-branch required checks, `ci: not_started` on a conflicting pull request, a head that moves during the read, untrusted and malformed receipts, truncated lists and a read-only call log | `crates/taskalisk/tests/gate.rs`, the `gate::receipt` unit tests |
 | Generated view comments: golden ROADMAP and milestone comments, every board overlap, topology refusals, escaping, untrusted titles, membership changes and the comment budget | `crates/taskalisk/tests/views_render.rs`, the `view_comments` unit tests |
+| RFC task-table drafts: edges, cross-repository references, filed rows, split and reworded rows, cycles and an unused `gh` call log | `crates/taskalisk/tests/rfc.rs`, the `rfc::draft` unit tests (random tables) |
 | Captures, replay, disabled network reads and planning profile comparisons | `crates/taskalisk/tests/replay.rs` |
 | Recorded observations and batch diagnosis | `crates/taskalisk/tests/doctor.rs` |
 | Python compatibility snapshots and view output | `crates/taskalisk/tests/parity.rs` and `views.rs` |

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.rfc_draft/1.0.0",
+  "title": "Taskalisk RFC task draft",
+  "description": "One row of an RFC's task table drafted as a task issue. The body's issue-dag/2 frontmatter omits .id, so taskalisk create can file it. Nothing is written to GitHub.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["_schema", "event", "t", "seq", "run", "rfc", "row", "marker", "row_sha256", "repository", "title", "blocked_by", "waits_on_rows", "unresolved", "ready", "body"],
+  "properties": {
+    "_schema": {
+      "type": "object",
+      "required": ["id", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"const": "taskalisk.rfc_draft"},
+        "version": {"const": "1.0.0"}
+      }
+    },
+    "event": {"const": "rfc_draft"},
+    "t": {"type": "integer", "minimum": 0},
+    "seq": {"type": "integer", "minimum": 1},
+    "run": {"type": "string", "minLength": 1},
+    "rfc": {"type": "string", "minLength": 1, "description": "The RFC's path relative to the working directory."},
+    "row": {"type": "string", "minLength": 1, "description": "The row's value in the table's # column, or its 1-based position when the table has none."},
+    "marker": {"type": "string", "minLength": 1, "description": "PATH#SECTION/ROW, or PATH#ROW when the table's heading has no number. The body's rfc note carries it."},
+    "row_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 of the row's cells as a JSON array of their Markdown sources. The body's rfc_row_sha256 note carries it."},
+    "repository": {"type": "string", "pattern": "^[^/#\\s]+/[^/#\\s]+$"},
+    "title": {"type": "string", "minLength": 1},
+    "blocked_by": {
+      "type": "array",
+      "description": "The body's .blocked_by: each issue the Depends on cell names, and each row named there that --filed gives an issue.",
+      "items": {"type": "string", "pattern": "^[^/#\\s]+/[^/#\\s]+#[1-9][0-9]*$"}
+    },
+    "waits_on_rows": {
+      "type": "array",
+      "description": "Rows the Depends on cell names that are not filed yet. Each comes earlier in the output.",
+      "items": {"type": "string", "minLength": 1}
+    },
+    "unresolved": {
+      "type": "array",
+      "description": "Depends on entries that name neither a row nor an issue.",
+      "items": {"type": "string", "minLength": 1}
+    },
+    "ready": {"type": "boolean", "description": "True when waits_on_rows and unresolved are empty: the body's .blocked_by is complete."},
+    "body": {"type": "string", "minLength": 1}
+  }
+}
