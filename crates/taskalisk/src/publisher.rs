@@ -478,7 +478,7 @@ struct Files {
 
 impl Files {
     fn new(directory: &Path, task: &IssueRef) -> Self {
-        let name = sha256::hex(format!("task/{task}").as_bytes());
+        let name = sha256::hex(crate::task_lease::key(task).as_bytes());
         Self {
             directory: directory.to_path_buf(),
             record: directory.join(format!("{name}.json")),

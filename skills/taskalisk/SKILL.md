@@ -256,6 +256,11 @@ the shape breaks.
    - `plan` and `doctor` are read-only on GitHub. The CLI can create an
      approved task or edit one child's `.blocked_by` line. The edit command
      checks the candidate graph before writing.
+   - The executor's task lifecycle adds only these GitHub writes: pushes to
+     its own task branches, opening the task's draft pull request, status
+     comments that carry a commit SHA only, and marking that pull request
+     ready for review on green CI. In ADR 0015 scopes every one goes through
+     the trusted publisher. It never merges.
    - Never resolve review threads without a verifying fix and never push to
      `origin/main` to bypass PR checks.
 9. **Trust Gate and Data Boundary** ([`references/threat-model.md`](references/threat-model.md))

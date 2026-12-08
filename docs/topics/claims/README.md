@@ -1,6 +1,6 @@
 # Same-host task reservations
 
-The Rust library reserves a task and all of its execution resources in one Git Locks 0.9.0 transaction before an executor may launch work. The adapter is `taskalisk::git_locks_reservations`. It holds the canonical task key, every declared hold and every weighted meter under one job, and fails closed when it cannot prove the exact outcome. No CLI command calls it yet: the executor lifecycle in flyingrobots/taskalisk#10 is its first caller, and the [ADR 0015 rollout gates](../../decisions/0015-task-claiming.md#rollout-gates) decide when a scope may use it. For more than one host, see the [coordinated claim journal](journal.md).
+The Rust library reserves a task and all of its execution resources in one Git Locks 0.9.0 transaction before an executor may launch work. The adapter is `taskalisk::git_locks_reservations`. It holds the canonical task key, every declared hold and every weighted meter under one job, and fails closed when it cannot prove the exact outcome. Its caller is the [task lifecycle](#the-task-lifecycle) (`taskalisk::lifecycle`, flyingrobots/taskalisk#10), through `lifecycle::git_locks::GitLocksLease`; no CLI command runs the lifecycle yet, and the [ADR 0015 rollout gates](../../decisions/0015-task-claiming.md#rollout-gates) decide when a scope may use it. For more than one host, see the [coordinated claim journal](journal.md).
 
 ## What one reservation holds
 
@@ -87,7 +87,7 @@ The adapter enforces exclusion between cooperating Taskalisk processes on one ho
 | Limit | Owner |
 | --- | --- |
 | Metered renewal. `renew` refuses a reservation with meter slots, so a metered reservation lives for the single TTL given to `reserve`: choose one that covers the run, stop margin included, and call `verify_current` before each effect. Git Locks 0.9.0 `extend --acquisition` renews a job's task path and holds under the guard but leaves its weighted meter slots at their original expiry, and the client has no guarded slot renewal. | Guarded whole-job renewal, meter slots included: [git-stunts/locks#392](https://github.com/git-stunts/locks/issues/392) |
-| `git locks with` does not stop the wrapped work at expiry. [`taskalisk::claim_watch`](#stopping-a-run-when-its-claim-lapses) stops it, but no command constructs a watch yet. | The executor lifecycle that owns a watch: flyingrobots/taskalisk#10 |
+| `git locks with` does not stop the wrapped work at expiry. [`taskalisk::claim_watch`](#stopping-a-run-when-its-claim-lapses) stops it, and the [task lifecycle](#the-task-lifecycle) constructs one per run, but no CLI command runs the lifecycle yet. | A command that runs the lifecycle against the live forge (a gap of flyingrobots/taskalisk#10) |
 | Git Locks 0.9.0 can initialize a store path that is moved after discovery. Keep store maintenance to a frozen, drained deployment. | git-stunts/locks#200 |
 | Settling an admission intent left by a crashed worker needs the host recovery path. `observe_pending_task_lease` reports the stored lease without changing anything. | flyingrobots/taskalisk#195 |
 | The integrated two-worker rollout evidence for the same-host gate. | flyingrobots/taskalisk#196 |
@@ -128,7 +128,7 @@ These tests are the evidence a dependent issue can cite for one-owner admission,
 
 ## Stopping a run when its claim lapses
 
-`taskalisk::claim_watch` stops a claimed task when it loses eligibility or ownership (ADR 0015 D3 and D6, flyingrobots/taskalisk#193). A `ClaimWatch` belongs to one acquired task. It neither acquires, renews nor releases a claim; the executor lifecycle in flyingrobots/taskalisk#10 creates one after admission, and the [rollout gates](../../decisions/0015-task-claiming.md#rollout-gates) still decide when a scope may use it.
+`taskalisk::claim_watch` stops a claimed task when it loses eligibility or ownership (ADR 0015 D3 and D6, flyingrobots/taskalisk#193). A `ClaimWatch` belongs to one acquired task. It neither acquires, renews nor releases a claim; the [task lifecycle](#the-task-lifecycle) (flyingrobots/taskalisk#10) creates one after admission, and the [rollout gates](../../decisions/0015-task-claiming.md#rollout-gates) still decide when a scope may use it.
 
 Each check reads, within one read deadline:
 
@@ -162,7 +162,7 @@ _Table 7. Acceptance cases and the tests that show them. The process tests launc
 
 ## Publishing through the trusted publisher
 
-`taskalisk::publisher` gates protected task writes for scopes enabled under ADR 0015 (C14 and D7, flyingrobots/taskalisk#194). The `Publisher` owns the `Forge`, the write path and its credentials; a worker never receives either. A worker asks the publisher to set up, launch or publish for one `ProtectedRequest`: the canonical task and the exact acquisition it holds. The launch callback receives only the watch's cancellation test. No CLI command calls the publisher yet: the executor lifecycle in flyingrobots/taskalisk#10 is its first caller, and the [rollout gates](../../decisions/0015-task-claiming.md#rollout-gates) still decide when a scope may use it.
+`taskalisk::publisher` gates protected task writes for scopes enabled under ADR 0015 (C14 and D7, flyingrobots/taskalisk#194). The `Publisher` owns the `Forge`, the write path and its credentials; a worker never receives either. A worker asks the publisher to set up, launch or publish for one `ProtectedRequest`: the canonical task and the exact acquisition it holds. The launch callback receives only the watch's cancellation test. Its caller is the [task lifecycle](#the-task-lifecycle) (flyingrobots/taskalisk#10); no CLI command runs the lifecycle yet, and the [rollout gates](../../decisions/0015-task-claiming.md#rollout-gates) still decide when a scope may use it.
 
 The publisher keeps one ledger file per task in an operator-chosen directory, created with mode `0700`. A per-task guard file, locked with `flock`, serializes claim transfer and release against setup and publication admission, across threads and processes. Table 8 lists the names it writes.
 
@@ -196,3 +196,37 @@ _Table 9. Publisher refusals and the one ambiguous result._
 | Restart evidence shows the same barrier, including when the old issue closes immediately after an operation was submitted. | `a_restart_keeps_the_barrier_when_the_issue_closes_right_after_submission`; `an_unreadable_ledger_fails_closed` |
 
 _Table 10. Acceptance cases and the tests that show them._
+
+## The task lifecycle
+
+`taskalisk::lifecycle::start` takes one selected task from lease to a pull request ready for review (flyingrobots/taskalisk#10). It is the first caller of the reservation adapter, the claim watch and the trusted publisher above. Task state is the pull request's state: a draft is `wip`, a pull request marked ready is `in-review`. Table 11 lists its steps; it stops at the first that fails.
+
+| Step | What happens |
+| --- | --- |
+| Admission | The task must be a candidate of the current dispatch selection, and a fresh read must show the canonical issue open, at the same address, with the approved body digest. Otherwise it is refused (`NotSelected`, `Closed`, `Transferred`, `ApprovalChanged` or `Unavailable`) with no lease attempt. |
+| Lease | `TaskLease::acquire` takes the key from `task_lease::key` with the task's holds and meters (`GitLocksLease` on one host). Eligibility is read again at once; if it changed or cannot be confirmed, only this acquisition is released and nothing else happens. |
+| Setup | The publisher takes the acquisition as the task's holder and a `ClaimWatch` guards every later effect. The task's standalone checkout is created, and `AgentRunner::verify_sandbox` checks it before any write; a failure releases the acquisition. The lease is renewed every `renew_every` for the rest of the run, to the reservation's own TTL. |
+| Start | An empty first commit with the `Issue:` and `Body-SHA256:` trailers (C10 Stage 1), made with hooks running, is pushed, and a draft pull request whose body says `Closes owner/repo#N` and mirrors the trailers in a `<!-- taskalisk:provenance v1 ... -->` marker is opened, both through the publisher. |
+| Work | The prompt holds the issue body, the closed blockers and their merged pull requests, trusted comments (all as data blocks, C7), `CLAUDE.md` and `AGENTS.md` from `main` (C11), the branch, its head and the latest CI result. The agent runs in the sandbox under the watch. |
+| Publish | New commits are pushed, and one status comment names the pushed SHA and nothing else (C14). |
+| Ready | The pull request is marked ready only when the agent exited 0 and CI on the pushed head is green. Red, pending or unreadable CI leaves it a draft. |
+| Handoff | Pending writes are reconciled. The holder and the lease are released only when none is pending; otherwise the task stays held (`HeldForReconciliation`). |
+
+_Table 11. The lifecycle's steps._
+
+The preflight reads leases with the same key: a live lease under `task/` that is not exactly a task's canonical key refuses dispatch, and so does a missing store once a lease was taken from it. `GitLocksStore::reserve` records that marker, `<store>.taskalisk-leased`, beside the store before its first lease.
+
+| Acceptance case of flyingrobots/taskalisk#10 | Tests |
+| --- | --- |
+| A closed, absent, unreadable or unselected issue is refused with zero lease attempts; a close during acquisition releases only that acquisition | `a_closed_absent_unreadable_or_unselected_issue_is_refused_with_no_lease_attempt`; `an_issue_that_closes_during_lease_acquisition_releases_only_that_acquisition` |
+| One task end to end: lease, draft pull request, a pushed commit with a SHA comment, un-draft on green CI | `an_eligible_task_runs_from_lease_to_ready_for_review` |
+| The prompt has the issue, the closed blockers and the instructions, with issue text as data | `the_built_prompt_has_the_issue_blockers_and_instructions_with_issue_text_as_data`; `a_data_block_cannot_be_closed_by_the_text_inside_it`; `the_start_prompt_excludes_untrusted_comments_and_open_blockers` |
+| Red CI leaves a draft | `red_or_pending_ci_at_the_end_of_the_run_leaves_the_pull_request_a_draft` |
+| A non-canonical lease or a missing store after a lease refuses dispatch | `executor_refuses_dispatch_over_a_lease_under_a_non_canonical_spelling` and `executor_refuses_dispatch_when_the_store_is_missing_after_a_lease` (in `cli.rs`); the tests in `task_lease.rs` |
+| A checkout that fails sandbox verification starts no agent and makes no GitHub write | `a_checkout_that_fails_sandbox_verification_starts_no_agent_and_makes_no_github_write` |
+| Guarded reservation (#192) and protected effects (#194) | `a_lost_reply_holds_the_task_for_reconciliation`; `the_lease_is_renewed_while_the_agent_runs`; `the_lifecycle_lease_records_the_store_and_maps_a_definite_refusal` and `the_lifecycle_lease_holds_renews_and_releases_the_exact_reservation` (pinned client, in `git_locks_reservations.rs`) |
+| C10 Stage 1 and C11 | `the_first_commit_carries_both_trailers`; `instruction_files_come_from_main_when_the_branch_changes_them`; `the_task_branch_is_cut_from_main` |
+
+_Table 12. Acceptance cases and the tests that show them, in `crates/taskalisk/tests/lifecycle.rs` unless named otherwise. GitHub is an in-process fake forge that is also the publisher's write path; the checkout is a real Git clone; the agent is a shell script launched through the real runner._
+
+The lifecycle is a library. No CLI command runs it yet, and no `Forge` or `TaskReads` adapter writes to or reads from the live GitHub API; those are the remaining parts of a live executor run.
