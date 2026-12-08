@@ -27,6 +27,7 @@ use serde_json::{Map, Value, json};
 
 use crate::sha256;
 
+mod archive;
 mod input_path;
 
 /// The text a declared secret's value is replaced with.
@@ -351,6 +352,24 @@ impl<'w> Run<'w> {
         stderr: &'w mut dyn Write,
         input_paths: &[&Path],
     ) -> Result<Self, StartupFailure> {
+        Self::open(
+            start,
+            stdout,
+            stderr,
+            input_paths,
+            archive::setting().as_deref(),
+        )
+    }
+
+    /// Starts a run whose retention archives to `archive`, when given,
+    /// instead of deleting.
+    fn open(
+        start: Start<'_>,
+        stdout: &'w mut dyn Write,
+        stderr: &'w mut dyn Write,
+        input_paths: &[&Path],
+        archive: Option<&Path>,
+    ) -> Result<Self, StartupFailure> {
         let parley = start.cwd.join(".parley");
         let receipt_dir = parley.join("receipts");
         let unwritable = |error: &std::io::Error| StartupFailure {
@@ -430,11 +449,7 @@ impl<'w> Run<'w> {
             supplied,
             bookkeeping: Value::Null,
         };
-        run.bookkeeping = json!([
-            {"op": "create", "scope": format!("{}/", run.receipt_dir.display())},
-            {"op": "create", "scope": parley.join(".gitignore").display().to_string()},
-            {"op": "delete", "scope": format!("{}/", run.receipt_dir.display())},
-        ]);
+        run.bookkeeping = bookkeeping(&run.receipt_dir, &parley, archive);
         let inv = if run.inputs.is_empty() {
             inv(&run.tool, &run.v, &run.command, &run.resolved, &[])
         } else {
@@ -449,7 +464,13 @@ impl<'w> Run<'w> {
             &resolved_found,
             &input_indexes,
         );
-        run.retain(start.tool, start.retention, input_paths);
+        let retention = Retention {
+            tool: start.tool,
+            count: start.retention,
+            cwd: start.cwd,
+            archive,
+        };
+        run.retain(&retention, input_paths);
         Ok(run)
     }
 
@@ -940,8 +961,10 @@ impl<'w> Run<'w> {
     }
 
     /// Past `count` receipts of this tool, deletes the oldest completed ones
-    /// with their sidecars; other tools' receipts are never touched.
-    fn retain(&mut self, tool: &str, count: usize, input_paths: &[&Path]) {
+    /// with their sidecars, or moves them to the archive when one is
+    /// configured; other tools' receipts are never touched.
+    fn retain(&mut self, retention: &Retention<'_>, input_paths: &[&Path]) {
+        let (tool, count) = (retention.tool, retention.count);
         let Ok(entries) = fs::read_dir(&self.receipt_dir) else {
             return;
         };
@@ -985,16 +1008,24 @@ impl<'w> Run<'w> {
         });
         mine.sort();
         let now = SystemTime::now();
-        let mut deleted = Vec::new();
-        for (modified, name) in mine {
-            if deleted.len() >= total - count {
-                break;
-            }
-            let path = self.receipt_dir.join(&name);
+        let eligible = mine.into_iter().filter_map(|(modified, name)| {
             let old = now
                 .duration_since(modified)
                 .is_ok_and(|age| age.as_millis() > INCOMPLETE_GRACE_MS);
-            if !(has_ended(&path) || old) || fs::remove_file(&path).is_err() {
+            (has_ended(&self.receipt_dir.join(&name)) || old).then_some(name)
+        });
+        let excess = total - count;
+        if let Some(archive) = retention.archive {
+            let eligible: Vec<String> = eligible.collect();
+            self.archive(archive, retention, total, excess, eligible);
+            return;
+        }
+        let mut deleted = Vec::new();
+        for name in eligible {
+            if deleted.len() >= excess {
+                break;
+            }
+            if fs::remove_file(self.receipt_dir.join(&name)).is_err() {
                 continue;
             }
             let _ = fs::remove_dir_all(self.receipt_dir.join(name.trim_end_matches(".jsonl")));
@@ -1006,6 +1037,95 @@ impl<'w> Run<'w> {
         );
         self.step(&decision, &because, Some(json!({"receipts": deleted})));
     }
+
+    /// Moves the oldest `excess` of the `eligible` bundles, oldest first,
+    /// to `archive`, and records the moves in one retention step. Nothing is
+    /// deleted: a bundle that cannot be moved stays where it is, and an
+    /// archive that cannot be used keeps every receipt.
+    fn archive(
+        &mut self,
+        archive: &Path,
+        retention: &Retention<'_>,
+        total: usize,
+        excess: usize,
+        eligible: Vec<String>,
+    ) {
+        let (tool, count) = (retention.tool, retention.count);
+        let shown = archive.display().to_string();
+        if let Err(refusal) = archive::prepare(archive, retention.cwd) {
+            let (why, error) = match refusal {
+                archive::Refusal::NotAbsolute => ("the archive path is not absolute", None),
+                archive::Refusal::InsideWorkingDirectory => {
+                    ("the archive is inside the working directory", None)
+                }
+                archive::Refusal::NotWritable(error) => {
+                    ("the archive is not writable", Some(error.to_string()))
+                }
+            };
+            let because = format!(
+                "{total} receipts of {tool} exceeded its retention count of {count}, and {} names an archive, but {why}; nothing is moved or deleted (an archive must be an absolute path, without .., outside the working directory, that can be created)",
+                archive::SETTING
+            );
+            let mut detail = json!({"archive": shown});
+            if let Some(error) = error {
+                detail["error"] = json!(error);
+            }
+            self.step(
+                &format!("retention: kept every receipt; {why}"),
+                &because,
+                Some(detail),
+            );
+            return;
+        }
+        let mut archived = Vec::new();
+        let mut kept = Vec::new();
+        for name in eligible {
+            if archived.len() >= excess {
+                break;
+            }
+            match archive::move_bundle(&self.receipt_dir, &name, archive) {
+                Ok(()) => archived.push(name),
+                Err(error) => kept.push(json!({"receipt": name, "error": error.to_string()})),
+            }
+        }
+        let decision = format!("retention: archived {} receipt bundle(s)", archived.len());
+        let because = format!(
+            "{total} receipts of {tool} exceeded its retention count of {count}; {} is set, so the oldest eligible bundles of this tool are archived, not deleted, with their sidecars and captures; a bundle that could not be moved is kept in place; the current input and other tools' receipts are kept (spec section 5.1)",
+            archive::SETTING
+        );
+        self.step(
+            &decision,
+            &because,
+            Some(json!({"archive": shown, "archived": archived, "kept": kept})),
+        );
+    }
+}
+
+/// The writer's own effects, in the receipt head: the receipt directory and
+/// `.gitignore` it creates, the receipts retention deletes, and the archive
+/// retention creates when one is configured.
+fn bookkeeping(receipt_dir: &Path, parley: &Path, archive: Option<&Path>) -> Value {
+    let mut ops = vec![
+        json!({"op": "create", "scope": format!("{}/", receipt_dir.display())}),
+        json!({"op": "create", "scope": parley.join(".gitignore").display().to_string()}),
+        json!({"op": "delete", "scope": format!("{}/", receipt_dir.display())}),
+    ];
+    if let Some(archive) = archive {
+        ops.push(json!({"op": "create", "scope": format!("{}/", archive.display())}));
+    }
+    Value::Array(ops)
+}
+
+/// What retention needs to know about a run.
+struct Retention<'a> {
+    /// The tool whose receipts are counted.
+    tool: &'a str,
+    /// How many of them to keep.
+    count: usize,
+    /// The working directory, which an archive must be outside.
+    cwd: &'a Path,
+    /// Where bundles past the count go instead of being deleted.
+    archive: Option<&'a Path>,
 }
 
 /// The `(id, version)` a line names in `_schema`.
@@ -1641,5 +1761,76 @@ mod tests {
             let (ended, line) = ended_with(status, true);
             assert_eq!((ended, line["status"].as_u64()), (2, Some(2)));
         }
+    }
+
+    /// Edge: a protected input receipt. Retention that archives skips the
+    /// receipt whose run directory holds the run's input, as deleting
+    /// retention does, and archives the next oldest instead.
+    #[cfg(unix)]
+    #[test]
+    fn archiving_retention_keeps_a_protected_input_receipt() {
+        use std::time::{Duration, SystemTime};
+
+        let root = parley_dir("archive-protected");
+        let cwd = root.join("work");
+        let receipts = cwd.join(".parley/receipts");
+        let archive = root.join("archive");
+        std::fs::create_dir_all(receipts.join("r00")).expect("receipts");
+        let ended = "{\"event\":\"receipt.head\",\"tool\":\"taskalisk\"}\n{\"event\":\"end\"}\n";
+        for n in 0..51u64 {
+            let path = receipts.join(format!("r{n:02}.jsonl"));
+            std::fs::write(&path, ended).expect("a receipt");
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .and_then(|f| f.set_modified(SystemTime::now() - Duration::from_secs(3600 - n)))
+                .expect("its age");
+        }
+        let input = receipts.join("r00/bundle.json");
+        std::fs::write(&input, "{}").expect("the input");
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let start = super::Start {
+            tool: "taskalisk",
+            v: "0",
+            command: "plan",
+            cwd: &cwd,
+            argv: Vec::new(),
+            resolved: json!({}),
+            inputs: Vec::new(),
+            effects: json!({"reads": [], "writes": [], "network": false, "idempotent": true}),
+            secrets: Vec::new(),
+            secret_names: Vec::new(),
+            human: None,
+            retention: 50,
+        };
+        let run = super::Run::open(
+            start,
+            &mut out,
+            &mut err,
+            &[input.as_path()],
+            Some(archive.as_path()),
+        )
+        .expect("a run");
+        let receipt = run.receipt_path().to_owned();
+        drop(run);
+        assert!(
+            receipts.join("r00.jsonl").is_file(),
+            "the input's receipt stays"
+        );
+        assert!(input.is_file(), "the input stays");
+        assert!(archive.join("r01.jsonl").is_file());
+        assert!(archive.join("r02.jsonl").is_file());
+        assert!(!archive.join("r00.jsonl").exists());
+        let text = std::fs::read_to_string(receipt).expect("the receipt");
+        let _ = std::fs::remove_dir_all(&root);
+        let step = text
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("JSON"))
+            .find(|line| line["event"] == "receipt.step")
+            .expect("a retention step");
+        assert_eq!(
+            step["detail"]["archived"],
+            json!(["r01.jsonl", "r02.jsonl"])
+        );
     }
 }
