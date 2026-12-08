@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use issue_dag_core::{IssueRef, MeterClaim};
 use serde_json::Value;
@@ -389,13 +389,85 @@ fn a_ttl_that_cannot_be_represented_is_refused_before_submission() {
     let backend = GitLocksStore::open(&bin, &authority, &utilities()).expect("open scratch store");
     let mut claim = reserve(&backend, 60, &[]);
     let before = show(&bin, &authority);
-    for ttl in [0, u64::MAX] {
+    // 1e17 seconds and u64::MAX / 1000 fit Git Locks' signed 64-bit epoch,
+    // but the expiry they give, in milliseconds, does not fit a lease.
+    for ttl in [
+        0,
+        100_000_000_000_000_000,
+        u64::MAX / 1000,
+        i64::MAX.unsigned_abs(),
+        u64::MAX,
+    ] {
         assert_eq!(
             backend.renew(&mut claim, ttl),
             Err(RenewalError::InvalidRequest),
             "{ttl}"
         );
+        assert_eq!(
+            identity(&show(&bin, &authority)),
+            identity(&before),
+            "{ttl}: nothing was submitted"
+        );
     }
-    assert_eq!(identity(&show(&bin, &authority)), identity(&before));
     claim.release().expect("guarded release");
+}
+
+#[test]
+#[ignore = "requires the pinned Git Locks 0.9.0 executable"]
+fn a_committed_but_unconfirmed_renewal_keeps_a_conservative_deadline() {
+    let bin = pinned_client();
+    let (_scratch, authority) = scratch_store(&bin);
+    let wall_ms = || {
+        u64::try_from(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("working clock")
+                .as_millis(),
+        )
+        .expect("milliseconds fit")
+    };
+    let origin_low = wall_ms();
+    let clock = Clock::manual();
+    let origin_high = wall_ms();
+    let backend = GitLocksStore::open_with_clock(&bin, &authority, &utilities(), clock.clone())
+        .expect("open scratch store");
+    // A long single TTL, as flyingrobots/taskalisk#192 takes it.
+    let mut claim = reserve(&backend, 3600, &[]);
+    let previous = claim.lease().clone();
+    // The handle's clock runs 120 s ahead of the store's. The renewal
+    // commits at the store's time, now + 60 s, and the confirmation read
+    // then finds that lease already over by the handle's clock.
+    let skew = 120_000;
+    clock.advance(Duration::from_millis(skew));
+    assert_eq!(
+        backend.renew(&mut claim, RENEWAL_LEASE_SECONDS),
+        Err(RenewalError::Unconfirmed)
+    );
+    let stored = show(&bin, &authority)["expires"]
+        .as_u64()
+        .expect("stored expiry")
+        * 1000;
+    assert!(stored < previous.expires_at, "the short renewal committed");
+
+    let lease = claim.lease().clone();
+    assert_eq!(lease.acquisition, previous.acquisition);
+    assert!(
+        lease.expires_at < previous.expires_at,
+        "the handle must not keep its earlier, longer deadline"
+    );
+    // The handle's request start, floored to whole seconds as Git Locks
+    // reads `date +%s`, plus the requested lease.
+    let bound = |origin: u64| ((origin + skew) / 1000 + RENEWAL_LEASE_SECONDS) * 1000;
+    assert!(
+        (bound(origin_low)..=bound(origin_high)).contains(&lease.expires_at),
+        "{} outside {}..={}",
+        lease.expires_at,
+        bound(origin_low),
+        bound(origin_high)
+    );
+    assert_ne!(
+        lease.expires_at, stored,
+        "the client's unverified expiry is never adopted"
+    );
+    let _ = claim.release();
 }
