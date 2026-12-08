@@ -1841,7 +1841,10 @@ pub(crate) fn reject_with_scope_remedy(run: &mut Run<'_>, rejection: &Rejection,
 
 #[cfg(test)]
 mod tests {
-    use super::{capacities, codeowners_teams, command, conclude, names_issue, relative};
+    use super::{
+        Artifacts, artifacts, capacities, codeowners_teams, command, conclude, effects,
+        names_issue, parse, relative,
+    };
     use crate::parley::{Run, Start};
     use crate::render::Display;
     use issue_dag_core::{
@@ -2044,6 +2047,36 @@ mod tests {
         assert!(command(&strings(&["--from-github"])).2);
         assert_eq!(command(&strings(&[])).0.as_deref(), Some("inventory"));
         assert_eq!(command(&strings(&["--help"])).0, None);
+    }
+
+    /// A live `plan` writes its build artifacts exactly when its receipt
+    /// declares them, and `plan --explain` neither declares nor writes them,
+    /// whether it explains or falls back to the plan
+    /// (flyingrobots/taskalisk#269). The fallback is reached only by a plan
+    /// that is not `ok`, which writes nothing, so the decision is pinned
+    /// here rather than by a run.
+    #[test]
+    fn a_run_writes_build_artifacts_only_when_its_receipt_declares_them() {
+        let cwd = Path::new("/");
+        for (raw, expected) in [
+            (vec!["plan", "--repo", "o/r"], Artifacts::Write),
+            (
+                vec!["plan", "--repo", "o/r", "--explain", "o/r#1"],
+                Artifacts::Skip,
+            ),
+        ] {
+            let arguments = parse(&strings(&raw)).expect("the arguments parse");
+            assert_eq!(Artifacts::of(&arguments), expected, "{raw:?}");
+            let writes = effects(&arguments, cwd)["writes"].clone();
+            let declared = artifacts::WRITES
+                .iter()
+                .all(|name| writes.as_array().is_some_and(|w| w.contains(&json!(name))));
+            assert_eq!(
+                declared,
+                expected == Artifacts::Write,
+                "{raw:?} declares {writes}"
+            );
+        }
     }
 
     #[test]

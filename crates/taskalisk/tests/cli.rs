@@ -3780,6 +3780,54 @@ fn explain_declares_and_writes_no_build_artifact() {
     );
 }
 
+/// `plan --explain` on a graph with an error finding has no explanation to
+/// give and prints the plan instead (flyingrobots/taskalisk#269). That
+/// fallback is reached only by a plan that is not `ok`: every error finding
+/// but X3 both withholds the explanation and makes the plan not `ok`. It
+/// writes and declares no build artifact.
+#[test]
+fn explain_that_falls_back_to_the_plan_writes_no_build_artifact() {
+    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+        state["issues"]["flyingrobots/echo#5"]["body"] = json!(concat!(
+            "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/echo#5\n.kind: task\n.type: feature\n",
+            ".blocked_by: [flyingrobots/geordi#2]\n```\n"
+        ));
+    }));
+    let run = fixture.plan(&[
+        "--root",
+        "flyingrobots/geordi#9",
+        "--explain",
+        "flyingrobots/echo#5",
+    ]);
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    let out = run.stdout();
+    assert_valid(&out);
+    assert!(
+        of(&out, "taskalisk.explanation").is_empty(),
+        "{}",
+        run.explain()
+    );
+    let plan = of(&out, "taskalisk.plan");
+    assert_eq!(plan.len(), 1, "{}", run.explain());
+    assert_eq!(plan[0]["ok"], false);
+    assert!(
+        of(&out, "taskalisk.artifact").is_empty(),
+        "{}",
+        run.explain()
+    );
+    let writes = run.receipt()[0]["effects"]["writes"].clone();
+    assert_eq!(writes, json!([]), "declared writes: {writes}");
+    let dirs: Vec<PathBuf> = fs::read_dir(run.cwd.join(".parley/receipts"))
+        .expect("the receipts")
+        .map(|e| e.expect("an entry").path())
+        .filter(|p| p.is_dir())
+        .collect();
+    assert!(
+        dirs.is_empty(),
+        "a fallback plan wrote beside its receipt: {dirs:?}"
+    );
+}
+
 #[test]
 fn explain_traces_open_blockers_and_their_frontmatter_evidence() {
     let fixture = Fixture::new(RICH_STATE);
