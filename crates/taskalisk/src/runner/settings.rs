@@ -73,8 +73,55 @@ pub struct OperatorSettings {
     pub seatbelt: Option<SeatbeltSettings>,
     /// Host GitHub App configuration selected by the operator.
     pub github_broker: Option<GitHubBrokerSettings>,
+    /// The host's disk floor for dispatch, when the operator set one.
+    pub disk: Option<DiskSettings>,
     /// Whether repository-supplied settings were found and ignored.
     pub ignored_repository_settings: bool,
+}
+
+/// The default build-output directory, relative to each worktree.
+pub const DEFAULT_BUILD_OUTPUT: &str = "target";
+
+/// The operator's disk budget for dispatch (flyingrobots/taskalisk#258).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DiskSettings {
+    /// Dispatch is refused when any measured volume has less free space.
+    pub min_free_bytes: u64,
+    /// Where builds write: relative to each worktree, or one absolute
+    /// directory shared by every worktree.
+    pub build_output: PathBuf,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DiskEntry {
+    min_free_mib: NonZeroU64,
+    build_output: Option<PathBuf>,
+}
+
+impl DiskEntry {
+    fn validate(self) -> Result<DiskSettings, SettingsError> {
+        let min_free_bytes = self
+            .min_free_mib
+            .get()
+            .checked_mul(1024 * 1024)
+            .ok_or(SettingsError::Invalid)?;
+        let build_output = self
+            .build_output
+            .unwrap_or_else(|| PathBuf::from(DEFAULT_BUILD_OUTPUT));
+        let relative_ok = build_output
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)));
+        if build_output.as_os_str().is_empty()
+            || !(valid_absolute_path(&build_output) || relative_ok)
+        {
+            return Err(SettingsError::Invalid);
+        }
+        Ok(DiskSettings {
+            min_free_bytes,
+            build_output,
+        })
+    }
 }
 
 /// Paths that define the operator's native macOS sandbox.
@@ -162,6 +209,7 @@ struct SettingsFile {
     max_concurrent_agents: Option<NonZeroUsize>,
     seatbelt: Option<SeatbeltSettings>,
     github_broker: Option<GitHubBrokerSettings>,
+    disk: Option<DiskEntry>,
 }
 
 #[derive(Deserialize)]
@@ -330,6 +378,7 @@ pub fn load_operator_settings(
     if let Some(github_broker) = &settings.github_broker {
         github_broker.validate()?;
     }
+    let disk = settings.disk.map(DiskEntry::validate).transpose()?;
     let ignored_repository_settings =
         fs::symlink_metadata(worktree.join(".taskalisk").join(FILE)).is_ok();
     Ok(OperatorSettings {
@@ -338,6 +387,7 @@ pub fn load_operator_settings(
         max_concurrent_agents: settings.max_concurrent_agents.unwrap_or(NonZeroUsize::MIN),
         seatbelt: settings.seatbelt,
         github_broker: settings.github_broker,
+        disk,
         ignored_repository_settings,
     })
 }

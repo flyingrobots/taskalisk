@@ -1131,6 +1131,7 @@ fn run_confined(
         max_concurrent_agents: NonZeroUsize::MIN,
         seatbelt: None,
         github_broker: None,
+        disk: None,
         ignored_repository_settings: false,
     });
     let result = runner
