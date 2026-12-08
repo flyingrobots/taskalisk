@@ -346,6 +346,16 @@ impl GitRepository {
             .collect())
     }
 
+    /// Each local branch with commits that no remote-tracking branch
+    /// reaches, and how many, in ref-name order.
+    ///
+    /// # Errors
+    ///
+    /// A [`GitError`] when git fails or its output cannot be read.
+    pub fn read_unpushed_branches(&self) -> Result<Vec<(String, u64)>, GitError> {
+        Ok(Vec::new())
+    }
+
     /// The local and remote-tracking branches, ordered by ref name
     /// (`git for-each-ref refs/heads refs/remotes`). Symbolic refs such as
     /// `origin/HEAD` are left out. Ref names and object names must be

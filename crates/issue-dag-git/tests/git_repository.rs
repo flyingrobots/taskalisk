@@ -755,3 +755,74 @@ fn a_linked_worktree_whose_git_names_the_common_dir_is_misplaced() {
         Err(GitError::MisplacedWorktree { .. })
     ));
 }
+
+// flyingrobots/taskalisk#259: a local branch whose commits no remote holds is
+// reported with their count, whether or not it has an upstream.
+#[test]
+fn reports_local_branches_with_commits_on_no_remote() {
+    let scratch = Scratch::new("unpushed");
+    let (repo, _) = fixture(&scratch);
+    // No upstream, nothing of its own: every commit is on origin/main.
+    git(&repo, &["branch", "no-upstream-pushed", "main"]);
+    // No upstream, two commits of its own.
+    git(
+        &repo,
+        &["checkout", "-q", "-b", "no-upstream-local", "main"],
+    );
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "one"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "two"]);
+    git(&repo, &["checkout", "-q", "main"]);
+    let local = GitRepository::open(&repo).expect("a repository");
+    assert_eq!(
+        local.read_unpushed_branches().expect("unpushed branches"),
+        vec![(FEATURE.to_owned(), 1), ("no-upstream-local".to_owned(), 2),]
+    );
+}
+
+// flyingrobots/taskalisk#259: with no remote at all, every commit of every
+// local branch exists nowhere else.
+#[test]
+fn without_a_remote_every_local_branch_is_unpushed() {
+    let scratch = Scratch::new("no-remote");
+    let repo = scratch.path().join("repo");
+    fs::create_dir(&repo).expect("create repo dir");
+    git(&repo, &["init", "-q"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]);
+    git(&repo, &["branch", "copy"]);
+    let local = GitRepository::open(&repo).expect("a repository");
+    assert_eq!(
+        local.read_unpushed_branches().expect("unpushed branches"),
+        vec![("copy".to_owned(), 1), ("main".to_owned(), 1)]
+    );
+}
+
+// flyingrobots/taskalisk#259, known failure mode: in a shallow clone the
+// history behind the boundary is absent, yet a branch that only follows the
+// remote still counts as pushed and a local commit still counts once.
+#[test]
+fn a_shallow_clone_counts_only_the_local_commits() {
+    let scratch = Scratch::new("shallow");
+    let origin = scratch.path().join("origin");
+    fs::create_dir(&origin).expect("create origin dir");
+    git(&origin, &["init", "-q"]);
+    for message in ["a", "b", "c"] {
+        git(&origin, &["commit", "-q", "--allow-empty", "-m", message]);
+    }
+    let url = format!("file://{}", path_of(&origin));
+    let clone = scratch.path().join("clone");
+    git(
+        scratch.path(),
+        &["clone", "-q", "--depth", "1", &url, &path_of(&clone)],
+    );
+    assert_eq!(
+        git(&clone, &["rev-parse", "--is-shallow-repository"]),
+        "true"
+    );
+    git(&clone, &["checkout", "-q", "-b", "work"]);
+    git(&clone, &["commit", "-q", "--allow-empty", "-m", "local"]);
+    let local = GitRepository::open(&clone).expect("a repository");
+    assert_eq!(
+        local.read_unpushed_branches().expect("unpushed branches"),
+        vec![("work".to_owned(), 1)]
+    );
+}
