@@ -88,7 +88,7 @@ fn a_missing_store_is_an_error_once_a_lease_was_taken_from_it() {
     );
     assert_eq!(
         inventory(Some(1), b"", notice.as_bytes()),
-        Err(InventoryError::StoreMissingAfterLease(store.clone()))
+        Err(InventoryError::StoreMissingAfterLease(store))
     );
 
     // A marker that is not a plain file cannot be trusted either way.

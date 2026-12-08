@@ -63,7 +63,7 @@ fn blocker() -> IssueRef {
     IssueRef::parse("flyingrobots/widgets#1").expect("canonical blocker")
 }
 
-fn attempt() -> AttemptId {
+const fn attempt() -> AttemptId {
     AttemptId::from_bytes([7; 16])
 }
 
@@ -281,20 +281,20 @@ struct Lease {
     held: Mutex<Option<AcquisitionId>>,
     released: Mutex<Vec<AcquisitionId>>,
     renewals: AtomicUsize,
-    lease: Mutex<Option<Duration>>,
+    duration: Mutex<Option<Duration>>,
     on_acquire: Option<Hook>,
 }
 
 impl Lease {
     fn lasting(lease: Duration) -> Self {
         Self {
-            lease: Mutex::new(Some(lease)),
+            duration: Mutex::new(Some(lease)),
             ..Self::default()
         }
     }
 
     fn duration(&self) -> Duration {
-        self.lease
+        self.duration
             .lock()
             .expect("lease duration")
             .unwrap_or(Duration::from_secs(60))
@@ -390,7 +390,7 @@ fn git(directory: &Path, environment: &[(OsString, OsString)], args: &[&str]) ->
 /// A scratch origin whose `main` has the agent instruction files.
 struct Origin {
     _root: tempfile::TempDir,
-    origin: PathBuf,
+    repository: PathBuf,
     checkouts: PathBuf,
     capture: PathBuf,
     environment: Vec<(OsString, OsString)>,
@@ -419,7 +419,7 @@ impl Origin {
         fs::create_dir(&capture).expect("capture directory");
         Self {
             _root: root,
-            origin,
+            repository: origin,
             checkouts,
             capture,
             environment,
@@ -429,7 +429,7 @@ impl Origin {
     fn workspace(&self) -> GitWorkspace {
         GitWorkspace::new(
             self.checkouts.clone(),
-            self.origin.as_os_str(),
+            self.repository.as_os_str(),
             "main",
             self.environment.clone(),
         )
@@ -515,7 +515,7 @@ impl AgentSandbox for Sandbox {
                     Agent::Slow(pause) => pause,
                 };
                 format!(
-                    "set -e\n/bin/cp \"$1\" \"$2/prompt\"\ncd \"$3\"\nprintf 'work\\n' > work.txt\ngit add work.txt\ngit commit --quiet -m 'feat: the widget works'\n/bin/sleep {}\nexit 0",
+                    "set -e\n/bin/cp $1 $2/prompt\ncd $3\nprintf 'work\\n' > work.txt\ngit add work.txt\ngit commit --quiet -m 'feat: the widget works'\n/bin/sleep {}\nexit 0",
                     pause.as_secs_f64()
                 )
                 .replace("$1", &shell_quote(prompt_file))
@@ -616,9 +616,11 @@ fn holder(ledger: &Path) -> Option<AcquisitionId> {
 // ---------------------------------------------------------------------------
 // Acceptance 1: admission.
 
+type Case = (&'static str, fn(&mut GitHubState), Refusal);
+
 #[test]
 fn a_closed_absent_unreadable_or_unselected_issue_is_refused_with_no_lease_attempt() {
-    let cases: [(&str, fn(&mut GitHubState), Refusal); 4] = [
+    let cases: [Case; 4] = [
         (
             "closed",
             |state| state.state = IssueState::Closed,
@@ -745,7 +747,7 @@ fn an_eligible_task_runs_from_lease_to_ready_for_review() {
     assert_eq!(run.lease.released(), vec![acquisition()]);
     assert_eq!(holder(run.ledger.path()), None);
     let ledger = inspect(run.ledger.path(), &task()).expect("readable ledger");
-    assert!(ledger.pending.is_empty());
+    assert_eq!(ledger.pending, []);
     assert_eq!(ledger.settled.len(), 5);
     assert!(
         ledger
@@ -1018,7 +1020,7 @@ fn the_task_branch_is_cut_from_main() {
     );
     assert_eq!(
         workspace.head(&checkout).expect("head"),
-        git(&origin.origin, env, &["rev-parse", "main"]).trim()
+        git(&origin.repository, env, &["rev-parse", "main"]).trim()
     );
     assert!(
         workspace.create(&task(), "task/7").is_err(),

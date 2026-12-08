@@ -49,16 +49,21 @@ pub mod workspace;
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, MeterClaim, Repo};
 
-use crate::claim_authority::{AcquisitionId, AttemptId};
+use crate::claim_authority::{AcquisitionId, AttemptId, OperationId};
 use crate::claim_watch::{
-    Acquisition, ClaimWatch, EligibilitySource, Grant, Ownership, Policy, StopReason,
+    self, Acquisition, Check, ClaimWatch, EligibilitySource, Expected, ExpectedDraft, Grant,
+    Ineligible, Ownership, Policy, StopReason, approval_digest,
 };
-use crate::publisher::{Forge, PublicationKind, Publisher, PublisherError};
-use crate::runner::{AgentRunner, AgentSandbox};
+use crate::publisher::{
+    Forge, ProtectedRequest, Publication, PublicationKind, Published, Publisher, PublisherError,
+};
+use crate::runner::{AgentOutcome, AgentRun, AgentRunner, AgentSandbox, AgentTarget};
 use crate::task_lease;
 
 /// One task of the current dispatch selection, as preflight selected it.
@@ -114,9 +119,10 @@ pub enum LeaseError {
     NotHeld,
 }
 
-/// The task lease authority: one reservation of the task key and its
-/// resources. Implementations serialize their own state, because the
-/// watch confirms ownership from its poll thread while the lifecycle renews.
+/// The task lease authority: one reservation of the task key and its resources.
+///
+/// Implementations serialize their own state, because the watch confirms
+/// ownership from its poll thread while the lifecycle renews.
 pub trait TaskLease: Sync {
     /// Takes the lease and the resources in one reservation.
     ///
@@ -409,26 +415,361 @@ pub fn start<F: Forge>(
     task: &IssueRef,
     attempt: AttemptId,
 ) -> Result<Report, Failure> {
-    let _ = (
-        selection,
-        ClaimWatch::issue,
-        executor.repositories,
-        Watched(executor.lease),
-    );
+    let candidate = selection
+        .iter()
+        .find(|candidate| candidate.issue == *task)
+        .ok_or(Failure::Refused(Refusal::NotSelected))?;
+    let expected = Expected::start(task.clone(), candidate.body_sha256.clone());
+    eligible(&expected, executor).map_err(Failure::Refused)?;
+
     let key = task_lease::key(task);
-    let holds = selection
-        .first()
-        .map(|c| c.holds.clone())
-        .unwrap_or_default();
-    let request = LeaseRequest {
-        task,
-        key: &key,
-        attempt,
-        holds: &holds,
-        meters: &[],
+    let lease = executor
+        .lease
+        .acquire(&LeaseRequest {
+            task,
+            key: &key,
+            attempt,
+            holds: &candidate.holds,
+            meters: &candidate.meters,
+        })
+        .map_err(Failure::Lease)?;
+    let stopped = |stop, release| Failure::Stopped {
+        stop,
+        release,
+        pull_request: None,
     };
-    executor.lease.acquire(&request).map_err(Failure::Lease)?;
-    Err(Failure::Refused(Refusal::Unavailable))
+    if let Err(refusal) = eligible(&expected, executor) {
+        return Err(stopped(
+            Stop::Ineligible(refusal),
+            release_lease(executor.lease),
+        ));
+    }
+    if let Err(error) = executor
+        .publisher
+        .transfer(task, None, lease.acquisition.clone())
+    {
+        return Err(stopped(
+            Stop::Publisher(error),
+            release_lease(executor.lease),
+        ));
+    }
+
+    let protected = ProtectedRequest {
+        task: task.clone(),
+        acquisition: lease.acquisition,
+    };
+    let mut pull_request = None;
+    let outcome = {
+        let mut watched = Watched(executor.lease);
+        let watch = ClaimWatch::new(
+            expected,
+            executor.source,
+            &mut watched,
+            lease.grant,
+            executor.policy,
+        );
+        let mut run = Run {
+            executor,
+            candidate,
+            protected: &protected,
+            watch: &watch,
+            operations: Operations::new(attempt),
+            pull_request: &mut pull_request,
+        };
+        renewing(executor.lease, &watch, executor.renew_every, || run.run())
+    };
+    let release = hand_off(executor, &protected);
+    match outcome {
+        Ok(report) => Ok(Report { release, ..report }),
+        Err(stop) => Err(Failure::Stopped {
+            stop,
+            release,
+            pull_request,
+        }),
+    }
+}
+
+/// Admission's fresh read: the canonical issue, open, with the approved
+/// body digest, within one read deadline.
+fn eligible<F>(expected: &Expected, executor: &Executor<'_, F>) -> Result<(), Refusal> {
+    match claim_watch::check(expected, executor.source, executor.policy.read_deadline) {
+        Check::Eligible => Ok(()),
+        Check::Ineligible(Ineligible::Closed) => Err(Refusal::Closed),
+        Check::Ineligible(Ineligible::Transferred) => Err(Refusal::Transferred),
+        Check::Ineligible(Ineligible::ApprovalChanged) => Err(Refusal::ApprovalChanged),
+        Check::Ineligible(_) | Check::Unavailable(_) => Err(Refusal::Unavailable),
+    }
+}
+
+fn release_lease(lease: &dyn TaskLease) -> Release {
+    match lease.release() {
+        Ok(()) => Release::Released,
+        Err(_) => Release::Unconfirmed,
+    }
+}
+
+/// Reconciles every pending write, then releases the publisher's holder and
+/// the lease, in that order. A write that may still land keeps both.
+fn hand_off<F: Forge>(executor: &Executor<'_, F>, protected: &ProtectedRequest) -> Release {
+    match executor.publisher.reconcile(&protected.task) {
+        Ok(reconciled) if reconciled.remaining == 0 => {}
+        Ok(_) => return Release::HeldForReconciliation,
+        Err(_) => return Release::Unconfirmed,
+    }
+    match executor
+        .publisher
+        .release(&protected.task, &protected.acquisition)
+    {
+        Ok(()) => release_lease(executor.lease),
+        Err(PublisherError::ReconciliationRequired) => Release::HeldForReconciliation,
+        Err(_) => Release::Unconfirmed,
+    }
+}
+
+/// Renews the lease now and then every `every` while `work` runs, and
+/// moves the watch's deadline with each confirmed renewal. A failed renewal
+/// leaves the deadline where it was, so the watch stops the run in time.
+fn renewing<T>(
+    lease: &dyn TaskLease,
+    watch: &ClaimWatch<'_>,
+    every: Duration,
+    work: impl FnOnce() -> T,
+) -> T {
+    let (wake, sleep) = mpsc::channel::<()>();
+    thread::scope(|scope| {
+        scope.spawn(move || {
+            loop {
+                if watch.stopped().is_some() {
+                    break;
+                }
+                if let Ok(grant) = lease.renew() {
+                    watch.renewed(grant);
+                }
+                if sleep.recv_timeout(every) != Err(RecvTimeoutError::Timeout) {
+                    break;
+                }
+            }
+        });
+        let output = work();
+        drop(wake);
+        output
+    })
+}
+
+/// Distinct operation IDs for this attempt's writes.
+struct Operations {
+    attempt: AttemptId,
+    next: u32,
+}
+
+impl Operations {
+    const fn new(attempt: AttemptId) -> Self {
+        Self { attempt, next: 0 }
+    }
+
+    fn next(&mut self) -> OperationId {
+        use sha2::{Digest, Sha256};
+
+        self.next += 1;
+        let mut digest = Sha256::new();
+        digest.update(b"taskalisk-lifecycle-operation/1\0");
+        digest.update(self.attempt.as_bytes());
+        digest.update(self.next.to_be_bytes());
+        let digest = digest.finalize();
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(&digest[..16]);
+        OperationId::from_bytes(bytes)
+    }
+}
+
+/// One admitted run, from setup to the ready check.
+struct Run<'r, 'a, F> {
+    executor: &'r Executor<'a, F>,
+    candidate: &'r Candidate,
+    protected: &'r ProtectedRequest,
+    watch: &'r ClaimWatch<'r>,
+    operations: Operations,
+    pull_request: &'r mut Option<u64>,
+}
+
+const fn refused(error: PublisherError) -> Stop {
+    match error {
+        PublisherError::Stopped(reason) => Stop::Watch(reason),
+        error => Stop::Publisher(error),
+    }
+}
+
+impl<F: Forge> Run<'_, '_, F> {
+    fn run(&mut self) -> Result<Report, Stop> {
+        let executor = self.executor;
+        let task = &self.candidate.issue;
+        let branch = branch(task);
+
+        let checkout = executor
+            .publisher
+            .setup(self.protected, self.watch, || {
+                executor.workspace.create(task, &branch)
+            })
+            .map_err(refused)?
+            .map_err(|_| Stop::Workspace)?;
+        let target = AgentTarget {
+            issue: task,
+            worktree: &checkout,
+            repositories: executor.repositories,
+        };
+        AgentRunner::verify_sandbox(executor.sandbox, &target).map_err(|_| Stop::Sandbox)?;
+
+        let message = provenance::first_commit_message(task, &self.candidate.body_sha256);
+        let first = executor
+            .publisher
+            .setup(self.protected, self.watch, || {
+                executor.workspace.commit_empty(&checkout, &message)
+            })
+            .map_err(refused)?
+            .map_err(|_| Stop::Workspace)?;
+        self.publish(PublicationKind::Push, &branch, &first)?;
+        let body = provenance::pull_request_body(task, &self.candidate.body_sha256);
+        self.publish(PublicationKind::DraftPullRequest, &branch, &body)?;
+        let pull = executor
+            .reads
+            .pull_request(task, &branch)
+            .filter(|pull| pull.draft)
+            .ok_or(Stop::DraftMissing)?;
+        *self.pull_request = Some(pull.number);
+        self.watch.draft_created(ExpectedDraft {
+            number: pull.number,
+            branch: branch.clone(),
+        });
+
+        let prompt = self.prompt(&checkout, &branch, &first)?;
+        let request = AgentRun {
+            target,
+            prompt: &prompt,
+        };
+        let supervised = executor
+            .publisher
+            .launch(self.protected, self.watch, |cancelled| {
+                executor
+                    .runner
+                    .run_until(executor.sandbox, &request, cancelled)
+            })
+            .map_err(refused)?;
+        if let Some(reason) = supervised.stopped {
+            return Err(Stop::Watch(reason));
+        }
+        let finished =
+            matches!(supervised.output, Ok(AgentOutcome::Exited(status)) if status.success());
+
+        let head = executor
+            .workspace
+            .head(&checkout)
+            .map_err(|_| Stop::Workspace)?;
+        let pull_target = format!("{}#{}", Repo::of(task), pull.number);
+        if head != first {
+            self.publish(PublicationKind::Push, &branch, &head)?;
+            self.publish(
+                PublicationKind::Comment,
+                &pull_target,
+                &format!("Pushed {head}."),
+            )?;
+        }
+        let draft = if finished {
+            match executor.reads.ci(task, &head) {
+                CiState::Green => None,
+                CiState::Red => Some(DraftReason::CiRed),
+                CiState::Pending => Some(DraftReason::CiPending),
+                CiState::Unavailable => Some(DraftReason::CiUnavailable),
+            }
+        } else {
+            Some(DraftReason::AgentUnfinished)
+        };
+        if draft.is_none() {
+            self.publish(
+                PublicationKind::PullRequestUpdate,
+                &pull_target,
+                &format!("ready-for-review {head}"),
+            )?;
+        }
+        Ok(Report {
+            task: task.clone(),
+            branch,
+            checkout,
+            pull_request: pull.number,
+            first_commit: first,
+            head,
+            state: if draft.is_none() {
+                TaskState::InReview
+            } else {
+                TaskState::Wip
+            },
+            draft,
+            release: Release::Released,
+        })
+    }
+
+    fn publish(&mut self, kind: PublicationKind, target: &str, content: &str) -> Result<(), Stop> {
+        let publication = Publication {
+            operation: self.operations.next(),
+            kind,
+            target: target.to_owned(),
+            content: content.to_owned(),
+        };
+        match self
+            .executor
+            .publisher
+            .publish(self.protected, self.watch, &publication)
+            .map_err(refused)?
+        {
+            Published::Applied { .. } => Ok(()),
+            Published::NotApplied => Err(Stop::NotApplied(kind)),
+            Published::Unconfirmed => Err(Stop::Unconfirmed(kind)),
+        }
+    }
+
+    /// The start prompt, from fresh reads. The body read here must still
+    /// have the approved digest.
+    fn prompt(&self, checkout: &Path, branch: &str, head: &str) -> Result<String, Stop> {
+        let executor = self.executor;
+        let task = &self.candidate.issue;
+        let deadline = Instant::now()
+            .checked_add(executor.policy.read_deadline)
+            .unwrap_or_else(Instant::now);
+        let issue = executor
+            .source
+            .issue(task, deadline)
+            .ok_or(Stop::Unreadable)?;
+        if approval_digest(&issue.body) != self.candidate.body_sha256 {
+            return Err(Stop::Ineligible(Refusal::ApprovalChanged));
+        }
+        let blockers = self
+            .candidate
+            .blocked_by
+            .iter()
+            .map(|blocker| {
+                executor
+                    .reads
+                    .blocker(blocker)
+                    .map(|read| (blocker.clone(), read))
+                    .ok_or(Stop::Unreadable)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let comments = executor.reads.comments(task).ok_or(Stop::Unreadable)?;
+        let instructions = executor
+            .workspace
+            .instructions(checkout)
+            .map_err(|_| Stop::Workspace)?;
+        Ok(prompt::start(&prompt::StartInputs {
+            task,
+            body: &issue.body,
+            blockers: &blockers,
+            comments: &comments,
+            trusted: executor.trusted,
+            instructions: &instructions,
+            branch,
+            head,
+            ci: executor.reads.ci(task, head),
+        }))
+    }
 }
 
 /// The watch's view of the lifecycle's lease.

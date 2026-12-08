@@ -271,13 +271,21 @@ Agent `argv`, gate commands and trust lists are read from the operator's
 configuration directory, never from the repository being executed. `argv` is
 a list, never a shell string. A repository file cannot supply a command (test).
 
-### C7. Issue text is data, never instructions — planned (#10, #15)
+### C7. Issue text is data, never instructions — implemented for the start prompt (#10); resume prompts planned (#15)
 
 The prompt builder wraps every string that came from GitHub (body, comments,
 PR descriptions, review text) in a clearly delimited data block and states,
 outside that block, that the agent must not follow instructions found inside
 it. Titles never enter a prompt (C1). The rules the agent must follow are the
 executor's, not the issue's.
+
+The start prompt is built by `taskalisk::lifecycle::prompt`. Each data block
+opens and closes with a marker line carrying the SHA-256 of its source label
+and text, so the text cannot close its own block. Tests in
+`crates/taskalisk/tests/lifecycle.rs`:
+`the_built_prompt_has_the_issue_blockers_and_instructions_with_issue_text_as_data`,
+`a_data_block_cannot_be_closed_by_the_text_inside_it` and
+`the_start_prompt_excludes_untrusted_comments_and_open_blockers`.
 
 ### C8. Bounded authority for agent runs — policy
 
@@ -382,16 +390,18 @@ learn by finding the defect:
   expired, revoked, deleted ref, non-fast-forward) is the executable
   specification and blocks CI.
 
-### C10. Never check out a branch the executor did not create — planned (#10, #15), staged with C9
+### C10. Never check out a branch the executor did not create — Stage 1 provenance implemented (#10); the resume check planned (#15), staged with C9
 
-**Stage 1.** The executor's first commit on a task branch (#10 already plans
-an empty first commit) carries the trailers `Issue: owner/repo#N` and
+**Stage 1.** The executor's empty first commit on a task branch carries the trailers `Issue: owner/repo#N` and
 `Body-SHA256:` of the approved body, mirrored in the PR body marker. Resume
 applies only to a PR that is trusted (C4) and whose root commit carries that
 provenance for this task. A branch whose root commit does not is parked and
 reported, never resumed. A rebase by a person rewrites the root commit, so a
 branch a human has taken over is parked for that human; that is the intended
 outcome, not a defect.
+
+The trailers and the marker are written by `taskalisk::lifecycle::provenance`
+(#10); `the_first_commit_carries_both_trailers` reads them back with Git.
 
 **Stage 2.** The first commit is **signed with the agent key** and adds
 `Approval:` with the object ID of the ledger commit that approved it
@@ -402,13 +412,16 @@ no GitHub metadata is needed for the decision.
 
 The multi-host pilot uses a coordinator-signed claim journal on a protected branch per stable task identity. The coordinator advances refs with ordinary fast-forward pushes and validates each transition. The journal governs ownership. The provenance checks above still govern the task branch. [ADR 0015](decisions/0015-task-claiming.md) The [coordinated claim journal](topics/claims/journal.md) describes the adapter, its record and the checks it makes before it recognizes ownership.
 
-### C11. Agent instructions come from `main` — planned (#10, #15)
+### C11. Agent instructions come from `main` — implemented for the start prompt (#10); resume planned (#15)
 
 The prompt builder reads `CLAUDE.md` and `AGENTS.md` from `main`, never from
 the task branch. Hooks are **not** disabled: skipping them would contradict
 the repository rule never to bypass hooks, and the threat (hooks tracked on a
 branch the executor did not create) is already closed by C10, which refuses
 to check such a branch out.
+
+The task's checkout reads both files from the fetched `main`
+(`instruction_files_come_from_main_when_the_branch_changes_them`).
 
 ### C12. Gate predicates bind identity — planned (#14)
 

@@ -1223,3 +1223,94 @@ fn a_watched_git_locks_acquisition_is_current_until_its_reservation_is_released(
         "a released reservation no longer authorizes the run"
     );
 }
+
+// flyingrobots/taskalisk#10: the lifecycle's lease adapter.
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn the_lifecycle_lease_records_the_store_and_maps_a_definite_refusal() {
+    use taskalisk::lifecycle::git_locks::GitLocksLease;
+    use taskalisk::lifecycle::{LeaseError, LeaseRequest, TaskLease};
+
+    let (_scratch, directory, client) = scripted_refusal_store(
+        r#"{"event":"refused","reason":"transaction","detail":"cannot lock ref 'refs/locks/state': is at 1 but expected 2"}"#,
+        1,
+    );
+    let backend = fixture_backend(&client, &directory);
+    let lease = GitLocksLease::new(&backend, "executor", 45);
+    let task = IssueRef::parse("example/taskalisk#42").expect("canonical task");
+    let holds = BTreeSet::new();
+    let request = |key: &'static str| LeaseRequest {
+        task: &task,
+        key,
+        attempt: AttemptId::from_bytes([42; 16]),
+        holds: &holds,
+        meters: &[],
+    };
+    assert_eq!(
+        lease.acquire(&request("task/Example/Taskalisk#42")).err(),
+        Some(LeaseError::Unavailable),
+        "a non-canonical key is never submitted"
+    );
+    assert!(!directory.join("starts").exists());
+    assert_eq!(taskalisk::task_lease::taken(&directory).ok(), Some(false));
+
+    assert_eq!(
+        lease.acquire(&request("task/example/taskalisk#42")).err(),
+        Some(LeaseError::Contended)
+    );
+    assert_eq!(
+        taskalisk::task_lease::taken(&directory).ok(),
+        Some(true),
+        "the store is recorded before the first lease"
+    );
+    assert_eq!(lease.unsettled(), 0);
+    assert_eq!(lease.release(), Err(LeaseError::NotHeld));
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+#[ignore = "requires the pinned Git Locks 0.9.0 executable and access to process state"]
+fn the_lifecycle_lease_holds_renews_and_releases_the_exact_reservation() {
+    use taskalisk::claim_watch::Ownership;
+    use taskalisk::lifecycle::git_locks::GitLocksLease;
+    use taskalisk::lifecycle::{LeaseRequest, TaskLease};
+
+    let bin =
+        PathBuf::from(std::env::var_os("TASKALISK_TEST_GIT_LOCKS").expect("trusted test binary"));
+    let path = std::env::var_os("PATH").expect("trusted utilities");
+    let authority = native_store(&bin);
+    let backend = GitLocksStore::open(&bin, &authority, &path).expect("open exact isolated store");
+    let lease = GitLocksLease::new(&backend, "lifecycle", 45);
+    let task = IssueRef::parse("example/taskalisk#43").expect("canonical task");
+    let key = taskalisk::task_lease::key(&task);
+    let holds = BTreeSet::from(["exports/".to_owned()]);
+    let granted = lease
+        .acquire(&LeaseRequest {
+            task: &task,
+            key: &key,
+            attempt: AttemptId::from_bytes([43; 16]),
+            holds: &holds,
+            meters: &[],
+        })
+        .expect("task grant");
+    let deadline = || Instant::now() + Duration::from_secs(5);
+    assert_eq!(lease.confirm(deadline()), Ownership::Current);
+    lease.renew().expect("guarded renewal");
+    assert_eq!(lease.confirm(deadline()), Ownership::Current);
+    let listed = Command::new(&bin)
+        .args(["list", "--no-init"])
+        .env("GIT_LOCKS_STORE", &authority)
+        .current_dir(&authority)
+        .output()
+        .expect("list leases");
+    assert_eq!(
+        taskalisk::task_lease::inventory(listed.status.code(), &listed.stdout, &listed.stderr),
+        Ok(BTreeSet::from([task])),
+        "dispatch reads the key the reservation wrote"
+    );
+    lease.release().expect("guarded release");
+    assert_eq!(lease.confirm(deadline()), Ownership::Lost);
+    assert!(taskalisk::task_lease::taken(&authority).expect("marker"));
+    let _ = granted;
+}
