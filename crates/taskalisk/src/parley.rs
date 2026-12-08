@@ -352,7 +352,13 @@ impl<'w> Run<'w> {
         stderr: &'w mut dyn Write,
         input_paths: &[&Path],
     ) -> Result<Self, StartupFailure> {
-        Self::open(start, stdout, stderr, input_paths, archive::setting())
+        Self::open(
+            start,
+            stdout,
+            stderr,
+            input_paths,
+            archive::setting().as_deref(),
+        )
     }
 
     /// Starts a run whose retention archives to `archive`, when given,
@@ -362,7 +368,7 @@ impl<'w> Run<'w> {
         stdout: &'w mut dyn Write,
         stderr: &'w mut dyn Write,
         input_paths: &[&Path],
-        archive: Option<PathBuf>,
+        archive: Option<&Path>,
     ) -> Result<Self, StartupFailure> {
         let parley = start.cwd.join(".parley");
         let receipt_dir = parley.join("receipts");
@@ -443,14 +449,7 @@ impl<'w> Run<'w> {
             supplied,
             bookkeeping: Value::Null,
         };
-        run.bookkeeping = json!([
-            {"op": "create", "scope": format!("{}/", run.receipt_dir.display())},
-            {"op": "create", "scope": parley.join(".gitignore").display().to_string()},
-            {"op": "delete", "scope": format!("{}/", run.receipt_dir.display())},
-        ]);
-        if let (Some(archive), Some(ops)) = (&archive, run.bookkeeping.as_array_mut()) {
-            ops.push(json!({"op": "create", "scope": format!("{}/", archive.display())}));
-        }
+        run.bookkeeping = bookkeeping(&run.receipt_dir, &parley, archive);
         let inv = if run.inputs.is_empty() {
             inv(&run.tool, &run.v, &run.command, &run.resolved, &[])
         } else {
@@ -469,7 +468,7 @@ impl<'w> Run<'w> {
             tool: start.tool,
             count: start.retention,
             cwd: start.cwd,
-            archive: archive.as_deref(),
+            archive,
         };
         run.retain(&retention, input_paths);
         Ok(run)
@@ -1100,6 +1099,21 @@ impl<'w> Run<'w> {
             Some(json!({"archive": shown, "archived": archived, "kept": kept})),
         );
     }
+}
+
+/// The writer's own effects, in the receipt head: the receipt directory and
+/// `.gitignore` it creates, the receipts retention deletes, and the archive
+/// retention creates when one is configured.
+fn bookkeeping(receipt_dir: &Path, parley: &Path, archive: Option<&Path>) -> Value {
+    let mut ops = vec![
+        json!({"op": "create", "scope": format!("{}/", receipt_dir.display())}),
+        json!({"op": "create", "scope": parley.join(".gitignore").display().to_string()}),
+        json!({"op": "delete", "scope": format!("{}/", receipt_dir.display())}),
+    ];
+    if let Some(archive) = archive {
+        ops.push(json!({"op": "create", "scope": format!("{}/", archive.display())}));
+    }
+    Value::Array(ops)
 }
 
 /// What retention needs to know about a run.
@@ -1794,7 +1808,7 @@ mod tests {
             &mut out,
             &mut err,
             &[input.as_path()],
-            Some(archive.clone()),
+            Some(archive.as_path()),
         )
         .expect("a run");
         let receipt = run.receipt_path().to_owned();

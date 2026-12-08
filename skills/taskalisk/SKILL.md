@@ -390,6 +390,18 @@ the pass when it cannot tell which those are, so a receipt can go earlier or
 later than the count suggests. Copy any receipt or capture you will cite
 later to a durable place before running the binary again in that directory.
 
+To keep every receipt, the operator sets `TASKALISK_RECEIPT_ARCHIVE` to an
+absolute directory outside the working directory. Retention then moves the
+bundles it would delete (each receipt with its sidecars and capture
+directory) to that directory and deletes none, and its `parley.receipt.step`
+says `retention: archived N receipt bundle(s)`, with `detail.archived` and
+`detail.kept` (a bundle that could not be moved stays in place). A path that
+is relative, holds `..`, lies inside the working directory, or cannot be
+created keeps every receipt, and the step says
+`retention: kept every receipt; ...` with the reason. An existing archive
+entry is never overwritten. Nothing prunes the archive: it grows without
+bound until the operator clears it.
+
 The writer replaces the value of a set declared secret (`GH_TOKEN`,
 `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`) with
 `[redacted]` in every string value of every line it writes, the longest value

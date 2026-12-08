@@ -98,15 +98,6 @@ impl Scratch {
         run
     }
 
-    fn receipt_count(&self, dir: &Path) -> usize {
-        fs::read_dir(dir).map_or(0, |entries| {
-            entries
-                .filter_map(Result::ok)
-                .filter(|e| e.path().extension().is_some_and(|x| x == "jsonl"))
-                .count()
-        })
-    }
-
     fn retention_step(&self, output: &Output) -> Value {
         let run = run_of(output);
         let text = fs::read_to_string(self.receipts().join(format!("{run}.jsonl")))
@@ -127,6 +118,15 @@ impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
     }
+}
+
+fn receipt_count(dir: &Path) -> usize {
+    fs::read_dir(dir).map_or(0, |entries| {
+        entries
+            .filter_map(Result::ok)
+            .filter(|e| e.path().extension().is_some_and(|x| x == "jsonl"))
+            .count()
+    })
 }
 
 fn set_modified(path: &Path, when: SystemTime) {
@@ -167,8 +167,8 @@ fn a_run_past_the_count_archives_the_oldest_receipts_and_deletes_none() {
     assert_eq!(second.status.code(), Some(0), "{}", explain(&second));
 
     let receipts = scratch.receipts();
-    assert_eq!(scratch.receipt_count(&receipts), 50, "the count is kept");
-    assert_eq!(scratch.receipt_count(&archive), 2, "two receipts archived");
+    assert_eq!(receipt_count(&receipts), 50, "the count is kept");
+    assert_eq!(receipt_count(&archive), 2, "two receipts archived");
     assert!(archive.join(format!("{run}.jsonl")).is_file());
     assert!(archive.join(format!("{run}-copy00.jsonl")).is_file());
     assert!(
@@ -206,7 +206,7 @@ fn an_unwritable_archive_leaves_receipts_in_place_and_reports_it() {
     let second = scratch.plan(Some(&archive));
     assert_eq!(second.status.code(), Some(0), "{}", explain(&second));
 
-    assert_eq!(scratch.receipt_count(&scratch.receipts()), 52, "none moved");
+    assert_eq!(receipt_count(&scratch.receipts()), 52, "none moved");
     assert!(scratch.receipts().join(format!("{run}.jsonl")).is_file());
     assert!(scratch.receipts().join(&run).join("dag.json").is_file());
 
@@ -229,7 +229,7 @@ fn an_archive_inside_the_working_directory_is_refused() {
     let second = scratch.plan(Some(&archive));
     assert_eq!(second.status.code(), Some(0), "{}", explain(&second));
 
-    assert_eq!(scratch.receipt_count(&scratch.receipts()), 52, "none moved");
+    assert_eq!(receipt_count(&scratch.receipts()), 52, "none moved");
     assert!(!archive.exists(), "no archive inside the working directory");
     let step = scratch.retention_step(&second);
     assert_eq!(
@@ -247,7 +247,7 @@ fn a_relative_archive_is_refused() {
     let second = scratch.plan(Some(Path::new("../archive")));
     assert_eq!(second.status.code(), Some(0), "{}", explain(&second));
 
-    assert_eq!(scratch.receipt_count(&scratch.receipts()), 52, "none moved");
+    assert_eq!(receipt_count(&scratch.receipts()), 52, "none moved");
     assert!(!scratch.root.join("archive").exists());
     let step = scratch.retention_step(&second);
     assert_eq!(
@@ -264,7 +264,7 @@ fn without_the_setting_retention_still_deletes() {
     let second = scratch.plan(None);
     assert_eq!(second.status.code(), Some(0), "{}", explain(&second));
 
-    assert_eq!(scratch.receipt_count(&scratch.receipts()), 50);
+    assert_eq!(receipt_count(&scratch.receipts()), 50);
     assert!(!scratch.receipts().join(format!("{run}.jsonl")).exists());
     assert!(!scratch.root.join("archive").exists());
     let step = scratch.retention_step(&second);
