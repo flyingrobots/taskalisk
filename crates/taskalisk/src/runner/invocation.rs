@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
 
+use super::containment::is_teardown_unconfirmed;
 use super::{AgentSlots, OperatorSettings, PromptFile, SettingsError, process::supervise_agent};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -117,6 +118,19 @@ pub enum RunError {
     Settings(SettingsError),
     /// Sandbox admission, process supervision, or temporary storage failed.
     Io(io::Error),
+    /// The run's containment unit could not confirm that every supervised
+    /// descendant stopped. The run's slot stays held for the runner's lifetime.
+    TeardownUnconfirmed(io::Error),
+}
+
+impl From<io::Error> for RunError {
+    fn from(error: io::Error) -> Self {
+        if is_teardown_unconfirmed(&error) {
+            Self::TeardownUnconfirmed(error)
+        } else {
+            Self::Io(error)
+        }
+    }
 }
 
 /// Owns the agent settings and shared capacity for one executor instance.
@@ -160,13 +174,17 @@ impl AgentRunner {
     }
 
     /// Runs like [`AgentRunner::run`], and stops the supervised process
-    /// group as soon as `cancelled` reports true. A cancelled run starts no
+    /// tree as soon as `cancelled` reports true. A cancelled run starts no
     /// further process and returns an [`io::ErrorKind::Interrupted`] error
-    /// after the group is stopped.
+    /// after the tree is stopped.
+    ///
+    /// The run's slot is released only after every supervised descendant,
+    /// including one that left the supervisor's process group, has stopped.
     ///
     /// # Errors
     /// Returns an error when the runner cannot admit or supervise the run,
-    /// or when it was cancelled.
+    /// or when it was cancelled. [`RunError::TeardownUnconfirmed`] means a
+    /// descendant could not be confirmed stopped, and the slot stays held.
     pub fn run_until(
         &self,
         sandbox: Option<&dyn AgentSandbox>,
@@ -179,7 +197,23 @@ impl AgentRunner {
             worktree: &worktree,
             ..request.target
         };
-        let _slot = self.slots.try_acquire().ok_or(RunError::AtCapacity)?;
+        let slot = self.slots.try_acquire().ok_or(RunError::AtCapacity)?;
+        // The slot is released only after supervision confirmed that every
+        // supervised descendant stopped.
+        let result = self.select_and_run(sandbox, &target, request, cancelled);
+        if matches!(result, Err(RunError::TeardownUnconfirmed(_))) {
+            slot.retain();
+        }
+        result
+    }
+
+    fn select_and_run(
+        &self,
+        sandbox: &dyn AgentSandbox,
+        target: &AgentTarget<'_>,
+        request: &AgentRun<'_>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<AgentOutcome, RunError> {
         for agent in &self.settings.agents {
             let executable = agent
                 .argv
@@ -188,15 +222,13 @@ impl AgentRunner {
             let probe = SandboxOperation::Probe {
                 executable: OsStr::new(executable),
             };
-            let result = sandbox
-                .run(
-                    &target,
-                    probe,
-                    agent.timeout.min(PROBE_TIMEOUT),
-                    None,
-                    cancelled,
-                )
-                .map_err(RunError::Io)?;
+            let result = sandbox.run(
+                target,
+                probe,
+                agent.timeout.min(PROBE_TIMEOUT),
+                None,
+                cancelled,
+            )?;
             if matches!(result, AgentOutcome::Exited(status) if status.success()) {
                 let prompt =
                     PromptFile::new(&std::env::temp_dir(), request.prompt).map_err(RunError::Io)?;
@@ -204,7 +236,7 @@ impl AgentRunner {
                     .render_argv(request.prompt, prompt.path(), target.worktree, target.issue)
                     .map_err(RunError::Settings)?;
                 let result = sandbox.run(
-                    &target,
+                    target,
                     SandboxOperation::Invoke {
                         argv: &argv,
                         prompt_file: prompt.path(),
@@ -215,7 +247,7 @@ impl AgentRunner {
                     cancelled,
                 );
                 let cleanup = prompt.close();
-                let outcome = result.map_err(RunError::Io)?;
+                let outcome = result?;
                 cleanup.map_err(RunError::Io)?;
                 return Ok(outcome);
             }

@@ -304,6 +304,19 @@ the adapter refuses linked worktrees and Git alternates because those layouts
 expose state outside the task directory. One executor retains one runner and
 its concurrency limit across the per-task sandbox sessions.
 
+A run holds its concurrency slot until every supervised descendant has
+stopped after exit, cancellation, timeout or loss of the sandbox supervisor
+(#292). The runner's containment unit follows parent links as well as the
+supervisor's process group, so a descendant that calls `setsid` or `setpgid`
+is still stopped. Teardown freezes the whole tree before killing it. If
+teardown cannot be confirmed, the run fails and its slot stays held for the
+runner's lifetime. Residual limit: a descendant whose parent exits and which
+leaves its group between two observations of the live tree (a fast double
+fork) has no observable link to the run; only kernel containment closes that
+window. When the runner itself is killed, its watcher signals the original
+process group only. Tests: `crates/taskalisk/tests/runner_descendant_teardown.rs`
+and the unit tests in `crates/taskalisk/src/runner/containment.rs`.
+
 ### C9. Explicit execution approval bound to the body — planned (#9, #10), decided: staged
 
 Being a trusted node lets an issue into the graph. It does not by itself let
