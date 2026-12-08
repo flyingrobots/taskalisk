@@ -11,6 +11,15 @@ publish = false
 name = "taskalisk"
 path = "src/main.rs"
 
+# Test support only: a fault-injecting Git Locks client for the renewal
+# tests. It needs the test-only feature, so production builds skip it.
+[[bin]]
+name = "taskalisk-test-git-locks-fault"
+path = "tests/support/git_locks_fault.rs"
+required-features = ["test-clock"]
+test = false
+doc = false
+
 [dependencies]
 issue-dag-bundle = { path = "../issue-dag-bundle" }
 issue-dag-core = { path = "../issue-dag-core" }

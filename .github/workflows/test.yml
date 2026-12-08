@@ -80,7 +80,8 @@ jobs:
           printf '%s  %s\n' "$GIT_LOCKS_SHA256" "$client" | sha256sum -c -
           chmod +x "$client"
           TASKALISK_TEST_GIT_LOCKS="$client" cargo test -p taskalisk --locked \
-            --test git_locks_reservations --test git_locks_contention --test git_locks_renewal -- --ignored
+            --test git_locks_reservations --test git_locks_contention --test git_locks_renewal \
+            --test git_locks_renewal_faults -- --ignored
 
   rust-native:
     name: Rust native runner (macOS)

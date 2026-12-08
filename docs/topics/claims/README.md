@@ -86,7 +86,7 @@ The adapter enforces exclusion between cooperating Taskalisk processes on one ho
 
 | Limit | Owner |
 | --- | --- |
-| Metered renewal. `renew` refuses a reservation with meter slots, so a metered reservation lives for the single TTL given to `reserve`: choose one that covers the run, stop margin included, and call `verify_current` before each effect. Git Locks 0.9.0 `extend --acquisition` renews a job's task path and holds under the guard but leaves its weighted meter slots at their original expiry, and the client has no guarded slot renewal. | Guarded whole-job renewal, meter slots included: an upstream change to git-stunts/locks |
+| Metered renewal. `renew` refuses a reservation with meter slots, so a metered reservation lives for the single TTL given to `reserve`: choose one that covers the run, stop margin included, and call `verify_current` before each effect. Git Locks 0.9.0 `extend --acquisition` renews a job's task path and holds under the guard but leaves its weighted meter slots at their original expiry, and the client has no guarded slot renewal. | Guarded whole-job renewal, meter slots included: [git-stunts/locks#392](https://github.com/git-stunts/locks/issues/392) |
 | `git locks with` does not stop the wrapped work at expiry. | Stopping a run on loss of the claim: flyingrobots/taskalisk#193 |
 | Git Locks 0.9.0 can initialize a store path that is moved after discovery. Keep store maintenance to a frozen, drained deployment. | git-stunts/locks#200 |
 | Settling an admission intent left by a crashed worker needs the host recovery path. `observe_pending_task_lease` reports the stored lease without changing anything. | flyingrobots/taskalisk#195 |
@@ -109,17 +109,17 @@ The tests in Table 5 show the acceptance cases of flyingrobots/taskalisk#192 and
 | Renewing an unmetered reservation extends its job and path leases (flyingrobots/taskalisk#246) | `renewing_an_unmetered_reservation_twice_extends_its_job_and_path_leases` (pinned client; two renewals, then the wrapper's guarded release); `the_renewal_cadence_is_the_adr_0015_pilot_default`; `an_extended_line_for_this_job_confirms_the_new_expiry` and `an_extension_that_does_not_name_this_job_exactly_is_unconfirmed` |
 | A renewal under a different acquisition is refused and leaves the holder intact (flyingrobots/taskalisk#246) | `a_renewal_under_a_different_acquisition_is_refused_and_leaves_the_holder_intact` (pinned client) |
 | Renewal after release, after a committed release, or after expiry fails with no confirmed hold (flyingrobots/taskalisk#246) | `renewal_after_release_fails`, `a_renewal_that_loses_the_race_with_release_is_missing` (a release committed before the renewal), `renewal_after_the_authority_expired_the_lease_is_refused` and `a_lease_expired_by_the_local_clock_is_not_submitted` (pinned client); `a_correlated_refusal_with_exit_1_is_definitive` and `any_other_answer_is_unconfirmed` |
-| An unconfirmed renewal leaves a conservative deadline and never adopts the client's unverified expiry (flyingrobots/taskalisk#246) | `a_committed_but_unconfirmed_renewal_keeps_a_conservative_deadline` (pinned client; a manual clock 120 s ahead of the store makes the committed 60-second renewal fail confirmation); `the_conservative_expiry_floors_the_start_to_whole_seconds` |
+| An unconfirmed renewal leaves a conservative deadline and never adopts the client's unverified expiry (flyingrobots/taskalisk#246) | `a_committed_but_unconfirmed_renewal_keeps_a_conservative_deadline` (pinned client; a manual clock 120 s ahead of the store makes the committed 60-second renewal fail confirmation); `a_committed_renewal_with_a_lost_reply_leaves_the_lease_no_later_than_the_store` (fault client; one clock; the real renewal commits and its reply is garbled, then dropped); `a_reported_renewal_that_wrote_nothing_is_unconfirmed_and_keeps_the_lease` (fault client; an `extended` reply with nothing written); `the_conservative_expiry_floors_the_start_to_whole_seconds` |
 | A metered reservation is refused renewal with a stated reason, never renewed without its slots (flyingrobots/taskalisk#246) | `a_metered_reservation_is_refused_renewal_with_a_stated_reason` (pinned client; the job and slot records are unchanged); `a_ttl_that_cannot_be_represented_is_refused_before_submission` (pinned client, including 1e17 seconds) and `a_ttl_whose_expiry_does_not_fit_a_lease_is_refused` |
 
-_Table 5. Acceptance cases and the tests that show them. The pinned-client tests are in `git_locks_contention.rs`, `git_locks_reservations.rs` and `git_locks_renewal.rs`; the staged tests are in `git_locks_staged.rs`; the renewal classifier tests are in `git_locks_reservations/process/renewal.rs`._
+_Table 5. Acceptance cases and the tests that show them. The pinned-client tests are in `git_locks_contention.rs`, `git_locks_reservations.rs`, `git_locks_renewal.rs` and `git_locks_renewal_faults.rs`; the staged tests are in `git_locks_staged.rs`; the renewal classifier tests are in `git_locks_reservations/process/renewal.rs`. The fault tests run the adapter against `taskalisk-test-git-locks-fault`, a test-support binary (`crates/taskalisk/tests/support/git_locks_fault.rs`) that Cargo builds only with the test-only `test-clock` feature. It wraps the pinned client and injects one fault into `extend`._
 
 Run the pinned-client tests locally with a verified 0.9.0 client, as in Listing 1. They create their own scratch stores and never touch a host store.
 
 ```sh
 TASKALISK_TEST_GIT_LOCKS="${TASKALISK_TEST_GIT_LOCKS:?set to a verified Git Locks 0.9.0 client}" \
   cargo test -p taskalisk --locked --test git_locks_reservations --test git_locks_contention \
-  --test git_locks_renewal -- --ignored
+  --test git_locks_renewal --test git_locks_renewal_faults -- --ignored
 ```
 
 _Listing 1. Running the pinned-client reservation tests. The variable must name a client whose SHA-256 matches Table 2._
