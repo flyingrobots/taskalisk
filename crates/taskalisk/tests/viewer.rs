@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
-use common::{cases, display_of, fixtures, planned, python, root, synthetic};
+use common::{cases, display_of, fixtures, planned, python, root, script_hash, synthetic};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use taskalisk::artifacts::{self, viewer};
@@ -48,26 +48,6 @@ fn sha256_hex(bytes: &[u8]) -> String {
             let _ = write!(out, "{b:02x}");
             out
         })
-}
-
-/// Standard base64 with padding, the encoding of a CSP hash source.
-fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(char::from(ALPHABET[(n >> (18 - 6 * i) & 63) as usize]));
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
 }
 
 /// The inline `<script>` elements of a page: their opening tag and their
@@ -216,7 +196,7 @@ fn the_page_loads_nothing_and_runs_only_its_own_scripts() {
     let executable: BTreeSet<String> = scripts(&page)
         .iter()
         .filter(|(tag, _)| !tag.contains("application/json"))
-        .map(|(_, body)| format!("'sha256-{}'", base64(&Sha256::digest(body.as_bytes()))))
+        .map(|(_, body)| script_hash(body))
         .collect();
     let allowed: BTreeSet<String> = directives["script-src"]
         .iter()
@@ -593,6 +573,31 @@ fn the_page_is_usable_by_keyboard() {
         "the diagram takes focus"
     );
     assert!(page.contains(":focus-visible"), "focus is visible");
+}
+
+/// The search box (flyingrobots/taskalisk#237) is a labelled combobox
+/// over a listbox of results, with a live region for their count;
+/// `tests/viewer_browser.rs` works it in a browser.
+#[test]
+fn the_page_has_a_labelled_search_box() {
+    let page = artifacts::html(&graph_of("golden-plan-rich--every-status").expect("ok"));
+    assert!(page.contains(r#"<form role="search""#), "a search landmark");
+    assert!(page.contains(r#"<label for="search">"#), "a label");
+    let input = page
+        .find(r#"<input id="search""#)
+        .map(|i| &page[i..i + page[i..].find('>').expect("an end")])
+        .expect("a search box");
+    for attribute in [
+        r#"type="search""#,
+        r#"role="combobox""#,
+        r#"aria-autocomplete="list""#,
+        r#"aria-expanded="false""#,
+        r#"aria-controls="search-results""#,
+    ] {
+        assert!(input.contains(attribute), "{attribute} in {input}");
+    }
+    assert!(page.contains(r#"<ul id="search-results" role="listbox""#));
+    assert!(page.contains(r#"<p id="search-status" role="status""#));
 }
 
 /// The vendored Pele and its recorded release, `vendor/pele/RELEASE`.
