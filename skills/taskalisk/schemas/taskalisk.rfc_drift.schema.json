@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.rfc_drift/1.0.0",
+  "title": "Taskalisk RFC row drift",
+  "description": "One row of an RFC's task table compared with an issue drafted from it, a row no issue carries, or an issue whose row the table no longer has. Rows come in table order, one line per issue that carries the row's marker (by issue number) or one unfiled line; removed issues follow, by issue number. Nothing is written to GitHub.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["_schema", "event", "t", "seq", "run", "code", "severity", "subject", "message", "rfc", "repository", "row", "marker", "issue", "recorded_sha256", "current_sha256"],
+  "properties": {
+    "_schema": {
+      "type": "object",
+      "required": ["id", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"const": "taskalisk.rfc_drift"},
+        "version": {"const": "1.0.0"}
+      }
+    },
+    "event": {"const": "rfc_drift"},
+    "t": {"type": "integer", "minimum": 0},
+    "seq": {"type": "integer", "minimum": 1},
+    "run": {"type": "string", "minLength": 1},
+    "code": {
+      "enum": ["rfc.row_current", "rfc.row_drifted", "rfc.row_unfiled", "rfc.row_removed"],
+      "description": "rfc.row_current: the issue's rfc_row_sha256 note equals the row's hash. rfc.row_drifted: the row changed after the issue was drafted, or the issue records no well-formed hash. rfc.row_unfiled: no issue carries the row's marker. rfc.row_removed: an issue carries a marker of this RFC that names no row of its task table."
+    },
+    "severity": {"enum": ["info", "warning"], "description": "info for rfc.row_current, warning otherwise."},
+    "subject": {"type": "string", "minLength": 1, "description": "The issue, or the row's marker for rfc.row_unfiled."},
+    "message": {"type": "string", "minLength": 1, "description": "A fixed sentence that names the row; never issue text."},
+    "rfc": {"type": "string", "minLength": 1, "description": "The RFC's path relative to the working directory."},
+    "repository": {"type": "string", "pattern": "^[^/#\\s]+/[^/#\\s]+$"},
+    "row": {"type": ["string", "null"], "minLength": 1, "description": "The row of the task table; null for rfc.row_removed."},
+    "marker": {"type": "string", "minLength": 1, "description": "The row's marker, PATH#SECTION/ROW or PATH#ROW; for rfc.row_removed, the marker the issue carries."},
+    "issue": {"type": ["string", "null"], "pattern": "^[^/#\\s]+/[^/#\\s]+#[1-9][0-9]*$", "description": "The issue that carries the marker; null for rfc.row_unfiled."},
+    "recorded_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "The issue's rfc_row_sha256 note; null when there is no issue or its note is not 64 lowercase hex digits."},
+    "current_sha256": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "The row's current hash; null for rfc.row_removed."}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"code": {"const": "rfc.row_current"}}},
+      "then": {"properties": {"severity": {"const": "info"}, "row": {"type": "string"}, "issue": {"type": "string"}, "recorded_sha256": {"type": "string"}, "current_sha256": {"type": "string"}}},
+      "else": {"properties": {"severity": {"const": "warning"}}}
+    },
+    {
+      "if": {"properties": {"code": {"const": "rfc.row_drifted"}}},
+      "then": {"properties": {"row": {"type": "string"}, "issue": {"type": "string"}, "current_sha256": {"type": "string"}}}
+    },
+    {
+      "if": {"properties": {"code": {"const": "rfc.row_unfiled"}}},
+      "then": {"properties": {"row": {"type": "string"}, "issue": {"const": null}, "recorded_sha256": {"const": null}, "current_sha256": {"type": "string"}}}
+    },
+    {
+      "if": {"properties": {"code": {"const": "rfc.row_removed"}}},
+      "then": {"properties": {"row": {"const": null}, "issue": {"type": "string"}, "current_sha256": {"const": null}}}
+    }
+  ]
+}

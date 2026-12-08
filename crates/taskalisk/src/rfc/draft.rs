@@ -476,6 +476,42 @@ fn body(front: &str, filled: &Filled<'_>) -> String {
     out
 }
 
+/// A row's identity in its issue: the marker its `rfc` note carries and the
+/// hash its `rfc_row_sha256` note carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mark {
+    pub row: String,
+    pub marker: String,
+    pub row_sha256: String,
+}
+
+/// The marker `PATH#SECTION/ROW` (`PATH#ROW` under an unnumbered heading)
+/// and the SHA-256 of the row's cells as a JSON array of their sources.
+fn mark(table: &Table, path: &str, id: &str, cells: &[Cell]) -> Mark {
+    let marker = table.section.as_ref().map_or_else(
+        || format!("{path}#{id}"),
+        |section| format!("{path}#{section}/{id}"),
+    );
+    let sources: Vec<&str> = cells.iter().map(|c| c.source.as_str()).collect();
+    Mark {
+        row: id.to_owned(),
+        marker,
+        row_sha256: sha256::hex(json!(sources).to_string().as_bytes()),
+    }
+}
+
+/// The mark of every row of the RFC's task table, in table order. It needs
+/// no filing order, so a `Depends on` cycle does not stop it.
+pub fn marks(text: &str, path: &str, repo: &Repo) -> Result<Vec<Mark>, Failure> {
+    let (table, columns) = task_table(text)?;
+    let rows = rows(&table, &columns, repo)?;
+    Ok(rows
+        .order
+        .iter()
+        .map(|id| mark(&table, path, id, &rows.cells[id]))
+        .collect())
+}
+
 /// Drafts one task issue for each row of the RFC's task table, in filing order.
 /// A row in `filed` is not drafted; later rows name its issue instead.
 pub fn drafts(request: &Request<'_>) -> Result<Vec<Draft>, Failure> {
@@ -525,12 +561,9 @@ pub fn drafts(request: &Request<'_>) -> Result<Vec<Draft>, Failure> {
         let mut prerequisite_lines: Vec<String> =
             blocked_by.iter().map(ToString::to_string).collect();
         prerequisite_lines.extend(listed);
-        let marker = table.section.as_ref().map_or_else(
-            || format!("{}#{id}", request.path),
-            |section| format!("{}#{section}/{id}", request.path),
-        );
-        let sources: Vec<&str> = cells.iter().map(|c| c.source.as_str()).collect();
-        let row_sha256 = sha256::hex(json!(sources).to_string().as_bytes());
+        let Mark {
+            marker, row_sha256, ..
+        } = mark(&table, request.path, id, cells);
         let body = body(
             &frontmatter(&blocked_by, &marker, &row_sha256),
             &Filled {
