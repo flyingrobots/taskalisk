@@ -253,6 +253,53 @@ mod tests {
         assert_eq!(parse(&format!("{MARKER}\n{{}}"), &pr()), Parsed::Malformed);
     }
 
+    /// flyingrobots/taskalisk#313: version 1.1.0 declares the review's
+    /// scope and the findings not yet adjudicated; 1.0.0 declares neither.
+    #[test]
+    fn a_1_1_0_receipt_declares_its_scope_and_open_findings() {
+        let object = format!(
+            r#"{{"_schema":{{"id":"taskalisk.review_receipt","version":"1.1.0"}},"pull_request":"o/r#5","head":"{HEAD}","decision":"READY","scope":"delta","open_findings":3}}"#
+        );
+        assert_eq!(
+            parse(&body(&object), &pr()),
+            Parsed::Receipt(Receipt {
+                head: HEAD.to_owned(),
+                decision: "READY".to_owned(),
+                scope: Some("delta".to_owned()),
+                open_findings: Some(3),
+            })
+        );
+        let old = format!(
+            r#"{{"_schema":{{"id":"taskalisk.review_receipt","version":"1.0.0"}},"pull_request":"o/r#5","head":"{HEAD}","decision":"READY"}}"#
+        );
+        let Parsed::Receipt(found) = parse(&body(&old), &pr()) else {
+            panic!("a 1.0.0 receipt is read");
+        };
+        assert_eq!((found.scope, found.open_findings), (None, None));
+    }
+
+    /// A 1.1.0 receipt without its scope or findings, with another scope, a
+    /// negative or fractional count, or a 1.0.0 receipt that carries them,
+    /// is malformed.
+    #[test]
+    fn a_1_1_0_receipt_must_hold_exactly_its_members() {
+        let head = format!(r#""pull_request":"o/r#5","head":"{HEAD}","decision":"READY""#);
+        let v11 = r#""_schema":{"id":"taskalisk.review_receipt","version":"1.1.0"}"#;
+        let v10 = r#""_schema":{"id":"taskalisk.review_receipt","version":"1.0.0"}"#;
+        for object in [
+            format!("{{{v11},{head}}}"),
+            format!(r#"{{{v11},{head},"scope":"full"}}"#),
+            format!(r#"{{{v11},{head},"open_findings":0}}"#),
+            format!(r#"{{{v11},{head},"scope":"partial","open_findings":0}}"#),
+            format!(r#"{{{v11},{head},"scope":"full","open_findings":-1}}"#),
+            format!(r#"{{{v11},{head},"scope":"full","open_findings":1.5}}"#),
+            format!(r#"{{{v11},{head},"scope":"FULL","open_findings":0}}"#),
+            format!(r#"{{{v10},{head},"scope":"full","open_findings":0}}"#),
+        ] {
+            assert_eq!(parse(&body(&object), &pr()), Parsed::Malformed, "{object}");
+        }
+    }
+
     /// Re-review F-8: JSON with a repeated key reads as its last value in
     /// some parsers and its first in others, so a receipt with one is
     /// malformed, at any depth.
