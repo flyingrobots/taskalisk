@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.review_receipt/1.0.0",
+  "title": "Taskalisk review receipt",
+  "description": "A reviewer's decision pinned to one head SHA of one pull request. The reviewer posts it as a pull request comment whose first line is exactly <!-- taskalisk.review_receipt --> and whose next lines are a fenced ```json block holding this object; prose may follow the block. taskalisk gate reads the decision from the receipt alone, never from prose, and counts a receipt only from an account with write permission on the repository or one named with --trust.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "_schema",
+    "pull_request",
+    "head",
+    "decision"
+  ],
+  "properties": {
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "taskalisk.review_receipt"
+        },
+        "version": {
+          "const": "1.0.0",
+          "description": "Full validation is against the schema for this exact id and version (Parley spec 4.5)."
+        }
+      }
+    },
+    "pull_request": {
+      "type": "string",
+      "pattern": "^[^/#\\s]+/[^/#\\s]+#[1-9][0-9]*$",
+      "description": "The pull request reviewed, owner/repo#N; a receipt naming another pull request is ignored."
+    },
+    "head": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "The full head SHA the review covers."
+    },
+    "decision": {
+      "enum": [
+        "READY",
+        "CHANGES_REQUIRED",
+        "INVESTIGATION_REQUIRED",
+        "BLOCKED",
+        "REFERRAL"
+      ],
+      "description": "The Baker Street decision for that head."
+    }
+  }
+}

@@ -39,6 +39,7 @@
 
 mod alias_effects;
 mod error;
+mod gate;
 mod read;
 mod repository_aliases;
 mod run;
@@ -60,6 +61,7 @@ pub use alias_effects::{
     PreparedAliasEdit,
 };
 pub use error::GhError;
+pub use gate::{CheckKind, CheckState, GATE_PAGE, GateComment, HeadCheck, PullRequestGate};
 use read::Label;
 pub use read::{CODEOWNERS_PATHS, EDIT_HISTORY_QUERY};
 pub use repository_aliases::{LiveAliasError, LiveAliasPlan};
@@ -251,6 +253,36 @@ impl GhForge {
     /// Refuses failed or malformed GitHub reads, including incomplete check pages.
     pub fn green_main(&self) -> Result<Option<String>, GhError> {
         read::green_main(&self.runner, &self.home)
+    }
+
+    /// The merge-gate inputs of pull request `number` of the home
+    /// repository, all of one head (flyingrobots/taskalisk#256). Makes no
+    /// write and records no observation.
+    ///
+    /// # Errors
+    /// Refuses a failed or malformed read, a list longer than its page
+    /// ([`GATE_PAGE`]), and checks that belong to another commit than the
+    /// head.
+    pub fn pull_request_gate(&self, number: u64) -> Result<PullRequestGate, GhError> {
+        gate::pull_request_gate(&self.runner, &self.home, number)
+    }
+
+    /// The current head SHA of pull request `number` of the home
+    /// repository, read on its own to see whether it moved.
+    ///
+    /// # Errors
+    /// Refuses a failed or malformed read.
+    pub fn pull_request_head(&self, number: u64) -> Result<String, GhError> {
+        gate::pull_request_head(&self.runner, &self.home, number)
+    }
+
+    /// The permission of `login` on the home repository, `None` when it is
+    /// not a collaborator. Not cached and not recorded.
+    ///
+    /// # Errors
+    /// Refuses a login that is not a GitHub login and a failed read.
+    pub fn collaborator_permission(&self, login: &str) -> Result<Option<String>, GhError> {
+        read::permission(&self.runner, &self.home, login)
     }
 
     /// The title and URL of every issue read so far, to be shown: never an

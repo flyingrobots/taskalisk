@@ -852,6 +852,7 @@ fn help_with_no_command_lists_the_supported_commands() {
             "views",
             "create",
             "execute",
+            "gate",
             #[cfg(target_os = "macos")]
             "progress",
         ],

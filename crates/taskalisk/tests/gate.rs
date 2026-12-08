@@ -43,7 +43,9 @@ fn receipt(pull_request: &str, head: &str, decision: &str) -> String {
         "head": head,
         "decision": decision,
     });
-    format!("<!-- taskalisk.review_receipt -->\n```json\n{object}\n```\n\nBaker Street reviewed this head.")
+    format!(
+        "<!-- taskalisk.review_receipt -->\n```json\n{object}\n```\n\nBaker Street reviewed this head."
+    )
 }
 
 fn comment(author: &str, body: &str) -> Value {
@@ -343,7 +345,10 @@ fn the_latest_receipt_for_the_current_head_is_the_decision() {
 #[test]
 fn a_pull_request_without_a_receipt_has_no_review_decision() {
     let gate = with(ready(), |g| {
-        g["comments"] = json!([comment("reviewer", "Baker Street says READY for this head.")]);
+        g["comments"] = json!([comment(
+            "reviewer",
+            "Baker Street says READY for this head."
+        )]);
     });
     let result = report(&gate);
     assert_eq!(
@@ -493,11 +498,17 @@ fn a_bot_receipt_counts_when_the_bot_is_named_with_trust() {
 fn a_malformed_receipt_or_one_for_another_pull_request_is_ignored() {
     let gate = with(ready(), |g| {
         g["comments"] = json!([
-            comment("reviewer", "<!-- taskalisk.review_receipt -->\n```json\n{not json\n```"),
+            comment(
+                "reviewer",
+                "<!-- taskalisk.review_receipt -->\n```json\n{not json\n```"
+            ),
             comment("reviewer", &receipt("o/r#6", HEAD, "READY")),
             comment("reviewer", &receipt(PR, HEAD, "LGTM")),
             comment("reviewer", &receipt(PR, "abc", "READY")),
-            comment("reviewer", &format!("Quoted: {}", receipt(PR, HEAD, "READY"))),
+            comment(
+                "reviewer",
+                &format!("Quoted: {}", receipt(PR, HEAD, "READY"))
+            ),
         ]);
     });
     let result = report(&gate);
@@ -580,10 +591,16 @@ fn the_human_rendering_says_the_report_is_evidence_not_authorization() {
 
 #[test]
 fn a_reference_that_is_not_a_pull_request_is_a_usage_error() {
-    for args in [&[][..], &["o/r"], &["o/r#5", "o/r#6"], &["o/r#5", "--trust"]] {
+    for args in [
+        &[][..],
+        &["o/r"],
+        &["o/r#5", "o/r#6"],
+        &["o/r#5", "--trust"],
+    ] {
         let fixture = Fixture::new(&state(&ready()));
         let run = fixture.gate(args);
-        assert_eq!(run.status(), 2, "{args:?}: {}", run.explain());
+        // A run that cannot start exits 3 (skills/taskalisk/SKILL.md, `parley.startup.failed`).
+        assert_eq!(run.status(), 3, "{args:?}: {}", run.explain());
         let stderr = run.stderr();
         assert_eq!(stderr.len(), 1, "{}", run.explain());
         assert_eq!(stderr[0]["event"], "startup.failed", "{}", run.explain());
@@ -634,7 +651,13 @@ fn the_receipt_schema_names_the_marker_and_the_decisions() {
     let schema: Value = serde_json::from_str(&text).expect("JSON");
     assert_eq!(
         schema["properties"]["decision"]["enum"],
-        json!(["READY", "CHANGES_REQUIRED", "INVESTIGATION_REQUIRED", "BLOCKED", "REFERRAL"]),
+        json!([
+            "READY",
+            "CHANGES_REQUIRED",
+            "INVESTIGATION_REQUIRED",
+            "BLOCKED",
+            "REFERRAL"
+        ]),
     );
     assert!(
         schema["description"]

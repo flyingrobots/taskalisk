@@ -88,7 +88,7 @@ another agent's run, so never pick a receipt by recency. Run without
 `--human` and keep the bootstrap line when you will cite or act on the
 result: the prose is a projection, not the lines you act on. Never rerun `create`, `edit` or `progress` to display it: a second
 run repeats the GitHub write, so show the JSON lines you acted on. For a
-read-only command (`plan`, `doctor`, `compare-plans`, `compare-repo-moves`,
+read-only command (`plan`, `doctor`, `gate`, `compare-plans`, `compare-repo-moves`,
 `budget-plan`) you may show the `--human` projection from a second,
 display-only run; say it is a separate run: it reads GitHub again and may differ, so the acted-on
 JSON lines, or a re-render of the bundle that same acted-on run captured, are
@@ -166,7 +166,19 @@ only after the fix.
 
 Merge only when all of these hold: green CI, Baker Street `READY`, zero
 unresolved review threads, and no open review request. Record the three results
-in the merge report; a missing result is a refusal. An issue whose
+in the merge report; a missing result is a refusal.
+
+Read the gate with `taskalisk gate OWNER/REPO#N`, not by hand. Its one
+`taskalisk.merge_gate` result line reports every input at the pull request's
+exact head: the review decision from a review receipt for that head (`review`;
+`stale` when the receipt names an older head), `unresolved_threads`,
+`open_review_requests`, each check, `mergeable`, and `ci`. A conflicting pull
+request gets no run, so it reports `ci: not_started`, never `pending`: merge
+`main` into the branch first. The reviewer records its decision as a review
+receipt comment pinned to the head it reviewed (the receipt format is in the
+output reference); prose is never read as a decision. Cite the result line,
+with its head, in the merge report. The line is evidence, never authorization:
+`authorizes_merge` is always `false`, and the merge stays your decision. An issue whose
 frontmatter says `.type: decision` needs human sign-off and a human merge: it
 is never auto-merged, and the agent stops at a ready pull request with the
 decision card.

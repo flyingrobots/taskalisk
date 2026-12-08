@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.merge_gate/1.0.0",
+  "title": "Taskalisk merge gate report",
+  "description": "The merge-gate inputs of one pull request, every one observed at the same head SHA. The line is evidence for the operator, never authorization to merge: authorizes_merge is always false.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "_schema",
+    "pull_request",
+    "head",
+    "base",
+    "state",
+    "draft",
+    "cross_repository",
+    "authorizes_merge",
+    "review",
+    "unresolved_threads",
+    "open_review_requests",
+    "mergeable",
+    "ci",
+    "checks",
+    "required_missing"
+  ],
+  "properties": {
+    "event": {
+      "const": "merge_gate"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "POSIX time in milliseconds (Parley spec 1.3)."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The run's single counter (Parley spec 1.3)."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The execution this line belongs to (Parley spec 2.1)."
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "taskalisk.merge_gate"
+        },
+        "version": {
+          "const": "1.0.0",
+          "description": "Full validation is against the schema for this exact id and version (Parley spec 4.5)."
+        }
+      }
+    },
+    "pull_request": {
+      "type": "string",
+      "pattern": "^[^/#\\s]+/[^/#\\s]+#[1-9][0-9]*$",
+      "description": "The pull request, owner/repo#N."
+    },
+    "head": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "The head SHA every other field was observed at; read again after the other reads, and unchanged."
+    },
+    "base": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The base branch, whose rules name the required checks."
+    },
+    "state": {
+      "enum": [
+        "open",
+        "closed",
+        "merged"
+      ]
+    },
+    "draft": {
+      "type": "boolean"
+    },
+    "cross_repository": {
+      "type": "boolean",
+      "description": "Whether the head is in another repository, such as a fork. CI of such a head runs that repository's workflow files (threat model C13)."
+    },
+    "authorizes_merge": {
+      "const": false,
+      "description": "Always false: the report is evidence, never authorization."
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "decision",
+        "receipt_head",
+        "reviewer",
+        "untrusted_receipts",
+        "malformed_receipts"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "current",
+            "stale",
+            "missing"
+          ],
+          "description": "current: a trusted review receipt names this head; stale: the latest trusted receipt names another head; missing: no trusted receipt."
+        },
+        "decision": {
+          "enum": [
+            "READY",
+            "CHANGES_REQUIRED",
+            "INVESTIGATION_REQUIRED",
+            "BLOCKED",
+            "REFERRAL",
+            null
+          ],
+          "description": "The decision of the receipt reported; null when the review is missing."
+        },
+        "receipt_head": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{40}$",
+          "description": "The head the reported receipt names."
+        },
+        "reviewer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "The login that posted the reported receipt; a bot as name[bot]."
+        },
+        "untrusted_receipts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Receipts ignored because their author has no write permission and was not named with --trust."
+        },
+        "malformed_receipts": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Comments with the receipt marker whose receipt does not parse, names another pull request, or holds an unknown decision."
+        }
+      }
+    },
+    "unresolved_threads": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "open_review_requests": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "mergeable": {
+      "enum": [
+        "mergeable",
+        "conflicting",
+        "unknown"
+      ]
+    },
+    "ci": {
+      "enum": [
+        "not_started",
+        "pending",
+        "passed",
+        "failed"
+      ],
+      "description": "not_started: no check or status reported for the head (GitHub starts no pull_request run on a conflicting pull request); failed: a gating check failed; pending: a gating check is not complete or has not reported; passed: every gating check passed. The gating checks are the required ones, or every reported check when the base branch requires none."
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "kind",
+          "required",
+          "state"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "check_run",
+              "status"
+            ]
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "passed",
+              "pending",
+              "failed"
+            ]
+          }
+        }
+      },
+      "description": "Each check and status context reported for the head, in the order GitHub listed them."
+    },
+    "required_missing": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Required checks with no report for the head, sorted."
+    }
+  }
+}
