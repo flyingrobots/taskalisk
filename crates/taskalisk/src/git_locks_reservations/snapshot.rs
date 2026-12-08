@@ -151,8 +151,12 @@ impl<'a> Snapshot<'a> {
         }
     }
 
-    /// Resolves one evidence entry of the captured tree. Like Git Locks
-    /// 0.9.0, it accepts only an ordinary (`100644`) blob at exactly `path`.
+    /// Resolves one evidence entry of the captured tree. It accepts only a
+    /// single ordinary (`100644`) blob listed at exactly `path`.
+    ///
+    /// It checks only the entries used as evidence. Git Locks 0.9.0 is
+    /// stricter: its client rejects the whole tree when any entry is not a
+    /// `100644` blob.
     fn lookup(&self, path: &str) -> Result<String, ReservationError> {
         let row = self.read(
             &[
