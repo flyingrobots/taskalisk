@@ -1,0 +1,309 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.merge_admission/1.0.0",
+  "title": "Taskalisk merge admission",
+  "description": "The result of taskalisk admit OWNER/REPO#N --head SHA (flyingrobots/taskalisk#313): whether the review evidence, the required-review roster and CI cover the complete candidate at the expected head. A trusted required check runs it for the candidate's head and fails unless admitted is true; the command exits 0 when admitted and 1 when refused. It never merges and makes no GitHub write.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "_schema",
+    "pull_request",
+    "expected_head",
+    "head",
+    "head_now",
+    "admitted",
+    "refusals",
+    "state",
+    "draft",
+    "ci_trusted",
+    "review",
+    "roster",
+    "unresolved_threads",
+    "open_review_requests",
+    "mergeable",
+    "ci",
+    "required_missing",
+    "ignored_checks"
+  ],
+  "properties": {
+    "event": {
+      "const": "merge_admission"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "POSIX time in milliseconds (Parley spec 1.3)."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The run's single counter (Parley spec 1.3)."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The execution this line belongs to (Parley spec 2.1)."
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "taskalisk.merge_admission"
+        },
+        "version": {
+          "const": "1.0.0",
+          "description": "Full validation is against the schema for this exact id and version (Parley spec 4.5)."
+        }
+      }
+    },
+    "pull_request": {
+      "type": "string",
+      "pattern": "^[^/#\\s]+/[^/#\\s]+#[1-9][0-9]*$"
+    },
+    "expected_head": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "The candidate head given with --head: the commit the required check is published on."
+    },
+    "head": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "The head every other field was observed at."
+    },
+    "head_now": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "The head read again after every other read; it differs from head when the head moved after the evidence was collected."
+    },
+    "admitted": {
+      "type": "boolean",
+      "description": "True exactly when refusals is empty."
+    },
+    "refusals": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "head_mismatch",
+          "head_moved",
+          "not_open",
+          "draft",
+          "review_not_current",
+          "review_not_ready",
+          "review_scope_undeclared",
+          "review_delta_only",
+          "review_findings_open",
+          "required_review_pending",
+          "ci_untrusted",
+          "ci_not_passed",
+          "unresolved_threads",
+          "open_review_requests",
+          "conflicting"
+        ]
+      },
+      "description": "Every reason the candidate is not admitted, in this order: head_mismatch (head is not expected_head); head_moved (head_now is not head); not_open; draft; review_not_current (the latest trusted receipt is not for head, or the review is unsettled or missing); review_not_ready (its decision is not READY); review_scope_undeclared (a 1.0.0 receipt); review_delta_only (scope delta); review_findings_open (open_findings above 0); required_review_pending (a roster member's own latest receipt is not a full READY for head with no open finding); ci_untrusted (the head is in another repository); ci_not_passed; unresolved_threads; open_review_requests; conflicting."
+    },
+    "state": {
+      "enum": [
+        "open",
+        "closed",
+        "merged"
+      ]
+    },
+    "draft": {
+      "type": "boolean"
+    },
+    "ci_trusted": {
+      "type": "boolean",
+      "description": "False when the head is in another repository, such as a fork."
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "decision",
+        "receipt_head",
+        "reviewer",
+        "scope",
+        "open_findings"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "current",
+            "stale",
+            "missing",
+            "unsettled"
+          ],
+          "description": "As in taskalisk.merge_gate: current when a trusted receipt names this head, stale when the latest names another head, missing when there is none, unsettled when a later trusted receipt cannot be read."
+        },
+        "decision": {
+          "enum": [
+            "READY",
+            "CHANGES_REQUIRED",
+            "INVESTIGATION_REQUIRED",
+            "BLOCKED",
+            "REFERRAL",
+            null
+          ]
+        },
+        "receipt_head": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reviewer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The login that posted the receipt reported."
+        },
+        "scope": {
+          "enum": [
+            "full",
+            "delta",
+            null
+          ],
+          "description": "The scope the receipt declares; null for a 1.0.0 receipt, which declares none, or when no receipt is reported."
+        },
+        "open_findings": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "description": "The findings the receipt left unadjudicated; null when it declares none."
+        }
+      },
+      "description": "The latest trusted receipt of any author, chosen as taskalisk gate chooses it."
+    },
+    "roster": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reviewer",
+          "status",
+          "decision",
+          "receipt_head",
+          "scope",
+          "open_findings",
+          "satisfied"
+        ],
+        "properties": {
+          "reviewer": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The login named with --require-reviewer."
+          },
+          "status": {
+            "enum": [
+              "current",
+              "stale",
+              "missing",
+              "unsettled"
+            ],
+            "description": "As in taskalisk.merge_gate: current when a trusted receipt names this head, stale when the latest names another head, missing when there is none, unsettled when a later trusted receipt cannot be read."
+          },
+          "decision": {
+            "enum": [
+              "READY",
+              "CHANGES_REQUIRED",
+              "INVESTIGATION_REQUIRED",
+              "BLOCKED",
+              "REFERRAL",
+              null
+            ]
+          },
+          "receipt_head": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scope": {
+            "enum": [
+              "full",
+              "delta",
+              null
+            ],
+            "description": "The scope the receipt declares; null for a 1.0.0 receipt, which declares none, or when no receipt is reported."
+          },
+          "open_findings": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "The findings the receipt left unadjudicated; null when it declares none."
+          },
+          "satisfied": {
+            "type": "boolean",
+            "description": "True when this reviewer's own latest trusted receipt is current, READY, scope full and has no open finding."
+          }
+        }
+      },
+      "description": "The required-review roster, one entry per --require-reviewer in the order given; empty when none was named."
+    },
+    "unresolved_threads": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "open_review_requests": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "mergeable": {
+      "enum": [
+        "mergeable",
+        "conflicting",
+        "unknown"
+      ]
+    },
+    "ci": {
+      "enum": [
+        "not_started",
+        "pending",
+        "passed",
+        "failed"
+      ],
+      "description": "As in taskalisk.merge_gate, computed without the checks named in ignored_checks."
+    },
+    "required_missing": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "ignored_checks": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "The checks named with --check, sorted: the admission check itself, whose own run is still in progress while it reads, so it never gates itself."
+    }
+  }
+}

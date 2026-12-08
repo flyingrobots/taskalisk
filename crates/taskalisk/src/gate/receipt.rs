@@ -1,6 +1,7 @@
-//! The review receipt (`taskalisk.review_receipt` 1.0.0): a reviewer's
+//! The review receipt (`taskalisk.review_receipt` 1.0.0 or 1.1.0): a reviewer's
 //! decision pinned to one head SHA of one pull request, posted as a pull
-//! request comment.
+//! request comment. Version 1.1.0 also declares the review's scope and the
+//! findings it left unadjudicated (flyingrobots/taskalisk#313).
 //!
 //! The comment's first line is exactly [`MARKER`]; the next is a fence that
 //! opens a JSON block holding the receipt object, which ends at the next
@@ -33,7 +34,16 @@ pub struct Receipt {
     pub head: String,
     /// Its decision, one of [`DECISIONS`].
     pub decision: String,
+    /// What the review covered, `full` or `delta` (version 1.1.0); `None`
+    /// for a 1.0.0 receipt, which declares no scope.
+    pub scope: Option<String>,
+    /// The findings not yet adjudicated (version 1.1.0); `None` for 1.0.0.
+    pub open_findings: Option<u64>,
 }
+
+/// The scopes a 1.1.0 receipt can declare: the complete candidate, or only
+/// the change since an earlier review.
+pub const SCOPES: [&str; 2] = ["full", "delta"];
 
 /// What one comment is.
 #[derive(Debug, PartialEq, Eq)]
@@ -172,15 +182,28 @@ fn receipt(text: &str, pull_request: &IssueRef) -> Option<Receipt> {
     let Ok(Unique(Value::Object(object))) = serde_json::from_str::<Unique>(text) else {
         return None;
     };
-    let keys = ["_schema", "pull_request", "head", "decision"];
-    if object.len() != keys.len() || !keys.iter().all(|key| object.contains_key(*key)) {
+    let schema = object.get("_schema")?.as_object()?;
+    if schema.len() != 2 || schema.get("id")?.as_str()? != "taskalisk.review_receipt" {
         return None;
     }
-    let schema = object["_schema"].as_object()?;
-    if schema.len() != 2
-        || schema.get("id")?.as_str()? != "taskalisk.review_receipt"
-        || schema.get("version")?.as_str()? != "1.0.0"
-    {
+    let scoped = match schema.get("version")?.as_str()? {
+        "1.0.0" => false,
+        "1.1.0" => true,
+        _ => return None,
+    };
+    let keys: &[&str] = if scoped {
+        &[
+            "_schema",
+            "pull_request",
+            "head",
+            "decision",
+            "scope",
+            "open_findings",
+        ]
+    } else {
+        &["_schema", "pull_request", "head", "decision"]
+    };
+    if object.len() != keys.len() || !keys.iter().all(|key| object.contains_key(*key)) {
         return None;
     }
     let named = IssueRef::parse(object["pull_request"].as_str()?)?;
@@ -188,9 +211,22 @@ fn receipt(text: &str, pull_request: &IssueRef) -> Option<Receipt> {
     let decision = object["decision"]
         .as_str()
         .filter(|decision| DECISIONS.contains(decision))?;
+    let (scope, open_findings) = if scoped {
+        let scope = object["scope"]
+            .as_str()
+            .filter(|scope| SCOPES.contains(scope))?;
+        (
+            Some(scope.to_owned()),
+            Some(object["open_findings"].as_u64()?),
+        )
+    } else {
+        (None, None)
+    };
     (named == *pull_request).then(|| Receipt {
         head: head.to_owned(),
         decision: decision.to_owned(),
+        scope,
+        open_findings,
     })
 }
 
@@ -217,7 +253,9 @@ mod tests {
             parse(&body(&object), &pr()),
             Parsed::Receipt(Receipt {
                 head: HEAD.to_owned(),
-                decision: "READY".to_owned()
+                decision: "READY".to_owned(),
+                scope: None,
+                open_findings: None,
             })
         );
     }
@@ -251,6 +289,53 @@ mod tests {
             Parsed::Malformed
         );
         assert_eq!(parse(&format!("{MARKER}\n{{}}"), &pr()), Parsed::Malformed);
+    }
+
+    /// flyingrobots/taskalisk#313: version 1.1.0 declares the review's
+    /// scope and the findings not yet adjudicated; 1.0.0 declares neither.
+    #[test]
+    fn a_1_1_0_receipt_declares_its_scope_and_open_findings() {
+        let object = format!(
+            r#"{{"_schema":{{"id":"taskalisk.review_receipt","version":"1.1.0"}},"pull_request":"o/r#5","head":"{HEAD}","decision":"READY","scope":"delta","open_findings":3}}"#
+        );
+        assert_eq!(
+            parse(&body(&object), &pr()),
+            Parsed::Receipt(Receipt {
+                head: HEAD.to_owned(),
+                decision: "READY".to_owned(),
+                scope: Some("delta".to_owned()),
+                open_findings: Some(3),
+            })
+        );
+        let old = format!(
+            r#"{{"_schema":{{"id":"taskalisk.review_receipt","version":"1.0.0"}},"pull_request":"o/r#5","head":"{HEAD}","decision":"READY"}}"#
+        );
+        let Parsed::Receipt(found) = parse(&body(&old), &pr()) else {
+            panic!("a 1.0.0 receipt is read");
+        };
+        assert_eq!((found.scope, found.open_findings), (None, None));
+    }
+
+    /// A 1.1.0 receipt without its scope or findings, with another scope, a
+    /// negative or fractional count, or a 1.0.0 receipt that carries them,
+    /// is malformed.
+    #[test]
+    fn a_1_1_0_receipt_must_hold_exactly_its_members() {
+        let head = format!(r#""pull_request":"o/r#5","head":"{HEAD}","decision":"READY""#);
+        let v11 = r#""_schema":{"id":"taskalisk.review_receipt","version":"1.1.0"}"#;
+        let v10 = r#""_schema":{"id":"taskalisk.review_receipt","version":"1.0.0"}"#;
+        for object in [
+            format!("{{{v11},{head}}}"),
+            format!(r#"{{{v11},{head},"scope":"full"}}"#),
+            format!(r#"{{{v11},{head},"open_findings":0}}"#),
+            format!(r#"{{{v11},{head},"scope":"partial","open_findings":0}}"#),
+            format!(r#"{{{v11},{head},"scope":"full","open_findings":-1}}"#),
+            format!(r#"{{{v11},{head},"scope":"full","open_findings":1.5}}"#),
+            format!(r#"{{{v11},{head},"scope":"FULL","open_findings":0}}"#),
+            format!(r#"{{{v10},{head},"scope":"full","open_findings":0}}"#),
+        ] {
+            assert_eq!(parse(&body(&object), &pr()), Parsed::Malformed, "{object}");
+        }
     }
 
     /// Re-review F-8: JSON with a repeated key reads as its last value in

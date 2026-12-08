@@ -846,6 +846,7 @@ fn direct_subcommand(name: &str) -> Option<DirectSubcommand> {
         "budget-plan" => crate::budget_plan::main,
         crate::rfc::COMMAND => crate::rfc::main,
         crate::gate::COMMAND => crate::gate::main,
+        crate::admit::COMMAND => crate::admit::main,
         "execute" => crate::preflight::main,
         #[cfg(target_os = "macos")]
         "progress" => crate::progress::main,
@@ -864,6 +865,7 @@ fn list_subcommands(run: &mut Run<'_>) {
     crate::rfc::describe(run, false);
     crate::preflight::describe(run, false);
     crate::gate::describe(run, false);
+    crate::admit::describe(run, false);
     #[cfg(target_os = "macos")]
     crate::progress::describe(run);
 }
