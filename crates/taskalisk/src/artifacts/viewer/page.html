@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en" data-viewer="loading">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{policy}}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{title}}</title>
+<style>{{style}}</style>
+</head>
+<body>
+<header>
+<h1>{{title}}</h1>
+<p class="summary">{{summary}}</p>
+<div class="controls" role="toolbar" aria-label="Diagram view">
+<button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in (+)">+</button>
+<button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out (-)">&minus;</button>
+<button type="button" id="fit" title="Fit all (0)">Fit all</button>
+</div>
+</header>
+<main>
+<div id="viewport" tabindex="0" role="region" aria-label="Dependency diagram" aria-describedby="keys">
+<div id="diagram"></div>
+</div>
+<p id="status" role="status"></p>
+<p id="keys" class="keys">Drag or use the arrow keys to pan, the wheel or + and &minus; to zoom, 0 to fit all. Tab moves from issue to issue; Enter opens one in a new tab.</p>
+</main>
+<aside aria-labelledby="legend-title">
+<h2 id="legend-title">Legend</h2>
+<ul class="legend">
+{{legend}}</ul>
+<p class="keys">An arrow is a prerequisite; a dotted arrow leaves a completed one. A box around nodes is a milestone, then a wave; it draws no edge.</p>
+</aside>
+<footer>
+<details>
+<summary>Third-party notice: Pele {{pele_version}}</summary>
+<p>This page includes Pele {{pele_version}} (https://github.com/obsidianmd/pele), SHA-256 {{pele_sha256}}, under the MIT License:</p>
+<pre>{{licence}}</pre>
+</details>
+</footer>
+<script>{{pele}}</script>
+<script type="application/json" id="dag-data">{{data}}</script>
+<script>{{script}}</script>
+</body>
+</html>

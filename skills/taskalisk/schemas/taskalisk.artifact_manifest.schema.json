@@ -47,9 +47,9 @@
     },
     "artifacts": {
       "type": "array",
-      "minItems": 3,
-      "maxItems": 3,
-      "description": "dag.json, dag.md and dag.dot, in that order.",
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "dag.json, dag.md, dag.dot and dag.html, in that order.",
       "items": {
         "type": "object",
         "required": [
@@ -64,7 +64,8 @@
             "enum": [
               "graph",
               "mermaid",
-              "dot"
+              "dot",
+              "html"
             ]
           },
           "path": {

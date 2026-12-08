@@ -1,0 +1,143 @@
+{
+  "diagram": "flowchart TD\n  subgraph M1[\"No milestone\"]\n    subgraph M1W0[\"Wave 0: Open Frontier (Zero Incomplete Parents)\"]\n      N_o_2fr_231[\"o/r#1: (title not recorded)\"]:::open\n    end\n    N_o_2fr_232[\"o/r#2: done\"]:::done\n  end\n  N_o_2fr_232 -.-\u003e N_o_2fr_231\n  click N_o_2fr_231 \"https://github.com/o/r/issues/1\"\n  click N_o_2fr_232 \"https://github.com/o/r/issues/2\"\n  classDef done fill:#f6f8fa,stroke:#8c959f,stroke-width:1px,stroke-dasharray:4 3,color:#57606a\n  classDef blocked fill:#d0d7de,stroke:#6e7781,stroke-width:2px,color:#1f2328\n  classDef open fill:#aceebb,stroke:#1a7f37,stroke-width:2px,color:#0f2e17\n  classDef wip fill:#b6e3ff,stroke:#0969da,stroke-width:2px,color:#0a2540\n  classDef active fill:#a2f2ef,stroke:#1b7c83,stroke-width:2px,color:#07383c\n  classDef review fill:#e2d4ff,stroke:#8250df,stroke-width:2px,color:#2e1065\n  classDef parked fill:#fff8c5,stroke:#9a6700,stroke-width:2px,color:#3b2300",
+  "graph": {
+    "_schema": {
+      "id": "taskalisk.dag",
+      "version": "1.0.0"
+    },
+    "artifact_hash": "82a66f59470160444cb33b5532835a291761d1182629b4a6dc5728f1d8600cbd",
+    "critical_path": [
+      "o/r#1"
+    ],
+    "edges": {
+      "completed": [
+        {
+          "from": "o/r#2",
+          "to": "o/r#1"
+        }
+      ],
+      "declared": [
+        {
+          "from": "o/r#2",
+          "to": "o/r#1"
+        }
+      ],
+      "reduced": [],
+      "redundant": []
+    },
+    "frontier": [
+      "o/r#1"
+    ],
+    "nodes": [
+      {
+        "id": "o/r#1",
+        "milestone": null,
+        "opaque": false,
+        "rank": 1,
+        "state": "open",
+        "status": "open",
+        "title": "(title not recorded)",
+        "untrusted": false,
+        "url": "https://github.com/o/r/issues/1",
+        "wave": 0
+      },
+      {
+        "id": "o/r#2",
+        "milestone": null,
+        "opaque": null,
+        "rank": null,
+        "state": "done",
+        "status": null,
+        "title": null,
+        "untrusted": null,
+        "url": null,
+        "wave": null
+      }
+    ],
+    "source": {
+      "repository": "o/r",
+      "roots": [
+        "o/r#1"
+      ]
+    },
+    "waves": [
+      {
+        "ids": [
+          "o/r#1"
+        ],
+        "label": "Wave 0",
+        "wave": 0
+      }
+    ]
+  },
+  "groups": [
+    {
+      "key": "M1",
+      "label": "No milestone"
+    }
+  ],
+  "legend": [
+    {
+      "mark": "✓",
+      "state": "done",
+      "text": "#57606a",
+      "words": "Done: grey, dashed outline"
+    },
+    {
+      "mark": "►",
+      "state": "open",
+      "text": "#0f2e17",
+      "words": "Open frontier, unclaimed: green"
+    },
+    {
+      "mark": "✎",
+      "state": "wip",
+      "text": "#0a2540",
+      "words": "Work in progress, draft pull request: blue"
+    },
+    {
+      "mark": "●",
+      "state": "active",
+      "text": "#07383c",
+      "words": "Active work in progress: teal"
+    },
+    {
+      "mark": "◎",
+      "state": "review",
+      "text": "#2e1065",
+      "words": "In review: purple"
+    },
+    {
+      "mark": "■",
+      "state": "blocked",
+      "text": "#1f2328",
+      "words": "Blocked: dark grey"
+    },
+    {
+      "mark": "‖",
+      "state": "parked",
+      "text": "#3b2300",
+      "words": "Parked or deferred: yellow"
+    }
+  ],
+  "nodes": [
+    {
+      "group": "M1",
+      "id": "o/r#1",
+      "key": "N_o_2fr_231",
+      "state": "open",
+      "url": "https://github.com/o/r/issues/1"
+    },
+    {
+      "group": "M1",
+      "id": "o/r#2",
+      "key": "N_o_2fr_232",
+      "state": "done",
+      "url": "https://github.com/o/r/issues/2"
+    }
+  ],
+  "pele": {
+    "sha256": "0b0a46c57a5a6971670c09f5ec4066705bd78505f90fd11adf6260325efa0910",
+    "version": "1.13.0"
+  }
+}

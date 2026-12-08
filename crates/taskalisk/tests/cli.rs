@@ -2052,7 +2052,7 @@ fn no_artifact_holds_the_title_of_an_untrusted_issue() {
     assert_eq!(run.status(), 0, "{}", run.explain());
     let out = run.stdout();
     let artifacts = of(&out, "taskalisk.artifact");
-    assert_eq!(artifacts.len(), 4, "{}", run.explain());
+    assert_eq!(artifacts.len(), 5, "{}", run.explain());
     for artifact in artifacts {
         let path = artifact["path"].as_str().expect("a path");
         let text = fs::read_to_string(path).expect("the artifact");
@@ -2809,13 +2809,14 @@ fn a_secret_in_a_title_is_redacted_from_every_artifact() {
     assert_eq!(run.status(), 0, "{}", run.explain());
     let out = run.stdout();
     let artifacts = of(&out, "taskalisk.artifact");
-    assert_eq!(artifacts.len(), 4, "{}", run.explain());
+    assert_eq!(artifacts.len(), 5, "{}", run.explain());
     for artifact in &artifacts {
         let path = artifact["path"].as_str().expect("a path");
         let text = fs::read_to_string(path).expect("the artifact");
         assert!(!text.contains(TOKEN), "{path}:\n{text}");
         let shown = match artifact["kind"].as_str() {
-            Some("graph") => "Home three [redacted]",
+            // The page holds the graph whole in its data block.
+            Some("graph" | "html") => "Home three [redacted]",
             Some("mermaid" | "dot") => "Home three (redacted)",
             _ => continue,
         };

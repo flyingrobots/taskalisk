@@ -1,0 +1,76 @@
+{
+  "diagram": "flowchart TD\n  classDef done fill:#f6f8fa,stroke:#8c959f,stroke-width:1px,stroke-dasharray:4 3,color:#57606a\n  classDef blocked fill:#d0d7de,stroke:#6e7781,stroke-width:2px,color:#1f2328\n  classDef open fill:#aceebb,stroke:#1a7f37,stroke-width:2px,color:#0f2e17\n  classDef wip fill:#b6e3ff,stroke:#0969da,stroke-width:2px,color:#0a2540\n  classDef active fill:#a2f2ef,stroke:#1b7c83,stroke-width:2px,color:#07383c\n  classDef review fill:#e2d4ff,stroke:#8250df,stroke-width:2px,color:#2e1065\n  classDef parked fill:#fff8c5,stroke:#9a6700,stroke-width:2px,color:#3b2300",
+  "graph": {
+    "_schema": {
+      "id": "taskalisk.dag",
+      "version": "1.0.0"
+    },
+    "artifact_hash": "3d0a80e2de055bbe20c64471e1e60845cfdfeb2112767a7531c779bde4d7cdc8",
+    "critical_path": [],
+    "edges": {
+      "completed": [],
+      "declared": [],
+      "reduced": [],
+      "redundant": []
+    },
+    "frontier": [],
+    "nodes": [],
+    "source": {
+      "repository": "o/r",
+      "roots": [
+        "o/r#3"
+      ]
+    },
+    "waves": []
+  },
+  "groups": [],
+  "legend": [
+    {
+      "mark": "✓",
+      "state": "done",
+      "text": "#57606a",
+      "words": "Done: grey, dashed outline"
+    },
+    {
+      "mark": "►",
+      "state": "open",
+      "text": "#0f2e17",
+      "words": "Open frontier, unclaimed: green"
+    },
+    {
+      "mark": "✎",
+      "state": "wip",
+      "text": "#0a2540",
+      "words": "Work in progress, draft pull request: blue"
+    },
+    {
+      "mark": "●",
+      "state": "active",
+      "text": "#07383c",
+      "words": "Active work in progress: teal"
+    },
+    {
+      "mark": "◎",
+      "state": "review",
+      "text": "#2e1065",
+      "words": "In review: purple"
+    },
+    {
+      "mark": "■",
+      "state": "blocked",
+      "text": "#1f2328",
+      "words": "Blocked: dark grey"
+    },
+    {
+      "mark": "‖",
+      "state": "parked",
+      "text": "#3b2300",
+      "words": "Parked or deferred: yellow"
+    }
+  ],
+  "nodes": [],
+  "pele": {
+    "sha256": "0b0a46c57a5a6971670c09f5ec4066705bd78505f90fd11adf6260325efa0910",
+    "version": "1.13.0"
+  }
+}

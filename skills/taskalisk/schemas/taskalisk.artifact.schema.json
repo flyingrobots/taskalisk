@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.artifact/1.0.0",
   "title": "Taskalisk build artifact",
-  "description": "One file a plan that is ok wrote beside its receipt, in .parley/receipts/<run>/ (flyingrobots/taskalisk#234): dag.json, dag.md, dag.dot and manifest.json, one line each in that order, after the plan's other results; a taskalisk.rendering line (--emit-roadmap or --emit-mermaid) follows them. A plan that is not ok writes none, and neither does edit or plan --explain. The path is absolute and machine-local: never copy it into tracked or published text.",
+  "description": "One file a plan that is ok wrote beside its receipt, in .parley/receipts/<run>/ (flyingrobots/taskalisk#234): dag.json, dag.md, dag.dot, dag.html and manifest.json, one line each in that order, after the plan's other results; a taskalisk.rendering line (--emit-roadmap or --emit-mermaid) follows them. A plan that is not ok writes none, and neither does edit or plan --explain. The path is absolute and machine-local: never copy it into tracked or published text.",
   "type": "object",
   "required": [
     "event",
@@ -40,9 +40,10 @@
         "graph",
         "mermaid",
         "dot",
+        "html",
         "manifest"
       ],
-      "description": "graph: dag.json (taskalisk.dag). mermaid: dag.md, the status-coloured Mermaid diagram and its legend. dot: dag.dot, the same graph for Graphviz. manifest: manifest.json (taskalisk.artifact_manifest)."
+      "description": "graph: dag.json (taskalisk.dag). mermaid: dag.md, the status-coloured Mermaid diagram and its legend. dot: dag.dot, the same graph for Graphviz. html: dag.html, a self-contained page that draws the same diagram with its nodes grouped by milestone and loads nothing (flyingrobots/taskalisk#236). manifest: manifest.json (taskalisk.artifact_manifest)."
     },
     "path": {
       "type": "string",

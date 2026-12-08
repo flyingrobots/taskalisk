@@ -262,7 +262,7 @@ fn the_artifacts_are_written_under_a_path_with_spaces() {
     assert_eq!(output.status.code(), Some(0), "{}", explain(&output));
     let out = lines(&output.stdout);
     let artifacts = of(&out, "taskalisk.artifact");
-    assert_eq!(artifacts.len(), 4, "{}", explain(&output));
+    assert_eq!(artifacts.len(), KINDS.len(), "{}", explain(&output));
     for artifact in artifacts {
         let path = artifact["path"].as_str().expect("a path");
         assert!(path.contains("a path with spaces"), "{path}");

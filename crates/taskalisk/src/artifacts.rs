@@ -1,9 +1,11 @@
-//! This module owns the build artifacts of a plan
-//! (flyingrobots/taskalisk#234): the graph `dag.json`, the two diagrams
-//! rendered from it, `dag.md` and `dag.dot`, and the `manifest.json` that
+//! This module owns the build artifacts of a plan (flyingrobots/taskalisk#234).
+//!
+//! They are the graph `dag.json`, the two diagrams rendered from it,
+//! `dag.md` and `dag.dot`, the self-contained viewer `dag.html`
+//! ([`viewer`], flyingrobots/taskalisk#236), and the `manifest.json` that
 //! names them.
 //!
-//! A plan that is `ok` writes all four into the run's own directory beside
+//! A plan that is `ok` writes all five into the run's own directory beside
 //! its receipt, `.parley/receipts/<run>/`, where `--capture-bundle` writes
 //! its bundle: `.parley/.gitignore` keeps them out of git, and retention
 //! deletes them with the receipt. A plan that is not `ok` writes none
@@ -44,10 +46,11 @@ pub const ARTIFACT_SCHEMA: (&str, &str) = ("taskalisk.artifact", "1.0.0");
 
 /// What `plan` declares it may write beside its receipt, in the order it
 /// writes them.
-pub const WRITES: [&str; 4] = [
+pub const WRITES: [&str; 5] = [
     ".parley/receipts/<run>/dag.json",
     ".parley/receipts/<run>/dag.md",
     ".parley/receipts/<run>/dag.dot",
+    ".parley/receipts/<run>/dag.html",
     ".parley/receipts/<run>/manifest.json",
 ];
 

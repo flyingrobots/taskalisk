@@ -1,0 +1,807 @@
+<!doctype html>
+<html lang="en" data-viewer="loading">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-CwpGxXpaaXFnDAn17EBmcFvXhQX5D9Ea32JgMl76CRA=' 'sha256-U8tL2CiwhPwNvyZ4uF/7ialKgUBgtOa+byRpzk/UEU4='; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Taskalisk DAG: flyingrobots/geordi</title>
+<style>:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1f2328;
+  --muted: #59636e;
+  --panel: #f6f8fa;
+  --rule: #d1d9e0;
+  --focus: #0969da;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117;
+    --fg: #e6edf3;
+    --muted: #9198a1;
+    --panel: #151b23;
+    --rule: #3d444d;
+    --focus: #4493f8;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  display: grid;
+  grid-template: "header header" auto "main aside" 1fr "footer footer" auto / 1fr 18rem;
+  gap: 0 1rem;
+}
+header { grid-area: header; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1rem; padding: 0.75rem 1rem; border-bottom: 1px solid var(--rule); }
+h1 { font-size: 1.15rem; margin: 0; }
+h2 { font-size: 1rem; margin: 0 0 0.5rem; }
+.summary, .keys, #status { color: var(--muted); margin: 0; font-size: 0.875rem; }
+.controls { margin-left: auto; display: flex; gap: 0.25rem; }
+button {
+  font: inherit; color: var(--fg); background: var(--panel);
+  border: 1px solid var(--rule); border-radius: 6px; padding: 0.25rem 0.75rem; cursor: pointer;
+}
+main { grid-area: main; display: flex; flex-direction: column; min-height: 0; padding: 0.5rem 0 0.5rem 1rem; gap: 0.25rem; }
+#viewport {
+  flex: 1; min-height: 24rem; overflow: hidden; position: relative;
+  border: 1px solid var(--rule); border-radius: 6px; cursor: grab; touch-action: none;
+  --pele-bg: var(--bg); --pele-fg: var(--fg); --pele-muted: var(--muted);
+  --pele-line: var(--muted); --pele-surface: var(--panel); --pele-border: var(--rule);
+  --pele-surface-alt: var(--panel); --pele-accent: var(--focus);
+  --pele-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+#viewport.dragging { cursor: grabbing; }
+#diagram, #diagram > svg { width: 100%; height: 100%; }
+#diagram > svg { max-width: none !important; display: block; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+#diagram a:focus-visible { outline: none; }
+#diagram a:focus-visible rect { stroke: var(--focus) !important; stroke-width: 4px !important; }
+.viewer-mark { font-size: 13px; font-weight: 700; pointer-events: none; }
+aside { grid-area: aside; padding: 0.75rem 1rem 0.75rem 0; }
+.legend { list-style: none; margin: 0 0 0.75rem; padding: 0; display: grid; gap: 0.4rem; font-size: 0.875rem; }
+.legend li { display: flex; align-items: center; gap: 0.5rem; }
+.swatch {
+  display: inline-grid; place-items: center; flex: none; width: 1.75rem; height: 1.25rem;
+  border-radius: 4px; font-weight: 700; font-size: 0.8rem;
+}
+.swatch-done { background: #f6f8fa; color: #57606a; border: 2px dashed #8c959f; }
+.swatch-open { background: #aceebb; color: #0f2e17; border: 2px solid #1a7f37; }
+.swatch-wip { background: #b6e3ff; color: #0a2540; border: 2px solid #0969da; }
+.swatch-active { background: #a2f2ef; color: #07383c; border: 2px solid #1b7c83; }
+.swatch-review { background: #e2d4ff; color: #2e1065; border: 2px solid #8250df; }
+.swatch-blocked { background: #d0d7de; color: #1f2328; border: 2px solid #6e7781; }
+.swatch-parked { background: #fff8c5; color: #3b2300; border: 2px solid #9a6700; }
+
+footer { grid-area: footer; padding: 0.5rem 1rem 1rem; border-top: 1px solid var(--rule); color: var(--muted); font-size: 0.8rem; }
+footer pre { white-space: pre-wrap; font-size: 0.75rem; }
+@media (max-width: 48rem) {
+  body { grid-template: "header" auto "main" 1fr "aside" auto "footer" auto / 1fr; }
+  main { padding: 0.5rem 1rem; }
+  aside { padding: 0 1rem; }
+}
+</style>
+</head>
+<body>
+<header>
+<h1>Taskalisk DAG: flyingrobots/geordi</h1>
+<p class="summary">10 nodes; artifact hash 783045d522352ccb</p>
+<div class="controls" role="toolbar" aria-label="Diagram view">
+<button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in (+)">+</button>
+<button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out (-)">&minus;</button>
+<button type="button" id="fit" title="Fit all (0)">Fit all</button>
+</div>
+</header>
+<main>
+<div id="viewport" tabindex="0" role="region" aria-label="Dependency diagram" aria-describedby="keys">
+<div id="diagram"></div>
+</div>
+<p id="status" role="status"></p>
+<p id="keys" class="keys">Drag or use the arrow keys to pan, the wheel or + and &minus; to zoom, 0 to fit all. Tab moves from issue to issue; Enter opens one in a new tab.</p>
+</main>
+<aside aria-labelledby="legend-title">
+<h2 id="legend-title">Legend</h2>
+<ul class="legend">
+<li><span class="swatch swatch-done" aria-hidden="true">✓</span> Done: grey, dashed outline</li>
+<li><span class="swatch swatch-open" aria-hidden="true">►</span> Open frontier, unclaimed: green</li>
+<li><span class="swatch swatch-wip" aria-hidden="true">✎</span> Work in progress, draft pull request: blue</li>
+<li><span class="swatch swatch-active" aria-hidden="true">●</span> Active work in progress: teal</li>
+<li><span class="swatch swatch-review" aria-hidden="true">◎</span> In review: purple</li>
+<li><span class="swatch swatch-blocked" aria-hidden="true">■</span> Blocked: dark grey</li>
+<li><span class="swatch swatch-parked" aria-hidden="true">‖</span> Parked or deferred: yellow</li>
+</ul>
+<p class="keys">An arrow is a prerequisite; a dotted arrow leaves a completed one. A box around nodes is a milestone, then a wave; it draws no edge.</p>
+</aside>
+<footer>
+<details>
+<summary>Third-party notice: Pele 1.13.0</summary>
+<p>This page includes Pele 1.13.0 (https://github.com/obsidianmd/pele), SHA-256 0b0a46c57a5a6971670c09f5ec4066705bd78505f90fd11adf6260325efa0910, under the MIT License:</p>
+<pre>MIT License
+
+Copyright (c) 2026 kepano
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+The reset icon of the zoom controls is "rotate-ccw" from Lucide v1.14.0
+(https://lucide.dev), under the ISC License:
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+</pre>
+</details>
+</footer>
+<script>/* Pele 1.13.0 */</script>
+<script type="application/json" id="dag-data">{
+  "diagram": "flowchart TD\n  subgraph M1[\"No milestone\"]\n    subgraph M1W0[\"Wave 0: Open Frontier (Zero Incomplete Parents)\"]\n      N_flyingrobots_2fgeordi_233[\"flyingrobots/geordi#3: (title not recorded)\"]:::wip\n      N_flyingrobots_2fecho_235[\"flyingrobots/echo#5: (title not recorded)\"]:::open\n      N_flyingrobots_2fbunny_23110[\"flyingrobots/bunny#110: (title not recorded)\"]:::blocked\n    end\n    subgraph M1W1[\"Wave 1\"]\n      N_flyingrobots_2fgeordi_231[\"flyingrobots/geordi#1: (title not recorded)\"]:::review\n      N_flyingrobots_2fecho_236[\"flyingrobots/echo#6: (title not recorded)\"]:::blocked\n      N_flyingrobots_2fgeordi_23110[\"flyingrobots/geordi#110: (title not recorded)\"]:::blocked\n    end\n    subgraph M1W2[\"Wave 2\"]\n      N_flyingrobots_2fgeordi_232[\"flyingrobots/geordi#2: (title not recorded)\"]:::blocked\n    end\n    subgraph M1W3[\"Wave 3\"]\n      N_flyingrobots_2fgeordi_234[\"flyingrobots/geordi#4: (title not recorded)\"]:::parked\n    end\n    N_flyingrobots_2fbunny_237[\"flyingrobots/bunny#7: done\"]:::done\n    N_flyingrobots_2fecho_2399[\"flyingrobots/echo#99: done\"]:::done\n  end\n  N_flyingrobots_2fecho_235 --\u003e N_flyingrobots_2fecho_236\n  N_flyingrobots_2fecho_235 --\u003e N_flyingrobots_2fgeordi_231\n  N_flyingrobots_2fbunny_23110 --\u003e N_flyingrobots_2fgeordi_23110\n  N_flyingrobots_2fgeordi_231 --\u003e N_flyingrobots_2fgeordi_232\n  N_flyingrobots_2fgeordi_232 --\u003e N_flyingrobots_2fgeordi_234\n  N_flyingrobots_2fbunny_237 -.-\u003e N_flyingrobots_2fecho_235\n  N_flyingrobots_2fecho_2399 -.-\u003e N_flyingrobots_2fgeordi_231\n  click N_flyingrobots_2fgeordi_233 \"https://github.com/flyingrobots/geordi/issues/3\"\n  click N_flyingrobots_2fecho_235 \"https://github.com/flyingrobots/echo/issues/5\"\n  click N_flyingrobots_2fbunny_23110 \"https://github.com/flyingrobots/bunny/issues/110\"\n  click N_flyingrobots_2fgeordi_231 \"https://github.com/flyingrobots/geordi/issues/1\"\n  click N_flyingrobots_2fecho_236 \"https://github.com/flyingrobots/echo/issues/6\"\n  click N_flyingrobots_2fgeordi_23110 \"https://github.com/flyingrobots/geordi/issues/110\"\n  click N_flyingrobots_2fgeordi_232 \"https://github.com/flyingrobots/geordi/issues/2\"\n  click N_flyingrobots_2fgeordi_234 \"https://github.com/flyingrobots/geordi/issues/4\"\n  click N_flyingrobots_2fbunny_237 \"https://github.com/flyingrobots/bunny/issues/7\"\n  click N_flyingrobots_2fecho_2399 \"https://github.com/flyingrobots/echo/issues/99\"\n  classDef done fill:#f6f8fa,stroke:#8c959f,stroke-width:1px,stroke-dasharray:4 3,color:#57606a\n  classDef blocked fill:#d0d7de,stroke:#6e7781,stroke-width:2px,color:#1f2328\n  classDef open fill:#aceebb,stroke:#1a7f37,stroke-width:2px,color:#0f2e17\n  classDef wip fill:#b6e3ff,stroke:#0969da,stroke-width:2px,color:#0a2540\n  classDef active fill:#a2f2ef,stroke:#1b7c83,stroke-width:2px,color:#07383c\n  classDef review fill:#e2d4ff,stroke:#8250df,stroke-width:2px,color:#2e1065\n  classDef parked fill:#fff8c5,stroke:#9a6700,stroke-width:2px,color:#3b2300",
+  "graph": {
+    "_schema": {
+      "id": "taskalisk.dag",
+      "version": "1.0.0"
+    },
+    "artifact_hash": "783045d522352ccb43cfe2450f7e18ba4089ca494545d793ac07367a88b2ed27",
+    "critical_path": [
+      "flyingrobots/echo#5",
+      "flyingrobots/geordi#1",
+      "flyingrobots/geordi#2",
+      "flyingrobots/geordi#4"
+    ],
+    "edges": {
+      "completed": [
+        {
+          "from": "flyingrobots/bunny#7",
+          "to": "flyingrobots/echo#5"
+        },
+        {
+          "from": "flyingrobots/echo#99",
+          "to": "flyingrobots/geordi#1"
+        }
+      ],
+      "declared": [
+        {
+          "from": "flyingrobots/bunny#7",
+          "to": "flyingrobots/echo#5"
+        },
+        {
+          "from": "flyingrobots/bunny#110",
+          "to": "flyingrobots/geordi#110"
+        },
+        {
+          "from": "flyingrobots/echo#5",
+          "to": "flyingrobots/echo#6"
+        },
+        {
+          "from": "flyingrobots/echo#5",
+          "to": "flyingrobots/geordi#1"
+        },
+        {
+          "from": "flyingrobots/echo#99",
+          "to": "flyingrobots/geordi#1"
+        },
+        {
+          "from": "flyingrobots/geordi#1",
+          "to": "flyingrobots/geordi#2"
+        },
+        {
+          "from": "flyingrobots/geordi#1",
+          "to": "flyingrobots/geordi#4"
+        },
+        {
+          "from": "flyingrobots/geordi#2",
+          "to": "flyingrobots/geordi#4"
+        }
+      ],
+      "reduced": [
+        {
+          "from": "flyingrobots/echo#5",
+          "to": "flyingrobots/echo#6"
+        },
+        {
+          "from": "flyingrobots/echo#5",
+          "to": "flyingrobots/geordi#1"
+        },
+        {
+          "from": "flyingrobots/bunny#110",
+          "to": "flyingrobots/geordi#110"
+        },
+        {
+          "from": "flyingrobots/geordi#1",
+          "to": "flyingrobots/geordi#2"
+        },
+        {
+          "from": "flyingrobots/geordi#2",
+          "to": "flyingrobots/geordi#4"
+        }
+      ],
+      "redundant": [
+        {
+          "from": "flyingrobots/geordi#1",
+          "implied_via": "flyingrobots/geordi#2",
+          "to": "flyingrobots/geordi#4"
+        }
+      ]
+    },
+    "frontier": [
+      "flyingrobots/geordi#3",
+      "flyingrobots/echo#5",
+      "flyingrobots/bunny#110"
+    ],
+    "nodes": [
+      {
+        "id": "flyingrobots/geordi#3",
+        "milestone": null,
+        "opaque": false,
+        "rank": 1,
+        "state": "wip",
+        "status": "wip",
+        "title": "(title not recorded)",
+        "untrusted": false,
+        "url": "https://github.com/flyingrobots/geordi/issues/3",
+        "wave": 0
+      },
+      {
+        "id": "flyingrobots/echo#5",
+        "milestone": null,
+        "opaque": false,
+        "rank": 2,
+        "state": "open",
+        "status": "open",
+        "title": "(title not recorded)",
+        "untrusted": false,
+        "url": "https://github.com/flyingrobots/echo/issues/5",
+        "wave": 0
+      },
+      {
+        "id": "flyingrobots/bunny#110",
+        "milestone": null,
+        "opaque": true,
+        "rank": 3,
+        "state": "blocked",
+        "status": "blocked",
+        "title": "(title not recorded)",
+        "untrusted": false,
+        "url": "https://github.com/flyingrobots/bunny/issues/110",
+        "wave": 0
+      },
+      {
+        "id": "flyingrobots/geordi#1",
+        "milestone": null,
+        "opaque": false,
+        "rank": null,
+        "state": "review",
+        "status": "in-review",
+        "title": "(title not recorded)",
+        "untrusted": false,
+        "url": "https://github.com/flyingrobots/geordi/issues/1",
+        "wave": 1
+      },
+      {
+        "id": "flyingrobots/echo#6",
+        "milestone": null,
+        "opaque": false,
+        "rank": null,
+        "state": "blocked",
+        "status": "open",
+        "title": "(title not recorded)",
+        "untrusted": false,
+        "url": "https://github.com/flyingrobots/echo/issues/6",
+        "wave": 1
+      },
+      {
+        "id": "flyingrobots/geordi#110",
+        "milestone": null,
+        "opaque": false,
+        "rank": null,
+        "state": "blocked",
+        "status": "open",
+        "title": "(title not recorded)",
+        "untrusted": false,
+        "url": "https://github.com/flyingrobots/geordi/issues/110",
+        "wave": 1
+      },
+      {
+        "id": "flyingrobots/geordi#2",
+        "milestone": null,
+        "opaque": false,
+        "rank": null,
+        "state": "blocked",
+        "status": "open",
+        "title": "(title not recorded)",
+        "untrusted": false,
+        "url": "https://github.com/flyingrobots/geordi/issues/2",
+        "wave": 2
+      },
+      {
+        "id": "flyingrobots/geordi#4",
+        "milestone": null,
+        "opaque": false,
+        "rank": null,
+        "state": "parked",
+        "status": "parked",
+        "title": "(title not recorded)",
+        "untrusted": false,
+        "url": "https://github.com/flyingrobots/geordi/issues/4",
+        "wave": 3
+      },
+      {
+        "id": "flyingrobots/bunny#7",
+        "milestone": null,
+        "opaque": null,
+        "rank": null,
+        "state": "done",
+        "status": null,
+        "title": null,
+        "untrusted": null,
+        "url": null,
+        "wave": null
+      },
+      {
+        "id": "flyingrobots/echo#99",
+        "milestone": null,
+        "opaque": null,
+        "rank": null,
+        "state": "done",
+        "status": null,
+        "title": null,
+        "untrusted": null,
+        "url": null,
+        "wave": null
+      }
+    ],
+    "source": {
+      "repository": "flyingrobots/geordi",
+      "roots": []
+    },
+    "waves": [
+      {
+        "ids": [
+          "flyingrobots/geordi#3",
+          "flyingrobots/echo#5",
+          "flyingrobots/bunny#110"
+        ],
+        "label": "Wave 0",
+        "wave": 0
+      },
+      {
+        "ids": [
+          "flyingrobots/geordi#1",
+          "flyingrobots/echo#6",
+          "flyingrobots/geordi#110"
+        ],
+        "label": "Wave 1",
+        "wave": 1
+      },
+      {
+        "ids": [
+          "flyingrobots/geordi#2"
+        ],
+        "label": "Wave 2",
+        "wave": 2
+      },
+      {
+        "ids": [
+          "flyingrobots/geordi#4"
+        ],
+        "label": "Wave 3",
+        "wave": 3
+      }
+    ]
+  },
+  "groups": [
+    {
+      "key": "M1",
+      "label": "No milestone"
+    }
+  ],
+  "legend": [
+    {
+      "mark": "✓",
+      "state": "done",
+      "text": "#57606a",
+      "words": "Done: grey, dashed outline"
+    },
+    {
+      "mark": "►",
+      "state": "open",
+      "text": "#0f2e17",
+      "words": "Open frontier, unclaimed: green"
+    },
+    {
+      "mark": "✎",
+      "state": "wip",
+      "text": "#0a2540",
+      "words": "Work in progress, draft pull request: blue"
+    },
+    {
+      "mark": "●",
+      "state": "active",
+      "text": "#07383c",
+      "words": "Active work in progress: teal"
+    },
+    {
+      "mark": "◎",
+      "state": "review",
+      "text": "#2e1065",
+      "words": "In review: purple"
+    },
+    {
+      "mark": "■",
+      "state": "blocked",
+      "text": "#1f2328",
+      "words": "Blocked: dark grey"
+    },
+    {
+      "mark": "‖",
+      "state": "parked",
+      "text": "#3b2300",
+      "words": "Parked or deferred: yellow"
+    }
+  ],
+  "nodes": [
+    {
+      "group": "M1",
+      "id": "flyingrobots/geordi#3",
+      "key": "N_flyingrobots_2fgeordi_233",
+      "state": "wip",
+      "url": "https://github.com/flyingrobots/geordi/issues/3"
+    },
+    {
+      "group": "M1",
+      "id": "flyingrobots/echo#5",
+      "key": "N_flyingrobots_2fecho_235",
+      "state": "open",
+      "url": "https://github.com/flyingrobots/echo/issues/5"
+    },
+    {
+      "group": "M1",
+      "id": "flyingrobots/bunny#110",
+      "key": "N_flyingrobots_2fbunny_23110",
+      "state": "blocked",
+      "url": "https://github.com/flyingrobots/bunny/issues/110"
+    },
+    {
+      "group": "M1",
+      "id": "flyingrobots/geordi#1",
+      "key": "N_flyingrobots_2fgeordi_231",
+      "state": "review",
+      "url": "https://github.com/flyingrobots/geordi/issues/1"
+    },
+    {
+      "group": "M1",
+      "id": "flyingrobots/echo#6",
+      "key": "N_flyingrobots_2fecho_236",
+      "state": "blocked",
+      "url": "https://github.com/flyingrobots/echo/issues/6"
+    },
+    {
+      "group": "M1",
+      "id": "flyingrobots/geordi#110",
+      "key": "N_flyingrobots_2fgeordi_23110",
+      "state": "blocked",
+      "url": "https://github.com/flyingrobots/geordi/issues/110"
+    },
+    {
+      "group": "M1",
+      "id": "flyingrobots/geordi#2",
+      "key": "N_flyingrobots_2fgeordi_232",
+      "state": "blocked",
+      "url": "https://github.com/flyingrobots/geordi/issues/2"
+    },
+    {
+      "group": "M1",
+      "id": "flyingrobots/geordi#4",
+      "key": "N_flyingrobots_2fgeordi_234",
+      "state": "parked",
+      "url": "https://github.com/flyingrobots/geordi/issues/4"
+    },
+    {
+      "group": "M1",
+      "id": "flyingrobots/bunny#7",
+      "key": "N_flyingrobots_2fbunny_237",
+      "state": "done",
+      "url": "https://github.com/flyingrobots/bunny/issues/7"
+    },
+    {
+      "group": "M1",
+      "id": "flyingrobots/echo#99",
+      "key": "N_flyingrobots_2fecho_2399",
+      "state": "done",
+      "url": "https://github.com/flyingrobots/echo/issues/99"
+    }
+  ],
+  "pele": {
+    "sha256": "0b0a46c57a5a6971670c09f5ec4066705bd78505f90fd11adf6260325efa0910",
+    "version": "1.13.0"
+  }
+}</script>
+<script>// The viewer of dag.html (flyingrobots/taskalisk#236). It draws the
+// diagram the compiler wrote into the data block with Pele, then adds what
+// Pele does not: a mark per state, links that open in a new tab, and a
+// viewBox controller for pan, zoom and fit. It computes nothing about the
+// plan: every state, link and group comes from the data block. Text from
+// the data is only ever set as text or as an attribute value, never parsed
+// as markup, and nothing is written to the console.
+(function () {
+  "use strict";
+  var SVG = "http://www.w3.org/2000/svg";
+  var root = document.documentElement;
+  var status = document.getElementById("status");
+  var viewport = document.getElementById("viewport");
+  var host = document.getElementById("diagram");
+
+  function say(state, message) {
+    root.setAttribute("data-viewer", state);
+    status.textContent = message;
+  }
+
+  var data;
+  try {
+    data = JSON.parse(document.getElementById("dag-data").textContent);
+  } catch (error) {
+    say("error", "The page's data block could not be read.");
+    return;
+  }
+  var nodes = data.nodes;
+  if (nodes.length === 0) {
+    say("empty", "This plan has no node to draw.");
+    return;
+  }
+  var byKey = new Map();
+  nodes.forEach(function (node) { byKey.set(node.key, node); });
+  var legend = new Map();
+  data.legend.forEach(function (entry) { legend.set(entry.state, entry); });
+  var titles = new Map();
+  data.graph.nodes.forEach(function (node) {
+    if (typeof node.title === "string") titles.set(node.id, node.title);
+  });
+
+  var svg = null;
+  var natural = null;
+  var view = null;
+
+  function apply() {
+    svg.setAttribute("viewBox", [view.x, view.y, view.w, view.h].join(" "));
+  }
+
+  function aspect() {
+    var box = viewport.getBoundingClientRect();
+    return box.height > 0 ? box.width / box.height : 1;
+  }
+
+  // Fits a box (diagram units) into the viewport, with a margin.
+  function show(box) {
+    var a = aspect();
+    var w = box.w * 1.04 + 16;
+    var h = box.h * 1.04 + 16;
+    if (w / h < a) w = h * a; else h = w / a;
+    view = { x: box.x + box.w / 2 - w / 2, y: box.y + box.h / 2 - h / 2, w: w, h: h };
+    apply();
+  }
+
+  function fit() {
+    if (svg) show(natural);
+  }
+
+  // The diagram point under a client point.
+  function point(clientX, clientY) {
+    var matrix = svg.getScreenCTM();
+    if (!matrix) return { x: view.x + view.w / 2, y: view.y + view.h / 2 };
+    var p = svg.createSVGPoint();
+    p.x = clientX;
+    p.y = clientY;
+    return p.matrixTransform(matrix.inverse());
+  }
+
+  function zoom(factor, centre) {
+    if (!svg) return;
+    var c = centre || { x: view.x + view.w / 2, y: view.y + view.h / 2 };
+    var largest = Math.max(natural.w, natural.h) * 4;
+    var w = Math.min(Math.max(view.w / factor, 40), largest);
+    var scale = w / view.w;
+    view = {
+      x: c.x - (c.x - view.x) * scale,
+      y: c.y - (c.y - view.y) * scale,
+      w: w,
+      h: view.h * scale,
+    };
+    apply();
+  }
+
+  function pan(dx, dy) {
+    if (!svg) return;
+    view.x += dx;
+    view.y += dy;
+    apply();
+  }
+
+  // Brings a node into view when it takes focus outside it.
+  function reveal(group) {
+    var matrix = group.transform.baseVal.consolidate();
+    if (!matrix) return;
+    var x = matrix.matrix.e;
+    var y = matrix.matrix.f;
+    var inside = x > view.x && x < view.x + view.w && y > view.y && y < view.y + view.h;
+    if (!inside) {
+      view.x = x - view.w / 2;
+      view.y = y - view.h / 2;
+      apply();
+    }
+  }
+
+  function decorate(element) {
+    svg = element;
+    svg.removeAttribute("width");
+    svg.removeAttribute("height");
+    var box = svg.viewBox.baseVal;
+    natural = { x: box.x, y: box.y, w: box.width, h: box.height };
+    svg.querySelectorAll("g.pele-node[data-id]").forEach(function (group) {
+      var node = byKey.get(group.getAttribute("data-id"));
+      if (!node) return;
+      var entry = legend.get(node.state);
+      var words = entry ? entry.words : node.state;
+      var title = titles.get(node.id);
+      var label = node.id + ", " + words + (title ? ": " + title : "");
+      var link = group.querySelector("a");
+      if (link) {
+        if (node.url && link.getAttribute("href") === node.url) {
+          link.setAttribute("target", "_blank");
+          link.setAttribute("rel", "noopener");
+          link.setAttribute("aria-label", label);
+        } else {
+          link.removeAttribute("href");
+        }
+      }
+      var shape = group.querySelector("rect");
+      if (entry && shape) {
+        var mark = document.createElementNS(SVG, "text");
+        mark.setAttribute("class", "viewer-mark");
+        mark.setAttribute("aria-hidden", "true");
+        mark.setAttribute("x", String(shape.x.baseVal.value + 5));
+        mark.setAttribute("y", String(shape.y.baseVal.value + 15));
+        mark.setAttribute("fill", entry.text);
+        mark.textContent = entry.mark;
+        (link || group).appendChild(mark);
+      }
+    });
+    fit();
+  }
+
+  var mounted;
+  try {
+    mounted = pele.mount(host, data.diagram, {
+      zoom: false,
+      autoDirection: false,
+      limit: Math.max(50000, data.diagram.length),
+      maxEdges: Math.max(5000, data.graph.edges.reduced.length + data.graph.edges.completed.length),
+      outputLimit: Math.max(4000000, 40000 * nodes.length),
+      linkSchemes: ["https"],
+      linkRel: "noopener",
+      onRender: function () {
+        var drawn = host.querySelector("svg");
+        if (drawn) decorate(drawn);
+      },
+      onError: function () {},
+    });
+  } catch (error) {
+    say("error", "Pele could not draw the diagram: " + String(error && error.message));
+    return;
+  }
+  if (mounted.error) {
+    say("error", "Pele could not draw the diagram: " + String(mounted.error.message || mounted.error));
+    return;
+  }
+  if (!svg) {
+    var drawn = host.querySelector("svg");
+    if (drawn) decorate(drawn);
+  }
+  if (!svg) {
+    say("error", "Pele drew no diagram.");
+    return;
+  }
+  root.setAttribute("data-nodes", String(nodes.length));
+  say("ok", nodes.length + (nodes.length === 1 ? " node" : " nodes") + " drawn.");
+
+  document.getElementById("zoom-in").addEventListener("click", function () { zoom(1.25); });
+  document.getElementById("zoom-out").addEventListener("click", function () { zoom(0.8); });
+  document.getElementById("fit").addEventListener("click", fit);
+  window.addEventListener("resize", fit);
+
+  viewport.addEventListener("wheel", function (event) {
+    event.preventDefault();
+    zoom(event.deltaY < 0 ? 1.15 : 1 / 1.15, point(event.clientX, event.clientY));
+  }, { passive: false });
+
+  viewport.addEventListener("keydown", function (event) {
+    var step = 0.1;
+    switch (event.key) {
+      case "ArrowLeft": pan(-view.w * step, 0); break;
+      case "ArrowRight": pan(view.w * step, 0); break;
+      case "ArrowUp": pan(0, -view.h * step); break;
+      case "ArrowDown": pan(0, view.h * step); break;
+      case "+": case "=": zoom(1.25); break;
+      case "-": case "_": zoom(0.8); break;
+      case "0": fit(); break;
+      default: return;
+    }
+    event.preventDefault();
+  });
+
+  viewport.addEventListener("focusin", function (event) {
+    var group = event.target.closest && event.target.closest("g.pele-node");
+    if (group) reveal(group);
+  });
+
+  var drag = null;
+  var suppress = false;
+  // A drag is not a click on the node it ended over.
+  viewport.addEventListener("click", function (event) {
+    if (!suppress) return;
+    suppress = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
+  viewport.addEventListener("pointerdown", function (event) {
+    suppress = false;
+    if (event.button !== 0) return;
+    drag = { x: event.clientX, y: event.clientY, moved: false, id: event.pointerId };
+  });
+  viewport.addEventListener("pointermove", function (event) {
+    if (!drag || drag.id !== event.pointerId) return;
+    var dx = event.clientX - drag.x;
+    var dy = event.clientY - drag.y;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      viewport.setPointerCapture(event.pointerId);
+      viewport.classList.add("dragging");
+    }
+    var rect = viewport.getBoundingClientRect();
+    var scale = Math.max(view.w / rect.width, view.h / rect.height);
+    pan(-dx * scale, -dy * scale);
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+  });
+  function release(event) {
+    if (!drag || drag.id !== event.pointerId) return;
+    if (drag.moved) {
+      viewport.classList.remove("dragging");
+      suppress = true;
+    }
+    drag = null;
+  }
+  viewport.addEventListener("pointerup", release);
+  viewport.addEventListener("pointercancel", release);
+})();
+</script>
+</body>
+</html>

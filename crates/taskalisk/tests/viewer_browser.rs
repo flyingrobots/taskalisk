@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::{display_of, planned, python, synthetic};
@@ -25,6 +26,10 @@ use serde_json::{Value, json};
 use taskalisk::artifacts;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+/// One browser at a time: headless Chrome instances started together stall
+/// one another.
+static BROWSER: Mutex<()> = Mutex::new(());
 
 fn chrome() -> PathBuf {
     PathBuf::from(std::env::var_os("TASKALISK_TEST_CHROME").expect("a headless Chrome"))
@@ -60,6 +65,9 @@ struct Loaded {
 }
 
 fn load(page: &str) -> Loaded {
+    let _one = BROWSER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let scratch = Scratch::new();
     let file = scratch.0.join("dag.html");
     fs::write(&file, page).expect("the page is written");
