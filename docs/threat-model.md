@@ -470,6 +470,11 @@ only for same-repository heads.
   below the one-hour installation credential lifetime, with room for setup
   and launch. The standard 90-minute timeout exceeds that lifetime. At
   session end the host requests revocation and reports a failure to confirm it.
+  A failed mint is classified (`taskalisk::runner::issuance_outcome`): not
+  started, refused with nothing left active, or unconfirmed. Unconfirmed
+  means the request may have reached GitHub without its credential coming
+  back to revoke; the host reports that cleanup is unconfirmed and does not
+  retry the mint.
 - The opt-in native installation test checks the authenticated repository
   inventory inside Seatbelt and requires Taskalisk to be its only entry. Use
   a complete `settings.toml` with at least one valid `[[agent]]` entry,
