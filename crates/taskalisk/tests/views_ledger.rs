@@ -967,7 +967,7 @@ fn a_digest_is_exactly_64_lower_case_hexadecimal_digits() {
 }
 
 /// One open ledger never re-creates a branch deleted under it: capture,
-/// record_intent and settle each refuse, and the branch stays absent.
+/// `record_intent` and `settle` each refuse, and the branch stays absent.
 #[test]
 fn a_deleted_state_branch_is_never_recreated_by_an_open_ledger() {
     let scratch = Scratch::new("deleted");
