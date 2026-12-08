@@ -867,3 +867,122 @@ fn unreadable_evidence_is_unverified() {
     };
     assert_eq!(error.finding(), Some("view.unverified"), "{error:?}");
 }
+
+/// Pins current behaviour (Baker Street F-3 on flyingrobots/taskalisk#406):
+/// a write that becomes visible only after its intent was closed with a
+/// `failed` receipt is refused as drift, though Taskalisk made it. The
+/// docs disclose this; it may change after the owner rules.
+#[test]
+fn a_write_visible_after_a_failed_receipt_is_refused_as_drift() {
+    let scratch = Scratch::new("late-write");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, intended, _) = interrupted(&opened);
+    let mut next_run = Ledger::open(&opened).expect("open");
+    assert_eq!(
+        next_run
+            .settle(&target(1), Some(&previous))
+            .expect("reconcile"),
+        Settlement::NotVisible
+    );
+    // The delayed write now shows.
+    let tip = state_tip(&repo);
+    let refused =
+        next_run.record_intent(&publication(target(1), "run-2"), Some(&intended), &intended);
+    assert!(
+        matches!(&refused, Err(LedgerError::Drifted { verified, observed, .. })
+            if *verified == previous && *observed == intended),
+        "{refused:?}"
+    );
+    assert_eq!(state_tip(&repo), tip);
+}
+
+#[test]
+fn evidence_git_cannot_read_is_unverified() {
+    let scratch = Scratch::new("git-cannot-read");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, intended, _) = bodies();
+    let git_dir = PathBuf::from(git(&repo, &["rev-parse", "--absolute-git-dir"]));
+
+    // A dangling symbolic state ref is not an absent branch.
+    git(&repo, &["symbolic-ref", STATE_REF, "refs/heads/nothere"]);
+    let Err(error) = Ledger::open(&opened) else {
+        panic!("a dangling symbolic ref is not a ledger");
+    };
+    assert_eq!(error.finding(), Some("view.unverified"), "{error:?}");
+    git(&repo, &["update-ref", "-d", "--no-deref", STATE_REF]);
+
+    // A log whose blob is missing from the object store.
+    let mut ledger = Ledger::open(&opened).expect("open");
+    ledger
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    overwrite_tree_missing(
+        &repo,
+        &format!("100644 blob {}\towner~repo~146~1.json\n", "1".repeat(40)),
+    );
+    let refused =
+        ledger.record_intent(&publication(target(1), "run-1"), Some(&previous), &intended);
+    assert!(
+        matches!(&refused, Err(error) if error.finding() == Some("view.unverified")),
+        "a missing log blob: {refused:?}"
+    );
+
+    // A state branch that names an object the store does not hold.
+    let loose = git_dir.join(STATE_REF);
+    git(&repo, &["update-ref", "-d", STATE_REF]);
+    fs::create_dir_all(loose.parent().expect("parent")).expect("ref directory");
+    fs::write(&loose, format!("{}\n", "2".repeat(40))).expect("write the loose ref");
+    let Err(error) = Ledger::open(&opened) else {
+        panic!("a missing object is not a ledger");
+    };
+    assert_eq!(error.finding(), Some("view.unverified"), "{error:?}");
+}
+
+/// Like `overwrite_tree`, but the listing may name objects the store does
+/// not hold (`mktree --missing`).
+fn overwrite_tree_missing(repo: &Path, listing: &str) {
+    let tip = state_tip(repo);
+    let tree = git_with_input(repo, &["mktree", "--missing"], Some(listing.as_bytes()));
+    let commit = git(repo, &["commit-tree", &tree, "-p", &tip, "-m", "tamper"]);
+    git(repo, &["update-ref", STATE_REF, &commit, &tip]);
+}
+
+#[test]
+fn a_capture_over_a_corrupt_log_is_unverified() {
+    let scratch = Scratch::new("capture-corrupt");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, _, other) = bodies();
+    let mut ledger = Ledger::open(&opened).expect("open");
+    ledger
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    overwrite_log(&repo, b"{not json");
+    let tip = state_tip(&repo);
+    let refused = ledger.capture(&publication(target(1), "run-1"), &other);
+    assert!(
+        matches!(refused, Err(LedgerError::Unverified { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(state_tip(&repo), tip);
+}
+
+/// A ref lock another process holds fails the update as git's error, with
+/// no finding: the caller reports it or retries. Nothing is written.
+#[test]
+fn a_held_ref_lock_is_a_git_error_and_writes_nothing() {
+    let scratch = Scratch::new("ref-lock");
+    let (repo, opened) = fixture(&scratch);
+    let (previous, intended, _) = bodies();
+    let mut ledger = Ledger::open(&opened).expect("open");
+    ledger
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    let tip = state_tip(&repo);
+    let git_dir = PathBuf::from(git(&repo, &["rev-parse", "--absolute-git-dir"]));
+    fs::write(git_dir.join(format!("{STATE_REF}.lock")), "").expect("hold the lock");
+    let refused =
+        ledger.record_intent(&publication(target(1), "run-1"), Some(&previous), &intended);
+    assert!(matches!(&refused, Err(LedgerError::Git(_))), "{refused:?}");
+    assert_eq!(refused.unwrap_err().finding(), None);
+    assert_eq!(state_tip(&repo), tip);
+}

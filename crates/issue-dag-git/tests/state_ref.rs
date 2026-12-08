@@ -280,7 +280,22 @@ fn names_and_revisions_that_are_not_plain_are_refused() {
             "{reference}"
         );
     }
-    for name in ["", ".", "..", "a/b", "a\0b", "a\nb"] {
+    // `.git` in any case, any other dot file (`.gitmodules`), and the
+    // NTFS short name of `.git` are names a checkout must never meet.
+    for name in [
+        "",
+        ".",
+        "..",
+        "a/b",
+        "a\0b",
+        "a\nb",
+        ".git",
+        ".GIT",
+        ".Git",
+        ".gitmodules",
+        "GIT~1",
+        "git~1",
+    ] {
         assert!(
             matches!(
                 opened.commit_files(None, &[(name, b"x".as_slice())], "bad"),
@@ -332,6 +347,24 @@ fn a_symbolic_ref_is_refused_and_its_target_never_moves() {
     assert_eq!(
         git(&repo, &["symbolic-ref", STATE]),
         "refs/heads/main",
+        "the symbolic ref is left as it was"
+    );
+}
+
+#[test]
+fn a_dangling_symbolic_ref_is_refused_not_absent() {
+    let scratch = Scratch::new("dangling");
+    let (repo, opened) = fixture(&scratch);
+    git(&repo, &["symbolic-ref", STATE, "refs/heads/nothere"]);
+    let read = opened.read_ref(STATE);
+    assert!(matches!(read, Err(GitError::Unreadable { .. })), "{read:?}");
+    let first = opened
+        .commit_files(None, &[("a.json", b"1".as_slice())], "one")
+        .expect("commit");
+    assert!(opened.update_ref_fast_forward(STATE, &first, None).is_err());
+    assert_eq!(
+        git(&repo, &["symbolic-ref", STATE]),
+        "refs/heads/nothere",
         "the symbolic ref is left as it was"
     );
 }
