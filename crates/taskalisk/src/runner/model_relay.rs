@@ -230,7 +230,8 @@ async fn forward(session: &Session, request: Request) -> Response {
         .headers()
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
-        .map(|value| value.split(';').next().unwrap_or_default());
+        .and_then(|value| value.split(';').next())
+        .map(|value| value.trim_matches([' ', '\t']));
     let content_type = match content_type {
         Some(value) if value.eq_ignore_ascii_case("text/event-stream") => {
             HeaderValue::from_static("text/event-stream")

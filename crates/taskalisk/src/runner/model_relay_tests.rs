@@ -99,8 +99,12 @@ fn the_relay_accepts_supported_media_types_in_any_case_and_refuses_the_rest() {
         ("text/event-stream", 200, "text/event-stream"),
         ("TEXT/EVENT-STREAM", 200, "text/event-stream"),
         ("text/event-stream; charset=utf-8", 200, "text/event-stream"),
+        ("Text/Event-Stream; charset=utf-8", 200, "text/event-stream"),
+        ("Text/Event-Stream ; charset=utf-8", 200, "text/event-stream"),
         ("Application/JSON", 200, "application/json"),
         ("APPLICATION/JSON", 200, "application/json"),
+        ("Application/JSON; charset=utf-8", 200, "application/json"),
+        ("Application/JSON ; charset=utf-8", 200, "application/json"),
         ("text/plain", 502, ""),
     ];
     for (content_type, expected_status, forwarded) in cases {
@@ -150,8 +154,12 @@ fn the_relay_accepts_supported_media_types_in_any_case_and_refuses_the_rest() {
                 );
                 if expected_status == 200 {
                     assert!(
-                        head.to_ascii_lowercase()
-                            .contains(format!("content-type: {forwarded}").as_str()),
+                        head.lines().any(|line| {
+                            line.split_once(':').is_some_and(|(name, value)| {
+                                name.eq_ignore_ascii_case("content-type")
+                                    && value.trim() == forwarded
+                            })
+                        }),
                         "{content_type}: {head}"
                     );
                     let mut body = String::new();

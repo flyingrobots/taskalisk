@@ -616,12 +616,6 @@ schema version under `Unreleased` is a draft and may change in place.
   and U+061C (Arabic letter mark) in issue titles and other GitHub text are now printed as `\u200e`, `\u200f` and `\u061c`,
   like the overrides and isolates `--human` already escaped. Contributed by @mir-ashiq.
 
-- **The relay accepts supported media types in any case** (flyingrobots/taskalisk#303). The
-  model relay compared the upstream `Content-Type` value with the supported strings exactly, so
-  `Application/JSON` or `TEXT/EVENT-STREAM` was refused with `502 Bad Gateway`. It now compares
-  the media type without case and still refuses unsupported types with `502`. A table test covers
-  both supported types in mixed case, with and without parameters, and one unsupported type.
-
 - **`taskalisk parked` shows why a plan does not compile** (flyingrobots/taskalisk#228). On a backlog with invalid frontmatter or an unknown prerequisite it emitted only the summary errors, so `graph.unresolved_prerequisites` counted references it never named and `frontmatter.invalid` pointed at `frontmatter.violation` findings it never printed. It now emits the findings of the compiled graph (`render::lines`: for example `frontmatter.violation`, `prerequisite.unknown`, `issue.untrusted`, `container.excluded`, `graph.cyclic_node`), in JSON and `--human`, before the errors, but not the task-body lint warnings (`taskalisk.*-missing` and similar) that `plan` adds. `parked --help` declares every `taskalisk.finding` version `plan --help` does. The exit status stays 2 and the command still lists nothing.
 
 - **Receipts no longer hold a declared token found in an input path** (flyingrobots/taskalisk#244).
