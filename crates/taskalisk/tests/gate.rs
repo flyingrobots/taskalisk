@@ -679,6 +679,73 @@ fn more_comments_than_the_cap_fail_closed() {
     fixture.assert_only_github_reads();
 }
 
+/// The comment reads of a fixture's run: `gh api graphql` calls of the
+/// comments query.
+fn comment_reads(fixture: &Fixture) -> usize {
+    fixture
+        .calls()
+        .iter()
+        .filter(|call| {
+            call.iter()
+                .any(|arg| arg.contains("query TaskaliskMergeGateComments("))
+        })
+        .count()
+}
+
+/// flyingrobots/taskalisk#453: the total cap is checked on the page that
+/// reports the total. The page holds one comment and no next page, so only
+/// the cap can refuse it as `gh.list_limit_reached`; without the cap the
+/// read ends as an incomplete list (`gh.response_invalid`).
+#[test]
+fn a_comment_total_over_the_cap_is_refused_on_the_page_that_reports_it() {
+    let gate = with(ready(), |g| g["comments_page_totals"] = json!([1001]));
+    let fixture = Fixture::new(&state(&gate));
+    let run = fixture.gate(&[PR]);
+    assert_eq!(
+        run.refused(),
+        vec!["gh.list_limit_reached"],
+        "{}",
+        run.explain()
+    );
+    assert_eq!(comment_reads(&fixture), 1, "{}", run.explain());
+    fixture.assert_only_github_reads();
+}
+
+/// flyingrobots/taskalisk#453: a comment page whose `endCursor` is the
+/// cursor it was sent would be read again and again; the read refuses it at
+/// once, on the page that repeats, whether that is the second page (the
+/// first page's cursor repeats) or a later one. Without the guard the loop
+/// rereads the page until the comment cap stops it (`gh.list_limit_reached`).
+#[test]
+fn a_repeated_comment_cursor_is_refused_where_it_repeats() {
+    for repeat_from in [1_usize, 2] {
+        let gate = with(ready(), |g| {
+            g["comments_total"] = json!(350);
+            g["comments_repeat_cursor_from"] = json!(repeat_from);
+        });
+        let fixture = Fixture::new(&state(&gate));
+        let run = fixture.gate(&[PR]);
+        assert_eq!(
+            run.refused(),
+            vec!["gh.response_invalid"],
+            "page {repeat_from}: {}",
+            run.explain()
+        );
+        assert!(
+            run.explain().contains("the comments have no next cursor"),
+            "page {repeat_from}: {}",
+            run.explain()
+        );
+        assert_eq!(
+            comment_reads(&fixture),
+            repeat_from + 1,
+            "page {repeat_from}: {}",
+            run.explain()
+        );
+        fixture.assert_only_github_reads();
+    }
+}
+
 /// Review finding 9: `commits(last:1)` lists at most the 250th commit of a
 /// long pull request, so the checks are read for the head commit by its
 /// SHA, never from the commit list.
