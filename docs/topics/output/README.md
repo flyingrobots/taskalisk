@@ -1027,8 +1027,10 @@ The CLI integration tests cover these behaviors:
   a NUL byte (the Python writer's `_negation_reaches_receipts`, ported rule for rule, so
   `!.gitignore` is accepted). The file is the user's and is left alone; the binary creates it,
   holding `*`, only when it is absent, written to a temporary name and linked into place so a
-  concurrent first run never reads it empty. A run id that carries a declared secret is drawn
-  again up to 16 times, then the run is `startup.secret_in_path`.
+  concurrent first run never reads it empty. A run id is judged by the whole receipt path it
+  composes, `.parley/receipts/<run>.jsonl`, so a secret that spans the directory, the id and the
+  suffix counts: an id whose path carries a declared secret is drawn again up to 16 times, then
+  the run is `startup.secret_in_path`, before anything is created or printed.
 - **Redaction.** A declared secret's value is replaced by `[redacted]` in every string of every
   line, `resolved` included: the head records the argument indexes, the JSON Pointers into
   `resolved` and the variable names in `redacted`, and `inv` is computed over the redacted

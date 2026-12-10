@@ -392,7 +392,7 @@ impl<'w> Run<'w> {
                 remedy: "run from a directory whose path does not contain the secret".to_owned(),
             });
         }
-        let id = choose_id(&start.secrets, || ulid(now_ms()))?;
+        let id = choose_id(&receipt_dir, &start.secrets, || ulid(now_ms()))?;
         fs::create_dir_all(&parley).map_err(|e| unwritable(&e))?;
         if let Some(why) = hygiene(&parley, &id).map_err(|e| unwritable(&e))? {
             return Err(StartupFailure {
@@ -1303,17 +1303,24 @@ fn glob_matches(glob: &[Token], text: &[u8]) -> bool {
     }
 }
 
-/// A run id free of every declared secret: the first `next()` and up to 16
-/// more, as the Python writer tries (spec 5.3).
+/// A run id whose whole receipt path, `<receipt_dir>/<id>.jsonl`, is free of
+/// every declared secret: the first `next()` and up to 16 more, as the Python
+/// writer tries (spec 5.3). The joined path is judged, not its parts, so a
+/// secret that spans the directory, the id and the suffix is caught.
 ///
 /// # Errors
 ///
 /// `startup.secret_in_path` when every id tried carries a secret.
 fn choose_id(
+    receipt_dir: &Path,
     secrets: &[String],
     mut next: impl FnMut() -> String,
 ) -> Result<String, StartupFailure> {
-    let carries = |id: &str| secrets.iter().any(|s| id.contains(s.as_str()));
+    let carries = |id: &str| {
+        let path = receipt_dir.join(format!("{id}.jsonl"));
+        let path = path.to_string_lossy();
+        secrets.iter().any(|s| path.contains(s.as_str()))
+    };
     let mut id = next();
     for _ in 0..16 {
         if !carries(&id) {
@@ -1353,6 +1360,7 @@ mod tests {
     };
     use serde_json::json;
     use std::io::{self, Write};
+    use std::path::Path;
 
     /// A sink whose `write` fails, or whose `flush` fails after the bytes
     /// were accepted.
@@ -1538,9 +1546,10 @@ mod tests {
 
     #[test]
     fn a_run_id_that_always_carries_a_secret_refuses_the_run() {
+        let dir = Path::new("/work/.parley/receipts");
         let secrets = ["SECRET".to_owned()];
         let mut tries = 0;
-        let refused = choose_id(&secrets, || {
+        let refused = choose_id(dir, &secrets, || {
             tries += 1;
             "01SECRET0000000000000000000".to_owned()
         })
@@ -1549,9 +1558,65 @@ mod tests {
         assert_eq!(tries, 17, "the first id and 16 more tries");
         let mut ids = ["01SECRETX".to_owned(), "01CLEAN".to_owned()].into_iter();
         assert_eq!(
-            choose_id(&secrets, || ids.next().expect("an id")).expect("a clean id"),
+            choose_id(dir, &secrets, || ids.next().expect("an id")).expect("a clean id"),
             "01CLEAN"
         );
+    }
+
+    #[test]
+    fn a_run_id_is_judged_by_the_whole_receipt_path_it_composes() {
+        // Each secret is absent from the directory, the id and the suffix
+        // alone, and present only where the three are joined.
+        let dir = Path::new("/work/.parley/receipts");
+        for (secret, carrying, clean) in [
+            ("ts/01", "01M839M6BA", "7ZM839M6BA"),
+            ("BA.js", "01M839M6BA", "01M839M6BZ"),
+            ("s/01AB.jsonl", "01AB", "01ABC"),
+        ] {
+            let secrets = [secret.to_owned()];
+            for part in [dir.to_string_lossy().as_ref(), carrying, ".jsonl"] {
+                assert!(!part.contains(secret), "{secret} is in {part}");
+            }
+            let refused = choose_id(dir, &secrets, || carrying.to_owned())
+                .expect_err("every id composes a path that carries the secret");
+            assert_eq!(refused.code, "startup.secret_in_path", "{secret}");
+            let mut ids = [carrying.to_owned(), clean.to_owned()].into_iter();
+            assert_eq!(
+                choose_id(dir, &secrets, || ids.next().expect("an id")).expect("a clean id"),
+                clean,
+                "{secret}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_secret_spanning_the_receipt_path_refuses_before_anything_is_written() {
+        // A run id is a ULID, led by `0` until the year 10889, so the
+        // secret `receipts/0` occurs in every receipt path and in no part.
+        let cwd = parley_dir("composed-path");
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let start = super::Start {
+            tool: "taskalisk",
+            v: "0",
+            command: "plan",
+            cwd: &cwd,
+            argv: Vec::new(),
+            resolved: json!({}),
+            inputs: Vec::new(),
+            effects: json!({"reads": [], "writes": [], "network": false, "idempotent": true}),
+            secrets: vec!["receipts/0".to_owned()],
+            secret_names: vec!["TOKEN".to_owned()],
+            human: None,
+            retention: 50,
+        };
+        let refused = super::Run::open(start, &mut out, &mut err, &[], None)
+            .err()
+            .expect("the run refuses");
+        let parley_exists = cwd.join(".parley").exists();
+        let _ = std::fs::remove_dir_all(&cwd);
+        assert_eq!(refused.code, "startup.secret_in_path");
+        assert!(!parley_exists, "nothing is created");
+        assert!(out.is_empty() && err.is_empty(), "nothing is emitted");
     }
 
     #[test]
