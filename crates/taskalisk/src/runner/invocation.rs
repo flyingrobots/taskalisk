@@ -11,7 +11,10 @@ use std::time::{Duration, Instant};
 use issue_dag_core::{IssueRef, Repo};
 
 use super::containment::is_teardown_unconfirmed;
-use super::{AgentSlots, OperatorSettings, PromptFile, SettingsError, process::supervise_agent};
+use super::{
+    AgentSettings, AgentSlots, OperatorSettings, PromptFile, SettingsError,
+    process::supervise_agent,
+};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -126,7 +129,7 @@ pub enum RunError {
     /// the removal failure.
     CleanupFailed {
         /// The error the run returned before cleanup.
-        run: Box<RunError>,
+        run: Box<Self>,
         /// The private runtime cleanup failure.
         cleanup: io::Error,
     },
@@ -210,7 +213,10 @@ impl AgentRunner {
         // The slot is released only after supervision confirmed that every
         // supervised descendant stopped.
         let result = self.select_and_run(sandbox, &target, request, cancelled);
-        if matches!(result, Err(RunError::TeardownUnconfirmed(_))) {
+        if result
+            .as_ref()
+            .is_err_and(RunError::is_teardown_unconfirmed)
+        {
             slot.retain();
         }
         result
@@ -241,27 +247,69 @@ impl AgentRunner {
             if matches!(result, AgentOutcome::Exited(status) if status.success()) {
                 let prompt =
                     PromptFile::new(&std::env::temp_dir(), request.prompt).map_err(RunError::Io)?;
-                let argv = agent
-                    .render_argv(request.prompt, prompt.path(), target.worktree, target.issue)
-                    .map_err(RunError::Settings)?;
-                let result = sandbox.run(
-                    target,
-                    SandboxOperation::Invoke {
-                        argv: &argv,
-                        prompt_file: prompt.path(),
-                        timeout: agent.timeout,
-                    },
-                    agent.timeout,
-                    Some(prompt.cleanup_lease().map_err(RunError::Io)?),
-                    cancelled,
-                );
-                let cleanup = prompt.close();
-                let outcome = result?;
-                cleanup.map_err(RunError::Io)?;
-                return Ok(outcome);
+                // Every result after the prompt exists goes through explicit
+                // cleanup, so a cleanup failure is never left to `Drop`.
+                let result = invoke(sandbox, target, request, agent, &prompt, cancelled);
+                return with_cleanup(result, prompt.close());
             }
         }
         Err(RunError::NoAgent)
+    }
+}
+
+fn invoke(
+    sandbox: &dyn AgentSandbox,
+    target: &AgentTarget<'_>,
+    request: &AgentRun<'_>,
+    agent: &AgentSettings,
+    prompt: &PromptFile,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<AgentOutcome, RunError> {
+    let argv = agent
+        .render_argv(request.prompt, prompt.path(), target.worktree, target.issue)
+        .map_err(RunError::Settings)?;
+    let lease = prompt.cleanup_lease().map_err(RunError::Io)?;
+    let outcome = sandbox.run(
+        target,
+        SandboxOperation::Invoke {
+            argv: &argv,
+            prompt_file: prompt.path(),
+            timeout: agent.timeout,
+        },
+        agent.timeout,
+        Some(lease),
+        cancelled,
+    )?;
+    Ok(outcome)
+}
+
+/// Combines a run's result with its private runtime cleanup. A successful
+/// cleanup returns the run's result unchanged; a failed one is reported,
+/// together with the run's own error when the run failed too.
+fn with_cleanup(
+    result: Result<AgentOutcome, RunError>,
+    cleanup: io::Result<()>,
+) -> Result<AgentOutcome, RunError> {
+    match (result, cleanup) {
+        (result, Ok(())) => result,
+        (Ok(_), Err(cleanup)) => Err(RunError::Io(cleanup)),
+        (Err(run), Err(cleanup)) => Err(RunError::CleanupFailed {
+            run: Box::new(run),
+            cleanup,
+        }),
+    }
+}
+
+impl RunError {
+    /// Whether this error, or the run error it keeps beside a cleanup
+    /// failure, means a supervised descendant could not be confirmed stopped.
+    #[must_use]
+    pub fn is_teardown_unconfirmed(&self) -> bool {
+        match self {
+            Self::TeardownUnconfirmed(_) => true,
+            Self::CleanupFailed { run, .. } => run.is_teardown_unconfirmed(),
+            _ => false,
+        }
     }
 }
 
@@ -324,5 +372,54 @@ impl dyn AgentSandbox + '_ {
             cleanup_lease,
             cancelled,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use super::{AgentOutcome, RunError, SettingsError, with_cleanup};
+    use crate::runner::containment::teardown_unconfirmed;
+
+    fn cleanup_failure() -> io::Result<()> {
+        Err(io::Error::other("private runtime could not be removed"))
+    }
+
+    #[test]
+    fn a_successful_cleanup_returns_the_run_result_unchanged() {
+        assert!(matches!(
+            with_cleanup(Err(RunError::Settings(SettingsError::Invalid)), Ok(())),
+            Err(RunError::Settings(SettingsError::Invalid))
+        ));
+        assert!(matches!(
+            with_cleanup(Ok(AgentOutcome::TimedOut), Ok(())),
+            Ok(AgentOutcome::TimedOut)
+        ));
+    }
+
+    #[test]
+    fn an_argument_render_error_keeps_the_cleanup_failure() {
+        match with_cleanup(
+            Err(RunError::Settings(SettingsError::Invalid)),
+            cleanup_failure(),
+        ) {
+            Err(RunError::CleanupFailed { run, cleanup }) => {
+                assert!(matches!(*run, RunError::Settings(SettingsError::Invalid)));
+                assert_eq!(cleanup.to_string(), "private runtime could not be removed");
+            }
+            other => panic!("expected both errors, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_unconfirmed_teardown_beside_a_cleanup_failure_is_still_recognised() {
+        let combined = with_cleanup(
+            Err(RunError::from(teardown_unconfirmed())),
+            cleanup_failure(),
+        )
+        .expect_err("both failed");
+        assert!(combined.is_teardown_unconfirmed(), "{combined:?}");
+        assert!(!RunError::NoAgent.is_teardown_unconfirmed());
     }
 }
