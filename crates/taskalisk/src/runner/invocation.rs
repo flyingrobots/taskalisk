@@ -377,9 +377,20 @@ impl dyn AgentSandbox + '_ {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+    use std::fs;
     use std::io;
+    use std::num::NonZeroUsize;
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+    use std::time::Duration;
 
-    use super::{AgentOutcome, RunError, SettingsError, with_cleanup};
+    use issue_dag_core::{IssueRef, Repo};
+
+    use super::{
+        AgentOutcome, AgentRun, AgentRunner, AgentSandbox, AgentSettings, AgentTarget,
+        OperatorSettings, RunError, SandboxCommand, SandboxOperation, SettingsError, with_cleanup,
+    };
     use crate::runner::containment::teardown_unconfirmed;
 
     fn cleanup_failure() -> io::Result<()> {
@@ -421,5 +432,120 @@ mod tests {
         .expect_err("both failed");
         assert!(combined.is_teardown_unconfirmed(), "{combined:?}");
         assert!(!RunError::NoAgent.is_teardown_unconfirmed());
+    }
+
+    /// A sandbox whose probe succeeds and whose invocation reports an
+    /// unconfirmed teardown. With `break_cleanup`, it first moves the run's
+    /// private runtime owner aside, so the runtime cleanup fails as well.
+    struct UnconfirmedSandbox {
+        break_cleanup: bool,
+        moved_owner: Mutex<Option<PathBuf>>,
+    }
+
+    impl UnconfirmedSandbox {
+        const fn new(break_cleanup: bool) -> Self {
+            Self {
+                break_cleanup,
+                moved_owner: Mutex::new(None),
+            }
+        }
+
+        /// Removes the moved, already emptied runtime owner.
+        fn remove_moved_owner(&self) {
+            let moved = self.moved_owner.lock().expect("owner lock").take();
+            if let Some(moved) = moved {
+                fs::remove_dir(&moved).expect("remove the emptied runtime owner");
+            }
+        }
+    }
+
+    impl AgentSandbox for UnconfirmedSandbox {
+        fn verify(&self, _target: &AgentTarget<'_>) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn prepare(
+            &self,
+            _target: &AgentTarget<'_>,
+            operation: SandboxOperation<'_>,
+        ) -> io::Result<SandboxCommand> {
+            match operation {
+                SandboxOperation::Probe { .. } => Ok(SandboxCommand {
+                    executable: "/bin/sh".into(),
+                    arguments: vec!["-c".into(), "exit 0".into()],
+                    environment: Vec::new(),
+                    credential_valid_until: None,
+                }),
+                SandboxOperation::Invoke { prompt_file, .. } => {
+                    if self.break_cleanup {
+                        let owner = prompt_file
+                            .parent()
+                            .and_then(Path::parent)
+                            .expect("prompt runtime owner");
+                        let mut name = owner.file_name().expect("owner name").to_owned();
+                        name.push("-moved");
+                        let moved = owner.with_file_name(name);
+                        fs::rename(owner, &moved)?;
+                        *self.moved_owner.lock().expect("owner lock") = Some(moved);
+                    }
+                    Err(teardown_unconfirmed())
+                }
+            }
+        }
+    }
+
+    /// Runs once against `sandbox` with a single slot, then asserts that a
+    /// second run is refused because the first run kept its slot.
+    fn assert_slot_held_after(sandbox: &UnconfirmedSandbox, expect_cleanup_failure: bool) {
+        let worktree = tempfile::tempdir().expect("fixture worktree");
+        let issue = IssueRef::parse("flyingrobots/taskalisk#301").expect("issue reference");
+        let repositories = BTreeSet::from([Repo::of(&issue)]);
+        let runner = AgentRunner::new(OperatorSettings {
+            agents: vec![AgentSettings {
+                name: "fixture".into(),
+                argv: vec!["fixture".into(), "{prompt_file}".into()],
+                timeout: Duration::from_secs(5),
+            }],
+            trust: Vec::new(),
+            max_concurrent_agents: NonZeroUsize::MIN,
+            seatbelt: None,
+            github_broker: None,
+            disk: None,
+            ignored_repository_settings: false,
+        });
+        let request = AgentRun {
+            target: AgentTarget {
+                issue: &issue,
+                worktree: worktree.path(),
+                repositories: &repositories,
+            },
+            prompt: "fixture prompt",
+        };
+        let first = runner.run(Some(sandbox), &request);
+        sandbox.remove_moved_owner();
+        match &first {
+            Err(RunError::CleanupFailed { run, .. }) if expect_cleanup_failure => {
+                assert!(matches!(**run, RunError::TeardownUnconfirmed(_)), "{run:?}");
+            }
+            Err(RunError::TeardownUnconfirmed(_)) if !expect_cleanup_failure => {}
+            other => panic!("unexpected first run result: {other:?}"),
+        }
+        let second = runner.run(Some(sandbox), &request);
+        // A released slot lets the second run reach the sandbox too.
+        sandbox.remove_moved_owner();
+        assert!(
+            matches!(second, Err(RunError::AtCapacity)),
+            "the slot was released after an unconfirmed teardown: {second:?}"
+        );
+    }
+
+    #[test]
+    fn an_unconfirmed_teardown_keeps_the_slot_held() {
+        assert_slot_held_after(&UnconfirmedSandbox::new(false), false);
+    }
+
+    #[test]
+    fn an_unconfirmed_teardown_beside_a_cleanup_failure_keeps_the_slot_held() {
+        assert_slot_held_after(&UnconfirmedSandbox::new(true), true);
     }
 }
