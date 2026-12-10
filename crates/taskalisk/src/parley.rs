@@ -290,8 +290,10 @@ fn startup_failed_with(
 ) -> u8 {
     let mut problem = Value::String(failure.problem.clone());
     scrub(&mut problem, secrets, "", &mut Vec::new());
-    // The same secret check as a run's id (flyingrobots/taskalisk#320).
-    let run = choose_id(secrets, &mut next).unwrap_or_else(|_| fallback_id(secrets));
+    // The same 17 draws as a run's id (flyingrobots/taskalisk#320). The line
+    // names no receipt path, so the id alone is judged: it holds no secret.
+    let carries = |id: &str| secrets.iter().any(|s| id.contains(s.as_str()));
+    let run = draw_id(carries, &mut next).unwrap_or_else(|_| fallback_id(secrets));
     let line = json!({
         "event": "startup.failed", "t": now_ms(), "seq": 0, "run": run,
         "tool": tool, "v": v, "code": failure.code, "problem": problem,
@@ -407,7 +409,7 @@ impl<'w> Run<'w> {
                 remedy: "run from a directory whose path does not contain the secret".to_owned(),
             });
         }
-        let id = choose_id(&start.secrets, || ulid(now_ms()))?;
+        let id = choose_id(&receipt_dir, &start.secrets, || ulid(now_ms()))?;
         fs::create_dir_all(&parley).map_err(|e| unwritable(&e))?;
         if let Some(why) = hygiene(&parley, &id).map_err(|e| unwritable(&e))? {
             return Err(StartupFailure {
@@ -1318,17 +1320,37 @@ fn glob_matches(glob: &[Token], text: &[u8]) -> bool {
     }
 }
 
-/// A run id free of every declared secret: the first `next()` and up to 16
-/// more, as the Python writer tries (spec 5.3).
+/// A run id whose whole receipt path, `<receipt_dir>/<id>.jsonl`, is free of
+/// every declared secret: the first `next()` and up to 16 more, as the Python
+/// writer tries (spec 5.3). The joined path is judged, not its parts, so a
+/// secret that spans the directory, the id and the suffix is caught.
 ///
 /// # Errors
 ///
 /// `startup.secret_in_path` when every id tried carries a secret.
 fn choose_id(
+    receipt_dir: &Path,
     secrets: &[String],
+    next: impl FnMut() -> String,
+) -> Result<String, StartupFailure> {
+    let carries = |id: &str| {
+        let path = receipt_dir.join(format!("{id}.jsonl"));
+        let path = path.to_string_lossy();
+        secrets.iter().any(|s| path.contains(s.as_str()))
+    };
+    draw_id(carries, next)
+}
+
+/// The first `next()` for which `carries` is false, trying it and up to 16
+/// more, as the Python writer tries (spec 5.3).
+///
+/// # Errors
+///
+/// `startup.secret_in_path` when every id tried carries a secret.
+fn draw_id(
+    carries: impl Fn(&str) -> bool,
     mut next: impl FnMut() -> String,
 ) -> Result<String, StartupFailure> {
-    let carries = |id: &str| secrets.iter().any(|s| id.contains(s.as_str()));
     let mut id = next();
     for _ in 0..16 {
         if !carries(&id) {
@@ -1346,7 +1368,7 @@ fn choose_id(
     Ok(id)
 }
 
-/// A 26-character id for a startup diagnostic when [`choose_id`] refused:
+/// A 26-character id for a startup diagnostic when [`draw_id`] refused:
 /// built a character at a time, Crockford base32 first and then the rest of
 /// printable ASCII, never ending in a declared secret, so it holds none and
 /// does not depend on the ULID's time prefix. Only a secret set covering
@@ -1397,6 +1419,7 @@ mod tests {
     };
     use serde_json::json;
     use std::io::{self, Write};
+    use std::path::Path;
 
     /// A sink whose `write` fails, or whose `flush` fails after the bytes
     /// were accepted.
@@ -1556,6 +1579,28 @@ mod tests {
         }
     }
 
+    /// Secrets that cover every printable character leave the fallback no
+    /// character to add; the line's `run` is then `[redacted]`.
+    #[test]
+    fn a_startup_diagnostic_whose_secrets_cover_every_printable_character_is_redacted() {
+        let secrets: Vec<String> = (b'!'..=b'~').map(|b| char::from(b).to_string()).collect();
+        let run = diagnostic_run(&secrets, || "0123456789".to_owned());
+        assert_eq!(run, super::REDACTED);
+    }
+
+    /// A startup diagnostic names no receipt path, so its id is judged
+    /// alone: a secret that only the receipt suffix completes does not cost
+    /// the line its first candidate.
+    #[test]
+    fn a_startup_diagnostic_judges_its_run_id_alone() {
+        let secrets = ["BA.jsonl".to_owned()];
+        let mut ids = std::iter::once("01M839M6BA".to_owned());
+        assert_eq!(
+            diagnostic_run(&secrets, || ids.next().expect("an id")),
+            "01M839M6BA"
+        );
+    }
+
     /// The Python writer's `_negation_reaches_receipts`, case by case.
     #[test]
     fn a_negation_reaches_receipts_as_the_python_writer_decides() {
@@ -1647,9 +1692,10 @@ mod tests {
 
     #[test]
     fn a_run_id_that_always_carries_a_secret_refuses_the_run() {
+        let dir = Path::new("/work/.parley/receipts");
         let secrets = ["SECRET".to_owned()];
         let mut tries = 0;
-        let refused = choose_id(&secrets, || {
+        let refused = choose_id(dir, &secrets, || {
             tries += 1;
             "01SECRET0000000000000000000".to_owned()
         })
@@ -1658,9 +1704,65 @@ mod tests {
         assert_eq!(tries, 17, "the first id and 16 more tries");
         let mut ids = ["01SECRETX".to_owned(), "01CLEAN".to_owned()].into_iter();
         assert_eq!(
-            choose_id(&secrets, || ids.next().expect("an id")).expect("a clean id"),
+            choose_id(dir, &secrets, || ids.next().expect("an id")).expect("a clean id"),
             "01CLEAN"
         );
+    }
+
+    #[test]
+    fn a_run_id_is_judged_by_the_whole_receipt_path_it_composes() {
+        // Each secret is absent from the directory, the id and the suffix
+        // alone, and present only where the three are joined.
+        let dir = Path::new("/work/.parley/receipts");
+        for (secret, carrying, clean) in [
+            ("ts/01", "01M839M6BA", "7ZM839M6BA"),
+            ("BA.js", "01M839M6BA", "01M839M6BZ"),
+            ("s/01AB.jsonl", "01AB", "01ABC"),
+        ] {
+            let secrets = [secret.to_owned()];
+            for part in [dir.to_string_lossy().as_ref(), carrying, ".jsonl"] {
+                assert!(!part.contains(secret), "{secret} is in {part}");
+            }
+            let refused = choose_id(dir, &secrets, || carrying.to_owned())
+                .expect_err("every id composes a path that carries the secret");
+            assert_eq!(refused.code, "startup.secret_in_path", "{secret}");
+            let mut ids = [carrying.to_owned(), clean.to_owned()].into_iter();
+            assert_eq!(
+                choose_id(dir, &secrets, || ids.next().expect("an id")).expect("a clean id"),
+                clean,
+                "{secret}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_secret_spanning_the_receipt_path_refuses_before_anything_is_written() {
+        // A run id is a ULID, led by `0` until the year 10889, so the
+        // secret `receipts/0` occurs in every receipt path and in no part.
+        let cwd = parley_dir("composed-path");
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let start = super::Start {
+            tool: "taskalisk",
+            v: "0",
+            command: "plan",
+            cwd: &cwd,
+            argv: Vec::new(),
+            resolved: json!({}),
+            inputs: Vec::new(),
+            effects: json!({"reads": [], "writes": [], "network": false, "idempotent": true}),
+            secrets: vec!["receipts/0".to_owned()],
+            secret_names: vec!["TOKEN".to_owned()],
+            human: None,
+            retention: 50,
+        };
+        let refused = super::Run::open(start, &mut out, &mut err, &[], None)
+            .err()
+            .expect("the run refuses");
+        let parley_exists = cwd.join(".parley").exists();
+        let _ = std::fs::remove_dir_all(&cwd);
+        assert_eq!(refused.code, "startup.secret_in_path");
+        assert!(!parley_exists, "nothing is created");
+        assert!(out.is_empty() && err.is_empty(), "nothing is emitted");
     }
 
     #[test]

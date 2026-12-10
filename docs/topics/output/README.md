@@ -111,7 +111,7 @@ With `--human` the line prints as one sentence that starts `Merge gate of OWNER/
 
 #### Review receipts
 
-The review decision is read only from a review receipt, never from prose or from GitHub's review state. A reviewer records its decision for one head as a pull request comment that holds a [`taskalisk.review_receipt` 1.0.0](../../../skills/taskalisk/schemas/taskalisk.review_receipt.schema.json) or [1.1.0](../../../skills/taskalisk/schemas/taskalisk.review_receipt.v1.1.0.schema.json) object, laid out exactly so:
+The review decision is read only from a review receipt, never from prose or from GitHub's review state. The coordinator or a maintainer posts the review receipt for one head, quoting the fresh-context reviewer's decision word for word, never its own judgment. The receipt is a pull request comment that holds a [`taskalisk.review_receipt` 1.0.0](../../../skills/taskalisk/schemas/taskalisk.review_receipt.schema.json) or [1.1.0](../../../skills/taskalisk/schemas/taskalisk.review_receipt.v1.1.0.schema.json) object, laid out exactly so:
 
 1. The comment's first line is `<!-- taskalisk.review_receipt -->`. Nothing may come before it, not even a blank line.
 2. The second line is ```` ```json ````.
@@ -135,11 +135,11 @@ A 1.0.0 object has exactly these four members, each once: a key repeated at any 
 
 - a hidden (minimized) comment is counted in `hidden_receipts` and ignored;
 - one that holds anything else, names another pull request, or holds another decision is counted in `malformed_receipts` and ignored;
-- one edited after it was posted is counted in `edited_receipts` and ignored. Threat model C1 trusts a body only when every editor is trusted, and GitHub lets an account with write access, an app included, edit another person's comment. The command does not judge the editors: no edited receipt is a decision. A reviewer who wants to change a decision posts a new receipt.
+- one edited after it was posted is counted in `edited_receipts` and ignored. Threat model C1 trusts a body only when every editor is trusted, and GitHub lets an account with write access, an app included, edit another person's comment. The command does not judge the editors: no edited receipt is a decision. To change a decision, the coordinator or a maintainer posts a new receipt.
 
-Such an ignored comment may still hold a newer decision. When a trusted author (by the rule below) posted a hidden, malformed or edited marker comment after the receipt that would be reported, the review is `unsettled` and names no decision: an older `READY` is never reported over a later `BLOCKED` that the command cannot read. The same comment from an untrusted author, or one posted before the receipt reported, changes nothing. A fresh receipt posted after it settles the review again.
+Such an ignored comment may still hold a newer decision. When a trusted author (by the rule below) posted a hidden, malformed or edited marker comment after the receipt that would be reported, the review is `unsettled` and names no decision: an older `READY` is never reported over a later `BLOCKED` that the command cannot read. The same comment from an untrusted author, or one posted before the receipt reported, changes nothing. To settle it, the coordinator or a maintainer posts a fresh receipt for the head, quoting a fresh-context review of it; a fresh receipt posted after the ignored comment settles the review again.
 
-Anyone can comment on a pull request (threat model T03), so a receipt counts only when its author has `write`, `maintain` or `admin` permission on the repository, or is named with `--trust LOGIN`; a named login is never looked up. A bot counts only when named as `--trust NAME[bot]` or `--trust app/NAME`, which name the same bot and never a person called `NAME`; a deleted account never counts. Any other receipt is counted in `untrusted_receipts` and ignored. A permission that cannot be read fails the run; it is never read as untrusted. A receipt from the pull request's own author counts, and `self_receipt` says so: binding a gate to a reviewer other than the author is threat model C12, which flyingrobots/taskalisk#14 owes, so the operator checks it. `taskalisk gate --help` prints both schemas.
+Anyone can comment on a pull request (threat model T03), so a receipt counts only when its author has `write`, `maintain` or `admin` permission on the repository, or is named with `--trust LOGIN`; a named login is never looked up. A bot counts only when named as `--trust NAME[bot]` or `--trust app/NAME`, which name the same bot and never a person called `NAME`; a deleted account never counts. Any other receipt is counted in `untrusted_receipts` and ignored. A permission that cannot be read fails the run; it is never read as untrusted. A receipt from the pull request's own author counts, and `self_receipt` says so: binding a gate to a reviewer other than the author is threat model C12, which flyingrobots/taskalisk#14 owes, so before a merge check that the receipt quotes a fresh-context reviewer, word for word, and is not the author's own judgment. `taskalisk gate --help` prints both schemas.
 
 On macOS, an agent in a progress-enabled runner session uses `taskalisk progress COMMIT` to report the full current head SHA of its approved draft. The broker chooses the draft from the grant and checks its current state. A confirmed comment produces a receipt step and exits 0. A definitive refusal or an unconfirmed write exits 2 with a distinct error code. Check the draft before repeating an unconfirmed write.
 
@@ -1027,11 +1027,14 @@ The CLI integration tests cover these behaviors:
   a NUL byte (the Python writer's `_negation_reaches_receipts`, ported rule for rule, so
   `!.gitignore` is accepted). The file is the user's and is left alone; the binary creates it,
   holding `*`, only when it is absent, written to a temporary name and linked into place so a
-  concurrent first run never reads it empty. A run id that carries a declared secret is drawn
-  again up to 16 times, then the run is `startup.secret_in_path`. The `run` of every
-  `parley.startup.failed` line passes the same check; when every candidate carries a secret, it
-  is a 26-character id built without the ULID's time prefix that holds no declared secret
-  (flyingrobots/taskalisk#320).
+  concurrent first run never reads it empty. A run id is judged by the whole receipt path it
+  composes, `.parley/receipts/<run>.jsonl`, so a secret that spans the directory, the id and the
+  suffix counts: an id whose path carries a declared secret is drawn again up to 16 times, then
+  the run is `startup.secret_in_path`, before anything is created or printed. The `run` of every
+  `parley.startup.failed` line is drawn the same way, but since that line names no receipt path,
+  the id alone is judged: it holds no declared secret. When every candidate carries one, it is a
+  26-character id built without the ULID's time prefix that holds no declared secret, or
+  `[redacted]` when the secrets cover every printable character (flyingrobots/taskalisk#320).
 - **Redaction.** A declared secret's value is replaced by `[redacted]` in every string of every
   line, `resolved` included: the head records the argument indexes, the JSON Pointers into
   `resolved` and the variable names in `redacted`, and `inv` is computed over the redacted
