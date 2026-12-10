@@ -431,6 +431,39 @@ fn a_remote_branch_is_read_exactly_and_without_fetching() {
 }
 
 #[test]
+fn a_remote_ref_that_ls_remote_matches_by_its_tail_is_never_the_branch() {
+    let scratch = Scratch::new("remote-tail");
+    let (repo, opened) = fixture(&scratch);
+    let remote = with_remote(&scratch, &repo);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+
+    // `git ls-remote origin refs/heads/taskalisk/views-state` also returns
+    // this ref, because its name ends with the pattern's path components,
+    // and it sorts before the real branch.
+    let decoy = format!("refs/heads/a/{STATE}");
+    git(&repo, &["push", "-q", "origin", &format!("{head}:{decoy}")]);
+    let listed = git(&repo, &["ls-remote", "--refs", "origin", STATE]);
+    assert!(
+        listed.contains(&decoy),
+        "the decoy must reach the exact-name check: {listed:?}"
+    );
+    assert_eq!(
+        opened.read_remote_ref("origin", STATE),
+        Ok(None),
+        "a ref ls-remote matches only by its tail is not the branch"
+    );
+
+    let tree = git(&remote, &["rev-parse", &format!("{head}^{{tree}}")]);
+    let tip = git(&remote, &["commit-tree", &tree, "-p", &head, "-m", "tip"]);
+    git(&remote, &["update-ref", STATE, &tip]);
+    assert_eq!(
+        opened.read_remote_ref("origin", STATE),
+        Ok(Some(tip)),
+        "the real branch's tip, never the older decoy's"
+    );
+}
+
+#[test]
 fn a_remote_that_is_not_configured_or_cannot_be_read_is_never_a_missing_branch() {
     let scratch = Scratch::new("remote-bad");
     let (repo, opened) = fixture(&scratch);

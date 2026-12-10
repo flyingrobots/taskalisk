@@ -1102,7 +1102,11 @@ impl<'a> Ledger<'a> {
     /// [`LedgerError::Recapture`] when that file holds a valid log, for any
     /// author, or another target's file names the same comment ID; a
     /// branch error, or [`LedgerError::Git`] for a failed write, otherwise.
-    /// Nothing is written after an error.
+    /// Nothing is written after an error, except that a
+    /// [`LedgerError::Git`] can come after the commit landed, while
+    /// recording its tip in [`TIP_REF`]: the branch has then already
+    /// moved, so the caller re-reads the ledger rather than assume nothing
+    /// was written.
     pub fn capture(
         &mut self,
         publication: &Publication,
@@ -1146,7 +1150,11 @@ impl<'a> Ledger<'a> {
     /// earlier intent is open (settle it first), or the body could not be
     /// observed; [`LedgerError::Drifted`] when the observed body is not the
     /// verified one or a mismatch was recorded; a branch or git error
-    /// otherwise. Nothing is written after an error.
+    /// otherwise. Nothing is written after an error, except that a
+    /// [`LedgerError::Git`] can come after the commit landed, while
+    /// recording its tip in [`TIP_REF`]: the branch has then already
+    /// moved, so the caller re-reads the ledger rather than assume nothing
+    /// was written.
     pub fn record_intent(
         &mut self,
         publication: &Publication,
@@ -1214,7 +1222,10 @@ impl<'a> Ledger<'a> {
     /// recording the mismatch) or a mismatch was already recorded;
     /// [`LedgerError::Unverified`] when evidence is missing or corrupt or
     /// the body could not be observed (nothing is written; the intent stays
-    /// open); a branch or git error otherwise.
+    /// open); a branch or git error otherwise. A [`LedgerError::Git`] can
+    /// come after the settlement's commit landed, while recording its tip
+    /// in [`TIP_REF`]: the branch has then already moved, so the caller
+    /// re-reads the ledger rather than assume the intent is still open.
     pub fn settle(
         &mut self,
         target: &CommentIdentity,
