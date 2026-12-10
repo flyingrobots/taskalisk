@@ -265,7 +265,8 @@ pub struct StartupFailure {
     pub remedy: String,
 }
 
-/// Writes the one line of a run that cannot start, to stderr, and returns 3.
+/// Writes the one line of a run that cannot start, to stderr, and returns 3;
+/// 4 when that line cannot be written or flushed (an output failure).
 pub fn startup_failed(
     tool: &str,
     v: &str,
@@ -291,9 +292,7 @@ pub fn startup_failed(
     } else {
         format!("{line}\n")
     };
-    let _ = stderr.write_all(text.as_bytes());
-    let _ = stderr.flush();
-    3
+    if write(stderr, &text) { 3 } else { 4 }
 }
 
 /// One execution: a single sequence across stdout, stderr and the receipt;
@@ -1348,8 +1347,105 @@ fn has_ended(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{canonical, choose_id, hygiene, inv, negation_reaches_receipts, scrub, ulid};
+    use super::{
+        StartupFailure, canonical, choose_id, hygiene, inv, negation_reaches_receipts, scrub,
+        startup_failed, ulid,
+    };
     use serde_json::json;
+    use std::io::{self, Write};
+
+    /// A sink whose `write` fails, or whose `flush` fails after the bytes
+    /// were accepted.
+    struct BrokenSink {
+        write_fails: bool,
+        accepted: Vec<u8>,
+    }
+
+    impl Write for BrokenSink {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.write_fails {
+                return Err(io::Error::other("write refused"));
+            }
+            self.accepted.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::other("flush refused"))
+        }
+    }
+
+    fn usage_failure() -> StartupFailure {
+        StartupFailure {
+            code: "startup.arguments_invalid",
+            problem: "unknown flag --nope".to_owned(),
+            remedy: "run with --help".to_owned(),
+        }
+    }
+
+    /// flyingrobots/taskalisk#321: a startup diagnostic that cannot be
+    /// delivered is an output failure (4), not a usage failure (3).
+    #[test]
+    fn a_startup_diagnostic_whose_write_fails_exits_4() {
+        for human in [false, true] {
+            let mut sink = BrokenSink {
+                write_fails: true,
+                accepted: Vec::new(),
+            };
+            let status = startup_failed(
+                "taskalisk",
+                "2.0.0",
+                &usage_failure(),
+                human,
+                &[],
+                &mut sink,
+            );
+            assert_eq!(status, 4, "human={human}");
+            assert_eq!(sink.accepted, Vec::<u8>::new());
+        }
+    }
+
+    #[test]
+    fn a_startup_diagnostic_whose_flush_fails_exits_4() {
+        for human in [false, true] {
+            let mut sink = BrokenSink {
+                write_fails: false,
+                accepted: Vec::new(),
+            };
+            let status = startup_failed(
+                "taskalisk",
+                "2.0.0",
+                &usage_failure(),
+                human,
+                &[],
+                &mut sink,
+            );
+            assert_eq!(status, 4, "human={human}");
+            assert!(
+                !sink.accepted.is_empty(),
+                "the bytes reached the sink before flush"
+            );
+        }
+    }
+
+    #[test]
+    fn a_delivered_startup_diagnostic_exits_3() {
+        let mut sink = Vec::new();
+        let status = startup_failed(
+            "taskalisk",
+            "2.0.0",
+            &usage_failure(),
+            false,
+            &[],
+            &mut sink,
+        );
+        assert_eq!(status, 3);
+        let text = String::from_utf8(sink).expect("utf-8");
+        let line: serde_json::Value = serde_json::from_str(text.trim_end()).expect("one JSON line");
+        assert_eq!(line["event"], "startup.failed");
+        assert_eq!(line["code"], "startup.arguments_invalid");
+        assert!(text.ends_with('\n') && text.matches('\n').count() == 1);
+    }
 
     /// The Python writer's `_negation_reaches_receipts`, case by case.
     #[test]
