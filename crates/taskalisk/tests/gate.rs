@@ -1499,7 +1499,9 @@ fn the_merge_gate_docs_give_a_next_step_for_each_stop() {
         "merge the base branch into the pull request first",
         "re-run the workflow",
         "`ci_trusted: false`",
-        "a maintainer pushes the fork's head to a branch of this repository",
+        "do not merge the fork's pull request",
+        "after reading every change at that head, workflow files included",
+        "a human maintainer pushes the fork's head to a branch of this repository",
         "the coordinator or a maintainer posts a fresh receipt",
         "`self_receipt: true`",
     ] {

@@ -193,7 +193,7 @@ pass. On `mergeable: conflicting`, merge the base branch into the pull request
 first, whatever `ci` says. CI of a fork head does not count
 (`ci_trusted: false`, threat model C13): do not merge the fork's pull request;
 after reading every change at that head, workflow files included, a
-maintainer pushes the fork's head to a branch of this repository and opens a
+human maintainer pushes the fork's head to a branch of this repository and opens a
 pull request from it, whose CI counts.
 The coordinator posts the review receipt: a comment pinned to the head that was
 reviewed (the receipt format is in the output reference), quoting the
