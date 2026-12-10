@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.review_receipt/1.0.0",
   "title": "Taskalisk review receipt",
-  "description": "A reviewer's decision pinned to one head SHA of one pull request. The reviewer posts it as a pull request comment whose first line is exactly <!-- taskalisk.review_receipt --> and whose next lines are a fenced ```json block holding this object; prose may follow the block. taskalisk gate reads the decision from the receipt alone, never from prose, and counts a receipt only from an account with write permission on the repository or one named with --trust (a bot as NAME[bot] or app/NAME), and never one that was edited after it was posted or is hidden.",
+  "description": "A reviewer's decision pinned to one head SHA of one pull request. The coordinator or a maintainer posts it, quoting the fresh-context reviewer's decision word for word, never its own judgment, as a pull request comment whose first line is exactly <!-- taskalisk.review_receipt --> and whose next lines are a fenced ```json block holding this object; prose may follow the block. taskalisk gate reads the decision from the receipt alone, never from prose, and counts a receipt only from an account with write permission on the repository or one named with --trust (a bot as NAME[bot] or app/NAME), and never one that was edited after it was posted or is hidden.",
   "type": "object",
   "additionalProperties": false,
   "required": [

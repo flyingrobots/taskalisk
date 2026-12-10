@@ -1523,6 +1523,81 @@ fn the_merge_gate_docs_state_who_posts_the_review_receipt() {
         !contributing.contains("post its findings"),
         "CONTRIBUTING.md still accepts a prose verdict: {contributing}"
     );
+    // Round 3 F6 (flyingrobots/taskalisk#452): the receipt format's own
+    // pages say the same, so a reviewer that follows the format link does
+    // not post a receipt itself.
+    let receipts = section(
+        &read("docs/topics/output/README.md"),
+        "#### Review receipts",
+    );
+    let mut texts = vec![("output reference".to_owned(), receipts)];
+    for path in [
+        "skills/taskalisk/schemas/taskalisk.review_receipt.schema.json",
+        "skills/taskalisk/schemas/taskalisk.review_receipt.v1.1.0.schema.json",
+    ] {
+        let schema: Value = serde_json::from_str(&read(path)).expect("the receipt schema");
+        let description = schema["description"].as_str().expect("a description");
+        texts.push((path.to_owned(), description.to_owned()));
+    }
+    for (name, text) in &texts {
+        for phrase in [
+            "The coordinator or a maintainer posts",
+            "word for word",
+            "never its own judgment",
+        ] {
+            assert!(text.contains(phrase), "{name}: {phrase:?} is missing");
+        }
+        for stale in ["A reviewer records its decision", "The reviewer posts it"] {
+            assert!(!text.contains(stale), "{name} still says {stale:?}");
+        }
+    }
+}
+
+/// Round 3 F9 to F11 (flyingrobots/taskalisk#452): the merge-gate docs name
+/// the base branch, say what gates CI when nothing is required, and give a
+/// next step for each state that stops a merge.
+#[test]
+fn the_merge_gate_docs_give_a_next_step_for_each_stop() {
+    let skill = section(
+        &read("skills/taskalisk-execute/SKILL.md"),
+        "## Review and merge gate",
+    );
+    for phrase in [
+        "merge the base branch into the pull request first",
+        "re-run the workflow",
+        "`ci_trusted: false`",
+        "do not merge the fork's pull request",
+        "after reading every change at that head, workflow files included",
+        "a human maintainer pushes the fork's head to a branch of this repository",
+        "the coordinator or a maintainer posts a fresh receipt",
+        "`self_receipt: true`",
+    ] {
+        assert!(
+            skill.contains(phrase),
+            "execute skill: {phrase:?} is missing"
+        );
+    }
+    assert!(!skill.contains("merge `main` into the branch"), "{skill}");
+    let agents = section(&read("AGENTS.md"), "## Merge gate");
+    assert!(
+        agents.contains("When the base branch requires no check, every check run gates CI"),
+        "AGENTS.md: {agents}"
+    );
+    let reference = read("docs/topics/output/README.md");
+    let receipts = section(&reference, "#### Review receipts");
+    for phrase in [
+        "the coordinator or a maintainer posts a fresh receipt",
+        "check that the receipt quotes a fresh-context reviewer",
+    ] {
+        assert!(
+            receipts.contains(phrase),
+            "output reference: {phrase:?} is missing"
+        );
+    }
+    assert!(
+        !receipts.contains("so the operator checks it"),
+        "{receipts}"
+    );
 }
 
 /// A `taskalisk.merge_gate` line whose review is `review`.
