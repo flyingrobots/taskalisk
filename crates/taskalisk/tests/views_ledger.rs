@@ -1500,3 +1500,25 @@ fn a_remote_that_cannot_be_read_is_unverified() {
         Some("view.unverified")
     );
 }
+
+/// Where `docs/views.md` and the module comment say a baseline must survive
+/// the checkout before automatic publication, each names the issue that owes
+/// it, flyingrobots/taskalisk#495, so the gap is owned, not prose only.
+#[test]
+fn the_missing_durable_baseline_names_the_issue_that_owes_it() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for relative in ["../../docs/views.md", "src/views_ledger.rs"] {
+        let path = root.join(relative);
+        let text = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+            .replace("//! ", "")
+            .replace("//!", "")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            text.contains("baseline that survives the checkout (flyingrobots/taskalisk#495)"),
+            "{relative} must cite flyingrobots/taskalisk#495 where it names the baseline that survives the checkout"
+        );
+    }
+}
