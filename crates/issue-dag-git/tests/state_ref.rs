@@ -571,6 +571,62 @@ fn a_listed_remote_without_a_url_is_never_read_as_a_url() {
     );
 }
 
+/// Two more names git reads as a URL or a path while a `url` key exists:
+/// a section whose URLs a later empty value cleared, and a section whose
+/// name starts with `/`, which git ignores. Both are refused.
+#[test]
+fn a_remote_whose_url_git_does_not_use_is_never_read_as_a_url() {
+    let scratch = Scratch::new("remote-unused-url");
+    let (repo, opened) = fixture(&scratch);
+    let remote = with_remote(&scratch, &repo);
+    let path = remote.to_str().expect("utf-8 path");
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["push", "-q", "origin", &format!("{head}:{STATE}")]);
+
+    // Cleared: git 2.46 and later drop the first URL and read the name;
+    // an earlier git keeps the first URL, which names no repository.
+    let cleared = format!("file://{path}");
+    let key = format!("remote.{cleared}.url");
+    git(
+        &repo,
+        &["config", "--add", &key, &format!("{path}-missing")],
+    );
+    git(&repo, &["config", "--add", &key, ""]);
+    let listed = git(&repo, &["remote"]);
+    assert!(listed.lines().any(|line| line == cleared), "{listed:?}");
+    let read = opened.read_remote_ref(&cleared, STATE);
+    assert!(
+        matches!(read, Err(GitError::InvalidName { .. })),
+        "cleared: {read:?}"
+    );
+
+    // Slash-led: the section has a URL, git ignores it, and the name is
+    // a path to the repository.
+    git(
+        &repo,
+        &[
+            "config",
+            &format!("remote.{path}.url"),
+            &format!("{path}-missing"),
+        ],
+    );
+    let listed = git(&repo, &["remote"]);
+    assert!(
+        !listed.lines().any(|line| line == path),
+        "git must ignore the slash-led section: {listed:?}"
+    );
+    let as_path = git(&repo, &["ls-remote", "--refs", path, STATE]);
+    assert!(
+        as_path.starts_with(&head),
+        "git reads the name as a path: {as_path:?}"
+    );
+    let read = opened.read_remote_ref(path, STATE);
+    assert!(
+        matches!(read, Err(GitError::InvalidName { .. })),
+        "slash-led: {read:?}"
+    );
+}
+
 /// A branch name `git check-ref-format` would refuse never reaches
 /// `ls-remote`, which would read it as a pattern.
 #[test]
@@ -618,6 +674,14 @@ fn reading_a_remote_runs_the_transport_command_the_users_configuration_names() {
         marker.exists(),
         "remote.origin.uploadpack did not run: the module comment is out of date"
     );
+    let comment = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"))
+        .expect("read src/lib.rs");
+    for named in ["`remote.<name>.uploadpack`", "`core.sshCommand`"] {
+        assert!(
+            comment.contains(named),
+            "the module comment must name {named} among the commands ls-remote runs"
+        );
+    }
 }
 
 #[test]
