@@ -410,6 +410,13 @@ fn a_remote_branch_is_read_exactly_and_without_fetching() {
         &["commit-tree", &tree, "-p", &head, "-m", "theirs"],
     );
     git(&remote, &["update-ref", STATE, &theirs]);
+    let refs = || {
+        git(
+            &repo,
+            &["for-each-ref", "--format=%(refname) %(objectname)"],
+        )
+    };
+    let before = refs();
     assert_eq!(
         opened.read_remote_ref("origin", STATE),
         Ok(Some(theirs.clone()))
@@ -420,14 +427,7 @@ fn a_remote_branch_is_read_exactly_and_without_fetching() {
         Ok(false),
         "the remote's commit was never fetched"
     );
-    assert_eq!(
-        git(
-            &repo,
-            &["for-each-ref", "--format=%(refname)", "refs/remotes"]
-        ),
-        "",
-        "no remote-tracking ref is made"
-    );
+    assert_eq!(refs(), before, "no ref, remote-tracking or local, moves");
 }
 
 #[test]

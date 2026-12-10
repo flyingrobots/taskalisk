@@ -47,20 +47,24 @@
 //!
 //! # Trust boundary
 //!
-//! The ledger's content is not authenticated. A new `Ledger` starts from
-//! whatever the local branch holds, and any job with `contents: write` or
-//! any collaborator with write access can append a descendant commit that
+//! The ledger's content is not authenticated. [`Ledger::open`] refuses a
+//! local branch that does not descend from the tip the last ledger commit
+//! left, recorded in [`TIP_REF`], or from the remote's
+//! ([`LedgerError::Diverged`], flyingrobots/taskalisk#456), so a branch
+//! rewound, rewritten or left behind is never read as evidence. That check
+//! cannot see a descendant: any job with `contents: write` or any
+//! collaborator with write access can append a descendant commit that
 //! replaces a target's log, erasing a `mismatch` receipt or an open intent,
 //! and this module cannot tell. The guarantees here hold only while
-//! Taskalisk alone writes the branch. Checking the branch against an
-//! earlier run's tip or the remote's, and a ruleset that restricts updates
-//! to `refs/heads/taskalisk/views-state`, are not yet assigned to any
-//! issue; the owner's ruling of 2026-12-07 (M2) requires them before
-//! automatic publication.
+//! Taskalisk alone writes the branch. A ruleset that restricts updates to
+//! `refs/heads/taskalisk/views-state` is a separate task; the owner's
+//! ruling of 2026-12-07 (M2) requires it before automatic publication.
 //!
-//! This module only reads and writes the local state branch. Fetching and
-//! pushing it, the comment preflight and the comment writes belong to the
-//! publisher (flyingrobots/taskalisk#279) and its workflow.
+//! This module reads and writes the local state branch and [`TIP_REF`],
+//! and reads the remote's branch tip with `git ls-remote`, which fetches
+//! nothing. Fetching and pushing the branch, the comment preflight and the
+//! comment writes belong to the publisher (flyingrobots/taskalisk#279) and
+//! its workflow.
 
 use core::fmt;
 
@@ -844,8 +848,74 @@ impl<'a> Ledger<'a> {
     /// [`TIP_REF`] cannot be read as a commit, `remote` is not configured,
     /// or the remote cannot be read.
     pub fn open(repo: &'a GitRepository, remote: &str) -> Result<Self, LedgerError> {
-        let _ = remote;
-        Self::open_unchecked(repo)
+        let ledger = Self::open_unchecked(repo)?;
+        ledger.check_baselines(remote)?;
+        Ok(ledger)
+    }
+
+    /// Refuses a local branch that does not descend from the recorded tip
+    /// or the remote's, as [`open`](Self::open) describes.
+    fn check_baselines(&self, remote: &str) -> Result<(), LedgerError> {
+        let local = self.tip.as_deref();
+        let recorded = evidence(self.repo.read_ref(TIP_REF))?;
+        let remote_tip = evidence(self.repo.read_remote_ref(remote, STATE_REF))?;
+        // A missing local branch descends from nothing.
+        let descends = |from: &str| {
+            local.map_or(Ok(false), |local| {
+                evidence(self.repo.is_ancestor(from, local))
+            })
+        };
+        let diverged = |against: Baseline| LedgerError::Diverged {
+            against,
+            local: local.map(str::to_owned),
+        };
+        if let Some(recorded) = &recorded
+            && !descends(recorded)?
+        {
+            return Err(diverged(Baseline::EarlierRun(recorded.clone())));
+        }
+        let consistent = match &remote_tip {
+            Some(tip) => descends(tip)?,
+            None => local.is_none() && recorded.is_none(),
+        };
+        if consistent {
+            Ok(())
+        } else {
+            Err(diverged(Baseline::Remote {
+                remote: remote.to_owned(),
+                tip: remote_tip,
+            }))
+        }
+    }
+
+    /// Records `commit`, the tip this ledger just left, in [`TIP_REF`],
+    /// as a fast-forward of the tip recorded there. A recorded tip that
+    /// already descends from `commit`, left by a later commit of another
+    /// ledger, is kept. The commit is on the branch whatever this returns:
+    /// an error here is [`LedgerError::Git`], never a refusal of the
+    /// commit, and a tip left unrecorded only makes the next check weaker,
+    /// never wrong.
+    fn record_tip(&self, commit: &str) -> Result<(), LedgerError> {
+        let mut attempts = 3;
+        loop {
+            let recorded = self.repo.read_ref(TIP_REF).map_err(LedgerError::Git)?;
+            if let Some(recorded) = &recorded
+                && self
+                    .repo
+                    .is_ancestor(commit, recorded)
+                    .map_err(LedgerError::Git)?
+            {
+                return Ok(());
+            }
+            attempts -= 1;
+            match self
+                .repo
+                .update_ref_fast_forward(TIP_REF, commit, recorded.as_deref())
+            {
+                Err(GitError::RefMoved { .. }) if attempts > 0 => {}
+                other => return other.map_err(LedgerError::Git),
+            }
+        }
     }
 
     /// Opens the ledger of `repo` and reads where its state branch is,
@@ -978,8 +1048,8 @@ impl<'a> Ledger<'a> {
             .update_ref_fast_forward(STATE_REF, &commit, parent)
         {
             Ok(()) => {
-                self.tip = Some(commit);
-                Ok(())
+                self.tip = Some(commit.clone());
+                self.record_tip(&commit)
             }
             Err(GitError::RefMoved { expected, .. }) => Err(LedgerError::Contended { expected }),
             Err(GitError::NotFastForward { old, .. }) => Err(LedgerError::NotFastForward {

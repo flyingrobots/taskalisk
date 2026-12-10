@@ -9,9 +9,11 @@
 //! `rev-list --left-right --count`.
 //!
 //! It only reads, except for the state-branch helpers ([`state_ref`]):
-//! they write objects and move one named ref under `refs/heads/`, by
-//! compare-and-swap and only as a fast-forward, and never touch `HEAD`,
-//! the index or a work tree (flyingrobots/taskalisk#378). Every call passes `--no-optional-locks`, so `status`
+//! they write objects and move one named ref under `refs/heads/` or
+//! `refs/taskalisk/`, by compare-and-swap and only as a fast-forward, and
+//! never touch `HEAD`, the index or a work tree (flyingrobots/taskalisk#378).
+//! One helper reads a configured remote's branch tip with `ls-remote`,
+//! which fetches nothing (flyingrobots/taskalisk#456). Every call passes `--no-optional-locks`, so `status`
 //! never rewrites the index, and turns off `core.fsmonitor` and
 //! `core.untrackedCache`, so a configured monitor command never runs and a
 //! stale cache never hides an untracked file. Two configured commands can

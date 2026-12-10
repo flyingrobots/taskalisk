@@ -12,9 +12,10 @@
 //! writer or a rewound history is refused, never overwritten.
 //!
 //! Every name and revision is checked before git sees it: a ref must lie
-//! under `refs/heads/`, a file name must be one plain path component, and a
-//! revision must be a full object ID, so no argument can be read as an
-//! option, a range or a path.
+//! under `refs/heads/` or Taskalisk's own `refs/taskalisk/`, a remote must
+//! be a configured remote's name, a file name must be one plain path
+//! component, and a revision must be a full object ID, so no argument can
+//! be read as an option, a range, a URL or a path.
 
 use std::collections::BTreeMap;
 
@@ -108,7 +109,8 @@ impl GitRepository {
     ///
     /// # Errors
     ///
-    /// [`GitError::InvalidName`] for a ref outside `refs/heads/`;
+    /// [`GitError::InvalidName`] for a ref outside `refs/heads/` and
+    /// `refs/taskalisk/`;
     /// [`GitError::Unreadable`] when the ref is symbolic or points at
     /// something other than a commit; another [`GitError`] when git fails
     /// or its output cannot be read.
@@ -353,7 +355,32 @@ impl GitRepository {
         remote: &str,
         reference: &str,
     ) -> Result<Option<String>, GitError> {
-        let _ = (remote, reference);
+        check_ref(reference)?;
+        if !reference.starts_with("refs/heads/") {
+            return Err(GitError::InvalidName {
+                name: reference.to_owned(),
+            });
+        }
+        let at = self.at();
+        let configured = text(at, &["remote"], git(at, &["remote"])?)?;
+        if remote.starts_with('-') || !configured.lines().any(|name| name == remote) {
+            return Err(GitError::InvalidName {
+                name: remote.to_owned(),
+            });
+        }
+        let args = ["ls-remote", "--refs", remote, reference];
+        let out = text(at, &args, git(at, &args)?)?;
+        for line in out.lines() {
+            let unreadable = || GitError::Unreadable {
+                command: super::command_line(at, &args),
+                why: format!("{line:?} is not an object ID and a ref"),
+            };
+            let (oid, name) = line.split_once('\t').ok_or_else(unreadable)?;
+            if name == reference {
+                check_oid(oid).map_err(|_| unreadable())?;
+                return Ok(Some(oid.to_owned()));
+            }
+        }
         Ok(None)
     }
 
@@ -366,8 +393,24 @@ impl GitRepository {
     /// [`GitError::InvalidRevision`] when either is not a full object ID;
     /// another [`GitError`] when `descendant` is not a commit or git fails.
     pub fn is_ancestor(&self, ancestor: &str, descendant: &str) -> Result<bool, GitError> {
-        let _ = (ancestor, descendant);
-        Ok(true)
+        check_oid(ancestor)?;
+        check_oid(descendant)?;
+        let at = self.at();
+        let held = format!("{ancestor}^{{commit}}");
+        match git(at, &["rev-parse", "--verify", "--quiet", &held]) {
+            Ok(_) => {}
+            Err(GitError::Failed {
+                status: Some(1), ..
+            }) => return Ok(false),
+            Err(other) => return Err(other),
+        }
+        match git(at, &["merge-base", "--is-ancestor", ancestor, descendant]) {
+            Ok(_) => Ok(true),
+            Err(GitError::Failed {
+                status: Some(1), ..
+            }) => Ok(false),
+            Err(other) => Err(other),
+        }
     }
 
     /// The entries at the top of `commit`'s tree (`ls-tree -z`), by name.

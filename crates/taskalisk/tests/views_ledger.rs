@@ -1426,7 +1426,7 @@ fn a_missing_remote_branch_is_refused_once_a_ledger_exists() {
             remote: "origin".to_owned(),
             tip: None,
         },
-        local: Some(local.clone()),
+        local: Some(local),
     };
 
     let before = ledger_state(&repo);
