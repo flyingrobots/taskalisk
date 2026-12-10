@@ -2,7 +2,7 @@
 
 This page records the nonproduction rehearsal that stage 4 of [ADR 0016](../../adr/0016-transparent-repository-moves.md) requires before any production cutover (flyingrobots/taskalisk#213). A scratch GitHub repository was transferred from the `flyingrobots` account to the `taskalisk` organization and back on 2026-12-10 (UTC). The issue bodies were never edited. The maintainer authorized both transfers of the scratch repository when directing this task; a production move needs its own authorization. Use the page as the procedure for a production move up to a paused, verified destination. The procedure does not resume dispatch. Read *What the rehearsal did not cover* before relying on it.
 
-The commands ran with the `taskalisk` binary built from `main` at commit `403898d`. The files named in the Evidence columns and the linked settings are retained in [`tests/fixtures/live/move-rehearsal/`](../../../tests/fixtures/live/move-rehearsal/). The step 1 bundle and the raw `repository-baseline.jsonl` are not retained: `repositories-before.json` holds the identity result of that baseline, reformatted. [`repository_move_rehearsal.rs`](../../../crates/taskalisk/tests/repository_move_rehearsal.rs) checks offline that the captures still replay and compare as recorded, that each settings file is what its capture ran with, and that the refusal and identity results are the recorded ones.
+The commands ran with the `taskalisk` binary built from `main` at commit `403898d`. The files named in the Evidence columns and the linked settings are retained in [`tests/fixtures/live/move-rehearsal/`](../../../tests/fixtures/live/move-rehearsal/). The step 1 bundle and the raw `repository-baseline.jsonl` are not retained: `repositories-before.json` holds the identity result of that baseline, pretty-printed. It is a record to read, not an input: `--repository-baseline` takes the JSON Lines file that step 1 writes and refuses the pretty-printed copy. [`repository_move_rehearsal.rs`](../../../crates/taskalisk/tests/repository_move_rehearsal.rs) checks offline that the captures still replay and compare as recorded, that the profile, parameters and alias evidence of each settings file are what its capture ran with, and that the refusal and identity results are the recorded ones. A capture does not retain `metadata_scope` or `effect_scope`, so the test cannot compare those two members with a run.
 
 ## The rehearsal graph
 
@@ -24,7 +24,17 @@ The moved repository has GitHub ID 1490877466 and the peer has ID 1490877545. Th
 
 ## Procedure
 
-Run each command from a checkout of the home repository. `plan --repo` takes a checkout directory, and `doctor --repo` takes `OWNER/NAME`. A run writes its capture to `.parley/receipts/<run>/bundle.json` and `evaluation.json`; copy both out when the run ends, because the binary keeps only the newest 50 receipts of a directory.
+Run each command from a checkout of the home repository. `plan --repo` takes a checkout directory, and `doctor --repo` takes `OWNER/NAME`. A run writes its capture to `.parley/receipts/<run>/bundle.json` and `evaluation.json`; copy both out when the run ends, because the binary keeps only the newest 50 receipts of a directory. The run ID is the `run` member of the first line a run prints.
+
+In the commands, `$historical` is the repository's `OWNER/NAME` before the move and `$canonical` is its `OWNER/NAME` after it. The later steps read the copies under these names:
+
+```sh
+cp .parley/receipts/<step 1 run>/bundle.json bundle.json
+cp .parley/receipts/<step 2 run>/bundle.json baseline.json
+cp .parley/receipts/<step 2 run>/evaluation.json baseline-evaluation.json
+cp .parley/receipts/<step 7 run>/bundle.json candidate.json
+cp .parley/receipts/<step 7 run>/evaluation.json candidate-evaluation.json
+```
 
 1. **Capture the graph and the repository identities.** The baseline file is the trusted pre-move record of each numeric repository ID. It cannot be produced after the move.
 
@@ -66,6 +76,8 @@ Run each command from a checkout of the home repository. `plan --repo` takes a c
 9. **Replay each capture offline.** Each command must exit 0 and name the batch its live run proposed.
 
    ```sh
+   taskalisk plan --offline --from-bundle baseline.json
+   taskalisk plan --offline --from-record baseline-evaluation.json
    taskalisk plan --offline --from-bundle candidate.json
    taskalisk plan --offline --from-record candidate-evaluation.json
    ```
@@ -88,7 +100,7 @@ Run each command from a checkout of the home repository. `plan --repo` takes a c
 
 The comparison's own `destination_preflight` stays `unverified` with the reason `remaining_live_preflight_not_observed`, even when step 7 verified the destination in the same run. Read the destination verdict from the `taskalisk.repository_alias_destination` result of step 7. That result is the fresh read-only preflight this rehearsal ran at the destination: it read the repository identity, the actor, the effect scope and the rules on `main`, and wrote nothing. The executor's own preflight before a launch (`taskalisk execute`) did not run, because nothing was launched.
 
-To check that no body was edited, ask GitHub for the edit count of each issue and require zero. `repository(owner:, name:) { issues(first: 100) { nodes { number userContentEdits { totalCount } } } }` is the GraphQL query the rehearsal used.
+To check that no body was edited, record the edit count of every issue before step 4 and require the same count for each issue after the move, and again after a rollback. `repository(owner:, name:) { issues(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number userContentEdits { totalCount } } } }` is the GraphQL query; follow `endCursor` until `hasNextPage` is false, so that a backlog of more than 100 issues is read in full. An issue edited before the move keeps its earlier count, so the rule is an equal count, not zero. The rehearsal ran the query once, after the rollback, on issues created minutes earlier, and every count was zero, which shows no edit since creation.
 
 A replay prints a different `artifact_hash` from its live run. A capture records no issue title or URL, so the replayed result document differs in those fields. `--from-record` is the check that a capture reproduces its recorded result.
 
@@ -138,4 +150,4 @@ A rollback is available only while nothing else has taken the historical name. I
 - **Name reuse.** Nothing took the historical name. The alias retirement fixtures cover reuse offline.
 - **Scale.** The graph had seven issues in two repositories. A production backlog has hundreds of issues and references to more repositories, each of which must be enrolled or left intentionally unenrolled.
 - **Frontmatter rewrite.** No issue body was rewritten to the canonical name. flyingrobots/taskalisk#214 sets the order that step must follow.
-- **Exit statuses and run pairing.** The fixtures retain results, not exit statuses. That the three refusals before step 7 exited 2, and that `destination.json` and `candidate.json` came from one run, rest on this record.
+- **Claims that rest on this record alone.** The fixtures retain results, not exit statuses, so every exit status named on this page rests on the record. So do these: that `destination.json` and `candidate.json` came from one run; that `rollback.json` is a separate capture, since it is byte for byte equal to `baseline.json`; the unplanned refusal and its fix; the binary commit; the transfer time; and that the ruleset was unchanged by the move. The settings variants that provoked the refusals are not retained; Table 3 says how each differs from the candidate settings.
