@@ -1522,3 +1522,103 @@ fn the_missing_durable_baseline_names_the_issue_that_owes_it() {
         );
     }
 }
+
+/// A recorded tip that cannot be read as a commit is unverified, never
+/// read as no earlier run: here it is symbolic, and everything else agrees.
+#[test]
+fn a_recorded_tip_that_cannot_be_read_is_unverified() {
+    let scratch = Scratch::new("tip-symbolic");
+    let (repo, opened) = fixture(&scratch);
+    with_remote(&scratch, &repo);
+    let (previous, _, _) = bodies();
+    Ledger::open(&opened, "origin")
+        .expect("open")
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    push_state(&repo);
+    Ledger::open(&opened, "origin").expect("the branch, the tip and the remote agree");
+
+    git(&repo, &["update-ref", "-d", TIP_REF]);
+    git(&repo, &["symbolic-ref", TIP_REF, STATE_REF]);
+    let commits = ledger_commits(&repo);
+    let refused = Ledger::open(&opened, "origin").err();
+    assert!(
+        matches!(&refused, Some(LedgerError::Unverified { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(
+        refused.and_then(|error| error.finding()),
+        Some("view.unverified")
+    );
+    assert_eq!(ledger_commits(&repo), commits, "nothing is written");
+}
+
+/// A local branch rewound after the last run is an ancestor of the
+/// recorded tip, not a descendant, and is refused before any write even
+/// though it shares history with the remote.
+#[test]
+fn a_local_branch_rewound_after_the_last_run_is_refused_before_any_write() {
+    let scratch = Scratch::new("tip-rewound");
+    let (repo, opened) = fixture(&scratch);
+    with_remote(&scratch, &repo);
+    let (previous, intended, _) = bodies();
+    let mut ledger = Ledger::open(&opened, "origin").expect("open");
+    ledger
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    let earlier = state_tip(&repo);
+    ledger
+        .record_intent(&publication(target(1), "run-1"), Some(&previous), &intended)
+        .expect("intent");
+    let left = state_tip(&repo);
+    assert_ne!(earlier, left);
+    push_state(&repo);
+
+    git(&repo, &["update-ref", STATE_REF, &earlier, &left]);
+    let before = ledger_state(&repo);
+    assert_eq!(
+        Ledger::open(&opened, "origin").err(),
+        Some(LedgerError::Diverged {
+            against: Baseline::EarlierRun(left),
+            local: Some(earlier),
+        })
+    );
+    assert_eq!(ledger_state(&repo), before, "nothing is written");
+}
+
+/// Each refusal's message names its remedy: pushing or restoring a branch
+/// the remote lacks, and that a missing local branch is missing.
+#[test]
+fn a_refusal_against_the_remote_names_its_remedy() {
+    let scratch = Scratch::new("tip-remedy");
+    let (repo, opened) = fixture(&scratch);
+    with_remote(&scratch, &repo);
+    let (previous, _, _) = bodies();
+    Ledger::open(&opened, "origin")
+        .expect("open")
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+
+    let lacks = Ledger::open(&opened, "origin")
+        .err()
+        .expect("the remote has no branch")
+        .to_string();
+    assert!(
+        lacks.contains(&format!("origin has no {STATE_REF}"))
+            && lacks.contains("push the branch to origin or restore it there"),
+        "{lacks}"
+    );
+
+    push_state(&repo);
+    git(&repo, &["update-ref", "-d", STATE_REF]);
+    git(&repo, &["update-ref", "-d", TIP_REF]);
+    let missing = Ledger::open(&opened, "origin")
+        .err()
+        .expect("the local branch is missing")
+        .to_string();
+    assert!(
+        missing.contains(&format!("{STATE_REF} (missing) does not descend from"))
+            && missing.contains("fetch it and fast-forward the local branch"),
+        "{missing}"
+    );
+}
