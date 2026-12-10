@@ -102,7 +102,7 @@ The `taskalisk.merge_gate` result carries:
 | `unresolved_threads`, `open_review_requests` | The review threads not resolved, and the review requests still open. |
 | `mergeable` | `mergeable`, `conflicting` or `unknown`, as GitHub computes it. |
 | `ci` | Computed from the latest run of each check. `not_started` when none of the gating checks has reported for the head; `failed` when a gating check failed; `pending` when a gating check is not complete, waits for action (`ACTION_REQUIRED`), or a required check has not reported while another has; else `passed`. The gating checks are the required ones. When the base branch requires none, they are the check runs: a commit status alone never makes `ci` pass, and with no check run reported for the head `ci` is `not_started` (fail closed). GitHub starts no `pull_request` run on a conflicting pull request, so such a pull request reports `not_started`, even when another service posted a commit status for the head, unless the base branch requires that status. Act on `mergeable: conflicting` in any case: merge the base branch into the pull request first. |
-| `checks` | The latest run of each check run and status context of the head, in the order GitHub first listed each: `name`, `kind` (`check_run` or `status`), `required`, and `state` (`passed`, `pending` or `failed`; a neutral or skipped run passes, as GitHub counts a required check). GitHub lists every run of a check for a commit, a rerun included; only the latest counts. A run is later when it started later (a status: was created later), and a run that has not started yet, such as a queued rerun, is the latest. |
+| `checks` | The latest run of each check run and status context of the head, in the order GitHub first listed each: `name`, `kind` (`check_run` or `status`), `required`, and `state` (`passed`, `pending` or `failed`; a neutral or skipped run passes, as GitHub counts a required check). GitHub lists every run of a check for a commit, a rerun included; only the latest counts. A run is later when it started later (a status: was created later), and a run that has not started yet, such as a queued rerun, is the latest. Runs that started at the same time are all the latest, and the check reports the worst of their states. A completed run with no start time cannot be ordered: it is never chosen over another run, but its state still counts, so it can only make the check worse. |
 | `required_missing` | The required checks with no report for the head, sorted. |
 
 _Table 3. The fields of a merge gate report._
@@ -111,7 +111,7 @@ With `--human` the line prints as one sentence that starts `Merge gate of OWNER/
 
 #### Review receipts
 
-The review decision is read only from a review receipt, never from prose or from GitHub's review state. A reviewer records its decision for one head as a pull request comment that holds a [`taskalisk.review_receipt` 1.0.0](../../../skills/taskalisk/schemas/taskalisk.review_receipt.schema.json) or [1.1.0](../../../skills/taskalisk/schemas/taskalisk.review_receipt.v1.1.0.schema.json) object, laid out exactly so:
+The review decision is read only from a review receipt, never from prose or from GitHub's review state. The coordinator or a maintainer posts the review receipt for one head, quoting the fresh-context reviewer's decision word for word, never its own judgment. The receipt is a pull request comment that holds a [`taskalisk.review_receipt` 1.0.0](../../../skills/taskalisk/schemas/taskalisk.review_receipt.schema.json) or [1.1.0](../../../skills/taskalisk/schemas/taskalisk.review_receipt.v1.1.0.schema.json) object, laid out exactly so:
 
 1. The comment's first line is `<!-- taskalisk.review_receipt -->`. Nothing may come before it, not even a blank line.
 2. The second line is ```` ```json ````.
@@ -135,11 +135,11 @@ A 1.0.0 object has exactly these four members, each once: a key repeated at any 
 
 - a hidden (minimized) comment is counted in `hidden_receipts` and ignored;
 - one that holds anything else, names another pull request, or holds another decision is counted in `malformed_receipts` and ignored;
-- one edited after it was posted is counted in `edited_receipts` and ignored. Threat model C1 trusts a body only when every editor is trusted, and GitHub lets an account with write access, an app included, edit another person's comment. The command does not judge the editors: no edited receipt is a decision. A reviewer who wants to change a decision posts a new receipt.
+- one edited after it was posted is counted in `edited_receipts` and ignored. Threat model C1 trusts a body only when every editor is trusted, and GitHub lets an account with write access, an app included, edit another person's comment. The command does not judge the editors: no edited receipt is a decision. To change a decision, the coordinator or a maintainer posts a new receipt.
 
-Such an ignored comment may still hold a newer decision. When a trusted author (by the rule below) posted a hidden, malformed or edited marker comment after the receipt that would be reported, the review is `unsettled` and names no decision: an older `READY` is never reported over a later `BLOCKED` that the command cannot read. The same comment from an untrusted author, or one posted before the receipt reported, changes nothing. A fresh receipt posted after it settles the review again.
+Such an ignored comment may still hold a newer decision. When a trusted author (by the rule below) posted a hidden, malformed or edited marker comment after the receipt that would be reported, the review is `unsettled` and names no decision: an older `READY` is never reported over a later `BLOCKED` that the command cannot read. The same comment from an untrusted author, or one posted before the receipt reported, changes nothing. To settle it, the coordinator or a maintainer posts a fresh receipt for the head, quoting a fresh-context review of it; a fresh receipt posted after the ignored comment settles the review again.
 
-Anyone can comment on a pull request (threat model T03), so a receipt counts only when its author has `write`, `maintain` or `admin` permission on the repository, or is named with `--trust LOGIN`; a named login is never looked up. A bot counts only when named as `--trust NAME[bot]` or `--trust app/NAME`, which name the same bot and never a person called `NAME`; a deleted account never counts. Any other receipt is counted in `untrusted_receipts` and ignored. A permission that cannot be read fails the run; it is never read as untrusted. A receipt from the pull request's own author counts, and `self_receipt` says so: binding a gate to a reviewer other than the author is threat model C12, which flyingrobots/taskalisk#14 owes, so the operator checks it. `taskalisk gate --help` prints both schemas.
+Anyone can comment on a pull request (threat model T03), so a receipt counts only when its author has `write`, `maintain` or `admin` permission on the repository, or is named with `--trust LOGIN`; a named login is never looked up. A bot counts only when named as `--trust NAME[bot]` or `--trust app/NAME`, which name the same bot and never a person called `NAME`; a deleted account never counts. Any other receipt is counted in `untrusted_receipts` and ignored. A permission that cannot be read fails the run; it is never read as untrusted. A receipt from the pull request's own author counts, and `self_receipt` says so: binding a gate to a reviewer other than the author is threat model C12, which flyingrobots/taskalisk#14 owes, so before a merge check that the receipt quotes a fresh-context reviewer, word for word, and is not the author's own judgment. `taskalisk gate --help` prints both schemas.
 
 On macOS, an agent in a progress-enabled runner session uses `taskalisk progress COMMIT` to report the full current head SHA of its approved draft. The broker chooses the draft from the grant and checks its current state. A confirmed comment produces a receipt step and exits 0. A definitive refusal or an unconfirmed write exits 2 with a distinct error code. Check the draft before repeating an unconfirmed write.
 
@@ -729,7 +729,7 @@ An error from a `gh` or `git` call carries `detail: {source, error, phase}`, whe
 | 0 | the command succeeded |
 | 2 | it failed and reported one or more `parley.error` lines |
 | 3 | a usage error before the run began, or a schema file of the declaration that cannot be read (`startup.declaration_unreadable`): one `parley.startup.failed` line on stderr, nothing on stdout, no receipt |
-| 4 | an output or receipt sink failed, a build artifact included (`artifact.unwritable`) |
+| 4 | an output or receipt sink failed, a build artifact included (`artifact.unwritable`), or the `parley.startup.failed` line of a run that could not start could not be written or flushed to stderr |
 | 1 | `doctor` produced an error finding or a strict warning, or `plan --explain` found no issue in scope |
 
 1.x used 1 for "the graph or frontmatter is invalid" and 2 for "GitHub could not be read". Both are
@@ -1027,8 +1027,14 @@ The CLI integration tests cover these behaviors:
   a NUL byte (the Python writer's `_negation_reaches_receipts`, ported rule for rule, so
   `!.gitignore` is accepted). The file is the user's and is left alone; the binary creates it,
   holding `*`, only when it is absent, written to a temporary name and linked into place so a
-  concurrent first run never reads it empty. A run id that carries a declared secret is drawn
-  again up to 16 times, then the run is `startup.secret_in_path`.
+  concurrent first run never reads it empty. A run id is judged by the whole receipt path it
+  composes, `.parley/receipts/<run>.jsonl`, so a secret that spans the directory, the id and the
+  suffix counts: an id whose path carries a declared secret is drawn again up to 16 times, then
+  the run is `startup.secret_in_path`, before anything is created or printed. The `run` of every
+  `parley.startup.failed` line is drawn the same way, but since that line names no receipt path,
+  the id alone is judged: it holds no declared secret. When every candidate carries one, it is a
+  26-character id built without the ULID's time prefix that holds no declared secret, or
+  `[redacted]` when the secrets cover every printable character (flyingrobots/taskalisk#320).
 - **Redaction.** A declared secret's value is replaced by `[redacted]` in every string of every
   line, `resolved` included: the head records the argument indexes, the JSON Pointers into
   `resolved` and the variable names in `redacted`, and `inv` is computed over the redacted

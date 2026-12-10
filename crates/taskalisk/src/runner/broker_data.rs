@@ -15,7 +15,8 @@ use serde_json::Value;
 use super::github_writer::{ProgressWriteFailure, valid_commit};
 use super::settings::path_within;
 use super::unix_broker::{
-    invalid, private_socket, read_frame, read_frame_until, refused, write_frame,
+    encode_frame, invalid, private_socket, read_frame, read_frame_until, refused, write_encoded,
+    write_frame,
 };
 use super::{AgentTarget, ScopedGitHubIssueReader, SeatbeltGrant};
 
@@ -80,9 +81,16 @@ enum BrokerRequest {
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 enum IssueReply {
-    Read { issue: String, data: Value },
-    Progress { commit: String },
+    Read {
+        issue: String,
+        data: Value,
+    },
+    Progress {
+        commit: String,
+    },
     Unconfirmed,
+    /// The reply would exceed the broker frame limit, so none of it is sent.
+    TooLarge,
     Denied,
 }
 
@@ -189,7 +197,17 @@ impl<'a> UnixBrokerIssueService<'a> {
         stream.set_nonblocking(false)?;
         let started = Instant::now();
         match self.reply(&mut stream, started) {
-            Ok(reply) => write_frame(&mut stream, &reply, Instant::now()),
+            Ok(reply) => match encode_frame(&reply) {
+                Ok(frame) => write_encoded(&mut stream, &frame, Instant::now()),
+                Err(error) if error.kind() == io::ErrorKind::FileTooLarge => {
+                    let _ = write_frame(&mut stream, &IssueReply::TooLarge, Instant::now());
+                    Err(error)
+                }
+                Err(error) => {
+                    let _ = write_frame(&mut stream, &IssueReply::Denied, Instant::now());
+                    Err(error)
+                }
+            },
             Err(error) => {
                 let _ = write_frame(&mut stream, &IssueReply::Denied, Instant::now());
                 Err(error)
@@ -264,6 +282,10 @@ pub fn read_broker_issue(socket: &Path, issue: &IssueRef) -> io::Result<Value> {
         IssueReply::Read { .. } | IssueReply::Progress { .. } | IssueReply::Unconfirmed => {
             Err(invalid("broker did not confirm the requested issue"))
         }
+        IssueReply::TooLarge => Err(io::Error::new(
+            io::ErrorKind::FileTooLarge,
+            "issue reply exceeds the broker frame limit",
+        )),
         IssueReply::Denied => Err(refused("broker refused the issue lookup")),
     }
 }

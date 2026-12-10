@@ -93,9 +93,11 @@ A pull request merges only when all of the following hold:
 2. **The PR is clean**: no unresolved review threads and no open review
    request. A thread is resolved by a fix with a test, or by an answer the
    reviewer accepts; never by resolving it silently.
-3. **CI is green**: every required check passes. When the repository has no
-   CI, say so in the merge report instead of calling the PR green; the
-   offline test suite must pass on the branch head.
+3. **CI is green**: every required check passes. When the base branch
+   requires no check, every check run gates CI, and a commit status alone
+   never makes it pass. When the repository has no CI, say so in the merge
+   report instead of calling the PR green; the offline test suite must pass
+   on the branch head.
 
 The merging agent records the three results (Baker Street decision, thread
 count, check state) in its final message. One missing result is a refusal,
