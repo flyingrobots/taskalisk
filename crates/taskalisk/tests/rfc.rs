@@ -807,3 +807,71 @@ fn human_drift_output_names_each_row() {
     );
     assert!(text.contains("Row 3 has no filed issue"), "{text}");
 }
+
+/// The skill's result lines for `rfc`: one `taskalisk.rfc_draft` per row of
+/// the task table, in filing order, with `row`, `marker`, `title`,
+/// `blocked_by`, `waits_on_rows`, `unresolved`, `ready` and `body`, and no
+/// GitHub call; with `--issues FILE`, `taskalisk.rfc_drift` instead: each
+/// row current, drifted or unfiled against its issues, then each issue whose
+/// row was removed.
+#[test]
+fn skill_claim_rfc_lines() {
+    let fixture = Fixture::new(THREE_ROWS);
+    let run = fixture.draft(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let results: Vec<Value> = run
+        .stdout()
+        .into_iter()
+        .filter(|l| {
+            l["_schema"]["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("taskalisk."))
+        })
+        .collect();
+    assert_eq!(results, run.drafts(), "{}", run.explain());
+    let rows: Vec<&Value> = results.iter().map(|d| &d["row"]).collect();
+    assert_eq!(rows, ["1", "2", "3"], "filing order");
+    for draft in &results {
+        for field in [
+            "row",
+            "marker",
+            "title",
+            "blocked_by",
+            "waits_on_rows",
+            "unresolved",
+            "ready",
+            "body",
+        ] {
+            assert!(draft.get(field).is_some(), "no {field}: {draft}");
+        }
+    }
+    assert_eq!(fixture.gh_calls(), "", "the run called GitHub");
+
+    fixture.issues(&fixture.file_all());
+    let third = "| 3 | **The teacher reads the record.** A read function for the teacher | 1, 2, #12 | A test: the teacher reads the newest record |\n";
+    fixture.rewrite(&THREE_ROWS.replace("light and dark", "light only").replace(
+        third,
+        "| 4 | **The record is exported.** An export | 1 | A test exports one record |\n",
+    ));
+    let run = fixture.drift(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert!(run.drafts().is_empty(), "{}", run.explain());
+    let reports = run.reports();
+    let codes: Vec<&str> = reports
+        .iter()
+        .map(|r| r["code"].as_str().expect("a code"))
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            "rfc.row_current",
+            "rfc.row_drifted",
+            "rfc.row_unfiled",
+            "rfc.row_removed"
+        ],
+        "{}",
+        run.explain()
+    );
+    assert_eq!(reports[3]["issue"], format!("{HOME}#42"));
+    assert_eq!(fixture.gh_calls(), "", "the run called GitHub");
+}

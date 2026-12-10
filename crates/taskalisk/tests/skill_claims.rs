@@ -29,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use serde_json::{Value, json};
+use taskalisk::parley::{Run as Writer, Start};
 
 mod fixture_executable;
 
@@ -576,22 +577,84 @@ fn skill_claim_run_error_stderr() {
 }
 
 /// A run that cannot start exits `3` with one `parley.startup.failed` line on
-/// stderr, nothing on stdout, and no receipt.
+/// stderr, nothing on stdout, and no receipt, for each cause the skill
+/// names: invalid arguments, a receipt location that is unwritable or would
+/// be staged by git, an unreadable working directory, and a declared secret
+/// in a path.
 #[test]
 fn skill_claim_run_startup_failed() {
     let fixture = Fixture::offline();
+    let assert_refused = |run: &Run, code: &str| {
+        assert_eq!(run.status(), 3, "{code}: {}", run.explain());
+        assert!(run.output.stdout.is_empty(), "{code}: {}", run.explain());
+        let err = run.stderr();
+        assert_eq!(
+            ids(&err),
+            vec!["parley.startup.failed"],
+            "{code}: {}",
+            run.explain()
+        );
+        assert_eq!(err[0]["code"], code, "{}", run.explain());
+        assert!(run.receipts().is_empty(), "{code}: {:?}", run.receipts());
+    };
+    let bundle = backlog();
+    let plan = ["plan", "--offline", "--from-bundle", bundle.as_str()];
+
+    // Invalid arguments.
     let run = fixture.run("bad", &["plan", "--no-such-flag"]);
-    assert_eq!(run.status(), 3, "{}", run.explain());
-    assert!(run.output.stdout.is_empty(), "{}", run.explain());
-    let err = run.stderr();
-    assert_eq!(
-        ids(&err),
-        vec!["parley.startup.failed"],
+    assert_refused(&run, "startup.arguments_invalid");
+
+    // A receipt location that cannot be written: `.parley` is a file.
+    let unwritable = fixture.path().join("unwritable");
+    fs::create_dir_all(&unwritable).expect("the working directory");
+    fs::write(unwritable.join(".parley"), "not a directory").expect("a file");
+    let run = fixture.run("unwritable", &plan);
+    assert_refused(&run, "startup.receipt_unwritable");
+
+    // A receipt location git would stage: a `.parley/.gitignore` that
+    // ignores nothing, in a git work tree.
+    let stageable = fixture.path().join("stageable");
+    fs::create_dir_all(stageable.join(".parley")).expect("the working directory");
+    fs::write(stageable.join(".parley/.gitignore"), "").expect("a .gitignore");
+    let status = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&stageable)
+        .status()
+        .expect("git runs");
+    assert!(status.success());
+    let run = fixture.run("stageable", &plan);
+    assert_refused(&run, "startup.receipt_stageable");
+
+    // An unreadable working directory: the shell enters it, removes it
+    // (it is empty), and only then starts the binary there.
+    let gone = fixture.path().join("gone");
+    fs::create_dir_all(&gone).expect("the working directory");
+    let output = Command::new("sh")
+        .arg("-c")
+        .arg("cd \"$1\" && rmdir \"$1\" && exec \"$2\" plan --offline --from-bundle \"$3\"")
+        .arg("sh")
+        .arg(&gone)
+        .arg(env!("CARGO_BIN_EXE_taskalisk"))
+        .arg(&bundle)
+        .stdin(Stdio::null())
+        .output()
+        .expect("the shell runs");
+    assert!(!gone.exists(), "the working directory was removed");
+    let run = Run { output, cwd: gone };
+    assert_refused(&run, "startup.cwd_unreadable");
+
+    // A declared secret in a path: the working directory names the token.
+    let run = fixture.run_with(
+        "cwd-tok_start_51c2",
+        &plan,
+        &[("GH_TOKEN", "tok_start_51c2")],
+    );
+    assert_refused(&run, "startup.secret_in_path");
+    assert!(
+        !run.err_text().contains("tok_start_51c2"),
         "{}",
         run.explain()
     );
-    assert_eq!(err[0]["code"], "startup.arguments_invalid");
-    assert!(run.receipts().is_empty(), "{:?}", run.receipts());
 }
 
 /// `parley.end` is the last line of stdout: its `status` is the exit status,
@@ -661,26 +724,95 @@ fn skill_claim_plan_explain_lines() {
 }
 
 /// `progress` exists only on macOS, where its result is the receipt step
-/// `parley.receipt.step`. Elsewhere the command does not start.
+/// `parley.receipt.step` that records a progress comment the broker
+/// confirmed, and no step when the broker refuses. Elsewhere the command
+/// does not start.
 #[test]
 fn skill_claim_progress_macos() {
+    const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
     let fixture = Fixture::offline();
-    let run = fixture.run("progress", &["progress", "--help"]);
-    if cfg!(target_os = "macos") {
-        assert_eq!(run.status(), 0, "{}", run.explain());
-        let out = run.stdout();
-        let command = of(&out, "parley.command");
-        assert_eq!(command.len(), 1, "{}", run.explain());
-        assert_eq!(command[0]["name"], "progress");
-        let emits = command[0]["emits"].as_array().expect("emits");
-        assert!(
-            emits.iter().any(|e| e["id"] == "parley.receipt.step"),
-            "{emits:?}"
-        );
-    } else {
+    if !cfg!(target_os = "macos") {
+        let run = fixture.run("progress", &["progress", COMMIT]);
         assert_eq!(run.status(), 3, "{}", run.explain());
         assert_eq!(ids(&run.stderr()), vec!["parley.startup.failed"]);
+        return;
     }
+    let help = fixture.run("help", &["progress", "--help"]);
+    assert_eq!(help.status(), 0, "{}", help.explain());
+    let out = help.stdout();
+    let command = of(&out, "parley.command");
+    assert_eq!(command.len(), 1, "{}", help.explain());
+    assert_eq!(command[0]["name"], "progress");
+    let emits = command[0]["emits"].as_array().expect("emits");
+    assert!(
+        emits.iter().any(|e| e["id"] == "parley.receipt.step"),
+        "{emits:?}"
+    );
+
+    // A fake agent broker that answers one request with `reply`, and
+    // returns the request it read.
+    let broker = |name: &str, reply: Value| {
+        let socket = fixture.path().join(name);
+        let listener = std::os::unix::net::UnixListener::bind(&socket).expect("the broker socket");
+        let served = std::thread::spawn(move || {
+            use std::io::{BufRead as _, Write as _};
+            let (stream, _) = listener.accept().expect("a connection");
+            let mut request = String::new();
+            std::io::BufReader::new(&stream)
+                .read_line(&mut request)
+                .expect("a request");
+            (&stream)
+                .write_all(format!("{reply}\n").as_bytes())
+                .expect("the reply");
+            request
+        });
+        (socket, served)
+    };
+    let step = |run: &Run| {
+        let path = run.stdout()[0]["paths"]["receipt"]
+            .as_str()
+            .expect("a receipt")
+            .to_owned();
+        fs::read_to_string(path)
+            .expect("the receipt")
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).expect("JSON"))
+            .find(|line| {
+                schema(line) == "parley.receipt.step" && line["decision"] == "progress recorded"
+            })
+    };
+
+    let (socket, served) = broker(
+        "confirm.sock",
+        json!({"status": "progress", "commit": COMMIT}),
+    );
+    let socket_arg = socket.to_str().expect("UTF-8").to_owned();
+    let run = fixture.run_with(
+        "confirmed",
+        &["progress", COMMIT],
+        &[("TASKALISK_BROKER_SOCKET", &socket_arg)],
+    );
+    let request: Value =
+        serde_json::from_str(&served.join().expect("the broker")).expect("a JSON request");
+    assert_eq!(request, json!({"commit": COMMIT}));
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let recorded = step(&run).unwrap_or_else(|| panic!("no progress step: {}", run.explain()));
+    assert_eq!(recorded["detail"]["commit"], COMMIT, "{recorded}");
+
+    let (socket, served) = broker("deny.sock", json!({"status": "denied"}));
+    let socket_arg = socket.to_str().expect("UTF-8").to_owned();
+    let run = fixture.run_with(
+        "denied",
+        &["progress", COMMIT],
+        &[("TASKALISK_BROKER_SOCKET", &socket_arg)],
+    );
+    served.join().expect("the broker");
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    assert_eq!(
+        of(&run.stderr(), "parley.error")[0]["code"],
+        "progress.refused"
+    );
+    assert!(step(&run).is_none(), "an unconfirmed comment was recorded");
 }
 
 // ---------------------------------------------------------------------------
@@ -824,4 +956,360 @@ fn skill_claim_explain_unknown() {
     assert_eq!(explained.len(), 1, "{}", run.explain());
     assert_eq!(explained[0]["status"], "unknown");
     assert_eq!(out.last().expect("a line")["status"], 1);
+}
+
+// ---------------------------------------------------------------------------
+// The receipt
+// ---------------------------------------------------------------------------
+
+/// The receipt lines of the run whose bootstrap is `run`'s first line.
+fn receipt_of(run: &Run) -> Vec<Value> {
+    let path = run.stdout()[0]["paths"]["receipt"]
+        .as_str()
+        .expect("paths.receipt")
+        .to_owned();
+    lines(&fs::read(path).expect("the receipt"))
+}
+
+/// The receipt is `.parley/receipts/<run>.jsonl` in the working directory,
+/// not in `--repo`, and git-ignored; every run there writes into the same
+/// directory.
+#[test]
+fn skill_claim_receipt_location() {
+    let fixture = Fixture::live(PLAN_STATE);
+    let work = fixture.path().join("work");
+    fs::create_dir_all(&work).expect("the working directory");
+    let status = Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&work)
+        .status()
+        .expect("git runs");
+    assert!(status.success());
+    let first = fixture.plan("work", &[]);
+    assert_eq!(first.status(), 0, "{}", first.explain());
+    let boot = &first.stdout()[0];
+    let run = boot["run"].as_str().expect("a run id");
+    let receipt = work.join(".parley/receipts").join(format!("{run}.jsonl"));
+    assert_eq!(boot["paths"]["receipt"], receipt.display().to_string());
+    assert!(receipt.is_file(), "{}", receipt.display());
+    assert!(
+        !fixture.path().join("repo/.parley").exists(),
+        "a receipt was written in --repo"
+    );
+    let ignored = Command::new("git")
+        .args(["check-ignore", "-q"])
+        .arg(&receipt)
+        .current_dir(&work)
+        .status()
+        .expect("git runs");
+    assert!(ignored.success(), "git would stage {}", receipt.display());
+
+    let second = fixture.plan("work", &[]);
+    assert_eq!(second.status(), 0, "{}", second.explain());
+    let other = second.stdout()[0]["run"]
+        .as_str()
+        .expect("a run id")
+        .to_owned();
+    assert_ne!(other, run);
+    let mut receipts = first.receipts();
+    receipts.sort();
+    let mut expected = vec![
+        receipt,
+        work.join(".parley/receipts").join(format!("{other}.jsonl")),
+    ];
+    expected.sort();
+    assert_eq!(receipts, expected, "both runs share one receipt directory");
+}
+
+/// The receipt holds a `parley.receipt.head` (the argument vector, resolved
+/// options, input paths, effects), the `parley.receipt.step` lines (each a
+/// `decision` with its `because`), the result lines,
+/// `parley.receipt.inputs` (input paths and digests), and `parley.end`.
+#[test]
+fn skill_claim_receipt_contents() {
+    let fixture = Fixture::offline();
+    let bundle = backlog();
+    let run = replay(&fixture, "contents", &bundle, &[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let receipt = receipt_of(&run);
+    let head = &receipt[0];
+    assert_eq!(schema(head), "parley.receipt.head", "{head}");
+    for field in ["argv", "resolved", "inputs", "effects"] {
+        assert!(head.get(field).is_some(), "no {field}: {head}");
+    }
+    let steps = of(&receipt, "parley.receipt.step");
+    assert!(!steps.is_empty(), "no step");
+    for step in steps {
+        assert!(step["decision"].is_string(), "{step}");
+        assert!(step["because"].is_string(), "{step}");
+    }
+    let out = run.stdout();
+    let plan = of(&out, "taskalisk.plan")[0];
+    assert!(
+        receipt.iter().any(|line| line == plan),
+        "the result line is not in the receipt"
+    );
+    let n = receipt.len();
+    assert_eq!(schema(&receipt[n - 2]), "parley.receipt.inputs");
+    let inputs = &receipt[n - 2]["inputs"][0];
+    assert!(inputs["path"].is_string(), "{inputs}");
+    assert_eq!(
+        inputs["sha256"].as_str().map(str::len),
+        Some(64),
+        "{inputs}"
+    );
+    assert_eq!(schema(&receipt[n - 1]), "parley.end");
+}
+
+/// The `receipt` in `parley.end` and `paths.receipt` in the bootstrap are
+/// absolute machine-local paths.
+#[test]
+fn skill_claim_receipt_absolute() {
+    let fixture = Fixture::offline();
+    for (cwd, bundle) in [("ok", backlog()), ("cyclic", cyclic())] {
+        let run = replay(&fixture, cwd, &bundle, &[]);
+        let out = run.stdout();
+        for path in [&out[0]["paths"]["receipt"], &out[out.len() - 1]["receipt"]] {
+            let path = Path::new(path.as_str().expect("a path"));
+            assert!(path.is_absolute(), "{}", path.display());
+            assert!(path.starts_with(fixture.path()), "{}", path.display());
+            assert!(path.is_file(), "{}", path.display());
+        }
+    }
+}
+
+/// A receipt's `parley.receipt.head` holds the run ID and the argument
+/// vector.
+#[test]
+fn skill_claim_receipt_head_run_argv() {
+    let fixture = Fixture::offline();
+    let bundle = backlog();
+    let run = replay(&fixture, "head", &bundle, &[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let head = &receipt_of(&run)[0];
+    assert_eq!(head["run"], run.stdout()[0]["run"], "{head}");
+    assert_eq!(
+        head["argv"],
+        json!(["taskalisk", "plan", "--offline", "--from-bundle", bundle]),
+        "{head}"
+    );
+}
+
+/// `parley.end` carries `redacted: true` when any declared token variable is
+/// set, even empty, or a value was scrubbed, and `false` otherwise.
+#[test]
+fn skill_claim_redacted_true() {
+    let fixture = Fixture::offline();
+    let end = |run: &Run| run.stdout().last().expect("a line")["redacted"].clone();
+    let bundle = backlog();
+    let plain = replay(&fixture, "plain", &bundle, &[]);
+    assert_eq!(plain.status(), 0, "{}", plain.explain());
+    assert_eq!(end(&plain), false, "{}", plain.explain());
+    for name in TOKEN_NAMES {
+        for value in ["", "tok_unused_93ab"] {
+            let run = fixture.run_with(
+                &format!("set-{name}-{}", value.len()),
+                &["plan", "--offline", "--from-bundle", &bundle],
+                &[(name, value)],
+            );
+            assert_eq!(run.status(), 0, "{name}={value:?}: {}", run.explain());
+            assert_eq!(end(&run), true, "{name}={value:?}: {}", run.explain());
+        }
+    }
+    // A scrubbed value: the token is in the input path.
+    let dir = fixture.path().join("in-tok_path_44f0");
+    fs::create_dir_all(&dir).expect("a directory");
+    let copy = dir.join("bundle.json");
+    fs::copy(&bundle, &copy).expect("a copy");
+    let run = fixture.run_with(
+        "scrubbed",
+        &[
+            "plan",
+            "--offline",
+            "--from-bundle",
+            copy.to_str().expect("UTF-8"),
+        ],
+        &[("GH_TOKEN", "tok_path_44f0")],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert_eq!(end(&run), true, "{}", run.explain());
+    assert_eq!(receipt_of(&run)[0]["redacted"]["argv"], json!([4]));
+}
+
+/// A token, a longer token that contains it, and the first 16 characters of
+/// the saved backlog's digest as a third declared secret.
+const SHORT: &str = "tok_rule_6e2";
+const LONG: &str = "tok_rule_6e2_longer";
+
+fn sha256_of(path: &str) -> String {
+    let output = Command::new("shasum")
+        .args(["-a", "256", path])
+        .output()
+        .expect("shasum runs");
+    String::from_utf8(output.stdout).expect("UTF-8")[..64].to_owned()
+}
+
+/// A replay of the saved backlog copied to `in-LONG/b.json` under `cwd`,
+/// given by that relative path, with `GH_TOKEN` SHORT, `GITHUB_TOKEN` LONG
+/// and `GH_ENTERPRISE_TOKEN` a part of the bundle's digest.
+fn replay_with_secrets(fixture: &Fixture, cwd: &str, long: &str) -> Run {
+    let dir = fixture.path().join(cwd).join(format!("in-{long}"));
+    fs::create_dir_all(&dir).expect("a directory");
+    fs::copy(backlog(), dir.join("b.json")).expect("a copy");
+    let digest = sha256_of(&backlog());
+    let path = format!("in-{long}/b.json");
+    fixture.run_with(
+        cwd,
+        &["plan", "--offline", "--from-bundle", &path],
+        &[
+            ("GH_TOKEN", SHORT),
+            ("GITHUB_TOKEN", long),
+            ("GH_ENTERPRISE_TOKEN", &digest[..16]),
+        ],
+    )
+}
+
+/// The redaction rules, on the binary and on the writer it uses: each set
+/// declared secret is replaced with `[redacted]` in every string value of
+/// every line, the longest value first, including the receipt head's
+/// `argv`, `resolved`, input paths and `effects`, and all of
+/// `parley.receipt.inputs`; object keys and the pointers that name them are
+/// kept, and so is a string under `sha256`, `inv`, `tool`, `v`, `name`,
+/// `id`, `version`, `code`, `op` or `error` in the head and the inputs
+/// line; the head's `redacted` names the replaced `argv` indexes,
+/// `resolved` pointers and `inputs` indexes, and each replaced effect has a
+/// `parley.redaction` line.
+#[test]
+fn skill_claim_redaction_rules() {
+    let fixture = Fixture::offline();
+    let run = replay_with_secrets(&fixture, "binary", LONG);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let receipt = receipt_of(&run);
+    for text in [
+        run.out_text(),
+        run.err_text(),
+        fs::read_to_string(run.receipts()[0].clone()).expect("the receipt"),
+    ] {
+        assert!(!text.contains(SHORT), "a token reached a line: {text}");
+    }
+    let shown = "in-[redacted]/b.json";
+    let head = &receipt[0];
+    assert_eq!(head["argv"][4], shown, "longest first: {head}");
+    assert_eq!(head["inputs"][0]["path"], shown, "{head}");
+    assert_eq!(head["effects"]["reads"][0], shown, "{head}");
+    assert_eq!(head["redacted"]["argv"], json!([4]), "{head}");
+    assert_eq!(head["redacted"]["inputs"], json!([0]), "{head}");
+    assert!(
+        head["redacted"]["resolved"]
+            .as_array()
+            .is_some_and(|p| !p.is_empty()),
+        "{head}"
+    );
+    let effect = of(&receipt, "parley.redaction")
+        .into_iter()
+        .find(|line| line["at"] == "/effects/reads/0")
+        .unwrap_or_else(|| panic!("no redaction line for the effect: {receipt:?}"));
+    assert_eq!(effect["in"], head["seq"], "{effect}");
+    let inputs = of(&receipt, "parley.receipt.inputs")[0];
+    assert_eq!(inputs["inputs"][0]["path"], shown, "{inputs}");
+    // The digest holds the third secret's value and is kept as written.
+    assert_eq!(
+        inputs["inputs"][0]["sha256"],
+        sha256_of(&backlog()),
+        "{inputs}"
+    );
+
+    // The writer: a key holding a token, and the pointer naming it, are
+    // kept.
+    let dir = fixture.path().join("writer");
+    fs::create_dir_all(&dir).expect("a directory");
+    let key = format!("key-{SHORT}");
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let start = Start {
+        tool: "taskalisk",
+        v: "0",
+        command: "doctor",
+        cwd: &dir,
+        argv: vec!["taskalisk".into(), format!("a-{LONG}-b")],
+        resolved: json!({"question": {"k": SHORT}, key.clone(): SHORT}),
+        inputs: Vec::new(),
+        effects: json!({"reads": [format!("r-{SHORT}")], "writes": [], "network": false, "idempotent": true}),
+        secrets: vec![SHORT.to_owned(), LONG.to_owned()],
+        secret_names: vec!["GH_TOKEN".to_owned(), "GITHUB_TOKEN".to_owned()],
+        human: None,
+        retention: 50,
+    };
+    let mut writer = Writer::start(start, &mut out, &mut err).expect("a run");
+    writer.result(json!({
+        "event": "fixture", "_schema": {"id": "fixture.result", "version": "1.0.0"},
+        key.clone(): format!("v {SHORT}"), "name": SHORT,
+    }));
+    let receipt_path = writer.receipt_path().to_owned();
+    assert_eq!(writer.end(), 0);
+    let stdout = lines(&out);
+    let result = stdout
+        .iter()
+        .find(|l| schema(l) == "fixture.result")
+        .expect("the result");
+    assert_eq!(
+        result[key.as_str()],
+        "v [redacted]",
+        "a key is kept: {result}"
+    );
+    assert_eq!(
+        result["name"], "[redacted]",
+        "kept only in the head and inputs: {result}"
+    );
+    let receipt = lines(&fs::read(&receipt_path).expect("the receipt"));
+    let head = of(&receipt, "parley.receipt.head")[0];
+    assert_eq!(head["argv"][1], "a-[redacted]-b", "longest first: {head}");
+    assert_eq!(head["resolved"]["question"]["k"], "[redacted]", "{head}");
+    assert_eq!(head["resolved"][key.as_str()], "[redacted]", "{head}");
+    let pointers = head["redacted"]["resolved"].as_array().expect("pointers");
+    assert!(pointers.contains(&json!(format!("/{key}"))), "{head}");
+    assert!(pointers.contains(&json!("/question/k")), "{head}");
+    let ats: Vec<&Value> = of(&receipt, "parley.redaction")
+        .into_iter()
+        .map(|l| &l["at"])
+        .collect();
+    assert!(ats.contains(&&json!("/effects/reads/0")), "{ats:?}");
+    assert!(ats.contains(&&json!(format!("/{key}"))), "{ats:?}");
+}
+
+/// An input's `sha256` is its content's digest and does not change; `inv`
+/// covers the redacted paths, so two runs whose paths differ only in the
+/// secret's value share it; and replay reads the path it is given, never
+/// the recorded one.
+#[test]
+fn skill_claim_redaction_input_digest() {
+    let fixture = Fixture::offline();
+    let inputs = |run: &Run| of(&receipt_of(run), "parley.receipt.inputs")[0].clone();
+    let one = replay_with_secrets(&fixture, "one", LONG);
+    let two = replay_with_secrets(&fixture, "two", "tok_rule_6e2_other");
+    for run in [&one, &two] {
+        assert_eq!(run.status(), 0, "{}", run.explain());
+    }
+    let (a, b) = (inputs(&one), inputs(&two));
+    assert_eq!(a["inputs"][0]["sha256"], sha256_of(&backlog()), "{a}");
+    assert_eq!(a["inputs"][0]["path"], "in-[redacted]/b.json", "{a}");
+    assert_eq!(a["inv"], b["inv"], "inv covers the redacted path");
+    let plain = replay(&fixture, "plain", &backlog(), &[]);
+    assert_ne!(a["inv"], inputs(&plain)["inv"], "inv covers the path");
+
+    // The recorded path does not exist; the given one is read.
+    assert!(!fixture.path().join("one/in-[redacted]/b.json").exists());
+    let again = fixture.run(
+        "one",
+        &[
+            "plan",
+            "--offline",
+            "--from-bundle",
+            &format!("in-{LONG}/b.json"),
+        ],
+    );
+    assert_eq!(again.status(), 0, "{}", again.explain());
+    assert_eq!(
+        inputs(&again)["inputs"][0]["path"],
+        format!("in-{LONG}/b.json")
+    );
 }

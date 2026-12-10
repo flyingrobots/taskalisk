@@ -270,3 +270,212 @@ fn without_the_setting_retention_still_deletes() {
     let step = scratch.retention_step(&second);
     assert_eq!(step["decision"], "retention: deleted 2 receipt bundle(s)");
 }
+
+impl Scratch {
+    /// A replay of `bundle` from the working directory, with no archive.
+    fn plan_from(&self, bundle: &str) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_taskalisk"));
+        command
+            .current_dir(&self.work)
+            .args(["plan", "--offline", "--from-bundle", bundle])
+            .env("PATH", "/usr/bin:/bin")
+            .env_remove(ARCHIVE)
+            .stdin(Stdio::null());
+        for name in [
+            "GH_TOKEN",
+            "GITHUB_TOKEN",
+            "GH_ENTERPRISE_TOKEN",
+            "GITHUB_ENTERPRISE_TOKEN",
+        ] {
+            command.env_remove(name);
+        }
+        command.output().expect("the binary runs")
+    }
+
+    /// The receipt step whose decision starts with `retention`, if any.
+    fn retention_step_of(&self, output: &Output) -> Option<Value> {
+        let run = run_of(output);
+        fs::read_to_string(self.receipts().join(format!("{run}.jsonl")))
+            .expect("the latest receipt")
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).expect("JSON"))
+            .find(|line| {
+                line["event"] == "receipt.step"
+                    && line["decision"]
+                        .as_str()
+                        .is_some_and(|d| d.starts_with("retention"))
+            })
+    }
+}
+
+/// Retention keeps roughly the newest 50 receipts: the binary deletes the
+/// oldest completed ones, with their run directory (sidecars and capture),
+/// whenever it runs there; it skips a receipt its selected input needs and
+/// one not yet completed, and it defers the pass when it cannot tell which
+/// receipts its input needs.
+#[test]
+fn skill_claim_receipt_retention() {
+    // Deletes the oldest completed bundles down to the count.
+    let scratch = Scratch::new("claim-delete");
+    let run = scratch.fill();
+    fs::write(scratch.receipts().join(&run).join("1.json"), "{}").expect("a sidecar");
+    let second = scratch.plan(None);
+    assert_eq!(second.status.code(), Some(0), "{}", explain(&second));
+    assert_eq!(receipt_count(&scratch.receipts()), 50);
+    assert!(!scratch.receipts().join(format!("{run}.jsonl")).exists());
+    assert!(
+        !scratch.receipts().join(&run).exists(),
+        "the run directory goes with its receipt"
+    );
+    assert!(
+        !scratch
+            .receipts()
+            .join(format!("{run}-copy00.jsonl"))
+            .exists()
+    );
+
+    // A receipt that has not ended (no `parley.end`) is not deleted.
+    let scratch = Scratch::new("claim-incomplete");
+    let run = scratch.fill();
+    let copy = scratch.receipts().join(format!("{run}-copy00.jsonl"));
+    let text = fs::read_to_string(&copy).expect("a copy");
+    let mut unended = String::new();
+    for line in text
+        .lines()
+        .filter(|line| !line.contains("\"event\":\"end\""))
+    {
+        unended.push_str(line);
+        unended.push('\n');
+    }
+    assert_ne!(unended, text, "the copy had an end line");
+    fs::write(&copy, unended).expect("an incomplete receipt");
+    let second = scratch.plan(None);
+    assert_eq!(second.status.code(), Some(0), "{}", explain(&second));
+    assert!(copy.exists(), "an incomplete receipt was deleted");
+    assert!(
+        !scratch
+            .receipts()
+            .join(format!("{run}-copy01.jsonl"))
+            .exists()
+    );
+
+    // A receipt whose directory holds the selected input is kept.
+    let scratch = Scratch::new("claim-input");
+    let run = scratch.fill();
+    let input = scratch.receipts().join(&run).join("input.json");
+    fs::copy(backlog(), &input).expect("an input in the run directory");
+    let second = scratch.plan_from(input.to_str().expect("UTF-8"));
+    assert_eq!(second.status.code(), Some(0), "{}", explain(&second));
+    assert!(scratch.receipts().join(format!("{run}.jsonl")).is_file());
+    assert!(input.is_file(), "the selected input was deleted");
+    assert_eq!(receipt_count(&scratch.receipts()), 50, "the next oldest go");
+
+    // An input path it cannot trace defers the pass: nothing is deleted.
+    let scratch = Scratch::new("claim-defer");
+    scratch.fill();
+    let second = scratch.plan_from("missing/bundle.json");
+    assert_eq!(
+        receipt_count(&scratch.receipts()),
+        52,
+        "{}",
+        explain(&second)
+    );
+    let step = scratch
+        .retention_step_of(&second)
+        .unwrap_or_else(|| panic!("no retention step: {}", explain(&second)));
+    assert_eq!(step["decision"], "retention deferred", "{step}");
+}
+
+/// With `TASKALISK_RECEIPT_ARCHIVE` an absolute directory outside the
+/// working directory, retention moves the bundles it would delete there and
+/// deletes none, and its step says `retention: archived N receipt
+/// bundle(s)` with `detail.archived` and `detail.kept`; a relative path, one
+/// holding `..`, one inside the working directory, or one that cannot be
+/// created keeps every receipt and says `retention: kept every receipt;
+/// ...`; an existing archive entry is never overwritten, and the bundle
+/// stays; nothing prunes the archive.
+#[test]
+fn skill_claim_receipt_archive() {
+    let scratch = Scratch::new("claim-archive");
+    let run = scratch.fill();
+    let archive = scratch.root.join("archive");
+    fs::create_dir_all(&archive).expect("the archive");
+    // An entry already in the archive under the oldest bundle's name.
+    let existing = archive.join(format!("{run}.jsonl"));
+    fs::write(&existing, "kept as it was\n").expect("an archive entry");
+    let second = scratch.plan(Some(&archive));
+    assert_eq!(second.status.code(), Some(0), "{}", explain(&second));
+    assert_eq!(
+        fs::read_to_string(&existing).expect("the entry"),
+        "kept as it was\n",
+        "an archive entry was overwritten"
+    );
+    assert!(
+        scratch.receipts().join(format!("{run}.jsonl")).is_file(),
+        "a bundle that cannot be moved stays in place"
+    );
+    let step = scratch.retention_step(&second);
+    let decision = step["decision"].as_str().expect("a decision");
+    assert!(
+        decision.starts_with("retention: archived ") && decision.ends_with(" receipt bundle(s)"),
+        "{step}"
+    );
+    assert!(
+        step["detail"]["kept"]
+            .as_array()
+            .is_some_and(|kept| kept.iter().any(|k| k["receipt"] == format!("{run}.jsonl"))),
+        "{step}"
+    );
+    let archived = step["detail"]["archived"].as_array().expect("archived");
+    assert!(!archived.is_empty(), "{step}");
+    for name in archived {
+        let name = name.as_str().expect("a name");
+        assert!(archive.join(name).is_file(), "{name}");
+        assert!(!scratch.receipts().join(name).exists(), "{name}");
+    }
+    // Nothing prunes the archive: a later run keeps what it holds.
+    let held = receipt_count(&archive);
+    let third = scratch.plan(Some(&archive));
+    assert_eq!(third.status.code(), Some(0), "{}", explain(&third));
+    assert!(receipt_count(&archive) >= held, "the archive was pruned");
+
+    for (name, path, reason) in [
+        (
+            "claim-relative",
+            PathBuf::from("../archive"),
+            "the archive path is not absolute",
+        ),
+        (
+            "claim-dotdot",
+            PathBuf::from("ROOT/work/../archive"),
+            "the archive path is not absolute",
+        ),
+        (
+            "claim-inside",
+            PathBuf::from("ROOT/work/archive"),
+            "the archive is inside the working directory",
+        ),
+        (
+            "claim-uncreatable",
+            PathBuf::from("ROOT/file/archive"),
+            "the archive is not writable",
+        ),
+    ] {
+        let scratch = Scratch::new(name);
+        scratch.fill();
+        fs::write(scratch.root.join("file"), "a file").expect("a file");
+        let path = path
+            .to_str()
+            .expect("UTF-8")
+            .replace("ROOT", scratch.root.to_str().expect("UTF-8"));
+        let second = scratch.plan(Some(Path::new(&path)));
+        assert_eq!(second.status.code(), Some(0), "{}", explain(&second));
+        assert_eq!(receipt_count(&scratch.receipts()), 52, "{name}: none moved");
+        let step = scratch.retention_step(&second);
+        assert_eq!(
+            step["decision"],
+            format!("retention: kept every receipt; {reason}"),
+            "{name}"
+        );
+    }
+}
