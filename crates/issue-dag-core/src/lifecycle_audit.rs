@@ -11,8 +11,9 @@ pub enum Cleanup {
     NeedsAttention,
 }
 
-/// Classify a worktree already associated with a closed task. The caller
-/// checks the observed head's reachability against an authorized remote
+/// Classify a worktree already associated with a closed task.
+///
+/// The caller checks the observed head's reachability against an authorized remote
 /// revision, or verifies merge evidence covering that exact head.
 #[must_use]
 pub fn classify_closed_worktree(
@@ -48,7 +49,10 @@ pub enum BranchVisibility {
 
 /// The only lifecycle finding that withholds a task from dispatch.
 #[must_use]
-pub fn branch_visibility(ahead: u64, linked_open_pr: &crate::Observed<bool>) -> BranchVisibility {
+pub const fn branch_visibility(
+    ahead: u64,
+    linked_open_pr: &crate::Observed<bool>,
+) -> BranchVisibility {
     match (ahead, linked_open_pr) {
         (0, _) | (_, crate::Observed::Value(true)) => BranchVisibility::Clear,
         (_, crate::Observed::Value(false)) => BranchVisibility::MissingPullRequest,
@@ -57,7 +61,9 @@ pub fn branch_visibility(ahead: u64, linked_open_pr: &crate::Observed<bool>) -> 
 }
 
 /// Whether a completed task has the evidence its type admits under ADR
-/// 0001, decision 7. Both inputs refer to facts with verified source,
+/// 0001, decision 7.
+///
+/// Both inputs refer to facts with verified source,
 /// association and author. Unavailable observations retain their reason.
 #[must_use]
 pub fn completion_evidence(

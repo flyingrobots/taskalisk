@@ -40,6 +40,7 @@
 mod alias_effects;
 mod error;
 mod gate;
+mod lifecycle_history;
 mod read;
 mod repository_aliases;
 mod review_audit;
@@ -65,6 +66,7 @@ pub use error::GhError;
 pub use gate::{
     CheckKind, CheckState, GATE_COMMENT_CAP, GATE_PAGE, GateComment, HeadCheck, PullRequestGate,
 };
+pub use lifecycle_history::{LifecyclePull, LifecyclePullPage, parse_lifecycle_pull_page};
 use read::Label;
 pub use read::{CODEOWNERS_PATHS, EDIT_HISTORY_QUERY};
 pub use repository_aliases::{LiveAliasError, LiveAliasPlan};
