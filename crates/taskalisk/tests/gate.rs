@@ -1682,3 +1682,98 @@ fn a_1_1_0_receipt_is_a_decision_and_help_declares_both_versions() {
         run.explain()
     );
 }
+
+/// The skill's result lines for `gate OWNER/REPO#N`: one
+/// `taskalisk.merge_gate` with the merge-gate inputs at the exact `head`:
+/// `review` from an unedited, shown receipt comment for that head by a
+/// trusted author, with `self_receipt` (`current` only for that head,
+/// `unsettled` when a later receipt cannot be read), `unresolved_threads`,
+/// `open_review_requests`, `checks`, `required_missing`, `mergeable`, `ci`,
+/// and `ci_trusted`, false for a fork head; `authorizes_merge` always
+/// `false`; no GitHub write; a head that moved is `gate.head_moved`.
+#[test]
+fn skill_claim_gate_lines() {
+    let fixture = Fixture::new(&state(&ready()));
+    let run = fixture.gate(&[PR]);
+    let result = run.result();
+    let results: Vec<String> = run
+        .stdout()
+        .iter()
+        .filter_map(|l| l["_schema"]["id"].as_str().map(str::to_owned))
+        .filter(|id| id.starts_with("taskalisk."))
+        .collect();
+    assert_eq!(results, ["taskalisk.merge_gate"], "{}", run.explain());
+    fixture.assert_only_github_reads();
+    assert_eq!(result["head"], HEAD, "{result}");
+    for field in [
+        "review",
+        "unresolved_threads",
+        "open_review_requests",
+        "checks",
+        "required_missing",
+        "mergeable",
+        "ci",
+        "ci_trusted",
+    ] {
+        assert!(result.get(field).is_some(), "no {field}: {result}");
+    }
+    assert_eq!(result["review"]["status"], "current", "{result}");
+    assert_eq!(result["review"]["decision"], "READY", "{result}");
+    assert_eq!(result["review"]["self_receipt"], false, "{result}");
+    assert_eq!(result["ci_trusted"], true, "{result}");
+    assert_eq!(result["authorizes_merge"], false, "{result}");
+
+    let reviews = [
+        // A receipt for another head is not current.
+        (
+            with(ready(), |g| {
+                g["comments"] = json!([comment("reviewer", &receipt(PR, OLD, "READY"))]);
+            }),
+            "stale",
+        ),
+        // An edited or a hidden receipt is not a decision.
+        (
+            with(ready(), |g| {
+                g["comments"][0]["edited_at"] = json!("2026-12-07T12:00:00Z");
+            }),
+            "missing",
+        ),
+        (
+            with(ready(), |g| g["comments"][0]["hidden"] = json!(true)),
+            "missing",
+        ),
+        // An untrusted author's receipt is not a decision.
+        (
+            with(ready(), |g| {
+                g["comments"] = json!([comment("stranger", &receipt(PR, HEAD, "READY"))]);
+            }),
+            "missing",
+        ),
+        // A later receipt that cannot be read unsettles the review.
+        (
+            with(ready(), |g| {
+                g["comments"] = json!([
+                    comment("reviewer", &receipt(PR, HEAD, "READY")),
+                    {"author": "owner", "body": receipt(PR, HEAD, "BLOCKED"), "hidden": true},
+                ]);
+            }),
+            "unsettled",
+        ),
+    ];
+    for (gate, status) in reviews {
+        let result = report(&gate);
+        assert_eq!(result["review"]["status"], status, "{result}");
+        assert_eq!(result["authorizes_merge"], false, "{result}");
+    }
+
+    let result = report(&with(ready(), |g| g["author"] = json!("reviewer")));
+    assert_eq!(result["review"]["self_receipt"], true, "{result}");
+    let result = report(&with(ready(), |g| g["cross_repository"] = json!(true)));
+    assert_eq!(result["ci_trusted"], false, "{result}");
+    assert_eq!(result["authorizes_merge"], false, "{result}");
+
+    let fixture = Fixture::new(&state(&with(ready(), |g| g["moved_head"] = json!(OLD))));
+    let run = fixture.gate(&[PR]);
+    assert_eq!(run.refused(), vec!["gate.head_moved"], "{}", run.explain());
+    fixture.assert_only_github_reads();
+}

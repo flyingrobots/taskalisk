@@ -4670,3 +4670,212 @@ fn doctor_repository_moves_refuses_a_rejected_capture_before_metadata_reads() {
     );
     assert_valid(&run.stderr());
 }
+
+/// The skill's result lines for `create`: `taskalisk.create` with `status`
+/// `approval_required` (the draft and its `approval` digest), before any
+/// GitHub request, or, approved, `created` (the `issue`).
+#[test]
+fn skill_claim_create_lines() {
+    let fixture = Fixture::new(RICH_STATE);
+    fs::write(fixture.dir.join("task.md"), CREATE_BODY).expect("draft");
+    let preview = create_task(&fixture, None);
+    assert_eq!(preview.status(), 0, "{}", preview.explain());
+    let lines = preview.stdout();
+    let results: Vec<&str> = lines
+        .iter()
+        .map(schema)
+        .filter(|id| id.starts_with("taskalisk."))
+        .collect();
+    assert_eq!(results, ["taskalisk.create"], "{}", preview.explain());
+    let draft = of(&lines, "taskalisk.create")[0];
+    assert_eq!(draft["status"], "approval_required");
+    assert_eq!(draft["repository"], "flyingrobots/geordi");
+    assert_eq!(draft["title"], "Add one task");
+    assert_eq!(draft["body"], CREATE_BODY);
+    let digest = draft["approval"].as_str().expect("approval").to_owned();
+    assert!(
+        digest.len() == 64 && digest.chars().all(|c| c.is_ascii_hexdigit()),
+        "{digest}"
+    );
+    assert!(draft.get("issue").is_none(), "{draft}");
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
+        ""
+    );
+
+    let applied = create_task(&fixture, Some(&digest));
+    assert_eq!(applied.status(), 0, "{}", applied.explain());
+    let lines = applied.stdout();
+    let created = of(&lines, "taskalisk.create");
+    assert_eq!(created.len(), 1, "{}", applied.explain());
+    assert_eq!(created[0]["status"], "created");
+    let issue = created[0]["issue"].as_str().expect("the issue");
+    assert!(issue.starts_with("flyingrobots/geordi#"), "{issue}");
+    assert_valid(&lines);
+}
+
+/// The skill's result lines for `execute --dry-run`: `taskalisk.preflight`
+/// with the tasks it would start with the configured agent, the reason for
+/// each exclusion, local branches with commits on no remote and worktrees
+/// whose directory or branch is gone. It writes nothing to GitHub, and it
+/// refuses (`preflight.*` errors) unless the operator settings configure the
+/// sandbox and its broker; where no production sandbox exists it always
+/// refuses.
+#[test]
+fn skill_claim_execute_dry_run_lines() {
+    // Refused without the sandbox, and without its broker.
+    for (settings, reason) in [
+        (EXECUTOR_AGENT.to_owned(), "sandbox-not-configured"),
+        (
+            format!("{EXECUTOR_AGENT}{EXECUTOR_SANDBOX}"),
+            "broker-not-configured",
+        ),
+    ] {
+        let fixture = executor_fixture(|_| {}, None);
+        fs::write(fixture.dir.join("operator/settings.toml"), settings)
+            .expect("operator settings without a complete sandbox");
+        let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+        assert_sandbox_refusal(&run, reason);
+    }
+    let fixture = recovery_fixture();
+    let run = executor_preflight(
+        &fixture,
+        &[
+            "--approve",
+            EXECUTOR_ISSUE,
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+        ],
+    );
+    if !cfg!(target_os = "macos") {
+        assert_sandbox_refusal(&run, "platform-unsupported");
+        return;
+    }
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let results: Vec<&str> = lines
+        .iter()
+        .map(schema)
+        .filter(|id| id.starts_with("taskalisk."))
+        .collect();
+    assert_eq!(results, ["taskalisk.preflight"], "{}", run.explain());
+    let result = of(&lines, "taskalisk.preflight")[0];
+    assert_eq!(result["selected"][0]["issue"], EXECUTOR_ISSUE, "{result}");
+    assert_eq!(result["selected"][0]["agent"], "fixture-agent", "{result}");
+    assert!(result["excluded"].is_array(), "{result}");
+    assert_eq!(
+        result["unpushed_branches"],
+        json!([{"branch": "local-only", "commits": 1}]),
+        "{result}"
+    );
+    let stale = result["stale_worktrees"]
+        .as_array()
+        .expect("stale worktrees");
+    let reasons: Vec<&Value> = stale.iter().map(|w| &w["reasons"]).collect();
+    assert_eq!(
+        reasons,
+        [&json!(["branch-missing"]), &json!(["directory-missing"])],
+        "{result}"
+    );
+
+    // An excluded task carries its reason.
+    let fixture = executor_fixture(
+        |state| {
+            state["issues"][EXECUTOR_ISSUE]["author"] = json!("stranger");
+            state["issues"][EXECUTOR_ISSUE]["association"] = json!("NONE");
+        },
+        None,
+    );
+    let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let result = of(&lines, "taskalisk.preflight")[0];
+    assert_eq!(result["selected"], json!([]), "{result}");
+    assert!(
+        result["excluded"]
+            .as_array()
+            .expect("excluded")
+            .iter()
+            .any(|row| row["issue"] == EXECUTOR_ISSUE && row["reason"] == "untrusted"),
+        "{result}"
+    );
+}
+
+/// The skill's result lines for `doctor`: `taskalisk.doctor` (`outcome`,
+/// `errors`, `warnings`, `strict`, `ok`), then one `taskalisk.doctor.issue`
+/// for each subject that has findings, with its `findings`;
+/// `taskalisk.doctor.repositories` reports repository identity and never
+/// approves an alias: it writes no setting and no GitHub state.
+#[test]
+fn skill_claim_doctor_lines() {
+    let fixture = Fixture::new(RICH_STATE);
+    let run = fixture.run_in("doctor", &["doctor", "--repo", HOME]);
+    let lines = run.stdout();
+    let results: Vec<&str> = lines
+        .iter()
+        .map(schema)
+        .filter(|id| id.starts_with("taskalisk."))
+        .collect();
+    assert_eq!(
+        results.first(),
+        Some(&"taskalisk.doctor"),
+        "{}",
+        run.explain()
+    );
+    assert!(
+        results[1..]
+            .iter()
+            .all(|id| *id == "taskalisk.doctor.issue"),
+        "{results:?}"
+    );
+    let summary = of(&lines, "taskalisk.doctor")[0];
+    for field in ["outcome", "errors", "warnings", "strict", "ok"] {
+        assert!(summary.get(field).is_some(), "no {field}: {summary}");
+    }
+    let groups = of(&lines, "taskalisk.doctor.issue");
+    assert!(
+        !groups.is_empty(),
+        "the fixture has findings: {}",
+        run.explain()
+    );
+    let mut subjects = std::collections::BTreeSet::new();
+    let mut counted = 0;
+    for group in &groups {
+        let findings = group["findings"].as_array().expect("findings");
+        assert!(!findings.is_empty(), "a subject without findings: {group}");
+        counted += findings.len();
+        let subject = group["subject"].as_str().expect("a subject").to_owned();
+        assert!(subjects.insert(subject), "a subject twice: {group}");
+    }
+    let total = summary["errors"].as_u64().expect("errors")
+        + summary["warnings"].as_u64().expect("warnings");
+    assert_eq!(
+        u64::try_from(counted).expect("a count"),
+        total,
+        "{}",
+        run.explain()
+    );
+
+    let state = repository_move_state();
+    let fixture = Fixture::new(&state);
+    let run = fixture.run_in("moves", &["doctor", "--repo", HOME, "--repository-moves"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let reports = of(&lines, "taskalisk.doctor.repositories");
+    assert_eq!(reports.len(), 1, "{}", run.explain());
+    assert!(reports[0]["repositories"].is_array(), "{}", reports[0]);
+    let text = reports[0].to_string();
+    assert!(
+        !text.contains("approv"),
+        "an approval in the report: {text}"
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("state.json")).expect("state"),
+        state,
+        "GitHub state changed"
+    );
+    assert!(
+        !fixture.dir.join("moves/.taskalisk").exists(),
+        "a setting was written"
+    );
+}
