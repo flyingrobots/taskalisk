@@ -32,6 +32,7 @@ For the operator procedure and a worked name-reuse example, see [Validate retire
 | `execute --dry-run --config-dir DIR` | a live plan, current main check runs, git-locks inventory and operator settings | nothing |
 | [`gate OWNER/REPO#N [--trust LOGIN]`](#merge-gate-report) | one pull request's head, threads, review requests, comments and head checks, its base branch's required checks, and the permission of each review receipt's author | nothing |
 | [`admit OWNER/REPO#N --head SHA [--require-reviewer LOGIN] [--check NAME] [--trust LOGIN]`](#merge-admission) | what `gate` reads, and the head once more | nothing |
+| [`audit --repo PATH`](#lifecycle-audit) | GitHub issue history, trusted closing PRs, branch ancestry and worktree inventory | nothing |
 | [`review-audit OWNER/REPO [--observations FILE] [--limit N] [--trust LOGIN]`](#review-audit-of-closed-pull-requests) | the closed pull requests of one repository with their reviews, threads and comments, and the permission of each disposition or receipt author; or recorded pages of them | nothing |
 
 Name the command before its flags. The legacy `--from-github`, `--add-edge`
@@ -189,7 +190,13 @@ When evidence is unavailable, the result says how. A receipt that has not arrive
 
 Admission is evidence bound to one head. It is not a merge. GitHub enforces it only when the base branch requires the check and the workflow that runs it is trusted. The workflow must come from the base branch and never from the pull request's head, for example a `pull_request_target` workflow that does not check out the head. It must also pass the pull request's head SHA as `--head` and publish its status on that SHA. A push makes a new head, which has no admission until the check runs again. Re-run the check whenever a receipt, review request or thread changes, because its last result for the head is what GitHub reads. Enable the check in a staging repository before any rollout. This repository does not require it yet.
 
-### Review audit of closed pull requests
+### Lifecycle audit
+
+Run `taskalisk audit --repo .` from a checkout that has the default branch's current commit. The command reads each open and merged pull request, includes foreign closing PRs linked from issues, and checks trust in the PR's own repository. It compares local branch tips with the default branch commit observed on GitHub. The first worktree is protected. Detached, dirty, missing, locked and unverified worktrees need attention.
+
+Each `taskalisk.lifecycle_finding` identifies its rule, subject and evidence. L1 reports unrepresented current work. L1h reports merged PRs with missing associations. L2 reports committed task work lacking an open PR. L3 checks code-delivery merges, closing relationships, closure attribution and the need for a durable record for other task types. L4 describes leftover worktrees and branches. Only L2 carries a dispatch hold. Exit 1 means one or more findings need attention. Exit 2 means the audit could not validate a required observation or document. Valid findings can accompany an error for a different issue.
+
+## Review audit of closed pull requests
 
 `taskalisk review-audit OWNER/REPO` reports the review findings of a repository's closed pull requests and the evidence that adjudicated each one (flyingrobots/taskalisk#316). It reads the closed and merged pull requests oldest first, 25 to a page, up to `--limit N` pull requests (default 200, at most 10000). With `--observations FILE` it replays recorded pages instead and reads nothing from GitHub. The command writes nothing to GitHub in either mode, and it never decides what a closure means for completion; #263 owns that decision.
 
@@ -529,6 +536,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.parked` | 1.0.0 | `parked` | `parked` run: its held tasks and warnings (see *Deliberately held tasks*) |
 | `taskalisk.merge_gate` | 1.0.0 | `merge_gate` | `gate` run: one pull request's merge-gate inputs at its exact head (see *Merge gate report*) |
 | `taskalisk.merge_admission` | 1.0.0 | `merge_admission` | `admit` run: whether the review evidence, the roster and CI cover the complete candidate at the expected head (see *Merge admission*) |
+| `taskalisk.lifecycle_finding` | 1.0.0 | `lifecycle_finding` | Lifecycle rule, subject, evidence and dispatch consequence |
 | `taskalisk.review_audit_pull_request` | 1.0.0 | `review_audit_pull_request` | `review-audit` run: one closed pull request, before its findings (see *Review audit of closed pull requests*) |
 | `taskalisk.review_finding` | 1.0.0 | `review_finding` | `review-audit` run: one review finding with its timing, resolution and adjudication |
 | `taskalisk.review_audit` | 1.0.0 | `review_audit` | `review-audit` run (last): the totals and whether every list was read |
