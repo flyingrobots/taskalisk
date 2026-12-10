@@ -499,6 +499,34 @@ fn a_remote_that_is_not_configured_or_cannot_be_read_is_never_a_missing_branch()
 }
 
 #[test]
+fn a_configured_remote_whose_name_is_an_option_is_never_passed_to_git() {
+    let scratch = Scratch::new("remote-dash");
+    let (repo, opened) = fixture(&scratch);
+    let remote = with_remote(&scratch, &repo);
+    let url = remote.to_str().expect("utf-8 path");
+    let marker = scratch.0.join("pwned");
+    let name = format!(
+        "--upload-pack=touch {}",
+        marker.to_str().expect("utf-8 path")
+    );
+    git(&repo, &["config", &format!("remote.{name}.url"), url]);
+    let listed = git(&repo, &["remote"]);
+    assert!(
+        listed.lines().any(|line| line == name),
+        "the dash-led name must pass the configured-name check: {listed:?}"
+    );
+    let read = opened.read_remote_ref(&name, STATE);
+    assert!(
+        matches!(read, Err(GitError::InvalidName { .. })),
+        "{read:?}"
+    );
+    assert!(
+        !marker.exists(),
+        "the remote's name ran as an upload-pack command"
+    );
+}
+
+#[test]
 fn ancestry_is_read_between_full_commit_ids() {
     let scratch = Scratch::new("ancestry");
     let (repo, opened) = fixture(&scratch);
