@@ -290,8 +290,10 @@ fn startup_failed_with(
 ) -> u8 {
     let mut problem = Value::String(failure.problem.clone());
     scrub(&mut problem, secrets, "", &mut Vec::new());
+    // The same secret check as a run's id (flyingrobots/taskalisk#320).
+    let run = choose_id(secrets, &mut next).unwrap_or_else(|_| fallback_id(secrets));
     let line = json!({
-        "event": "startup.failed", "t": now_ms(), "seq": 0, "run": next(),
+        "event": "startup.failed", "t": now_ms(), "seq": 0, "run": run,
         "tool": tool, "v": v, "code": failure.code, "problem": problem,
         "remedy": failure.remedy, "_schema": schema_ref(schemas::STARTUP_FAILED),
     });
@@ -1344,6 +1346,35 @@ fn choose_id(
     Ok(id)
 }
 
+/// A 26-character id for a startup diagnostic when [`choose_id`] refused:
+/// built a character at a time, Crockford base32 first and then the rest of
+/// printable ASCII, never ending in a declared secret, so it holds none and
+/// does not depend on the ULID's time prefix. Only a secret set covering
+/// every printable character leaves it short; then it is [`REDACTED`].
+fn fallback_id(secrets: &[String]) -> String {
+    let alphabet: Vec<u8> = CROCKFORD
+        .iter()
+        .copied()
+        .chain((b'!'..=b'~').filter(|b| !CROCKFORD.contains(b)))
+        .collect();
+    let mut id = String::with_capacity(26);
+    for _ in 0..26 {
+        let clean = alphabet.iter().find_map(|&b| {
+            let mut next = id.clone();
+            next.push(char::from(b));
+            let carries = secrets
+                .iter()
+                .any(|s| !s.is_empty() && next.ends_with(s.as_str()));
+            (!carries).then_some(next)
+        });
+        match clean {
+            Some(next) => id = next,
+            None => return REDACTED.to_owned(),
+        }
+    }
+    id
+}
+
 fn first_line(path: &Path) -> Option<String> {
     let text = fs::read_to_string(path).ok()?;
     text.lines().next().map(str::to_owned)
@@ -1492,7 +1523,7 @@ mod tests {
             "01M839M6BA0000000000000000".to_owned()
         });
         assert!(!run.contains("01"), "the run id {run} carries the secret");
-        assert!(!run.is_empty());
+        assert_ne!(run, "");
         assert!(run.bytes().all(|b| super::CROCKFORD.contains(&b)), "{run}");
         assert_eq!(tries, 17, "the same 17 candidates a run tries");
     }
@@ -1503,7 +1534,7 @@ mod tests {
         let mut ids = ["01SECRETX".to_owned(), "01CLEAN".to_owned()].into_iter();
         let run = diagnostic_run(&secrets, || ids.next().expect("an id"));
         assert_eq!(run, "01CLEAN");
-        let mut once = ["01PLAIN".to_owned()].into_iter();
+        let mut once = std::iter::once("01PLAIN".to_owned());
         assert_eq!(
             diagnostic_run(&[], || once.next().expect("an id")),
             "01PLAIN"
@@ -1519,7 +1550,7 @@ mod tests {
             .map(|&b| char::from(b).to_string())
             .collect();
         let run = diagnostic_run(&secrets, || "0123456789".to_owned());
-        assert!(!run.is_empty());
+        assert_ne!(run, "");
         for secret in &secrets {
             assert!(!run.contains(secret.as_str()), "{run} carries {secret}");
         }

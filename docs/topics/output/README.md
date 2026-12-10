@@ -1028,7 +1028,10 @@ The CLI integration tests cover these behaviors:
   `!.gitignore` is accepted). The file is the user's and is left alone; the binary creates it,
   holding `*`, only when it is absent, written to a temporary name and linked into place so a
   concurrent first run never reads it empty. A run id that carries a declared secret is drawn
-  again up to 16 times, then the run is `startup.secret_in_path`.
+  again up to 16 times, then the run is `startup.secret_in_path`. The `run` of every
+  `parley.startup.failed` line passes the same check; when every candidate carries a secret, it
+  is a 26-character id built without the ULID's time prefix that holds no declared secret
+  (flyingrobots/taskalisk#320).
 - **Redaction.** A declared secret's value is replaced by `[redacted]` in every string of every
   line, `resolved` included: the head records the argument indexes, the JSON Pointers into
   `resolved` and the variable names in `redacted`, and `inv` is computed over the redacted
