@@ -1030,7 +1030,11 @@ The CLI integration tests cover these behaviors:
   concurrent first run never reads it empty. A run id is judged by the whole receipt path it
   composes, `.parley/receipts/<run>.jsonl`, so a secret that spans the directory, the id and the
   suffix counts: an id whose path carries a declared secret is drawn again up to 16 times, then
-  the run is `startup.secret_in_path`, before anything is created or printed.
+  the run is `startup.secret_in_path`, before anything is created or printed. The `run` of every
+  `parley.startup.failed` line is drawn the same way, but since that line names no receipt path,
+  the id alone is judged: it holds no declared secret. When every candidate carries one, it is a
+  26-character id built without the ULID's time prefix that holds no declared secret, or
+  `[redacted]` when the secrets cover every printable character (flyingrobots/taskalisk#320).
 - **Redaction.** A declared secret's value is replaced by `[redacted]` in every string of every
   line, `resolved` included: the head records the argument indexes, the JSON Pointers into
   `resolved` and the variable names in `redacted`, and `inv` is computed over the redacted
