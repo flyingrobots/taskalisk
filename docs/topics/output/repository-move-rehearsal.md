@@ -1,8 +1,8 @@
 # Rehearse a repository move
 
-This page records the nonproduction rehearsal that stage 4 of [ADR 0016](../../adr/0016-transparent-repository-moves.md) requires before any production cutover (flyingrobots/taskalisk#213). A scratch GitHub repository was transferred from the `flyingrobots` account to the `taskalisk` organization and back on 2026-12-10 (UTC). The issue bodies were never edited. Use the page as the procedure for a production move, and read *What the rehearsal did not cover* before relying on it.
+This page records the nonproduction rehearsal that stage 4 of [ADR 0016](../../adr/0016-transparent-repository-moves.md) requires before any production cutover (flyingrobots/taskalisk#213). A scratch GitHub repository was transferred from the `flyingrobots` account to the `taskalisk` organization and back on 2026-12-10 (UTC). The issue bodies were never edited. The maintainer authorized both transfers of the scratch repository when directing this task; a production move needs its own authorization. Use the page as the procedure for a production move up to a paused, verified destination. The procedure does not resume dispatch. Read *What the rehearsal did not cover* before relying on it.
 
-The commands ran with the `taskalisk` binary built from `main` at commit `403898d`. Every file named below is retained in [`tests/fixtures/live/move-rehearsal/`](../../../tests/fixtures/live/move-rehearsal/), and [`repository_move_rehearsal.rs`](../../../crates/taskalisk/tests/repository_move_rehearsal.rs) checks offline that the evidence still replays and compares as recorded.
+The commands ran with the `taskalisk` binary built from `main` at commit `403898d`. The files named in the Evidence columns and the linked settings are retained in [`tests/fixtures/live/move-rehearsal/`](../../../tests/fixtures/live/move-rehearsal/). The step 1 bundle and the raw `repository-baseline.jsonl` are not retained: `repositories-before.json` holds the identity result of that baseline, reformatted. [`repository_move_rehearsal.rs`](../../../crates/taskalisk/tests/repository_move_rehearsal.rs) checks offline that the captures still replay and compare as recorded, that each settings file is what its capture ran with, and that the refusal and identity results are the recorded ones.
 
 ## The rehearsal graph
 
@@ -24,7 +24,7 @@ The moved repository has GitHub ID 1490877466 and the peer has ID 1490877545. Th
 
 ## Procedure
 
-Run each command from a checkout of the home repository. `plan --repo` takes a checkout directory, and `doctor --repo` takes `OWNER/NAME`. A run writes its capture to `.parley/receipts/<run>/bundle.json` and `evaluation.json`; copy both out before the next run, because the binary deletes older receipts.
+Run each command from a checkout of the home repository. `plan --repo` takes a checkout directory, and `doctor --repo` takes `OWNER/NAME`. A run writes its capture to `.parley/receipts/<run>/bundle.json` and `evaluation.json`; copy both out when the run ends, because the binary keeps only the newest 50 receipts of a directory.
 
 1. **Capture the graph and the repository identities.** The baseline file is the trusted pre-move record of each numeric repository ID. It cannot be produced after the move.
 
@@ -49,7 +49,7 @@ Run each command from a checkout of the home repository. `plan --repo` takes a c
    taskalisk doctor --repo "$historical" --repository-moves --bundle bundle.json --repository-baseline repository-baseline.jsonl
    ```
 
-6. **Approve the alias and the destination.** Write candidate settings ([`settings-candidate.json`](../../../tests/fixtures/live/move-rehearsal/settings-candidate.json)): keep the historical home, add the approval with the ID from step 1, put the canonical name in `read_scope`, `metadata_scope`, `approved_destinations` and `effect_scope`, and remove the moved repository from `enrolled_repositories`, because its approval enrolls it. Keep its `ordering` and `historical_ids` entries under the historical name.
+6. **Approve the alias and the destination.** Write candidate settings ([`settings-candidate.json`](../../../tests/fixtures/live/move-rehearsal/settings-candidate.json)): keep the historical home, add the approval with the ID from step 1, replace the historical name with the canonical name in `read_scope`, add the canonical name to `metadata_scope` beside the historical one, put it in `approved_destinations` and `effect_scope`, and remove the moved repository from `enrolled_repositories`, because its approval enrolls it. Keep its `ordering` and `historical_ids` entries under the historical name.
 
 7. **Plan, check the destination and capture, in one run.** Name a canonical issue of the proposed batch. Require exit 0 and a `taskalisk.repository_alias_destination` result with `verdict: verified` for the expected repository ID.
 
@@ -57,7 +57,7 @@ Run each command from a checkout of the home repository. `plan --repo` takes a c
    taskalisk plan --alias-settings settings-candidate.json --check-alias-destination "$canonical#3" --capture-bundle
    ```
 
-8. **Compare the graphs.** Use the capture of step 2 and the capture of that same step 7 run. Require both projections `complete` and `graph.verdict` `equivalent`.
+8. **Compare the graphs.** Use the capture of step 2 and the capture of that same step 7 run. Require both projections `complete` and `graph.verdict` `equivalent`. Read those fields: the command exits 0 whenever it produces a receipt, including one whose graph is `different`. The execution scope file lists the owners and repositories the executor may act in; [Repository move comparison](repository-move-comparison.md) describes it.
 
    ```sh
    taskalisk compare-repo-moves --baseline baseline.json --candidate candidate.json --execution-scope execution-scope.json
@@ -70,7 +70,7 @@ Run each command from a checkout of the home repository. `plan --repo` takes a c
    taskalisk plan --offline --from-record candidate-evaluation.json
    ```
 
-10. **Keep dispatch paused** until every gate above has passed. A passing comparison or replay is evidence, never permission to dispatch.
+10. **Stop with dispatch paused.** The procedure ends here. The alias profile has no worker launch or resume path, and the destination result always carries `launch_authorized: false`, so a verified step 7 is the expected end state and not a permission. A passing comparison or replay is evidence, never permission to dispatch. Resuming dispatch at the destination is a separate step that flyingrobots/taskalisk#214 gates on a fresh destination preflight.
 
 ## Observed outcomes
 
@@ -78,15 +78,17 @@ Run each command from a checkout of the home repository. `plan --repo` takes a c
 | --- | --- | --- |
 | 1 | Both repositories `unchanged`; `discovery_complete` is true | `repositories-before.json` |
 | 2 | Plan compiled; batch is historical #3 and #5 | `baseline.json`, `baseline-evaluation.json` |
-| 4 | The transfer completed within ten seconds; the ID, the ruleset and the issue bodies were unchanged | none |
+| 4 | The transfer completed within twenty seconds; the ID, the ruleset and the issue bodies were unchanged | none |
 | 5 | Moved repository `verified_move` with expected and observed ID 1490877466; peer `unchanged` | `repositories-after-move.json` |
 | 7 | Plan compiled at the canonical home; batch is canonical #3 and #5; destination `verified`, `launch_authorized` false | `candidate.json`, `candidate-evaluation.json`, `destination.json` |
 | 8 | Graph `equivalent`, no changed field, equal graph digests; `destination_preflight.verdict` `unverified` | `comparison.json` |
-| 9 | Four replays exit 0 with the recorded batches | the test named above |
+| 9 | The two bundles and the two evaluation records replay with exit 0 and the recorded batches | the test named above |
 
 *Table 2. The successful path.*
 
-The comparison's own `destination_preflight` stays `unverified` with the reason `remaining_live_preflight_not_observed`, even when step 7 verified the destination in the same run. Read the destination verdict from the `taskalisk.repository_alias_destination` result of step 7.
+The comparison's own `destination_preflight` stays `unverified` with the reason `remaining_live_preflight_not_observed`, even when step 7 verified the destination in the same run. Read the destination verdict from the `taskalisk.repository_alias_destination` result of step 7. That result is the fresh read-only preflight this rehearsal ran at the destination: it read the repository identity, the actor, the effect scope and the rules on `main`, and wrote nothing. The executor's own preflight before a launch (`taskalisk execute`) did not run, because nothing was launched.
+
+To check that no body was edited, ask GitHub for the edit count of each issue and require zero. `repository(owner:, name:) { issues(first: 100) { nodes { number userContentEdits { totalCount } } } }` is the GraphQL query the rehearsal used.
 
 A replay prints a different `artifact_hash` from its live run. A capture records no issue title or URL, so the replayed result document differs in those fields. `--from-record` is the check that a capture reproduces its recorded result.
 
@@ -121,14 +123,19 @@ To undo a move, transfer the repository back to its previous owner and return to
 
 Remove the approval when rolling back. An alias left in the settings refuses every plan, which is the designed outcome: an approved destination that GitHub no longer binds to the expected ID is never skipped. GitHub recorded no body edit on any issue of the moved repository across the move and the rollback.
 
+The equal capture digest held because no issue changed between the baseline and the rollback, which were about three minutes apart. After any issue activity the digests differ, and the criterion is the comparison alone: both projections `complete` and the graph `equivalent`, or a difference that the activity explains.
+
 A rollback is available only while nothing else has taken the historical name. If the name is reused, follow [Validate retirement of a repository alias](retiring-repository-aliases.md).
 
 ## What the rehearsal did not cover
 
+- **Resuming dispatch.** No dispatch, launch or resume happened at the destination. The rehearsal ended at a verified, paused destination.
 - **Claims.** No claim existed, so draining and settling a real claim across a move was not exercised.
+- **Trust across the move.** GitHub reported the author of every issue as `OWNER` before the move and as `MEMBER` on the five moved issues afterwards, because an organization owns the destination. The one author was on the settings' trust list and no body had an editor. An author outside the trust list and an edited body were not exercised.
 - **Pull requests.** The scratch repository had no open pull request, no linked pull request and no check run. Whether a pull request body that says `Closes` with the historical address still closes its issue after a move is not verified.
 - **Organization settings.** No workflow ran in the destination. The effect of the organization's Actions policy and its web commit signoff requirement on a release workflow is not verified.
 - **Review tooling.** No review bot or merge gate ran against the moved repository.
 - **Name reuse.** Nothing took the historical name. The alias retirement fixtures cover reuse offline.
 - **Scale.** The graph had seven issues in two repositories. A production backlog has hundreds of issues and references to more repositories, each of which must be enrolled or left intentionally unenrolled.
-- **Frontmatter rewrite.** No issue body was rewritten to the canonical name. The order that step requires is owned by flyingrobots/taskalisk#214.
+- **Frontmatter rewrite.** No issue body was rewritten to the canonical name. flyingrobots/taskalisk#214 sets the order that step must follow.
+- **Exit statuses and run pairing.** The fixtures retain results, not exit statuses. That the three refusals before step 7 exited 2, and that `destination.json` and `candidate.json` came from one run, rest on this record.
