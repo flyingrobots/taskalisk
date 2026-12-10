@@ -50,15 +50,22 @@
 //! The ledger's content is not authenticated. [`Ledger::open`] refuses a
 //! local branch that does not descend from the tip the last ledger commit
 //! left, recorded in [`TIP_REF`], or from the remote's
-//! ([`LedgerError::Diverged`], flyingrobots/taskalisk#456), so a branch
-//! rewound, rewritten or left behind is never read as evidence. That check
-//! cannot see a descendant: any job with `contents: write` or any
-//! collaborator with write access can append a descendant commit that
-//! replaces a target's log, erasing a `mismatch` receipt or an open intent,
-//! and this module cannot tell. The guarantees here hold only while
-//! Taskalisk alone writes the branch. A ruleset that restricts updates to
-//! `refs/heads/taskalisk/views-state` is a separate task; the owner's
-//! ruling of 2026-12-07 (M2) requires it before automatic publication.
+//! ([`LedgerError::Diverged`], flyingrobots/taskalisk#456). [`TIP_REF`] is
+//! local and never pushed, so the check is only as strong as the clone it
+//! runs in: where no recorded tip survives, as in a fresh clone and so in
+//! every job of a workflow, a rewound, rewritten or deleted remote branch
+//! is not detected, because the local branch is fetched from it or, when
+//! it is deleted, the run reads as a first run. A remote branch rewound to
+//! a commit the local branch descends from is never detected. Before
+//! automatic publication that case must be covered by the views-state
+//! ruleset (flyingrobots/taskalisk#455) and a baseline that survives the
+//! checkout. The check cannot see a descendant either: any job with
+//! `contents: write` or any collaborator with write access can append a
+//! descendant commit that replaces a target's log, erasing a `mismatch`
+//! receipt or an open intent, and this module cannot tell. The guarantees
+//! here hold only while Taskalisk alone writes the branch. A ruleset that
+//! restricts updates to `refs/heads/taskalisk/views-state` is a separate
+//! task; the owner's ruling of 2026-12-07 (M2) requires it before automatic publication.
 //!
 //! This module reads and writes the local state branch and [`TIP_REF`],
 //! and reads the remote's branch tip with `git ls-remote`, which fetches
@@ -823,6 +830,11 @@ pub struct Ledger<'a> {
     /// updated, so a unit test can move the branch in between.
     #[cfg(test)]
     before_update: Option<Box<dyn FnMut()>>,
+    /// A test seam: runs in [`record_tip`](Self::record_tip) after
+    /// [`TIP_REF`] is read and before it is updated, so a unit test can
+    /// move the recorded tip in between.
+    #[cfg(test)]
+    before_tip_update: Option<Box<dyn Fn()>>,
 }
 
 impl<'a> Ledger<'a> {
@@ -836,10 +848,12 @@ impl<'a> Ledger<'a> {
     ///
     /// With no earlier run recorded, only the remote is checked. A missing
     /// remote branch opens only when neither the local branch nor a
-    /// recorded tip exists, which is the first run: a missing remote is
-    /// never read as agreement. A missing local branch descends from
-    /// nothing, so it opens only when the remote has no branch and no tip
-    /// is recorded.
+    /// recorded tip exists, which it reads as the first run: a missing
+    /// remote is never read as agreement. A missing local branch descends
+    /// from nothing, so it opens only when the remote has no branch and no
+    /// tip is recorded. Where no tip survives, as in a fresh clone, a
+    /// rewound, rewritten or deleted remote branch is not detected (see
+    /// the module's trust boundary).
     ///
     /// # Errors
     ///
@@ -907,6 +921,10 @@ impl<'a> Ledger<'a> {
             {
                 return Ok(());
             }
+            #[cfg(test)]
+            if let Some(seam) = self.before_tip_update.as_ref() {
+                seam();
+            }
             attempts -= 1;
             match self
                 .repo
@@ -937,6 +955,8 @@ impl<'a> Ledger<'a> {
             tip: evidence(repo.read_ref(STATE_REF))?,
             #[cfg(test)]
             before_update: None,
+            #[cfg(test)]
+            before_tip_update: None,
         })
     }
 
@@ -1259,7 +1279,7 @@ mod tests {
 
     use super::{
         CommentIdentity, Digest, IntentDecision, Ledger, LedgerError, ProfileIdentity, Publication,
-        RendererIdentity, RunIdentity, STATE_REF,
+        RendererIdentity, RunIdentity, STATE_REF, TIP_REF,
     };
 
     /// A scratch directory that is removed when the test ends.
@@ -1373,5 +1393,89 @@ mod tests {
             "theirs",
             "the retry builds on their commit"
         );
+    }
+
+    /// A fresh repository with one commit on `main`, in a scratch
+    /// directory named for `name` and this process.
+    fn scratch_repo(name: &str) -> Scratch {
+        let base = std::env::temp_dir().join(format!(
+            "taskalisk-views-ledger-{name}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).expect("scratch");
+        let scratch = Scratch(base.canonicalize().expect("canonical"));
+        git(&scratch.0, &["init", "-q"]);
+        git(
+            &scratch.0,
+            &["commit", "-q", "--allow-empty", "-m", "first"],
+        );
+        scratch
+    }
+
+    /// A commit with `parent`'s tree whose only parent is `parent`.
+    fn child_of(repo: &Path, parent: &str, message: &str) -> String {
+        let tree = git(repo, &["rev-parse", &format!("{parent}^{{tree}}")]);
+        git(repo, &["commit-tree", &tree, "-p", parent, "-m", message])
+    }
+
+    /// Another ledger's later commit recorded a tip that descends from the
+    /// one this ledger is recording: the later tip is kept, and recording
+    /// the earlier one is not an error.
+    #[test]
+    fn a_later_recorded_tip_is_kept() {
+        let scratch = scratch_repo("later-tip");
+        let repo = scratch.0.clone();
+        let opened = GitRepository::open(&repo).expect("open");
+        let mut ledger = Ledger::open_unchecked(&opened).expect("open");
+        ledger
+            .capture(&publication("run-0"), &Digest::of(b"previous"))
+            .expect("capture");
+        let ours = git(&repo, &["rev-parse", STATE_REF]);
+        assert_eq!(git(&repo, &["rev-parse", TIP_REF]), ours);
+        let later = child_of(&repo, &ours, "later");
+        git(&repo, &["update-ref", TIP_REF, &later, &ours]);
+
+        ledger
+            .record_tip(&ours)
+            .expect("an earlier tip is not an error");
+        assert_eq!(
+            git(&repo, &["rev-parse", TIP_REF]),
+            later,
+            "the later recorded tip is kept"
+        );
+    }
+
+    /// The recorded tip moves between this ledger's read and its update:
+    /// the update is retried against the tip now recorded, and the new tip
+    /// is recorded.
+    #[test]
+    fn a_recorded_tip_that_moves_during_the_update_is_retried() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        let scratch = scratch_repo("moved-tip");
+        let repo = scratch.0.clone();
+        let opened = GitRepository::open(&repo).expect("open");
+        let mut ledger = Ledger::open_unchecked(&opened).expect("open");
+        ledger
+            .capture(&publication("run-0"), &Digest::of(b"previous"))
+            .expect("capture");
+        let recorded = git(&repo, &["rev-parse", STATE_REF]);
+        let theirs = child_of(&repo, &recorded, "theirs");
+        let ours = child_of(&repo, &theirs, "ours");
+        let moves = Rc::new(Cell::new(0_u32));
+        let (seam_repo, seam_moves, seam_from, seam_to) =
+            (repo.clone(), Rc::clone(&moves), recorded, theirs);
+        ledger.before_tip_update = Some(Box::new(move || {
+            if seam_moves.get() == 0 {
+                git(&seam_repo, &["update-ref", TIP_REF, &seam_to, &seam_from]);
+            }
+            seam_moves.set(seam_moves.get() + 1);
+        }));
+
+        ledger.record_tip(&ours).expect("the retry records the tip");
+        assert_eq!(moves.get(), 2, "the update was tried twice");
+        assert_eq!(git(&repo, &["rev-parse", TIP_REF]), ours);
     }
 }
