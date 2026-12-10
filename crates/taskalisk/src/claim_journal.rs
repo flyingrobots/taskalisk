@@ -99,6 +99,11 @@ pub struct Config {
     /// The lease each acquisition or renewal grants, in milliseconds.
     /// ADR 0015 D6's pilot default is 60 seconds.
     pub lease_ms: NonZeroU64,
+    /// How long one read or one push may wait on the remote, in
+    /// milliseconds. A read that outlives it reports the journal
+    /// unavailable; a push that outlives it gets no reply, so the caller
+    /// treats it as unconfirmed and reconciles.
+    pub remote_deadline_ms: NonZeroU64,
 }
 
 /// Why the journal could not establish a verified claim history.

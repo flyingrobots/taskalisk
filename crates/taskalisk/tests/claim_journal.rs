@@ -25,6 +25,16 @@ use taskalisk::claim_journal::{
 
 const START: u64 = 1_700_000_000_000;
 const LEASE: u64 = 60_000;
+/// The remote deadline of an ordinary test coordinator: long enough never to
+/// fire on a slow machine.
+const REMOTE_DEADLINE: u64 = 120_000;
+/// The remote deadline of a coordinator whose remote stops answering.
+const SHORT_DEADLINE: u64 = 1_000;
+/// How long a silent remote stays silent, in seconds: far beyond
+/// [`SHORT_DEADLINE`] and the bound the tests check.
+const SILENCE_SECS: u64 = 60;
+/// The longest a bounded call may take, deadline and teardown included.
+const BOUND: std::time::Duration = std::time::Duration::from_secs(15);
 const SCOPE: ScopeId = ScopeId::from_bytes([1; 16]);
 const STORE: StoreId = StoreId::from_bytes([2; 16]);
 
@@ -138,7 +148,56 @@ impl Fixture {
             signing_key: self.trusted.clone(),
             allowed_signers: self.allowed.clone(),
             lease_ms: NonZeroU64::new(LEASE).expect("lease"),
+            remote_deadline_ms: NonZeroU64::new(REMOTE_DEADLINE).expect("remote deadline"),
         }
+    }
+
+    /// A coordinator clone named `name` whose remote is reached through a
+    /// named Git remote, with `program` as its upload-pack or receive-pack
+    /// (`side`), so a test can stand in for a remote that never answers.
+    fn journal_through(&self, name: &str, side: &str, program: &Path) -> GitJournal {
+        let mut config = self.config(name);
+        git_ok(
+            &config.repository,
+            &["config", "remote.claims.url", &config.remote],
+            None,
+        );
+        git_ok(
+            &config.repository,
+            &[
+                "config",
+                &format!("remote.claims.{side}"),
+                &format!("'{}'", program.display()),
+            ],
+            None,
+        );
+        config.remote = "claims".to_owned();
+        config.remote_deadline_ms = NonZeroU64::new(SHORT_DEADLINE).expect("short deadline");
+        let clock = Arc::clone(&self.clock);
+        GitJournal::open(config, Box::new(move || Some(clock.load(Ordering::SeqCst))))
+            .expect("open journal")
+    }
+
+    /// A shell script that answers its first `answered` calls with `git
+    /// <service>` and then never answers.
+    fn silent_after(&self, service: &str, answered: u32) -> PathBuf {
+        let count = self.dir.path().join(format!("{service}.calls"));
+        let script = self.dir.path().join(format!("{service}.sh"));
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\n\
+                 calls=$(cat '{count}' 2>/dev/null || echo 0)\n\
+                 echo $((calls + 1)) > '{count}'\n\
+                 if [ \"$calls\" -ge {answered} ]; then exec sleep {SILENCE_SECS}; fi\n\
+                 exec git {service} \"$@\"\n",
+                count = count.display(),
+            ),
+        )
+        .expect("write script");
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .expect("make the script executable");
+        script
     }
 
     /// An independent coordinator clone named `name`.
@@ -714,6 +773,68 @@ fn a_timed_out_push_stays_unresolved_until_it_lands_once() {
     assert_eq!(fx.remote_history(7), vec![intent]);
     let settled = reconcile(&mut b, &live);
     assert_eq!(settled.receipt().outcome(), Outcome::Acquired);
+}
+
+// --- flyingrobots/taskalisk#515: every fetch and push ends by its deadline.
+
+#[test]
+fn a_fetch_from_a_remote_that_never_answers_ends_by_its_deadline_as_unavailable() {
+    let fx = fixture();
+    let mut a = fx.journal("a");
+    acquire(&fx, &mut a, 7, 1);
+    // The first upload-pack call answers the ref listing; the fetch that
+    // follows meets a remote that never answers.
+    let silent = fx.silent_after("upload-pack", 1);
+    let mut b = fx.journal_through("b", "uploadpack", &silent);
+
+    let started = std::time::Instant::now();
+    let observed = b.observe(&subject(7));
+    let elapsed = started.elapsed();
+
+    assert_eq!(observed, Observation::Unavailable);
+    assert_eq!(
+        std::fs::read_to_string(fx.dir.path().join("upload-pack.calls"))
+            .expect("call count")
+            .trim(),
+        "2",
+        "the listing answered and the fetch reached the silent remote"
+    );
+    assert!(elapsed < BOUND, "the fetch took {elapsed:?}");
+}
+
+#[test]
+fn a_push_to_a_remote_that_never_answers_ends_by_its_deadline_as_unconfirmed() {
+    let fx = fixture();
+    let silent = fx.silent_after("receive-pack", 0);
+    let mut b = fx.journal_through("b", "receivepack", &silent);
+    let request = request(7, 1, Operation::Acquire);
+
+    let started = std::time::Instant::now();
+    let live = attempt(&mut b, &request, Eligibility::Eligible);
+    let elapsed = started.elapsed();
+
+    assert_eq!(live.receipt().outcome(), Outcome::Unconfirmed);
+    assert!(elapsed < BOUND, "the push took {elapsed:?}");
+    assert_eq!(fx.remote_tip(7), None);
+
+    // The caller reconciles. The push never landed, so the attempt stays
+    // unresolved until a replay of the same intent lands, once.
+    let mut replay = fx.journal("b");
+    assert_eq!(
+        reconcile(&mut replay, &live).receipt().outcome(),
+        Outcome::Unconfirmed
+    );
+    let submitted = Transition {
+        request,
+        predecessor: None,
+    };
+    let lease = granted(replay.mutate(&submitted));
+    assert_eq!(lease, Lease::new(acquisition(1), START + LEASE));
+    assert_eq!(fx.remote_history(7).len(), 1);
+    assert_eq!(
+        reconcile(&mut replay, &live).receipt().outcome(),
+        Outcome::Acquired
+    );
 }
 
 #[test]
