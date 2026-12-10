@@ -15,30 +15,6 @@ fn value<T>(observed: Observed<T>) -> Result<T, String> {
     }
 }
 
-/// Numbered task branches use a leading issue number following their namespace.
-/// A PR at the exact tip also binds less conventional branch names.
-fn named_task(home: &Repo, branch: &str) -> Option<IssueRef> {
-    let (namespace, tail) = branch.split_once('/')?;
-    if !matches!(
-        namespace,
-        "task"
-            | "feature"
-            | "fix"
-            | "feat"
-            | "test"
-            | "docs"
-            | "chore"
-            | "refactor"
-            | "decision"
-            | "proof"
-            | "ci"
-    ) {
-        return None;
-    }
-    let number = tail.split_once('-').map_or(tail, |(n, _)| n);
-    IssueRef::parse(&format!("{home}#{number}"))
-}
-
 fn worktree_finding(
     home: &Repo,
     id: &IssueRef,
@@ -79,7 +55,9 @@ fn task_associations(
                 .cloned(),
         );
     }
-    if let Some(id) = named_task(home, &branch.name).filter(|id| inv.tasks.contains_key(id)) {
+    if let Some(id) = issue_dag_core::lifecycle_audit::named_task(home, &branch.name)
+        .filter(|id| inv.tasks.contains_key(id))
+    {
         ids.insert(id);
     }
     ids

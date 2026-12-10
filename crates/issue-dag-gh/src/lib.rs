@@ -190,6 +190,11 @@ pub struct RepositoryIdentity {
 }
 
 impl GhForge {
+    /// Attach the exact Git observations collected by the lifecycle planner.
+    pub fn record_local_work(&self, work: Observed<issue_dag_core::lifecycle_audit::LocalWork>) {
+        self.read.borrow_mut().lifecycle_local = Some(work);
+    }
+
     /// Look up repository metadata at an already authorized address.
     ///
     /// A response hidden by GitHub as HTTP 404 is `None`. Callers cannot
@@ -359,6 +364,22 @@ impl GhForge {
         self.read.borrow().clone()
     }
 
+    // In the lifecycle profile, an unreadable PR inventory is an observed
+    // gap. Its exact reason is retained and branch work remains withheld.
+    fn settle_pull_inventory(
+        &self,
+        read: Result<Vec<PullRequest>, GhError>,
+    ) -> Observed<Vec<PullRequest>> {
+        if self.read.borrow().lifecycle_local.is_some() {
+            read.map_or_else(
+                |error| Observed::Unavailable(error.to_string()),
+                Observed::Value,
+            )
+        } else {
+            self.settle(read)
+        }
+    }
+
     /// The slot of a read: its value, or unavailable with the failure kept.
     fn settle<T>(&self, result: Result<T, GhError>) -> Observed<T> {
         match result {
@@ -417,6 +438,12 @@ impl GhForge {
 }
 
 impl Forge for GhForge {
+    fn lifecycle_local(&self) -> Lookup<issue_dag_core::lifecycle_audit::LocalWork> {
+        self.read.borrow().lifecycle_local.clone().ok_or_else(|| {
+            issue_dag_core::Missing::at(&["lifecycle_local"], "the local work inventory".into())
+        })
+    }
+
     fn home_open_issues(&self) -> Lookup<Vec<IssueRef>> {
         let cached = self.read.borrow().home_open_issues.clone();
         if let Some(slot) = cached {
@@ -489,7 +516,7 @@ impl Forge for GhForge {
                         })
                         .collect()
                 });
-            self.settle(read)
+            self.settle_pull_inventory(read)
         });
         self.read.borrow_mut().home_open_pull_requests = Some(slot.clone());
         Ok(slot)
@@ -524,7 +551,7 @@ impl Forge for GhForge {
                 })
                 .collect()
         });
-        let slot = self.settle(read);
+        let slot = self.settle_pull_inventory(read);
         self.read
             .borrow_mut()
             .repository_open_pull_requests

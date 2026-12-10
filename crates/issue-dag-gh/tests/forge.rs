@@ -171,6 +171,7 @@ fn recorded() -> Observations {
     );
     let (issues, bodies) = recorded_issues();
     Observations {
+        lifecycle_local: None,
         home_open_issues: Some(Observed::Value(vec![
             reference("o/r#1"),
             reference("o/r#4"),

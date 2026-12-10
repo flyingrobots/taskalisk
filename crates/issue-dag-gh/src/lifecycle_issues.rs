@@ -166,6 +166,27 @@ pub fn parse_lifecycle_issue_page(
 }
 
 impl GhForge {
+    /// Pin the default branch used for local comparisons in lifecycle planning.
+    /// # Errors
+    /// Refuses a repository identity mismatch and missing default ref.
+    pub fn lifecycle_base(&self) -> Result<(String, String), GhError> {
+        let query = "query TaskaliskLifecycleBase($owner:String!,$name:String!){repository(owner:$owner,name:$name){nameWithOwner defaultBranchRef{name target{oid}}}}";
+        let data = read(&self.runner, SOURCE, &query_args(query, &self.home, &[]))?;
+        let root = &data["data"]["repository"];
+        if root["nameWithOwner"]
+            .as_str()
+            .and_then(Repo::parse)
+            .as_ref()
+            != Some(&self.home)
+        {
+            return Err(GhError::invalid(SOURCE, "repository identity mismatch"));
+        }
+        Ok((
+            text(SOURCE, &root["defaultBranchRef"]["name"], "default branch")?.into(),
+            sha(&root["defaultBranchRef"]["target"]["oid"])?,
+        ))
+    }
+
     /// Read issue addresses and closure metadata, without fetching bodies or comments.
     /// # Errors
     /// Reports failures to read or validate the page.

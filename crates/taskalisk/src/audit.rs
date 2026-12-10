@@ -169,3 +169,51 @@ fn audit(
     findings.extend(local::findings(&p.home, &inventory, &rows, &git)?);
     Ok((findings, inventory.invalid))
 }
+
+/// Report the same L2 hold from live and captured branch comparisons.
+pub fn dispatch_findings(home: &Repo, graph: &issue_dag_core::Graph) -> Vec<Value> {
+    graph.lifecycle_holds.iter().flat_map(|(id,holds)|holds.iter().map(move |hold|{
+        let b=&hold.branch;
+        finding(home,"L2",&id.to_string(),if hold.inventory_unavailable.is_some() {"unavailable"} else {"violation"},
+            &json!({"object":"branch","branch":b.name,"base":hold.base,"head":b.head,"ahead":b.ahead,"behind":b.behind,"inventory_unavailable":hold.inventory_unavailable}))
+    })).collect()
+}
+
+/// Read and retain local branch tips relative to the forge's observed base.
+pub fn planning_work(
+    forge: &GhForge,
+    repo_dir: &Path,
+) -> issue_dag_core::Observed<issue_dag_core::lifecycle_audit::LocalWork> {
+    use issue_dag_core::lifecycle_audit::{LocalWork, WorkBranch};
+    use issue_dag_core::{BranchScope, Observed};
+    let collect = || -> Result<LocalWork, String> {
+        let (default_branch, base) = forge.lifecycle_base().map_err(|e| e.to_string())?;
+        let git = issue_dag_git::GitRepository::open(repo_dir).map_err(|e| e.to_string())?;
+        let mut branches = Vec::new();
+        for b in git
+            .read_branches()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .filter(|b| b.scope == BranchScope::Local && b.name != default_branch)
+        {
+            let counts = git
+                .read_ahead_behind(&b.head, &base)
+                .map_err(|e| e.to_string())?;
+            branches.push(WorkBranch {
+                name: b.name,
+                head: b.head,
+                ahead: counts.ahead,
+                behind: counts.behind,
+            });
+        }
+        Ok(LocalWork {
+            default_branch,
+            base,
+            branches,
+        })
+    };
+    match collect() {
+        Ok(v) => Observed::Value(v),
+        Err(e) => Observed::Unavailable(e),
+    }
+}

@@ -17,6 +17,16 @@ use crate::reference::IssueRef;
 /// was not recorded at all, which makes the evidence unusable (bundle rule
 /// OB5).
 pub trait Forge {
+    /// Local observations supplied by the combined observation adapter for lifecycle planning.
+    /// # Errors
+    /// Missing when a replay lacks this profile's required input.
+    fn lifecycle_local(&self) -> Lookup<crate::lifecycle_audit::LocalWork> {
+        Err(Missing::at(
+            &["lifecycle_local"],
+            "the local work inventory".into(),
+        ))
+    }
+
     /// The references of every open issue of the home repository that is
     /// not a pull request (profile rule I4, bundle rule OB6).
     ///
@@ -152,6 +162,9 @@ impl LocalRepository for NoLocalRepository {
 /// that is `None`, or a key a map lacks, was not recorded.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Observations {
+    /// The lifecycle-aware profile's exact local branch comparisons.
+    pub lifecycle_local: Option<Observed<crate::lifecycle_audit::LocalWork>>,
+
     /// `home_open_issues` (OB6).
     pub home_open_issues: Option<Observed<Vec<IssueRef>>>,
     /// `home_open_pull_requests` (OB7).
@@ -218,6 +231,12 @@ fn missing_pull_requests(repo: &Repo) -> Missing {
 }
 
 impl Forge for RecordedForge<'_> {
+    fn lifecycle_local(&self) -> Lookup<crate::lifecycle_audit::LocalWork> {
+        recorded(self.observations.lifecycle_local.as_ref(), || {
+            Missing::at(&["lifecycle_local"], "the local work inventory".into())
+        })
+    }
+
     fn home_open_issues(&self) -> Lookup<Vec<IssueRef>> {
         recorded(self.observations.home_open_issues.as_ref(), || {
             Missing::at(

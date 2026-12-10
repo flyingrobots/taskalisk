@@ -492,6 +492,7 @@ fn value_flag(
                             | PlanningProfile::V4
                             | PlanningProfile::WeightedCriticalPath
                             | PlanningProfile::CrossRepositoryPullRequests
+                            | PlanningProfile::LifecycleAudit
                     )
                 })
                 .ok_or_else(|| usage(format!("unsupported plan profile {value}")))?;
@@ -599,6 +600,21 @@ fn observation_command_flags(parsed: &Arguments) -> Result<(), StartupFailure> {
             "{flag} belongs to plan: {} reads live observations",
             parsed.command
         )));
+    }
+    if parsed.command == crate::audit::COMMAND
+        && parsed
+            .given
+            .iter()
+            .any(|s| matches!(s.as_str(), "--root" | "--profile" | "--sem-capacity"))
+    {
+        return Err(usage(
+            "audit covers the repository issue and PR inventories; --root, --profile and --sem-capacity belong to plan",
+        ));
+    }
+    if parsed.profile == PlanningProfile::LifecycleAudit && parsed.command != "plan" {
+        return Err(usage(
+            "the lifecycle-audit planning profile is selected on plan",
+        ));
     }
     Ok(())
 }
@@ -1038,7 +1054,7 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
     if arguments.command == crate::views_command::COMMAND {
         options["roadmap"] = json!(arguments.roadmaps);
     }
-    let live_repository_pulls = arguments.profile == PlanningProfile::CrossRepositoryPullRequests
+    let live_repository_pulls = arguments.profile.reads_repository_pulls()
         && matches!(
             arguments.command,
             "plan" | crate::parked::COMMAND | crate::views_command::COMMAND
@@ -1176,6 +1192,18 @@ fn help(run: &mut Run<'_>, command: &str) {
                 include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.4.0.schema.json"),
             ),
         );
+        described.extend([
+            (
+                "taskalisk.plan",
+                include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.5.0.schema.json"),
+            ),
+            (
+                "taskalisk.lifecycle_finding",
+                include_str!(
+                    "../../../skills/taskalisk/schemas/taskalisk.lifecycle_finding.schema.json"
+                ),
+            ),
+        ]);
         described.push(aliases::DESTINATION_SCHEMA);
         described.extend(ARTIFACT_SCHEMAS);
         described.extend([
@@ -1586,6 +1614,9 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
     let parameters = parameters(arguments, home.clone());
     let forge = GhForge::new(home).current_dir(repo_dir);
     let profile = arguments.profile;
+    if profile == PlanningProfile::LifecycleAudit {
+        forge.record_local_work(crate::audit::planning_work(&forge, repo_dir));
+    }
     let outcome = plan_with_profile(&parameters, &forge, profile);
     let target = match (&outcome, &arguments.explain) {
         (Ok(Outcome::Planned { graph, findings }), Some(target))
