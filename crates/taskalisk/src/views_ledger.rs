@@ -51,7 +51,8 @@
 //! local branch that does not descend from the tip the last ledger commit
 //! left, recorded in [`TIP_REF`], or from the remote's
 //! ([`LedgerError::Diverged`], flyingrobots/taskalisk#456). [`TIP_REF`] is
-//! local and never pushed, so the check is only as strong as the clone it
+//! a local ref that default refspecs neither fetch nor push, so the check
+//! is only as strong as the clone it
 //! runs in: where no recorded tip survives, as in a fresh clone and so in
 //! every job of a workflow, a rewound, rewritten or deleted remote branch
 //! is not detected, because the local branch is fetched from it or, when
@@ -65,7 +66,7 @@
 //! receipt or an open intent, and this module cannot tell. The guarantees
 //! here hold only while Taskalisk alone writes the branch. A ruleset that
 //! restricts updates to `refs/heads/taskalisk/views-state` is a separate
-//! task; the owner's ruling of 2026-12-07 (M2) requires it before automatic publication.
+//! task (flyingrobots/taskalisk#455); the owner's ruling of 2026-12-07 (M2) requires it before automatic publication.
 //!
 //! This module reads and writes the local state branch and [`TIP_REF`],
 //! and reads the remote's branch tip with `git ls-remote`, which fetches
@@ -680,8 +681,8 @@ pub enum LedgerError {
     /// before a new ledger opens: the tip an earlier run left
     /// ([`TIP_REF`]), or the remote's. Nothing was written. A missing
     /// local branch descends from nothing, and a missing remote branch is
-    /// consistent only before any ledger exists, so neither is read as
-    /// agreement.
+    /// consistent only when neither a local branch nor a recorded tip
+    /// exists, so neither is read as agreement.
     Diverged {
         /// What the branch was checked against.
         against: Baseline,
@@ -841,15 +842,16 @@ impl<'a> Ledger<'a> {
     /// Opens the ledger of `repo` after checking its local state branch
     /// (flyingrobots/taskalisk#456). The branch must descend from the tip
     /// the last ledger commit left, recorded in [`TIP_REF`], and from the
-    /// state branch on `remote`, a configured remote's name, read with
+    /// state branch on `remote`, the name of a remote the configuration
+    /// gives a URL, read with
     /// `git ls-remote`, which fetches nothing and moves no ref. A remote
     /// commit the local object store does not hold is one the local branch
     /// does not descend from.
     ///
     /// With no earlier run recorded, only the remote is checked. A missing
     /// remote branch opens only when neither the local branch nor a
-    /// recorded tip exists, which it reads as the first run: a missing
-    /// remote is never read as agreement. A missing local branch descends
+    /// recorded tip exists, which it reads as the first run; otherwise a
+    /// missing remote branch is refused, never read as agreement. A missing local branch descends
     /// from nothing, so it opens only when the remote has no branch and no
     /// tip is recorded. Where no tip survives, as in a fresh clone, a
     /// rewound, rewritten or deleted remote branch is not detected (see
@@ -857,9 +859,12 @@ impl<'a> Ledger<'a> {
     ///
     /// # Errors
     ///
-    /// [`LedgerError::Diverged`] when the branch does not descend from
-    /// either baseline; [`LedgerError::Unverified`] when the branch or
-    /// [`TIP_REF`] cannot be read as a commit, `remote` is not configured,
+    /// [`LedgerError::Diverged`] when the branch does not descend from the
+    /// recorded tip, or does not descend from the remote's tip, or the
+    /// remote has no branch while a local branch or a recorded tip
+    /// exists; [`LedgerError::Unverified`] when the branch or
+    /// [`TIP_REF`] cannot be read as a commit, `remote` is not a name
+    /// [`GitRepository::read_remote_ref`] accepts,
     /// or the remote cannot be read.
     pub fn open(repo: &'a GitRepository, remote: &str) -> Result<Self, LedgerError> {
         let ledger = Self::open_unchecked(repo)?;
@@ -939,8 +944,9 @@ impl<'a> Ledger<'a> {
     /// Opens the ledger of `repo` and reads where its state branch is,
     /// without [`open`](Self::open)'s check against an earlier run and the
     /// remote. A missing branch opens: [`capture`](Self::capture) creates
-    /// it, and every other operation refuses it as `view.unverified`. A
-    /// views command opens through [`open`](Self::open); this is for a
+    /// it, and every other operation refuses it as `view.unverified`. No
+    /// views command opens a ledger yet; one that does must open through
+    /// [`open`](Self::open). This is for a
     /// caller that has checked the branch itself, and for tests of the
     /// ledger's own protocol.
     ///

@@ -1622,3 +1622,70 @@ fn a_refusal_against_the_remote_names_its_remedy() {
         "{missing}"
     );
 }
+
+/// The witness list of the check in `docs/views.md` stays true: every
+/// test it names exists in one of the three files it cites, and it names
+/// every test of the check in this file (those after
+/// `with_remote`, less the two that guard documents).
+#[test]
+fn the_documented_witnesses_of_the_check_exist_and_are_complete() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read = |relative: &str| {
+        let path = root.join(relative);
+        fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    };
+    let docs = read("../../docs/views.md");
+    let bullet = docs
+        .lines()
+        .find(|line| {
+            line.starts_with("- **Checked against the earlier run and the remote before opening**")
+        })
+        .expect("the check's bullet");
+    let (_, witnesses) = bullet
+        .split_once("Witnesses: ")
+        .expect("the bullet lists its witnesses");
+    let named: Vec<&str> = witnesses
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|name| !name.contains('/'))
+        .collect();
+    assert!(!named.is_empty(), "the bullet names no witness");
+
+    let this_file = read("tests/views_ledger.rs");
+    let sources = [
+        this_file.clone(),
+        read("src/views_ledger.rs"),
+        read("../issue-dag-git/tests/state_ref.rs"),
+        read("../issue-dag-git/src/state_ref.rs"),
+    ];
+    for name in &named {
+        let definition = format!("fn {name}()");
+        assert!(
+            sources.iter().any(|source| source.contains(&definition)),
+            "docs/views.md names {name}, which no cited file defines"
+        );
+    }
+
+    let (_, section) = this_file
+        .split_once("\nfn with_remote(")
+        .expect("the check's tests start at with_remote");
+    let guards = [
+        "the_missing_durable_baseline_names_the_issue_that_owes_it",
+        "the_documented_witnesses_of_the_check_exist_and_are_complete",
+    ];
+    let mut tests = 0;
+    for (attribute, _) in section.match_indices("#[test]\nfn ") {
+        let rest = &section[attribute + "#[test]\nfn ".len()..];
+        let name = rest.split('(').next().expect("a name");
+        if guards.contains(&name) {
+            continue;
+        }
+        tests += 1;
+        assert!(
+            named.contains(&name),
+            "docs/views.md does not list {name} among the check's witnesses"
+        );
+    }
+    assert!(tests > 0, "found no test of the check in this file");
+}
