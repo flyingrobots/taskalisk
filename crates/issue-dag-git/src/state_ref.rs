@@ -13,7 +13,8 @@
 //!
 //! Every name and revision is checked before git sees it: a ref must lie
 //! under `refs/heads/` or Taskalisk's own `refs/taskalisk/`, a remote must
-//! be a configured remote's name, a file name must be one plain path
+//! be a name `git remote` lists that has a URL in the configuration and
+//! does not start with `-`, a file name must be one plain path
 //! component, and a revision must be a full object ID, so no argument can
 //! be read as an option, a range, a URL or a path.
 
@@ -91,6 +92,27 @@ fn check_oid(revision: &str) -> Result<(), GitError> {
             revision: revision.to_owned(),
         })
     }
+}
+
+/// The object ID `ls-remote` listed for exactly `reference`, or `None`
+/// when no line names it. `ls-remote` matches a pattern by its trailing
+/// path components, so a line can name another ref; such a line is passed
+/// over once it splits at a tab, and its object ID is not checked.
+///
+/// # Errors
+///
+/// Why the listing cannot be read: a line has no tab, or the line that
+/// names `reference` does not start with a full object ID.
+fn remote_tip(listing: &str, reference: &str) -> Result<Option<String>, String> {
+    for line in listing.lines() {
+        let unreadable = || format!("{line:?} is not an object ID and a ref");
+        let (oid, name) = line.split_once('\t').ok_or_else(unreadable)?;
+        if name == reference {
+            check_oid(oid).map_err(|_| unreadable())?;
+            return Ok(Some(oid.to_owned()));
+        }
+    }
+    Ok(None)
 }
 
 /// One entry of a flat tree: the `mktree` line without its name, and the
@@ -339,17 +361,23 @@ impl GitRepository {
     }
 
     /// The commit branch `reference` points at on `remote`, or `None` when
-    /// the remote has no such branch (`git ls-remote --refs`, matched
-    /// exactly). It only reads: no object is fetched and no ref, local or
-    /// remote-tracking, moves. `remote` must be a configured remote's name,
-    /// never a URL, so no argument can name a transport or an option.
+    /// the remote has no such branch (`git ls-remote --refs`, matched by
+    /// exact name). It only reads: no object is fetched and no ref, local
+    /// or remote-tracking, moves. `remote` must be a name `git remote`
+    /// lists, must not start with `-`, and must have a `remote.<name>.url`
+    /// that is not empty, so git reads it as that remote and never as
+    /// an option, a URL or a path. The call runs the remote's transport
+    /// commands (the crate's module comment lists them) and has no
+    /// deadline: it waits as long as the transport does.
     ///
     /// # Errors
     ///
-    /// [`GitError::InvalidName`] for a ref outside `refs/heads/` or a
-    /// remote that is not configured; another [`GitError`] when git fails,
-    /// including when the remote cannot be reached, or its answer cannot
-    /// be read. A remote that cannot be read is never a missing branch.
+    /// [`GitError::InvalidName`] for a ref that is outside `refs/heads/`
+    /// or that `git check-ref-format` would refuse, and for a remote that
+    /// fails any of the three conditions above; another [`GitError`] when
+    /// git fails, including when the remote cannot be reached, or its
+    /// answer cannot be read. A remote that cannot be read is never a
+    /// missing branch.
     pub fn read_remote_ref(
         &self,
         remote: &str,
@@ -362,26 +390,28 @@ impl GitRepository {
             });
         }
         let at = self.at();
+        let not_a_remote = || GitError::InvalidName {
+            name: remote.to_owned(),
+        };
         let configured = text(at, &["remote"], git(at, &["remote"])?)?;
         if remote.starts_with('-') || !configured.lines().any(|name| name == remote) {
-            return Err(GitError::InvalidName {
-                name: remote.to_owned(),
-            });
+            return Err(not_a_remote());
+        }
+        // `git remote` also lists a section that sets no URL, and git reads
+        // such a name as the URL itself. An empty value clears the URLs set
+        // before it, so the last value, which `--get` answers, decides.
+        let key = format!("remote.{remote}.url");
+        let lookup = ["config", "--default", "", "--get", key.as_str()];
+        let url = text(at, &lookup, git(at, &lookup)?)?;
+        if url.trim_end_matches('\n').is_empty() {
+            return Err(not_a_remote());
         }
         let args = ["ls-remote", "--refs", remote, reference];
         let out = text(at, &args, git(at, &args)?)?;
-        for line in out.lines() {
-            let unreadable = || GitError::Unreadable {
-                command: super::command_line(at, &args),
-                why: format!("{line:?} is not an object ID and a ref"),
-            };
-            let (oid, name) = line.split_once('\t').ok_or_else(unreadable)?;
-            if name == reference {
-                check_oid(oid).map_err(|_| unreadable())?;
-                return Ok(Some(oid.to_owned()));
-            }
-        }
-        Ok(None)
+        remote_tip(&out, reference).map_err(|why| GitError::Unreadable {
+            command: super::command_line(at, &args),
+            why,
+        })
     }
 
     /// Whether commit `ancestor` is `descendant` or one of its ancestors
@@ -457,7 +487,42 @@ impl GitRepository {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_name, check_oid, check_ref};
+    use super::{check_name, check_oid, check_ref, remote_tip};
+
+    /// git never prints a listing like the bad ones here, so only this
+    /// test can reach the two refusals.
+    #[test]
+    fn a_remote_listing_is_matched_by_exact_name_and_refused_when_malformed() {
+        let wanted = "refs/heads/taskalisk/views-state";
+        let (tip, other) = ("a".repeat(40), "b".repeat(40));
+        assert_eq!(remote_tip("", wanted), Ok(None));
+        assert_eq!(
+            remote_tip(
+                &format!("{other}\trefs/heads/x/{wanted}\n{tip}\t{wanted}\n"),
+                wanted
+            ),
+            Ok(Some(tip.clone())),
+            "the line that names the ref exactly, not the one before it"
+        );
+        assert_eq!(
+            remote_tip(&format!("{other}\trefs/heads/x/{wanted}\n"), wanted),
+            Ok(None)
+        );
+        assert_eq!(
+            remote_tip(&format!("{}\t{wanted}\n", "c".repeat(64)), wanted),
+            Ok(Some("c".repeat(64))),
+            "a SHA-256 object ID"
+        );
+        for oid in ["", "abc123", "HEAD", &"A".repeat(40), &"a".repeat(41)] {
+            let refused = remote_tip(&format!("{oid}\t{wanted}\n"), wanted);
+            assert!(
+                matches!(&refused, Err(why) if why.contains("is not an object ID and a ref")),
+                "{oid:?}: {refused:?}"
+            );
+        }
+        let refused = remote_tip(&format!("{tip} {wanted}\n"), wanted);
+        assert!(refused.is_err(), "a line with no tab: {refused:?}");
+    }
 
     #[test]
     fn accepts_plain_heads_and_refuses_the_rest() {
