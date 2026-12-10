@@ -59,7 +59,7 @@
 //! a commit the local branch descends from is never detected. Before
 //! automatic publication that case must be covered by the views-state
 //! ruleset (flyingrobots/taskalisk#455) and a baseline that survives the
-//! checkout. The check cannot see a descendant either: any job with
+//! checkout (flyingrobots/taskalisk#495). The check cannot see a descendant either: any job with
 //! `contents: write` or any collaborator with write access can append a
 //! descendant commit that replaces a target's log, erasing a `mismatch`
 //! receipt or an open intent, and this module cannot tell. The guarantees
