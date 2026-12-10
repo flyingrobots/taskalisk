@@ -1,0 +1,134 @@
+//! The read-only lifecycle audit.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use issue_dag_core::{Admission, Parameters, Repo};
+use issue_dag_gh::{GhForge, LifecyclePull, repository_of};
+use serde_json::{Value, json};
+
+use crate::cli::{self, Arguments, Failure};
+use crate::parley::{Run, schema_ref, schemas};
+
+pub const COMMAND: &str = "audit";
+const FINDING: (&str, &str) = ("taskalisk.lifecycle_finding", "1.0.0");
+const OUTPUT: [((&str, &str), &str); 3] = [
+    (
+        FINDING,
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.lifecycle_finding.schema.json"),
+    ),
+    (
+        schemas::ERROR,
+        include_str!("../schemas/parley.error.schema.json"),
+    ),
+    (
+        schemas::STARTUP_FAILED,
+        include_str!("../schemas/parley.startup.failed.schema.json"),
+    ),
+];
+
+pub fn effects() -> Value {
+    json!({"reads":["GitHub issue and pull-request history","Git branches, worktrees and ancestry"],"writes":[],"network":true,"idempotent":true})
+}
+
+pub fn describe(run: &mut Run<'_>, include_schemas: bool) {
+    let mut eff = effects();
+    eff["bookkeeping"] = run.bookkeeping();
+    let emits: Vec<_> = OUTPUT
+        .iter()
+        .map(|((id, version), _)| json!({"id":id,"version":version}))
+        .collect();
+    run.describe(json!({"event":"command","name":COMMAND,"intent":"Report task lifecycle findings from observed pull requests, issues and local Git state.","effects":eff,"secrets":cli::SECRETS,"emits":emits}), schemas::COMMAND);
+    if include_schemas {
+        for ((id, version), raw) in OUTPUT {
+            let schema = serde_json::from_str::<Value>(raw).expect("embedded audit schema");
+            run.describe(
+                json!({"event":"schema","id":id,"version":version,"schema":schema}),
+                schemas::SCHEMA,
+            );
+        }
+    }
+}
+
+fn finding(
+    home: &Repo,
+    rule: &str,
+    subject: &str,
+    classification: &str,
+    evidence: &Value,
+) -> Value {
+    json!({"event":"lifecycle_finding", "_schema":schema_ref(FINDING), "repository":home.to_string(),
+        "rule":rule,"subject":subject,"classification":classification,"withhold_dispatch":rule=="L2","evidence":evidence})
+}
+
+fn missing_link(home: &Repo, row: &LifecyclePull) -> Value {
+    finding(
+        home,
+        if row.merged_at.is_some() { "L1h" } else { "L1" },
+        &format!("{home}#{}", row.pull.number),
+        "violation",
+        &json!({"source":"closingIssuesReferences","count":0,"head":row.head_oid,"merged_at":row.merged_at}),
+    )
+}
+
+fn read_history(forge: &GhForge, p: &Parameters) -> Result<Vec<LifecyclePull>, String> {
+    let mut admission = Admission::new(forge, &p.read_scope, &p.trust.logins, p.trust.codeowners);
+    let mut pulls = Vec::new();
+    let mut cursor = None;
+    let mut cursors = BTreeSet::new();
+    let mut numbers = BTreeSet::new();
+    loop {
+        let page = forge
+            .lifecycle_pull_page(cursor.as_deref())
+            .map_err(|e| e.to_string())?;
+        for row in page.pulls {
+            if !numbers.insert(row.pull.number) {
+                return Err("PR listed twice across history pages".into());
+            }
+            if admission
+                .pull_request_admitted(&row.pull, &p.home)
+                .map_err(|e| format!("PR admission unavailable: {e:?}"))?
+            {
+                pulls.push(row);
+            }
+        }
+        let Some(next) = page.next else {
+            return Ok(pulls);
+        };
+        if !cursors.insert(next.clone()) || cursors.len() >= 200 {
+            return Err("repeated cursor or history page bound reached".into());
+        }
+        cursor = Some(next);
+    }
+}
+
+pub fn live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
+    let home = match repository_of("gh", &[], repo_dir) {
+        Ok(home) => home,
+        Err(e) => {
+            Failure::gh(&e).report(run);
+            return 2;
+        }
+    };
+    let p = cli::parameters(arguments, home.clone());
+    let forge = GhForge::new(home.clone()).current_dir(repo_dir);
+    let rows = match read_history(&forge, &p) {
+        Ok(rows) => rows,
+        Err(e) => {
+            run.error(
+                "audit.observation_unavailable",
+                &e,
+                Some("verify the recorded inventory and retry"),
+                Some(true),
+                None,
+            );
+            return 2;
+        }
+    };
+    let mut violations = false;
+    for row in rows.iter().filter(|row| row.pull.closes.is_empty()) {
+        run.result(missing_link(&home, row));
+        violations = true;
+    }
+    u8::from(violations)
+}

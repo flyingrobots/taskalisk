@@ -96,6 +96,12 @@ pub fn render(line: &Value) -> Option<String> {
         "review_finding" | "review_audit_pull_request" | "review_audit" => {
             Some(crate::review_audit::prose(line))
         }
+        "lifecycle_finding" => Some(format!(
+            "{} {}: {}",
+            hs(&line["rule"]),
+            hs(&line["subject"]),
+            hs(&line["classification"])
+        )),
         "parked" => Some(crate::parked::prose(line)),
         "view" => Some(crate::views_command::prose(line)),
         "plan_comparison" => Some(comparison(line)),

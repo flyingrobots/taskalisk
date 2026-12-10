@@ -82,7 +82,15 @@ pub(crate) const READS: [&str; 5] = [
     "github:CODEOWNERS (--trust-codeowners)",
     "<repo> git branches",
 ];
-const COMMANDS: [&str; 6] = ["plan", "edit", "parked", "views", "verify", "inventory"];
+const COMMANDS: [&str; 7] = [
+    "plan",
+    "audit",
+    "edit",
+    "parked",
+    "views",
+    "verify",
+    "inventory",
+];
 /// The flags only `views render` takes, each with a value.
 const VIEW_VALUE_FLAGS: [&str; 1] = ["--roadmap"];
 /// The Python's flags that take a value.
@@ -375,6 +383,7 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
     parsed.command = match name.as_deref() {
         Some("plan") | None => "plan",
         Some("edit") => "edit",
+        Some("audit") => crate::audit::COMMAND,
         Some("parked") => crate::parked::COMMAND,
         Some("views") => views_subcommand(&mut rest)?,
         Some(other) => {
@@ -578,20 +587,28 @@ fn view_contradictions(parsed: &Arguments) -> Result<(), StartupFailure> {
     Ok(())
 }
 
+fn observation_command_flags(parsed: &Arguments) -> Result<(), StartupFailure> {
+    if matches!(
+        parsed.command,
+        crate::parked::COMMAND | crate::audit::COMMAND
+    ) && let Some(flag) = crate::parked::REFUSED
+        .into_iter()
+        .find(|flag| parsed.given.contains(*flag))
+    {
+        return Err(usage(format!(
+            "{flag} belongs to plan: {} reads live observations",
+            parsed.command
+        )));
+    }
+    Ok(())
+}
+
 /// The capture and replay flags that contradict each other or the run
 /// parameters a recorded bundle already holds (flyingrobots/taskalisk#59).
 /// An edit reads GitHub live, so it takes none of them.
 fn contradictions(parsed: &Arguments, rest: &[String]) -> Result<(), StartupFailure> {
     view_contradictions(parsed)?;
-    if parsed.command == crate::parked::COMMAND
-        && let Some(flag) = crate::parked::REFUSED
-            .into_iter()
-            .find(|flag| parsed.given.contains(*flag))
-    {
-        return Err(usage(format!(
-            "{flag} belongs to plan: parked reads the live plan and writes one parked line"
-        )));
-    }
+    observation_command_flags(parsed)?;
     if parsed.alias_destination.is_some()
         && (parsed.command != "plan" || parsed.alias_settings.is_none())
     {
@@ -860,6 +877,7 @@ fn list_subcommands(run: &mut Run<'_>) {
     crate::compare::describe(run, false);
     crate::repository_moves::describe(run, false);
     crate::budget_plan::describe(run, false);
+    crate::audit::describe(run, false);
     crate::parked::describe(run, &READS, false);
     crate::views_command::describe(run, &READS, false);
     crate::create::describe(run, false);
@@ -911,6 +929,9 @@ fn execute(
         ),
         None => match &arguments.edge {
             Some(request) => edit::edit_live(run, arguments, request, repo_dir),
+            None if arguments.command == crate::audit::COMMAND => {
+                return crate::audit::live(run, arguments, repo_dir);
+            }
             None if arguments.command == crate::parked::COMMAND => {
                 crate::parked::live(run, arguments, repo_dir);
             }
@@ -955,6 +976,9 @@ fn effects(arguments: &Arguments, cwd: &Path) -> Value {
     }
     if arguments.command == "edit" {
         return edit::effects(&READS);
+    }
+    if arguments.command == crate::audit::COMMAND {
+        return crate::audit::effects();
     }
     if arguments.command == crate::parked::COMMAND {
         return crate::parked::effects(&READS);
@@ -1113,6 +1137,9 @@ pub(crate) fn finding_schemas() -> Vec<(&'static str, &'static str)> {
 /// `plan --help` or `edit --help`: the command and the schemas of its
 /// results and errors.
 fn help(run: &mut Run<'_>, command: &str) {
+    if command == crate::audit::COMMAND {
+        return crate::audit::describe(run, true);
+    }
     if command == crate::parked::COMMAND {
         crate::parked::describe(run, &READS, true);
         return;
