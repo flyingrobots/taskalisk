@@ -275,10 +275,23 @@ pub fn startup_failed(
     secrets: &[String],
     stderr: &mut dyn Write,
 ) -> u8 {
+    startup_failed_with(tool, v, failure, human, secrets, stderr, || ulid(now_ms()))
+}
+
+/// [`startup_failed`], drawing candidate run ids from `next`.
+fn startup_failed_with(
+    tool: &str,
+    v: &str,
+    failure: &StartupFailure,
+    human: bool,
+    secrets: &[String],
+    stderr: &mut dyn Write,
+    mut next: impl FnMut() -> String,
+) -> u8 {
     let mut problem = Value::String(failure.problem.clone());
     scrub(&mut problem, secrets, "", &mut Vec::new());
     let line = json!({
-        "event": "startup.failed", "t": now_ms(), "seq": 0, "run": ulid(now_ms()),
+        "event": "startup.failed", "t": now_ms(), "seq": 0, "run": next(),
         "tool": tool, "v": v, "code": failure.code, "problem": problem,
         "remedy": failure.remedy, "_schema": schema_ref(schemas::STARTUP_FAILED),
     });
@@ -1349,7 +1362,7 @@ fn has_ended(path: &Path) -> bool {
 mod tests {
     use super::{
         StartupFailure, canonical, choose_id, hygiene, inv, negation_reaches_receipts, scrub,
-        startup_failed, ulid,
+        startup_failed, startup_failed_with, ulid,
     };
     use serde_json::json;
     use std::io::{self, Write};
@@ -1445,6 +1458,71 @@ mod tests {
         assert_eq!(line["event"], "startup.failed");
         assert_eq!(line["code"], "startup.arguments_invalid");
         assert!(text.ends_with('\n') && text.matches('\n').count() == 1);
+    }
+
+    /// The `run` of the one `startup.failed` line `startup_failed_with`
+    /// writes, drawing candidate ids from `ids`.
+    fn diagnostic_run(secrets: &[String], ids: impl FnMut() -> String) -> String {
+        let mut sink = Vec::new();
+        let status = startup_failed_with(
+            "taskalisk",
+            "2.0.0",
+            &usage_failure(),
+            false,
+            secrets,
+            &mut sink,
+            ids,
+        );
+        assert_eq!(status, 3);
+        let line: serde_json::Value =
+            serde_json::from_slice(sink.trim_ascii_end()).expect("one JSON line");
+        line["run"].as_str().expect("a run id").to_owned()
+    }
+
+    /// flyingrobots/taskalisk#320: a startup diagnostic's run id passes the
+    /// same secret check as a run's id; when every candidate carries the
+    /// secret (a short value the ULID's time prefix always holds), the
+    /// fallback does not depend on that prefix and carries no secret.
+    #[test]
+    fn a_startup_diagnostic_run_id_never_carries_a_declared_secret() {
+        let secrets = ["01".to_owned()];
+        let mut tries = 0;
+        let run = diagnostic_run(&secrets, || {
+            tries += 1;
+            "01M839M6BA0000000000000000".to_owned()
+        });
+        assert!(!run.contains("01"), "the run id {run} carries the secret");
+        assert!(!run.is_empty());
+        assert!(run.bytes().all(|b| super::CROCKFORD.contains(&b)), "{run}");
+        assert_eq!(tries, 17, "the same 17 candidates a run tries");
+    }
+
+    #[test]
+    fn a_startup_diagnostic_keeps_the_first_clean_candidate() {
+        let secrets = ["SECRET".to_owned()];
+        let mut ids = ["01SECRETX".to_owned(), "01CLEAN".to_owned()].into_iter();
+        let run = diagnostic_run(&secrets, || ids.next().expect("an id"));
+        assert_eq!(run, "01CLEAN");
+        let mut once = ["01PLAIN".to_owned()].into_iter();
+        assert_eq!(
+            diagnostic_run(&[], || once.next().expect("an id")),
+            "01PLAIN"
+        );
+    }
+
+    /// Secrets that cover every character a run id can hold leave no clean
+    /// id; the line still names no secret.
+    #[test]
+    fn a_startup_diagnostic_with_no_clean_id_names_no_secret() {
+        let secrets: Vec<String> = super::CROCKFORD
+            .iter()
+            .map(|&b| char::from(b).to_string())
+            .collect();
+        let run = diagnostic_run(&secrets, || "0123456789".to_owned());
+        assert!(!run.is_empty());
+        for secret in &secrets {
+            assert!(!run.contains(secret.as_str()), "{run} carries {secret}");
+        }
     }
 
     /// The Python writer's `_negation_reaches_receipts`, case by case.
