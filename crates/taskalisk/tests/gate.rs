@@ -516,6 +516,61 @@ fn a_queued_rerun_after_a_failure_is_pending() {
     assert_eq!(report(&gate)["ci"], "pending");
 }
 
+/// flyingrobots/taskalisk#454: a completed run with no start time cannot be
+/// ordered against the other runs of its check. It is never chosen over a
+/// run that has a start time, so a passing one cannot hide a failure, and
+/// it is never dropped, so a failing one still fails the check.
+#[test]
+fn a_completed_run_without_a_start_time_is_neither_chosen_nor_dropped() {
+    for (timed_conclusion, untimed_conclusion) in [("FAILURE", "SUCCESS"), ("SUCCESS", "FAILURE")] {
+        let with_start = timed(
+            check_run("test", "COMPLETED", Some(timed_conclusion)),
+            "2026-12-07T10:00:00Z",
+        );
+        let without_start = check_run("test", "COMPLETED", Some(untimed_conclusion));
+        for contexts in [
+            json!([with_start.clone(), without_start.clone()]),
+            json!([without_start, with_start]),
+        ] {
+            let gate = with(ready(), |g| g["contexts"] = contexts.clone());
+            let result = report(&gate);
+            let case = format!("{timed_conclusion} timed, {untimed_conclusion} untimed");
+            assert_eq!(result["ci"], "failed", "{case}: {result}");
+            assert_eq!(
+                result["checks"],
+                json!([{"name": "test", "kind": "check_run", "required": true, "state": "failed"}]),
+                "{case}: {result}"
+            );
+        }
+    }
+}
+
+/// flyingrobots/taskalisk#454: two runs of one check that started at the
+/// same time are equally late, so the worse of them is the check's state,
+/// whatever order GitHub lists them in.
+#[test]
+fn runs_tied_on_start_time_report_the_worse_state() {
+    let at = "2026-12-07T10:00:00Z";
+    let failed = timed(check_run("test", "COMPLETED", Some("FAILURE")), at);
+    let passed = timed(check_run("test", "COMPLETED", Some("SUCCESS")), at);
+    let running = timed(check_run("test", "IN_PROGRESS", None), at);
+    for (contexts, expected) in [
+        (json!([failed.clone(), passed.clone()]), "failed"),
+        (json!([passed.clone(), failed]), "failed"),
+        (json!([running.clone(), passed.clone()]), "pending"),
+        (json!([passed, running]), "pending"),
+    ] {
+        let gate = with(ready(), |g| g["contexts"] = contexts.clone());
+        let result = report(&gate);
+        assert_eq!(result["ci"], expected, "{contexts}: {result}");
+        assert_eq!(
+            check(&result, "test")["state"],
+            expected,
+            "{contexts}: {result}"
+        );
+    }
+}
+
 /// `ACTION_REQUIRED` waits for someone to act: pending, not failed.
 #[test]
 fn an_action_required_check_is_pending() {
@@ -622,6 +677,73 @@ fn more_comments_than_the_cap_fail_closed() {
         run.explain()
     );
     fixture.assert_only_github_reads();
+}
+
+/// The comment reads of a fixture's run: `gh api graphql` calls of the
+/// comments query.
+fn comment_reads(fixture: &Fixture) -> usize {
+    fixture
+        .calls()
+        .iter()
+        .filter(|call| {
+            call.iter()
+                .any(|arg| arg.contains("query TaskaliskMergeGateComments("))
+        })
+        .count()
+}
+
+/// flyingrobots/taskalisk#453: the total cap is checked on the page that
+/// reports the total. The page holds one comment and no next page, so only
+/// the cap can refuse it as `gh.list_limit_reached`; without the cap the
+/// read ends as an incomplete list (`gh.response_invalid`).
+#[test]
+fn a_comment_total_over_the_cap_is_refused_on_the_page_that_reports_it() {
+    let gate = with(ready(), |g| g["comments_page_totals"] = json!([1001]));
+    let fixture = Fixture::new(&state(&gate));
+    let run = fixture.gate(&[PR]);
+    assert_eq!(
+        run.refused(),
+        vec!["gh.list_limit_reached"],
+        "{}",
+        run.explain()
+    );
+    assert_eq!(comment_reads(&fixture), 1, "{}", run.explain());
+    fixture.assert_only_github_reads();
+}
+
+/// flyingrobots/taskalisk#453: a comment page whose `endCursor` is the
+/// cursor it was sent would be read again and again; the read refuses it at
+/// once, on the page that repeats, whether that is the second page (the
+/// first page's cursor repeats) or a later one. Without the guard the loop
+/// rereads the page until the comment cap stops it (`gh.list_limit_reached`).
+#[test]
+fn a_repeated_comment_cursor_is_refused_where_it_repeats() {
+    for repeat_from in [1_usize, 2] {
+        let gate = with(ready(), |g| {
+            g["comments_total"] = json!(350);
+            g["comments_repeat_cursor_from"] = json!(repeat_from);
+        });
+        let fixture = Fixture::new(&state(&gate));
+        let run = fixture.gate(&[PR]);
+        assert_eq!(
+            run.refused(),
+            vec!["gh.response_invalid"],
+            "page {repeat_from}: {}",
+            run.explain()
+        );
+        assert!(
+            run.explain().contains("the comments have no next cursor"),
+            "page {repeat_from}: {}",
+            run.explain()
+        );
+        assert_eq!(
+            comment_reads(&fixture),
+            repeat_from + 1,
+            "page {repeat_from}: {}",
+            run.explain()
+        );
+        fixture.assert_only_github_reads();
+    }
 }
 
 /// Review finding 9: `commits(last:1)` lists at most the 250th commit of a
