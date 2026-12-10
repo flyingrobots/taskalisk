@@ -26,7 +26,7 @@ The moved repository has GitHub ID 1490877466 and the peer has ID 1490877545. Th
 
 Run each command from a checkout of the home repository. `plan --repo` takes a checkout directory, and `doctor --repo` takes `OWNER/NAME`. A run writes its capture to `.parley/receipts/<run>/bundle.json` and `evaluation.json`; copy both out when the run ends, because the binary keeps only the newest 50 receipts of a directory. The run ID is the `run` member of the first line a run prints.
 
-In the commands, `$historical` is the repository's `OWNER/NAME` before the move and `$canonical` is its `OWNER/NAME` after it. The later steps read the copies under these names:
+In the commands, `$historical` is the repository's `OWNER/NAME` before the move and `$canonical` is its `OWNER/NAME` after it. Make each copy as soon as its run ends; step 1's own `doctor` command already reads `bundle.json`. The steps read the copies under these names:
 
 ```sh
 cp .parley/receipts/<step 1 run>/bundle.json bundle.json
@@ -40,6 +40,7 @@ cp .parley/receipts/<step 7 run>/evaluation.json candidate-evaluation.json
 
    ```sh
    taskalisk plan --repo . --capture-bundle
+   cp .parley/receipts/<run>/bundle.json bundle.json
    taskalisk doctor --repo "$historical" --repository-moves --bundle bundle.json > repository-baseline.jsonl
    ```
 
@@ -49,11 +50,11 @@ cp .parley/receipts/<step 7 run>/evaluation.json candidate-evaluation.json
    taskalisk plan --alias-settings settings-baseline.json --capture-bundle
    ```
 
-3. **Pause dispatch and settle claims** for the affected scope, as *Settle claims before a repository move* in the [output reference](README.md) describes. The scratch repositories had no dispatch and no claim, so this step was a check with nothing to settle.
+3. **Pause dispatch and settle claims** for the affected scope, as *Settle claims before a repository move* in the [output reference](README.md) describes. The scratch repositories had no dispatch and no claim, so this step was a check with nothing to settle. Record the edit count of every issue now, as described under *Observed outcomes*, so the counts can be compared after step 4 and after any rollback.
 
 4. **Move the repository.** This is the only write of the procedure, and it needs the maintainer's authorization for that repository.
 
-5. **Verify the identity.** Give the historical name and the baseline from step 1. Require `verified_move` for the moved repository and `unchanged` for every other one.
+5. **Verify the identity.** Give the historical name and the baseline from step 1. Require `verified_move` for the moved repository and `unchanged` for every other one. Then compare each issue's edit count with the count recorded in step 3, and do the same after any rollback.
 
    ```sh
    taskalisk doctor --repo "$historical" --repository-moves --bundle bundle.json --repository-baseline repository-baseline.jsonl
@@ -110,10 +111,10 @@ Each refusal below was provoked on purpose after the move, and exits 2. [`refusa
 
 | Attempt | Refusal | Recovery |
 | --- | --- | --- |
-| A plain `plan --repo .` | `frontmatter.invalid` for the container and the three open issues of the moved repository (".id is not the address of the issue that holds the document") and `graph.unresolved_prerequisites` | Plan with approved alias settings (steps 6 and 7) |
-| The step 2 settings, unchanged | `repository_alias.refused`, `ordering_unverified` for the historical name | Approve the alias (step 6) |
-| An approved alias whose destination is missing from `read_scope` | `repository_alias.refused`, `destination_outside_scope`; the remedy names the member to add | Add the canonical repository to `parameters.read_scope.repositories` |
-| A destination check with an empty `effect_scope` | The plan compiles, then `repository_alias.destination_refused`, `outside_effect_scope` | Add the canonical repository to `effect_scope.repositories` |
+| A plain `plan --repo .`, with no settings file | `frontmatter.invalid` for the container and the three open issues of the moved repository (".id is not the address of the issue that holds the document") and `graph.unresolved_prerequisites` | Plan with approved alias settings (steps 6 and 7) |
+| The retained step 2 settings, `settings-baseline.json`, unchanged (it differs from the candidate as step 6 describes) | `repository_alias.refused`, `ordering_unverified` for the historical name | Approve the alias (step 6) |
+| The candidate settings with `read_scope.repositories` holding only the peer repository, so the destination is missing | `repository_alias.refused`, `destination_outside_scope`; the remedy names the member to add | Add the canonical repository to `parameters.read_scope.repositories` |
+| The candidate settings with an empty `effect_scope`, in a destination check | The plan compiles, then `repository_alias.destination_refused`, `outside_effect_scope` | Add the canonical repository to `effect_scope.repositories` |
 
 *Table 3. Refusals after the move. The same commands passed once the recovery was applied.*
 
@@ -150,4 +151,4 @@ A rollback is available only while nothing else has taken the historical name. I
 - **Name reuse.** Nothing took the historical name. The alias retirement fixtures cover reuse offline.
 - **Scale.** The graph had seven issues in two repositories. A production backlog has hundreds of issues and references to more repositories, each of which must be enrolled or left intentionally unenrolled.
 - **Frontmatter rewrite.** No issue body was rewritten to the canonical name. flyingrobots/taskalisk#214 sets the order that step must follow.
-- **Claims that rest on this record alone.** The fixtures retain results, not exit statuses, so every exit status named on this page rests on the record. So do these: that `destination.json` and `candidate.json` came from one run; that `rollback.json` is a separate capture, since it is byte for byte equal to `baseline.json`; the unplanned refusal and its fix; the binary commit; the transfer time; and that the ruleset was unchanged by the move. The settings variants that provoked the refusals are not retained; Table 3 says how each differs from the candidate settings.
+- **Claims that rest on this record alone.** The fixtures retain results, not exit statuses, so every exit status of a live run named on this page rests on the record; the offline test checks the exit status of each replay and comparison itself. These also rest on the record: that `destination.json` and `candidate.json` came from one run; that `rollback.json` came from a separate run after the rollback (its bytes equal `baseline.json`, so the file itself cannot show which run made it); that no issue body was edited (the edit counts were read live and are not retained; each capture keeps only an empty `editors` list per issue); the unplanned refusal and its fix; the binary commit; the transfer time; and that the ruleset was unchanged by the move. The two settings variants of Table 3 rows 3 and 4 are not retained; each row says how it differs from the candidate settings. Row 1 used no settings file and row 2 used the retained `settings-baseline.json`. That the refusal after the rollback used `settings-candidate.json` also rests on this record.
