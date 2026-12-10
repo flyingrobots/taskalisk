@@ -80,7 +80,7 @@ pub fn check(run: &mut Run<'_>, cwd: &Path, baseline: &str, settings: &str) {
     let moved = moved(&baseline, &settings, run);
     let ids = identity_map(&baseline);
     let reached = reached(&baseline);
-    let unenrolled = unenrolled(&reached, &ids, &settings);
+    let unenrolled = unenrolled(&reached, &ids, &baseline, &settings);
     if !unenrolled.is_empty() {
         report_unenrolled(run, &unenrolled);
         return;
@@ -97,17 +97,7 @@ pub fn check(run: &mut Run<'_>, cwd: &Path, baseline: &str, settings: &str) {
         );
         return;
     }
-    let mut inputs = settings.inputs.clone();
-    inputs
-        .bindings
-        .clone_from(&baseline.capture.inputs.bindings);
-    if let Err(refusal) = verified_alias_home(&settings.parameters, &inputs) {
-        refuse(
-            run,
-            "the planned alias settings do not verify against the baseline's repository bindings",
-            "correct the planned alias settings so that plan --alias-settings would accept them",
-            json!({"reason": "settings_refused", "refusal": alias_refusal(&refusal)}),
-        );
+    if !settings_match(run, &baseline, &settings) {
         return;
     }
     run.result(json!({
@@ -311,13 +301,25 @@ struct Unenrolled {
 /// The reached repositories that the baseline or the planned settings do not
 /// enrol. The baseline must hold each one's identity. The settings must hold
 /// the same identity, as an enrolment or an approval's canonical name, an
-/// `ordering` entry for that ID, and the `historical_ids` entry the ordering
-/// names. An entry with another ID counts as missing.
+/// `ordering` entry for that ID under the baseline's anchor name, and the
+/// `historical_ids` entry that anchor names. An entry with another ID, or an
+/// ordering entry with another anchor, counts as missing: another anchor
+/// breaks rank ties by another name, so the comparison would differ.
 fn unenrolled(
     reached: &BTreeSet<Repo>,
     ids: &BTreeMap<Repo, u64>,
+    baseline: &Compared,
     settings: &AliasOperatorSettings,
 ) -> Vec<Unenrolled> {
+    let anchored = |id: u64| {
+        baseline
+            .capture
+            .inputs
+            .ordering
+            .iter()
+            .find(|(key, _)| key.get() == id)
+            .map(|(_, name)| name)
+    };
     let inputs = &settings.inputs;
     let planned: BTreeMap<&Repo, u64> = inputs
         .enrolled_repositories
@@ -349,7 +351,7 @@ fn unenrolled(
             .iter()
             .find(|(key, _)| key.get() == id)
             .map(|(_, name)| name);
-        if anchor.is_none() {
+        if anchor.is_none() || anchor != anchored(id) {
             missing.push("ordering");
         }
         let recorded = |name: &Repo| inputs.historical_ids.get(name).map(|id| id.get());
@@ -423,4 +425,97 @@ pub fn prose(line: &Value) -> String {
         "The frontmatter rewrite of {} may proceed: the baseline is alias-intact and the planned settings enrol all {count} reached repositories.",
         moved.join(", ")
     )
+}
+
+/// The planned settings' roots, with each root in an approved historical
+/// repository respelt with its canonical name. A root that is no issue
+/// reference is kept as written, so it never matches a baseline root.
+fn canonical_roots(settings: &AliasOperatorSettings) -> BTreeSet<String> {
+    settings
+        .parameters
+        .roots
+        .iter()
+        .map(|root| {
+            IssueRef::parse(root).map_or_else(
+                || root.clone(),
+                |reference| {
+                    settings
+                        .inputs
+                        .approvals
+                        .iter()
+                        .find(|alias| alias.historical == Repo::of(&reference))
+                        .map_or_else(
+                            || reference.clone(),
+                            |alias| reference.in_repository(&alias.canonical),
+                        )
+                        .to_string()
+                },
+            )
+        })
+        .collect()
+}
+
+/// Whether the planned settings verify against the baseline's bindings and
+/// plan the same graph: the same canonical home and the same canonical
+/// roots. A home or root respelt with its canonical name still matches. Any
+/// other difference would let the rewritten capture reach repositories the
+/// baseline does not, which the enrolment check never saw.
+fn settings_match(
+    run: &mut Run<'_>,
+    baseline: &Compared,
+    settings: &AliasOperatorSettings,
+) -> bool {
+    let mut inputs = settings.inputs.clone();
+    inputs
+        .bindings
+        .clone_from(&baseline.capture.inputs.bindings);
+    let home = match verified_alias_home(&settings.parameters, &inputs) {
+        Ok(home) => home,
+        Err(refusal) => {
+            refuse(
+                run,
+                "the planned alias settings do not verify against the baseline's repository bindings",
+                "correct the planned alias settings so that plan --alias-settings would accept them",
+                json!({"reason": "settings_refused", "refusal": alias_refusal(&refusal)}),
+            );
+            return false;
+        }
+    };
+    if home != baseline.plan.canonical_home {
+        refuse(
+            run,
+            &format!(
+                "the planned alias settings resolve the home to {home}, but the baseline was planned at {}, so the rewritten capture would reach repositories the baseline does not",
+                baseline.plan.canonical_home
+            ),
+            "keep the baseline's home in the planned settings; it may be respelt with its canonical name",
+            json!({
+                "reason": "settings_home_differs",
+                "baseline": baseline.plan.canonical_home.to_string(),
+                "settings": home.to_string(),
+            }),
+        );
+        return false;
+    }
+    let planned_roots = canonical_roots(settings);
+    let baseline_roots: BTreeSet<String> = baseline
+        .plan
+        .roots
+        .iter()
+        .map(|(_, root)| root.to_string())
+        .collect();
+    if planned_roots != baseline_roots {
+        refuse(
+            run,
+            "the planned alias settings name other roots than the baseline, so the rewritten capture would reach repositories the baseline does not",
+            "keep the baseline's roots in the planned settings; each may be respelt with its canonical name",
+            json!({
+                "reason": "settings_roots_differ",
+                "baseline": baseline_roots,
+                "settings": planned_roots,
+            }),
+        );
+        return false;
+    }
+    true
 }
