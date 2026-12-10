@@ -1303,18 +1303,24 @@ fn glob_matches(glob: &[Token], text: &[u8]) -> bool {
     }
 }
 
-/// A run id free of every declared secret: the first `next()` and up to 16
-/// more, as the Python writer tries (spec 5.3).
+/// A run id whose whole receipt path, `<receipt_dir>/<id>.jsonl`, is free of
+/// every declared secret: the first `next()` and up to 16 more, as the Python
+/// writer tries (spec 5.3). The joined path is judged, not its parts, so a
+/// secret that spans the directory, the id and the suffix is caught.
 ///
 /// # Errors
 ///
 /// `startup.secret_in_path` when every id tried carries a secret.
 fn choose_id(
-    _receipt_dir: &Path,
+    receipt_dir: &Path,
     secrets: &[String],
     mut next: impl FnMut() -> String,
 ) -> Result<String, StartupFailure> {
-    let carries = |id: &str| secrets.iter().any(|s| id.contains(s.as_str()));
+    let carries = |id: &str| {
+        let path = receipt_dir.join(format!("{id}.jsonl"));
+        let path = path.to_string_lossy();
+        secrets.iter().any(|s| path.contains(s.as_str()))
+    };
     let mut id = next();
     for _ in 0..16 {
         if !carries(&id) {
