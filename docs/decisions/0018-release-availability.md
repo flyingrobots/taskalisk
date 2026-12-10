@@ -1,10 +1,10 @@
 ---
 id: ADR-0018
 title: Require verified delivery for a cross-repository consumer
-summary: Proposed rulings for release identity, evidence, per-target availability, and migration.
+summary: Rulings for release identity, per-edge delivery evidence, replay and dispatch, coordination edges, and migration, amended per the owner's ruling and awaiting final ratification.
 type: decision
 visibility: public
-stage: draft
+stage: proposed
 disposition: null
 created: 2026-12-09T17:20:19-08:00
 rfc: RFC-0019
@@ -12,29 +12,80 @@ supersedes: []
 plan: null
 related:
   - flyingrobots/taskalisk#230
+  - flyingrobots/taskalisk#231
+  - flyingrobots/taskalisk#232
 ---
 
 # ADR 0018. Require verified delivery for a cross-repository consumer
 
-**Owner ruling pending.** The proposed invariant is that completion shows a producer finished, and availability shows a consumer may depend on the result. A cross-repository edge needs both. For an explicitly approved coordination dependency the completion record itself is the deliverable. [RFC 0019](../rfc/0019-release-availability.md) specifies the evidence and fixtures.
+**Status: proposed, awaiting final ratification.** On 2026-12-10 the owner approved the ten rulings below with amendments, in the ruling comment on flyingrobots/taskalisk#449. This revision states those amendments as binding rules. It takes effect only when the owner ratifies it and a human merges it. Until then the current [frontmatter model](../frontmatter-model.md) governs dispatch.
 
-| # | Proposed ruling | Reason |
-| --- | --- | --- |
-| 1 | Add a third kind, `release`. Require format, self ID, kind, producer children, explicit prerequisites, intended channel and named distribution targets. Keep prerequisites and containment distinct. | A publication can require work, group its changes and supply downstream consumers. Existing containers only group issues. |
-| 2 | Verify the producer's completion and inclusion in a trusted immutable revision, then verify availability for the consumer's target. A forge release must be published and authoritative for that delivery. Verify registry or deployment evidence where that is what the consumer uses. | Closing an issue, setting a frontmatter assertion, publishing a tag, or uploading bytes for another target does not establish delivery to this consumer. |
-| 3 | Capture stable repository, release and issue identities, version, resolved tag and revision, child inclusion evidence, target digests and provenance, channel, prerelease and revocation state, policy and observation time. Replay this versioned evidence offline. | A later registry lookup can change the answer to a historical question. |
-| 4 | Name a planned release by its stable issue identity. Bind an exact version and revision when observed. | Scheduling can precede a semver choice and a mutable display name must not alter identity. |
-| 5 | Declare delivery per edge. Use verified distributions for libraries and CLIs, versioned digests for schemas, verified approved commits for Git pins, and environment-specific observations for deployments. Permit an explicit policy-approved completion-only coordination edge. Hold undeclared mechanisms. | The correct evidence depends on what the consumer will actually use. |
-| 6 | Hold an unmediated material dependency. Report the producer, consumer and missing release. The planner may propose a release. | Guessing which release will carry a change can admit a consumer against the wrong version. |
-| 7 | Request `issue-dag/5`, subject to canonical allocation. Preserve versions 2–4. Ship mixed-version readers first, inventory old edges, review classified mappings and holds, migrate and verify before resuming dispatch. Retain existing trust, identities, resource semantics and cross-repository PR discovery. | Silently changing historical edge semantics can freeze a backlog or admit work ahead of its dependencies. |
-| 8 | Permit read-only suggestions for a release, an accepted prerelease, or a semver level supported by compatibility evidence. Count distinct newly unblocked consumers. | The operator can see the cost of delaying publication without delegating release authority to a planner. |
-| 9 | Record the consumer and producer issue references that scheduled the release in its reviewed body under “Scheduled by”. Views may project them in generated comments. Neither location can supply delivery evidence. | Readers can distinguish the historical reason for scheduling from a projection that the next run may regenerate. |
-| 10 | When an observation is missing, stale, contradictory, withdrawn or unavailable, hold every consumer requiring it and emit its reason. Preserve a fatal error for graph or trust failures that preclude a valid plan. | A source outage proves neither availability nor absence. Consumers with independently verified deliveries can still proceed. |
+Completion shows that a producer finished. Availability shows that a consumer may depend on the result. A cross-repository edge needs both. Merged, released, available and consumable are four different facts. For an authorized coordination dependency the producer's completion is itself the deliverable. [RFC 0019](../rfc/0019-release-availability.md) specifies the evidence and fixtures.
 
-_Table 1. The ten rulings proposed for flyingrobots/taskalisk#230._
+## Rulings
+
+| # | Ruling | Owner's ruling | Reason |
+| --- | --- | --- | --- |
+| 1 | Add a third kind, `release`. Require format, self ID, kind, producer children, explicit prerequisites, intended channel and named distribution targets. Keep prerequisites and containment distinct. | Accepted. | A publication can require work, group its changes and supply downstream consumers. A task or a container cannot represent it. |
+| 2 | Evaluate availability per consumer edge, independently of release issue closure. Verify the producer's completion and inclusion in a trusted immutable revision, then verify availability for each target the consumer requires. A forge release must be published and authoritative for that delivery. Verify registry or deployment evidence where that is what the consumer uses. | Accepted with amendment A. | Closing an issue, setting a frontmatter assertion, publishing a tag, or uploading bytes for another target does not establish delivery to this consumer. |
+| 3 | Capture stable repository, release and issue identities, version, resolved tag and revision, child inclusion evidence, target digests and provenance, channel, prerelease and revocation state, policy and observation time. Replay this versioned evidence offline. Keep replay separate from dispatch authorization. | Accepted with amendment D. | A later registry lookup can change the answer to a historical question. A historical answer does not authorize a dispatch today. |
+| 4 | Name a planned release by its stable issue identity. Bind an exact delivery identity when observed. A binding never changes once relied upon. | Accepted, with amendment B. | Scheduling can precede a semver choice. A mutable display name or a reassigned version must not alter identity. |
+| 5 | Declare delivery per edge. Use verified distributions for libraries and CLIs, versioned digests for schemas, verified approved commits for Git pins, and environment-specific observations for deployments. Permit a coordination-only edge when operator policy authorizes it. Hold undeclared mechanisms. | Accepted, with amendment E. | The correct evidence depends on what the consumer will actually use. |
+| 6 | Hold an unmediated material dependency. Report the producer, consumer and missing release, and suggest a corrective action. | Accepted. | Guessing which release will carry a change can admit a consumer against the wrong version. |
+| 7 | Request `issue-dag/5`, subject to canonical allocation. Preserve versions 2–4. Ship readers before any writer, without exception. Inventory old edges, review classified mappings and holds, migrate and verify before resuming dispatch. Retain existing trust, identities, resource semantics and cross-repository PR discovery. | Accepted. | Silently changing historical edge semantics can freeze a backlog or admit work ahead of its dependencies. |
+| 8 | Permit read-only suggestions for a release, an accepted prerelease, or a semver level supported by compatibility evidence. Count distinct newly unblocked consumers. | Accepted. | The operator can see the cost of delaying publication without delegating release authority to a planner. |
+| 9 | Record the consumer and producer issue references that scheduled the release in its reviewed body under “Scheduled by”. Views may project them in generated comments. Neither location can supply delivery evidence. | Accepted. The reviewed body is authoritative for scheduling intent. Generated comments are projections. | Readers can distinguish the historical reason for scheduling from a projection that the next run may regenerate. |
+| 10 | When an observation is missing, stale, contradictory, withdrawn or unavailable, hold every consumer requiring it and emit its reason. Keep a fatal error for graph or trust failures that preclude a valid plan. | Accepted. Local evidence failures produce local holds. Structural failures invalidate the plan. | A source outage proves neither availability nor absence. Consumers with independently verified deliveries can still proceed. |
+
+_Table 1. The ten rulings for flyingrobots/taskalisk#230 and the owner's ruling on each._
+
+## MUST
+
+- **A. Separate release completion from edge satisfaction.** Closing or opening a release issue never decides whether a consumer edge is satisfied. A release issue can stay open while some consumers become ready. A closed release issue can have consumers that are not satisfied. Availability is not a Boolean property of a release node. It is the result of a deterministic, pure evaluation of captured facts for one consumer edge, conceptually `satisfies(requirement: &DeliveryRequirement, observation: &ReleaseObservation, policy: &DeliveryPolicy) -> Satisfaction`. The names are illustrative, not a contract. When a consumer requires several targets, every required target must satisfy the predicate. Targets the consumer does not require have no effect on it.
+- **B. Never move a bound delivery identity.** A release may be scheduled before its version is known. Once an exact delivery identity is bound and relied upon, it does not change. A replacement is a new release issue declared as the explicit successor of the old one. It is never a silent reassignment of an existing release. Table 2 gives the mutability of each property.
+- **C. Treat ancestry as necessary, not sufficient.** A producer's merge commit being an ancestor of the release revision shows historical inclusion. It does not show that the intended behavior survives in that revision, because later changes can remove, overwrite or invalidate it. Each delivery policy names the inclusion evidence it requires, which can include acceptance tests run against the exact release revision. The evaluation records which kind of inclusion it verified. Ambiguous evidence is never recorded or reported as verified semantic inclusion.
+- **D. Keep historical replay and dispatch eligibility separate.** Replay answers one question: was this consumer eligible when the plan was compiled? Dispatch answers another: is it still eligible under current evidence and policy? Revalidate every delivery requirement whose satisfaction can change after capture at the dispatch boundary, not only at compile time. This includes freshness limits, revocation, withdrawal, channel changes and deployment rollback. Bind each authorized dispatch to the exact artifact identities it evaluated. A revocation blocks future eligibility. It never rewrites a recorded historical result.
+- **E. Authorize coordination edges outside frontmatter.** A coordination-only dependency consumes a decision or a completion, not software. It is legitimate. The permission comes from trusted operator settings, outside issue frontmatter, as threat model [C6](../threat-model.md#c6-executable-settings-come-only-from-the-operator--planned-13-14) and [C17](../threat-model.md#c17-the-format-carries-no-trust-claims--policy) require. A coordination-only declaration never authorizes consumption of an unpublished material artifact.
+- **Evaluate captured observations without the network.** The satisfaction predicate and replay read only captured observations and policy. The same inputs give the same result on every run.
+- **Ship readers before writers.** Existing format versions keep their specified semantics, including closure as completion for an `issue-dag/2` edge. Complete the reader rollout across every planner, validator, template check, view and replay path in the adopting scope before any issue declares the new format. There is no exception.
+- **Close #230 only on evidence.** The decision issue closes once its whole Definition of Done is verified: this decision ratified and merged by a human, the format change filed in flyingrobots/issue-dag, and the implementation tasks filed or corrected to this design. Without that evidence it stays open.
+- **Reconcile the follow-up tasks.** Correct flyingrobots/taskalisk#231 and flyingrobots/taskalisk#232 to this design before work on them starts, in particular to the per-target readiness predicate of item A and the reader-before-writer rollout. Their bodies change only through the normal approval procedure.
+
+| Property | Mutability |
+| --- | --- |
+| Planned release version | Negotiable before binding |
+| Stable release issue identity | Immutable |
+| Bound publication identity | Immutable |
+| Bound source revision | Immutable |
+| Published artifact digest | Immutable |
+| Availability observations | Append-only history |
+| Revocation or withdrawal | A new observation |
+
+_Table 2. Mutability of release properties (item B)._
+
+## SHOULD
+
+- **Separate the roles.** Keep release planning, execution authorization, publication, observation and dependency satisfaction distinct. Taskalisk decides which work and releases are needed and recomputes dependency satisfaction and the frontier. A separate authority governs verification and authorized egress. In this ecosystem that authority is Axio. Distribution systems, such as GitHub Releases, package registries, deployments and schema hosts, yield consumer-specific availability observations.
+- **Accept external verification without requiring it.** Design the observation contract so that it can carry verification evidence produced by Axio. Neither issue-dag nor Taskalisk may require Axio. The contract must work with any third-party repository and any distribution authority.
+- **Name four different things.** Distinguish a release's prerequisites, its membership, its publication state and its consumer-specific availability, in the format, the output and the documentation.
+
+## COULD
+
+Each of these is a separate follow-up proposal, outside this decision. [The ADR 0018 cool ideas](0018-release-availability-cool-ideas.md) describe them.
+
+- Release leverage reporting.
+- Deterministic counterfactual planning for an assumed release.
+- Release pressure: completed work waiting behind unpublished releases.
+
+## DONT
+
+- Turn Taskalisk into a release execution platform. It plans and evaluates. It does not build, publish or deploy.
+- Treat issue closure, tag creation or publication alone as proof that a consumer is eligible.
+- Infer delivery authority from issue frontmatter.
+- Expand the pull request that carries this decision into an implementation pull request.
 
 ## Adoption
 
-The owner may accept, amend or decline the proposal in its pull request. Only the owner ratifies and merges this decision. Once ratified, request upstream allocation and the format conformance tests, reconcile the follow-ups listed in RFC 0019, and retain the pre-migration planner until all readers support the new contract. Settlement requires the two-platform positive and negative fixtures, network-free replay, and an audited migration of every existing cross-repository edge in the adopting scope.
+The owner ratifies this revision, or amends it again, in its pull request. Only the owner ratifies it, and a human merges it. Once ratified, set the disposition and cite the exact reviewed revision. Then request upstream allocation and the format conformance tests in flyingrobots/issue-dag, correct the follow-ups listed in RFC 0019, and keep the pre-migration planner until every reader supports the new contract.
 
-Use the PR ruling to set the disposition and cite the exact reviewed revision. Until then the current [frontmatter model](../frontmatter-model.md) governs dispatch.
+Settlement requires the two-platform positive and negative fixtures, the fixtures for items A to E, network-free replay, dispatch revalidation against a revocation recorded after compile, and an audited migration of every existing cross-repository edge in the adopting scope.
