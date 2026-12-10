@@ -410,29 +410,60 @@ fn is_required(required: &BTreeSet<(String, Option<u64>)>, check: &HeadCheck) ->
 }
 
 /// The latest run of each check (by kind, name and app), in the order
-/// GitHub first listed each check. A run that has not started is later
-/// than any that has; of two equally late runs, the one listed later wins.
-fn latest(checks: &[HeadCheck]) -> Vec<&HeadCheck> {
-    let mut chosen: Vec<&HeadCheck> = Vec::new();
+/// GitHub first listed each check, carrying the check's state. A run is
+/// later when it started later. A run that has not started (pending, with
+/// no start time) is later than any that has. Runs equally late are all
+/// latest, and the worst of their states is the check's. A completed run
+/// with no start time cannot be ordered: it is never chosen over another
+/// run, but its state still counts, so it can only make the check worse
+/// (fail closed, flyingrobots/taskalisk#454).
+fn latest(checks: &[HeadCheck]) -> Vec<HeadCheck> {
+    let mut groups: Vec<Vec<&HeadCheck>> = Vec::new();
     for run in checks {
-        let same = chosen
-            .iter()
-            .position(|c| c.kind == run.kind && c.name == run.name && c.app == run.app);
+        let same = groups.iter_mut().find(|group| {
+            let c = group[0];
+            c.kind == run.kind && c.name == run.name && c.app == run.app
+        });
         match same {
-            None => chosen.push(run),
-            Some(index) => {
-                let later = match (&run.at, &chosen[index].at) {
-                    (None, _) => true,
-                    (Some(_), None) => false,
-                    (Some(this), Some(that)) => this >= that,
-                };
-                if later {
-                    chosen[index] = run;
-                }
-            }
+            None => groups.push(vec![run]),
+            Some(group) => group.push(run),
         }
     }
-    chosen
+    groups.into_iter().map(|runs| chosen(&runs)).collect()
+}
+
+/// One check's latest run, from all its `runs` (at least one).
+fn chosen(runs: &[&HeadCheck]) -> HeadCheck {
+    let not_started: Vec<&HeadCheck> = runs
+        .iter()
+        .copied()
+        .filter(|run| run.at.is_none() && run.state == CheckState::Pending)
+        .collect();
+    let unordered = runs
+        .iter()
+        .copied()
+        .filter(|run| run.at.is_none() && run.state != CheckState::Pending);
+    let latest = if not_started.is_empty() {
+        let last = runs.iter().filter_map(|run| run.at.as_ref()).max();
+        runs.iter()
+            .copied()
+            .filter(|run| last.is_some() && run.at.as_ref() == last)
+            .collect()
+    } else {
+        not_started
+    };
+    let representative = latest.last().copied().unwrap_or(runs[runs.len() - 1]);
+    let state = latest
+        .iter()
+        .copied()
+        .chain(unordered)
+        .map(|run| run.state)
+        .max()
+        .unwrap_or(representative.state);
+    HeadCheck {
+        state,
+        ..representative.clone()
+    }
 }
 
 /// CI at the head, from the latest run of each check. The gating checks are
@@ -440,7 +471,7 @@ fn latest(checks: &[HeadCheck]) -> Vec<&HeadCheck> {
 /// run: a commit status alone never makes CI pass (fail closed). `not_started`
 /// when no gating check reported; otherwise the worst gating state, a
 /// required check with no report counting as pending.
-fn ci(observed: &PullRequestGate, checks: &[&HeadCheck], missing: &[String]) -> &'static str {
+fn ci(observed: &PullRequestGate, checks: &[HeadCheck], missing: &[String]) -> &'static str {
     let gating: Vec<CheckState> = checks
         .iter()
         .filter(|check| {
