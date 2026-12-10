@@ -701,3 +701,132 @@ fn an_approved_alias_the_baseline_never_references_refuses() {
     assert_eq!(error["detail"]["repositories"], json!([old]));
     assert_eq!(scratch.github_calls(), "", "the preflight read GitHub");
 }
+
+/// The candidate capture planned from `roots` instead of no roots. A run
+/// with roots reads no home inventory of open issues (bundle rule OB6).
+fn capture_with_roots(roots: &[&str]) -> Value {
+    let mut capture = retained("candidate.json");
+    capture["parameters"]["roots"] = json!(roots);
+    remove(&mut capture["observations"], "home_open_issues");
+    capture
+}
+
+#[test]
+fn planned_settings_that_reach_other_roots_or_another_home_refuse() {
+    let scratch = Scratch::new();
+    // The review's probe: a root in a repository that is in read scope but
+    // enrolled nowhere, so the rewritten capture would reach it and the
+    // comparison would refuse after the writes.
+    let mut added_root = retained("settings-candidate.json");
+    added_root["parameters"]["roots"] = json!(["flyingrobots/unenrolled-x#1"]);
+    added_root["parameters"]["read_scope"]["repositories"]
+        .as_array_mut()
+        .expect("read scope")
+        .push(json!("flyingrobots/unenrolled-x"));
+    let mut changed_home = retained("settings-candidate.json");
+    changed_home["parameters"]["home"] = json!(PEER);
+    let mut changed_root = retained("settings-candidate.json");
+    changed_root["parameters"]["roots"] = json!([format!("{HISTORICAL}#4")]);
+    for (case, settings, baseline, reason) in [
+        (
+            "an added root",
+            added_root,
+            retained("candidate.json"),
+            "settings_roots_differ",
+        ),
+        (
+            "a changed home",
+            changed_home,
+            retained("candidate.json"),
+            "settings_home_differs",
+        ),
+        (
+            "a changed root",
+            changed_root,
+            capture_with_roots(&[&format!("{HISTORICAL}#3")]),
+            "settings_roots_differ",
+        ),
+    ] {
+        let settings = scratch.write("settings.json", &settings);
+        let baseline = scratch.write("baseline.json", &baseline);
+        let output = scratch.preflight(&baseline, &settings);
+        let error = one(
+            &refused(&output),
+            "repository_move.rewrite_preflight_refused",
+        );
+        assert_eq!(error["detail"]["reason"], reason, "{case}");
+    }
+    assert_eq!(scratch.github_calls(), "", "the preflight read GitHub");
+}
+
+#[test]
+fn planned_settings_may_respell_the_home_and_roots_with_the_canonical_name() {
+    let scratch = Scratch::new();
+    let mut home = retained("settings-candidate.json");
+    home["parameters"]["home"] = json!(CANONICAL);
+    let mut root = retained("settings-candidate.json");
+    root["parameters"]["roots"] = json!([format!("{CANONICAL}#3")]);
+    for (case, settings, baseline) in [
+        ("a respelled home", home, retained("candidate.json")),
+        (
+            "a respelled root",
+            root,
+            capture_with_roots(&[&format!("{HISTORICAL}#3")]),
+        ),
+    ] {
+        let settings = scratch.write("settings.json", &settings);
+        let baseline = scratch.write("baseline.json", &baseline);
+        let result = ready(&scratch.preflight(&baseline, &settings));
+        assert_eq!(result["verdict"], "ready", "{case}");
+    }
+}
+
+#[test]
+fn planned_settings_with_another_ordering_anchor_refuse() {
+    let scratch = Scratch::new();
+    // A consistent anchor, but not the baseline's: ties would order the
+    // peer's issues by another name, and the comparison would differ.
+    let settings = scratch.write(
+        "settings.json",
+        &settings_with(|evidence| {
+            evidence["ordering"][PEER_ID.to_string()] = json!("flyingrobots/peer-old");
+            evidence["historical_ids"]["flyingrobots/peer-old"] = json!(PEER_ID);
+        }),
+    );
+    let output = scratch.preflight(&evidence("candidate.json"), &settings);
+    let error = one(&refused(&output), "repository_move.enrolment_missing");
+    assert_eq!(
+        error["detail"]["repositories"],
+        json!([{"repository": PEER, "side": "settings", "missing": ["ordering"]}])
+    );
+}
+
+#[test]
+fn planned_settings_that_approve_an_alias_the_baseline_does_not_refuse() {
+    let scratch = Scratch::new();
+    // The baseline approves the rehearsal's alias; the settings approve it
+    // and a second one, whose rewrite would have no alias-intact baseline.
+    let (old, new, id) = ("flyingrobots/second-move", "taskalisk/second-move", 42);
+    let settings = scratch.write(
+        "settings.json",
+        &settings_with(|evidence| {
+            evidence["approvals"]
+                .as_array_mut()
+                .expect("approvals")
+                .push(json!({"historical": old, "canonical": new, "id": id}));
+            evidence["approved_destinations"]
+                .as_array_mut()
+                .expect("destinations")
+                .push(json!(new));
+            evidence["historical_ids"][old] = json!(id);
+            evidence["ordering"][id.to_string()] = json!(old);
+        }),
+    );
+    let output = scratch.preflight(&evidence("candidate.json"), &settings);
+    let error = one(
+        &refused(&output),
+        "repository_move.baseline_not_alias_intact",
+    );
+    assert_eq!(error["detail"]["reason"], "no_approved_alias");
+    assert_eq!(error["detail"]["repositories"], json!([old]));
+}
