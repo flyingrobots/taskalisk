@@ -335,7 +335,7 @@ the last is `parley.end`, whose `status` is the exit status. Errors are
 and `detail`. Exit `0` means success, `2` a reported error, `3` a usage error
 (one `parley.startup.failed` line on stderr), and `4` an output failure.
 `doctor` exits `1` on an error finding or on a warning with `--strict`.
-`plan --explain` exits `1` when the requested issue is unknown.
+`plan --explain` exits `1` when the requested issue is unknown. <!-- claim: explain-unknown -->
 `--human` prints a compact ranked table and the findings. Run `taskalisk plan --help`,
 `taskalisk edit --help` or `taskalisk doctor --help` for the command's output schemas.
 
@@ -345,19 +345,19 @@ One run writes these lines, in this order, to stdout unless noted:
 
 | Line (`_schema.id`) | Answers |
 | --- | --- |
-| `parley.run.bootstrap`, first | which run this is (`run`) and where its receipt is (`paths.receipt`) |
-| `parley.command`, `parley.schema` | only under `--help`: the command's `emits` list and each schema |
-| the command's result lines | what the command found or did (tables below) |
-| `parley.error`, on stderr | what went wrong: `code`, `problem`, `remedy`, `retryable`, `detail` |
-| `parley.startup.failed`, on stderr | the run could not start (exit `3`): invalid arguments, a receipt location that is unwritable or would be staged by git, an unreadable working directory, or a declared secret in a path; no receipt |
-| `parley.end`, last | `status` (the exit status), `receipt` (the path) and `redacted` |
+| `parley.run.bootstrap`, first | which run this is (`run`) and where its receipt is (`paths.receipt`) <!-- claim: run-bootstrap-first --> |
+| `parley.command`, `parley.schema` | only under `--help`: the command's `emits` list and each schema <!-- claim: run-help-schemas --> |
+| the command's result lines | what the command found or did (tables below) <!-- claim: run-result-lines --> |
+| `parley.error`, on stderr | what went wrong: `code`, `problem`, `remedy`, `retryable`, `detail` <!-- claim: run-error-stderr --> |
+| `parley.startup.failed`, on stderr | the run could not start (exit `3`): invalid arguments, a receipt location that is unwritable or would be staged by git, an unreadable working directory, or a declared secret in a path; no receipt <!-- claim: run-startup-failed --> |
+| `parley.end`, last | `status` (the exit status), `receipt` (the path) and `redacted` <!-- claim: run-end-last --> |
 
 Result lines by command (a schema with several versions is one id: match
 `_schema.version` too):
 
 | Command | Result lines |
 | --- | --- |
-| `plan` | the lines under *Reading a plan*; with `--explain` and a plan without a blocking error finding, `taskalisk.explanation` alone in place of the plan lines; with a blocking error finding, the full plan lines (`ok: false`) and no explanation line; with `--alias-settings FILE --check-alias-destination ISSUE`, one `taskalisk.repository_alias_destination` after the plan's results (`launch_authorized` is always `false`) |
+| `plan` | the lines under *Reading a plan*; with `--explain` and a plan without a blocking error finding, `taskalisk.explanation` alone in place of the plan lines; with a blocking error finding, the full plan lines (`ok: false`) and no explanation line <!-- claim: plan-explain-lines -->; with `--alias-settings FILE --check-alias-destination ISSUE`, one `taskalisk.repository_alias_destination` after the plan's results (`launch_authorized` is always `false`) |
 | `edit` | `taskalisk.edge_edit` (`type`, `parent`, `child`, `changed`, `recorded_in`), then the plan lines |
 | `create` | `taskalisk.create`: `status` `approval_required` (the draft and its `approval` digest) or `created` (the `issue`) |
 | `rfc` | `taskalisk.rfc_draft`: one task draft per row of an RFC's task table, in filing order (`row`, `marker`, `title`, `blocked_by`, `waits_on_rows`, `unresolved`, `ready`, `body`); it writes nothing to GitHub; with `--issues FILE`, `taskalisk.rfc_drift` instead: each row `rfc.row_current`, `rfc.row_drifted` or `rfc.row_unfiled` against its issues, then each issue whose row was removed (`rfc.row_removed`) |
@@ -371,7 +371,7 @@ Result lines by command (a schema with several versions is one id: match
 | `review-audit OWNER/REPO` | `taskalisk.review_audit_pull_request`, then its `taskalisk.review_finding` lines, for each closed pull request, then one `taskalisk.review_audit`: each review or thread finding with its `reviewed_sha`, `timing` (`pre_merge`, `post_merge`, `unmerged`), `resolution`, `blocking`, and `adjudication`, which is `adjudicated` only by a trusted, unedited `taskalisk.finding_disposition` comment and `unknown` when evidence was not read in full (flyingrobots/taskalisk#316); `--observations FILE` replays recorded pages; it writes nothing to GitHub |
 | `parked` | `taskalisk.parked`: each deliberately held task (`declared_status`, `reason`, `held_by`, `open_prerequisites`, `recoverable_branches`, `linked_pull_requests`) and the `warnings`; it writes nothing to GitHub |
 | `views render` | `taskalisk.view`: one generated comment per container, the ROADMAP's then each milestone's (`container`, `kind`, `digest`, `text_sha256`, `text`, `counts`, `estimate`, `board` or `milestones`, `degraded`); it writes nothing to GitHub |
-| `progress` (macOS) | the receipt step `parley.receipt.step` that records a confirmed progress comment |
+| `progress` (macOS) | the receipt step `parley.receipt.step` that records a confirmed progress comment <!-- claim: progress-macos --> |
 
 The receipt is the run's record, kept after the run. It is
 `.parley/receipts/<run>.jsonl` in the working directory (not in `--repo`)
@@ -434,8 +434,8 @@ so recency never identifies your receipt: another agent's run may be the
 newest. Take the receipt from your own run's bootstrap line (`paths.receipt`,
 `run`). Under `--human`, stdout is prose: a successful run prints neither the
 bootstrap nor `parley.end`, but ends with the line `run RUN; receipt at PATH`,
-naming its run ID and its receipt's absolute, machine-local path. A failed
-`--human` run prints `end: status N; receipt at PATH`, or `end: status N, receipt redacted; receipt at PATH` when `redacted` is true; a startup failure prints `startup failed CODE: ...` on stderr. When you will cite or
+naming its run ID and its receipt's absolute, machine-local path. <!-- claim: human-success-end --> A failed
+`--human` run prints `end: status N; receipt at PATH`, <!-- claim: human-failure-end --> or `end: status N, receipt redacted; receipt at PATH` when `redacted` is true; <!-- claim: human-redacted-end --> a startup failure prints `startup failed CODE: ...` on stderr. <!-- claim: human-startup-failed --> When you will cite or
 act on a result or receipt, still run without `--human` and keep the bootstrap
 line: the prose is a projection, not the lines you act on. If you only have a candidate path, confirm it before citing: its
 `parley.receipt.head` line holds the run ID and the argument vector, which
@@ -456,11 +456,11 @@ order:
    edit history before you edit again.
 2. No `parley.error` line on stderr. An error names its `code`; read its
    `remedy` and `retryable`. (Under `--human` the same error is a prose line
-   `error CODE: ...` on stderr.)
+   `error CODE: ...` on stderr.) <!-- claim: human-error-line -->
 3. For `plan` and `edit`, and for `plan --explain` unless it printed a
    `taskalisk.explanation` line, exactly one `taskalisk.plan` line, with `ok: true`. `ok: false` means do
    not dispatch: `error_codes` say why. (Under `--human` a plan that is not
-   ok prints `NOT OK (codes): do not dispatch from this plan`.)
+   ok prints `NOT OK (codes): do not dispatch from this plan`.) <!-- claim: human-not-ok -->
 4. The plan is from this run: its `run` equals the bootstrap's `run`.
    The `--human` success line names the run ID, but the plan's prose does
    not carry it, so this check needs the JSON run.
@@ -502,7 +502,7 @@ result is `taskalisk.explanation`, unless the plan has a blocking error
 finding: then the run prints the full plan lines with `ok: false` and no
 explanation line. This reads the live plan and makes no
 issue changes. If the requested issue is unknown, the command reports
-`status: unknown` and exits `1`.
+`status: unknown` and exits `1`. <!-- claim: explain-unknown -->
 
 An ordinary plan without `--explain` writes these results in order:
 
@@ -552,7 +552,7 @@ to its issue; open it in a browser) and `manifest.json` (schema
 `taskalisk.artifact_manifest`: each file's kind, path, bytes and SHA-256,
 the plan's `artifact_hash` and the receipt). Read the paths from the
 `taskalisk.artifact` lines, or from `--human`, which prints each path and
-ends a successful run with `run RUN; receipt at PATH`. Read the graph from `dag.json`; never recompute readiness,
+ends a successful run with `run RUN; receipt at PATH`. <!-- claim: human-success-end --> Read the graph from `dag.json`; never recompute readiness,
 rank or the critical path from it. A plan that is not `ok` writes none. An
 unwritable directory is `artifact.unwritable` and exit `4`. Retention
 deletes the files with their receipt, so copy out what you want to keep.

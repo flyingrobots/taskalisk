@@ -342,7 +342,10 @@ impl Fixture {
     }
 
     fn path(&self) -> PathBuf {
-        self.dir.path().canonicalize().expect("a canonical directory")
+        self.dir
+            .path()
+            .canonicalize()
+            .expect("a canonical directory")
     }
 
     /// The binary with `args` and the extra `env`, from a fresh working
@@ -485,7 +488,11 @@ fn claim_run_error_stderr() {
         }
     }
     assert_eq!(of(&err, "parley.error")[0]["code"], "graph.cycle");
-    assert!(of(&run.stdout(), "parley.error").is_empty());
+    assert!(
+        of(&run.stdout(), "parley.error").is_empty(),
+        "{}",
+        run.explain()
+    );
 }
 
 /// A run that cannot start exits `3` with one `parley.startup.failed` line on
@@ -497,7 +504,12 @@ fn claim_run_startup_failed() {
     assert_eq!(run.status(), 3, "{}", run.explain());
     assert!(run.output.stdout.is_empty(), "{}", run.explain());
     let err = run.stderr();
-    assert_eq!(ids(&err), vec!["parley.startup.failed"], "{}", run.explain());
+    assert_eq!(
+        ids(&err),
+        vec!["parley.startup.failed"],
+        "{}",
+        run.explain()
+    );
     assert_eq!(err[0]["code"], "startup.arguments_invalid");
     assert!(run.receipts().is_empty(), "{:?}", run.receipts());
 }
@@ -561,7 +573,11 @@ fn claim_plan_explain_lines() {
     let plans = of(&out, "taskalisk.plan");
     assert_eq!(plans.len(), 1, "{}", run.explain());
     assert_eq!(plans[0]["ok"], false);
-    assert!(of(&out, "taskalisk.explanation").is_empty());
+    assert!(
+        of(&out, "taskalisk.explanation").is_empty(),
+        "{}",
+        run.explain()
+    );
 }
 
 /// `progress` exists only on macOS, where its result is the receipt step
@@ -592,7 +608,8 @@ fn claim_progress_macos() {
 // ---------------------------------------------------------------------------
 
 /// A successful `--human` run prints neither the bootstrap nor `parley.end`
-/// and ends with `run RUN; receipt at PATH`, PATH the run's absolute receipt.
+/// and ends with `run RUN; receipt at PATH`, PATH the run's absolute receipt;
+/// a plan prints each artifact path before it.
 #[test]
 fn claim_human_success_end() {
     let fixture = Fixture::offline();
@@ -615,6 +632,15 @@ fn claim_human_success_end() {
     assert!(Path::new(path).is_absolute(), "{path}");
     assert_eq!(receipt_head(path)["run"], id, "{last}");
     assert_eq!(run.receipts(), vec![PathBuf::from(path)]);
+    // It prints each build artifact's path before that line.
+    for kind in ["graph", "mermaid", "dot", "html", "manifest"] {
+        let prefix = format!("artifact {kind}: ");
+        let artifact = text
+            .lines()
+            .find_map(|l| l.strip_prefix(prefix.as_str()))
+            .unwrap_or_else(|| panic!("no {kind} artifact line: {text}"));
+        assert!(Path::new(artifact).is_file(), "{artifact}");
+    }
 }
 
 /// A failed `--human` run ends with `end: status N; receipt at PATH`.

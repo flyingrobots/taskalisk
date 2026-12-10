@@ -83,7 +83,7 @@ never replaces it. Report the receipt path from your run's bootstrap line
 
 A successful `--human` run prints neither the bootstrap nor `parley.end`; it
 ends with `run RUN; receipt at PATH`, an absolute machine-local path to
-rewrite before you publish it. The newest file in `.parley/receipts/` may be
+rewrite before you publish it. <!-- claim: human-success-end --> The newest file in `.parley/receipts/` may be
 another agent's run, so never pick a receipt by recency. Run without
 `--human` and keep the bootstrap line when you will cite or act on the
 result: the prose is a projection, not the lines you act on. Never rerun `create`, `edit` or `progress` to display it: a second
