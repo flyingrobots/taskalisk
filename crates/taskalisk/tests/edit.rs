@@ -1767,3 +1767,83 @@ fn a_refusal_without_an_alias_outside_the_scope_keeps_its_remedy() {
     assert_eq!(error["detail"]["code"], "home_outside_scope");
     assert_eq!(error["remedy"], GENERIC_ALIAS_REMEDY);
 }
+
+/// The skill's result lines for `edit`: `taskalisk.edge_edit` (`type`,
+/// `parent`, `child`, `changed`, `recorded_in`), then the plan lines.
+#[test]
+fn skill_claim_edit_lines() {
+    let mut state = chain();
+    state["writer"] = json!({"login": "dev", "type": "User"});
+    let fixture = Fixture::new(&state);
+    let run = fixture.run(&["--add-edge", "o/r#1->o/r#5"]);
+    assert_eq!(run.status(), 0, "{}", run.describe());
+    let stdout = run.stdout();
+    let ids: Vec<&str> = stdout
+        .iter()
+        .map(|l| l["_schema"]["id"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(ids[0], "parley.run.bootstrap", "{ids:?}");
+    assert_eq!(ids[1], "taskalisk.edge_edit", "{ids:?}");
+    assert_eq!(ids[2], "taskalisk.plan", "the plan lines follow: {ids:?}");
+    assert_eq!(*ids.last().expect("a line"), "parley.end", "{ids:?}");
+    let edit = &stdout[1];
+    for field in ["type", "parent", "child", "changed", "recorded_in"] {
+        assert!(edit.get(field).is_some(), "no {field}: {edit}");
+    }
+    assert_eq!(edit["parent"], "o/r#1");
+    assert_eq!(edit["child"], "o/r#5");
+    assert_eq!(edit["changed"], true);
+}
+
+/// The skill's `plan` row: with `--alias-settings FILE
+/// --check-alias-destination ISSUE`, one
+/// `taskalisk.repository_alias_destination` after the plan's results, whose
+/// `launch_authorized` is always `false`, verified or refused.
+#[test]
+fn skill_claim_plan_alias_destination() {
+    let fixture = Fixture::new(&alias_destination_state());
+    let path = fixture.dir.join("operator.json");
+    let path_arg = path.to_str().expect("settings path");
+    let mut settings = alias_cli_settings();
+    settings["effect_scope"]["repositories"] = json!(["new/r"]);
+    fs::write(&path, settings.to_string()).expect("operator settings");
+    for (issue, verdict) in [("new/r#2", "verified"), ("new/r#1", "refused")] {
+        let run = Run {
+            output: fixture
+                .command_with_prefix(
+                    &["--check-alias-destination", issue],
+                    "plan",
+                    &["--alias-settings", path_arg],
+                )
+                .output()
+                .expect("a destination check"),
+        };
+        let stdout = run.stdout();
+        let ids: Vec<&str> = stdout
+            .iter()
+            .map(|l| l["_schema"]["id"].as_str().unwrap_or_default())
+            .collect();
+        let at = |id: &str| ids.iter().position(|x| *x == id);
+        let destination = at("taskalisk.repository_alias_destination")
+            .unwrap_or_else(|| panic!("{issue}: {}", run.describe()));
+        assert_eq!(
+            ids.iter()
+                .filter(|x| **x == "taskalisk.repository_alias_destination")
+                .count(),
+            1,
+            "{ids:?}"
+        );
+        let last_result = ids
+            .iter()
+            .rposition(|x| {
+                x.starts_with("taskalisk.") && *x != "taskalisk.repository_alias_destination"
+            })
+            .expect("the plan's results");
+        assert!(at("taskalisk.plan").is_some(), "{ids:?}");
+        assert!(destination > last_result, "{ids:?}");
+        assert_eq!(destination, ids.len() - 2, "{ids:?}");
+        let result = &stdout[destination];
+        assert_eq!(result["verdict"], verdict, "{issue}: {result}");
+        assert_eq!(result["launch_authorized"], false, "{result}");
+    }
+}

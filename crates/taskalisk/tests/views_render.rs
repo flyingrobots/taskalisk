@@ -1015,3 +1015,106 @@ fn a_comment_that_spells_a_secret_only_once_rendered_is_refused() {
         ["view.secret", "view.secret", "view.secret"]
     );
 }
+
+/// The skill's result lines for `views render`: `taskalisk.view`, one
+/// generated comment per container, the ROADMAP's then each milestone's,
+/// with `container`, `kind`, `digest`, `text_sha256`, `text`, `counts`,
+/// `estimate`, `board` or `milestones`, and `degraded`; it writes nothing to
+/// GitHub.
+#[test]
+fn skill_claim_views_render_lines() {
+    let fixture = Fixture::new(&backlog());
+    let run = fixture.render(&["--roadmap", "o/r#1"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    fixture.assert_only_github_reads();
+    let results: Vec<Value> = run
+        .stdout()
+        .into_iter()
+        .filter(|l| {
+            l["_schema"]["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("taskalisk."))
+        })
+        .collect();
+    assert_eq!(results, run.views(), "only views: {}", run.explain());
+    let kinds: Vec<&str> = results
+        .iter()
+        .map(|v| v["kind"].as_str().expect("a kind"))
+        .collect();
+    assert_eq!(kinds, ["roadmap", "milestone", "milestone", "milestone"]);
+    for view in &results {
+        for field in [
+            "container",
+            "kind",
+            "digest",
+            "text_sha256",
+            "text",
+            "counts",
+            "estimate",
+            "degraded",
+        ] {
+            assert!(view.get(field).is_some(), "no {field}: {view}");
+        }
+        let detail = if view["kind"] == "roadmap" {
+            "milestones"
+        } else {
+            "board"
+        };
+        assert!(view.get(detail).is_some(), "no {detail}: {view}");
+        let (_, rest) = text(view).split_once(" -->\n").expect("the record line");
+        assert_eq!(view["text_sha256"], hex(rest.as_bytes()), "{view}");
+    }
+}
+
+/// A receipt line over 65,536 bytes is stored in `.parley/receipts/<run>/`
+/// and a `sidecar` record stands in its place; a shorter line stays inline.
+/// A milestone's view carries its members' titles, so one long title makes
+/// that view line long.
+#[test]
+fn skill_claim_receipt_sidecar() {
+    let long = format!("Long {}", "x".repeat(70_000));
+    let fixture = Fixture::new(&changed(|state| {
+        state["issues"]["o/r#25"]["title"] = json!(long);
+    }));
+    let run = fixture.render(&["--roadmap", "o/r#1"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let printed = run.text();
+    let boot = &run.stdout()[0];
+    let id = boot["run"].as_str().expect("a run id");
+    let receipt_path = PathBuf::from(boot["paths"]["receipt"].as_str().expect("a receipt"));
+    let receipt_dir = receipt_path.parent().expect("the receipt directory");
+    let receipt = fs::read_to_string(&receipt_path).expect("the receipt");
+    for line in receipt.lines() {
+        assert!(
+            line.len() <= 65_536,
+            "an inline line of {} bytes",
+            line.len()
+        );
+    }
+    let records = lines(receipt.as_bytes());
+    let sidecars: Vec<&Value> = records
+        .iter()
+        .filter(|l| l["_schema"]["id"] == "parley.sidecar")
+        .collect();
+    assert_eq!(sidecars.len(), 1, "{receipt}");
+    let sidecar = sidecars[0];
+    let path = sidecar["path"].as_str().expect("a path");
+    assert!(path.starts_with(&format!("{id}/")), "{sidecar}");
+    let stored = fs::read_to_string(receipt_dir.join(path)).expect("the stored line");
+    assert!(stored.len() > 65_536, "{} bytes", stored.len());
+    assert_eq!(sidecar["bytes"], stored.len(), "{sidecar}");
+    let line: Value = serde_json::from_str(&stored).expect("JSON");
+    assert_eq!(line["_schema"]["id"], "taskalisk.view");
+    assert_eq!(line["container"], "o/r#20");
+    assert_eq!(sidecar["source"], line["seq"], "{sidecar}");
+    assert!(
+        printed.lines().any(|p| p == stored),
+        "the stored line is the printed one"
+    );
+    // The other views are short and stay inline.
+    let inline = records
+        .iter()
+        .filter(|l| l["_schema"]["id"] == "taskalisk.view")
+        .count();
+    assert_eq!(inline, 3, "{receipt}");
+}
