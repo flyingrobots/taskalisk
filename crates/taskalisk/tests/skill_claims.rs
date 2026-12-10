@@ -6,14 +6,17 @@
 //! `<!-- claim: ID -->`, placed at the end of the sentence or table row that
 //! makes it, so the rendered text reads the same. `ID` is lower-case letters,
 //! digits and `-`, and one claim may be marked in both skills. The test for
-//! `ID` is the `#[test]` function `claim_ID` in this file, with each `-`
-//! written as `_`. A marked claim without that test fails
+//! `ID` is the `#[test]` function `skill_claim_ID`, with each `-` written as `_`,
+//! in one test file of this crate (`crates/taskalisk/tests/*.rs`): a claim
+//! about one command is tested beside that command's other tests, with
+//! their fixtures. A marked claim without that test fails
 //! `every_marked_claim_has_a_test`, which lists every such claim as
 //! unverified; a claim test whose claim is not marked fails
-//! `every_claim_test_names_a_marked_claim`.
+//! `every_claim_test_names_a_marked_claim`, and a claim tested in two files
+//! fails `each_claim_is_tested_once`.
 //!
 //! A claim that holds only on one platform keeps one test, which checks the
-//! claim there and its converse elsewhere (see `claim_progress_macos`).
+//! claim there and its converse elsewhere (see `skill_claim_progress_macos`).
 //!
 //! Plans replay a saved bundle with reads disabled where they can; `--explain`
 //! needs a live plan, so those runs use the fake `gh` (`tests/fake_gh.py`)
@@ -34,8 +37,36 @@ const SKILLS: [&str; 2] = [
     "skills/taskalisk-execute/SKILL.md",
 ];
 
-/// This file, read for its `claim_*` tests.
+/// This file, read for its `skill_claim_*` tests.
 const SOURCE: &str = include_str!("skill_claims.rs");
+
+/// Each test file of this crate, by name, with its text.
+fn test_sources() -> Vec<(String, String)> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let mut sources: Vec<(String, String)> = fs::read_dir(&dir)
+        .expect("the tests directory")
+        .map(|entry| entry.expect("an entry").path())
+        .filter(|path| path.extension().is_some_and(|x| x == "rs"))
+        .map(|path| {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .expect("a UTF-8 name")
+                .to_owned();
+            (name, fs::read_to_string(&path).expect("a test file"))
+        })
+        .collect();
+    sources.sort();
+    sources
+}
+
+/// Every claim ID with a `#[test] fn skill_claim_*` in any test file.
+fn tested_anywhere() -> BTreeSet<String> {
+    test_sources()
+        .iter()
+        .flat_map(|(_, text)| tested(text))
+        .collect()
+}
 
 const MARKER: &str = "<!-- claim: ";
 
@@ -89,14 +120,14 @@ fn markers(text: &str) -> Result<Vec<String>, String> {
     Ok(ids)
 }
 
-/// The claim IDs with a `#[test] fn claim_*` in `source`.
+/// The claim IDs with a `#[test] fn skill_claim_*` in `source`.
 fn tested(source: &str) -> BTreeSet<String> {
     let lines: Vec<&str> = source.lines().collect();
     lines
         .windows(2)
         .filter(|pair| pair[0] == "#[test]")
         .filter_map(|pair| {
-            let name = pair[1].strip_prefix("fn claim_")?;
+            let name = pair[1].strip_prefix("fn skill_claim_")?;
             let name = name.split_once('(')?.0;
             Some(name.replace('_', "-"))
         })
@@ -123,11 +154,10 @@ fn all_markers() -> Vec<String> {
 #[test]
 fn every_marked_claim_has_a_test() {
     let marked = all_markers();
-    let missing = unverified(&marked, &tested(SOURCE));
+    let missing = unverified(&marked, &tested_anywhere());
     assert!(
         missing.is_empty(),
-        "unverified skill claims (no `#[test] fn claim_*` in {}):\n{}",
-        file!(),
+        "unverified skill claims (no `#[test] fn skill_claim_*` in crates/taskalisk/tests/):\n{}",
         missing
             .iter()
             .map(|id| format!("  - {id}"))
@@ -139,10 +169,27 @@ fn every_marked_claim_has_a_test() {
 #[test]
 fn every_claim_test_names_a_marked_claim() {
     let marked: BTreeSet<String> = all_markers().into_iter().collect();
-    let stale: Vec<String> = tested(SOURCE).difference(&marked).cloned().collect();
+    let stale: Vec<String> = tested_anywhere().difference(&marked).cloned().collect();
     assert!(
         stale.is_empty(),
         "claim tests whose claim no skill marks: {stale:?}"
+    );
+}
+
+/// One claim, one test: the same `skill_claim_*` in two test files is refused.
+#[test]
+fn each_claim_is_tested_once() {
+    let mut files: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    for (name, text) in test_sources() {
+        for id in tested(&text) {
+            files.entry(id).or_default().push(name.clone());
+        }
+    }
+    let twice: Vec<_> = files.iter().filter(|(_, names)| names.len() > 1).collect();
+    assert!(
+        twice.is_empty(),
+        "claims tested in more than one file: {twice:?}"
     );
 }
 
@@ -166,11 +213,12 @@ fn the_suite_lists_a_marked_claim_without_a_test() {
     ] {
         assert!(markers(bad).is_err(), "accepted {bad:?}");
     }
-    let source = "#[test]\nfn claim_some_claim() {}\nfn claim_not_a_test() {}\n";
+    let source = "#[test]\nfn skill_claim_some_claim() {}\nfn skill_claim_not_a_test() {}\n\
+                  #[test]\nfn claim_a_task_lease() {}\n";
     assert_eq!(
         tested(source),
         BTreeSet::from(["some-claim".to_owned()]),
-        "only a #[test] function counts"
+        "only a #[test] skill_claim_ function counts"
     );
 }
 
@@ -178,24 +226,56 @@ fn the_suite_lists_a_marked_claim_without_a_test() {
 /// a run* carries a claim, so every one of them has a passing test.
 #[test]
 fn every_row_of_the_run_line_table_carries_a_claim() {
+    let rows = shape_table("| Line (`_schema.id`) | Answers |");
+    assert_eq!(rows.len(), 6, "the run-line table: {rows:#?}");
+    for row in rows {
+        let ids = markers(&row).expect("well-formed markers");
+        assert_eq!(ids.len(), 1, "a row without exactly one claim: {row}");
+    }
+}
+
+/// Every row of the result-lines table in *The shape of a run* carries a
+/// claim for each statement it makes: one per row, and the `plan` row one
+/// for `--explain` and one for the alias destination check.
+#[test]
+fn every_row_of_the_result_lines_table_carries_a_claim() {
+    let rows = shape_table("| Command | Result lines |");
+    assert_eq!(rows.len(), 15, "the result-lines table: {rows:#?}");
+    let unmarked: Vec<&String> = rows
+        .iter()
+        .filter(|row| {
+            let ids = markers(row).expect("well-formed markers");
+            let wanted = if row.starts_with("| `plan` |") { 2 } else { 1 };
+            ids.len() != wanted
+        })
+        .collect();
+    assert!(
+        unmarked.is_empty(),
+        "result-lines rows without their claims:\n{}",
+        unmarked
+            .iter()
+            .map(|row| format!("  - {}", row.split(" | ").next().unwrap_or(row)))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+}
+
+/// The rows of the table in *The shape of a run* whose header is `header`.
+fn shape_table(header: &str) -> Vec<String> {
     let text = skill(SKILLS[0]);
     let section = text
         .split_once("### The shape of a run\n")
         .expect("the section")
         .1;
     let table = section
-        .split_once("| Line (`_schema.id`) | Answers |\n| --- | --- |\n")
-        .expect("the run-line table")
+        .split_once(&format!("{header}\n| --- | --- |\n"))
+        .unwrap_or_else(|| panic!("the table {header}"))
         .1;
-    let rows: Vec<&str> = table
+    table
         .lines()
         .take_while(|line| line.starts_with('|'))
-        .collect();
-    assert_eq!(rows.len(), 6, "the run-line table: {rows:#?}");
-    for row in rows {
-        let ids = markers(row).expect("well-formed markers");
-        assert_eq!(ids.len(), 1, "a row without exactly one claim: {row}");
-    }
+        .map(str::to_owned)
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -418,7 +498,7 @@ fn receipt_head(path: &str) -> Value {
 /// `parley.run.bootstrap` is the first line of stdout, with `run` and
 /// `paths.receipt`, on success and on failure.
 #[test]
-fn claim_run_bootstrap_first() {
+fn skill_claim_run_bootstrap_first() {
     let fixture = Fixture::offline();
     for (cwd, bundle, status) in [("ok", backlog(), 0), ("cyclic", cyclic(), 2)] {
         let run = replay(&fixture, cwd, &bundle, &[]);
@@ -435,7 +515,7 @@ fn claim_run_bootstrap_first() {
 
 /// `parley.command` and `parley.schema` appear only under `--help`.
 #[test]
-fn claim_run_help_schemas() {
+fn skill_claim_run_help_schemas() {
     let fixture = Fixture::offline();
     let help = fixture.run("help", &["plan", "--help"]);
     assert_eq!(help.status(), 0, "{}", help.explain());
@@ -459,7 +539,7 @@ fn claim_run_help_schemas() {
 /// The command's result lines come between the bootstrap and the end, on
 /// stdout: for `plan`, `taskalisk.plan` once and right after the bootstrap.
 #[test]
-fn claim_run_result_lines() {
+fn skill_claim_run_result_lines() {
     let fixture = Fixture::offline();
     let run = replay(&fixture, "ok", &backlog(), &[]);
     assert_eq!(run.status(), 0, "{}", run.explain());
@@ -475,7 +555,7 @@ fn claim_run_result_lines() {
 /// An error is a `parley.error` line on stderr, with `code`, `problem`,
 /// `remedy`, `retryable` and `detail`, and never on stdout.
 #[test]
-fn claim_run_error_stderr() {
+fn skill_claim_run_error_stderr() {
     let fixture = Fixture::offline();
     let run = replay(&fixture, "cyclic", &cyclic(), &[]);
     assert_eq!(run.status(), 2, "{}", run.explain());
@@ -498,7 +578,7 @@ fn claim_run_error_stderr() {
 /// A run that cannot start exits `3` with one `parley.startup.failed` line on
 /// stderr, nothing on stdout, and no receipt.
 #[test]
-fn claim_run_startup_failed() {
+fn skill_claim_run_startup_failed() {
     let fixture = Fixture::offline();
     let run = fixture.run("bad", &["plan", "--no-such-flag"]);
     assert_eq!(run.status(), 3, "{}", run.explain());
@@ -517,7 +597,7 @@ fn claim_run_startup_failed() {
 /// `parley.end` is the last line of stdout: its `status` is the exit status,
 /// its `receipt` the bootstrap's `paths.receipt`, and `redacted` a boolean.
 #[test]
-fn claim_run_end_last() {
+fn skill_claim_run_end_last() {
     let fixture = Fixture::offline();
     for (cwd, bundle) in [("ok", backlog()), ("cyclic", cyclic())] {
         let run = replay(&fixture, cwd, &bundle, &[]);
@@ -539,7 +619,7 @@ fn claim_run_end_last() {
 /// with a blocking error finding, the full plan lines (`ok: false`) and no
 /// explanation.
 #[test]
-fn claim_plan_explain_lines() {
+fn skill_claim_plan_explain_lines() {
     let fixture = Fixture::live(RICH_STATE);
     let run = fixture.plan("explain", &["--explain", "flyingrobots/geordi#4"]);
     assert_eq!(run.status(), 0, "{}", run.explain());
@@ -583,7 +663,7 @@ fn claim_plan_explain_lines() {
 /// `progress` exists only on macOS, where its result is the receipt step
 /// `parley.receipt.step`. Elsewhere the command does not start.
 #[test]
-fn claim_progress_macos() {
+fn skill_claim_progress_macos() {
     let fixture = Fixture::offline();
     let run = fixture.run("progress", &["progress", "--help"]);
     if cfg!(target_os = "macos") {
@@ -611,7 +691,7 @@ fn claim_progress_macos() {
 /// and ends with `run RUN; receipt at PATH`, PATH the run's absolute receipt;
 /// a plan prints each artifact path before it.
 #[test]
-fn claim_human_success_end() {
+fn skill_claim_human_success_end() {
     let fixture = Fixture::offline();
     let run = replay(&fixture, "human", &backlog(), &["--human"]);
     assert_eq!(run.status(), 0, "{}", run.explain());
@@ -645,7 +725,7 @@ fn claim_human_success_end() {
 
 /// A failed `--human` run ends with `end: status N; receipt at PATH`.
 #[test]
-fn claim_human_failure_end() {
+fn skill_claim_human_failure_end() {
     let fixture = Fixture::offline();
     let run = replay(&fixture, "human", &cyclic(), &["--human"]);
     assert_eq!(run.status(), 2, "{}", run.explain());
@@ -661,7 +741,7 @@ fn claim_human_failure_end() {
 /// A failed `--human` run whose receipt was redacted ends with
 /// `end: status N, receipt redacted; receipt at PATH`.
 #[test]
-fn claim_human_redacted_end() {
+fn skill_claim_human_redacted_end() {
     let fixture = Fixture::live(&changed_state(PLAN_STATE, |state| {
         state["issues_list_fail_message"] = json!("bad credentials ${GH_TOKEN}");
     }));
@@ -684,7 +764,7 @@ fn claim_human_redacted_end() {
 /// Under `--human` a startup failure prints `startup failed CODE: ...` on
 /// stderr, and nothing on stdout.
 #[test]
-fn claim_human_startup_failed() {
+fn skill_claim_human_startup_failed() {
     let fixture = Fixture::offline();
     let run = fixture.run("bad", &["plan", "--no-such-flag", "--human"]);
     assert_eq!(run.status(), 3, "{}", run.explain());
@@ -699,7 +779,7 @@ fn claim_human_startup_failed() {
 
 /// Under `--human` an error is a prose line `error CODE: ...` on stderr.
 #[test]
-fn claim_human_error_line() {
+fn skill_claim_human_error_line() {
     let fixture = Fixture::offline();
     let run = replay(&fixture, "human", &cyclic(), &["--human"]);
     assert_eq!(run.status(), 2, "{}", run.explain());
@@ -714,7 +794,7 @@ fn claim_human_error_line() {
 /// Under `--human` a plan that is not ok prints
 /// `NOT OK (codes): do not dispatch from this plan`.
 #[test]
-fn claim_human_not_ok() {
+fn skill_claim_human_not_ok() {
     let fixture = Fixture::offline();
     let run = replay(&fixture, "human", &cyclic(), &["--human"]);
     assert!(
@@ -735,7 +815,7 @@ fn claim_human_not_ok() {
 /// `plan --explain` on an unknown issue reports `status: unknown` and exits
 /// `1`.
 #[test]
-fn claim_explain_unknown() {
+fn skill_claim_explain_unknown() {
     let fixture = Fixture::live(RICH_STATE);
     let run = fixture.plan("unknown", &["--explain", "flyingrobots/geordi#9999"]);
     assert_eq!(run.status(), 1, "{}", run.explain());
