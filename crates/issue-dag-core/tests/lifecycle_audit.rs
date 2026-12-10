@@ -73,3 +73,45 @@ fn abnormal_worktrees_always_need_attention() {
         );
     }
 }
+
+#[test]
+fn completion_evidence_tracks_delivery_and_record_types() {
+    use issue_dag_core::lifecycle_audit::completion_evidence;
+    use issue_dag_core::{Observed, TaskType::*};
+    let yes = Observed::Value(true);
+    let no = Observed::Value(false);
+    let missing = Observed::Unavailable("closing history unavailable".into());
+    for kind in [Feature, Bug, Task, Decision, Research, Investigation, Spike] {
+        assert_eq!(completion_evidence(kind, &yes, &missing), yes);
+        assert_eq!(completion_evidence(kind, &no, &no), no);
+        assert_eq!(completion_evidence(kind, &missing, &no), missing);
+    }
+    for kind in [Feature, Bug, Task] {
+        assert_eq!(completion_evidence(kind, &no, &yes), no);
+        assert_eq!(completion_evidence(kind, &missing, &yes), missing);
+    }
+    for kind in [Decision, Research, Investigation, Spike] {
+        assert_eq!(completion_evidence(kind, &no, &yes), yes);
+        assert_eq!(completion_evidence(kind, &missing, &yes), yes);
+        assert_eq!(completion_evidence(kind, &no, &missing), missing);
+    }
+}
+
+#[test]
+fn branch_visibility_distinguishes_absent_and_unavailable_prs() {
+    use issue_dag_core::Observed::{Unavailable, Value};
+    use issue_dag_core::lifecycle_audit::{BranchVisibility, branch_visibility};
+    let missing = Unavailable("open PR query failed".into());
+    for prs in [&Value(true), &Value(false), &missing] {
+        assert_eq!(branch_visibility(0, prs), BranchVisibility::Clear);
+    }
+    assert_eq!(branch_visibility(1, &Value(true)), BranchVisibility::Clear);
+    assert_eq!(
+        branch_visibility(1, &Value(false)),
+        BranchVisibility::MissingPullRequest
+    );
+    assert_eq!(
+        branch_visibility(1, &missing),
+        BranchVisibility::InventoryUnavailable
+    );
+}
