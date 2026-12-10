@@ -357,37 +357,37 @@ Result lines by command (a schema with several versions is one id: match
 
 | Command | Result lines |
 | --- | --- |
-| `plan` | the lines under *Reading a plan*; with `--explain` and a plan without a blocking error finding, `taskalisk.explanation` alone in place of the plan lines; with a blocking error finding, the full plan lines (`ok: false`) and no explanation line <!-- claim: plan-explain-lines -->; with `--alias-settings FILE --check-alias-destination ISSUE`, one `taskalisk.repository_alias_destination` after the plan's results (`launch_authorized` is always `false`) |
-| `edit` | `taskalisk.edge_edit` (`type`, `parent`, `child`, `changed`, `recorded_in`), then the plan lines |
-| `create` | `taskalisk.create`: `status` `approval_required` (the draft and its `approval` digest) or `created` (the `issue`) |
-| `rfc` | `taskalisk.rfc_draft`: one task draft per row of an RFC's task table, in filing order (`row`, `marker`, `title`, `blocked_by`, `waits_on_rows`, `unresolved`, `ready`, `body`); it writes nothing to GitHub; with `--issues FILE`, `taskalisk.rfc_drift` instead: each row `rfc.row_current`, `rfc.row_drifted` or `rfc.row_unfiled` against its issues, then each issue whose row was removed (`rfc.row_removed`) |
-| `doctor` | `taskalisk.doctor` (`outcome`, `errors`, `warnings`, `strict`, `ok`), then one `taskalisk.doctor.issue` for each subject that has findings, with its `findings`; `taskalisk.doctor.repositories` reports repository identity, never approving an alias |
-| `compare-plans` | `taskalisk.plan_comparison`: what two profiles' plans of one bundle change |
-| `compare-repo-moves` | `taskalisk.repository_move_comparison`: baseline, candidate, graph and destination preflight |
-| `budget-plan` | `taskalisk.budget_plan`: a cumulative merge budget plan (`recommended`, `requested_order`, `batch`) |
-| `execute --dry-run` | `taskalisk.preflight`: the tasks it would start with the configured agent and the reason for each exclusion, plus local branches with commits on no remote and worktrees whose directory or branch is gone; it writes nothing to GitHub and refuses (`preflight.*` errors) unless the operator settings configure the sandbox and its broker |
-| `gate OWNER/REPO#N` | `taskalisk.merge_gate`: the merge-gate inputs of one pull request at its exact `head` (`review` from an unedited, shown `taskalisk.review_receipt` comment for that head by a trusted author, with `self_receipt`; only `status: current` with `decision: READY` passes, and `unsettled` means a later receipt cannot be read; `unresolved_threads`, `open_review_requests`, the latest run of each check in `checks`, `required_missing`, `mergeable`, `ci`, and `ci_trusted`, false for a fork head); `authorizes_merge` is always `false`; it writes nothing to GitHub, and a head that moved during the read is the error `gate.head_moved` |
-| `admit OWNER/REPO#N --head SHA` | `taskalisk.merge_admission`: merge admission at the exact candidate head, for a trusted required check (flyingrobots/taskalisk#313). It reads what `gate` reads and refuses, exit 1, with every reason in `refusals`, unless the latest trusted receipt for the head is a `taskalisk.review_receipt` 1.1.0 `READY` with scope `full` and `open_findings: 0`, each `--require-reviewer` has such a receipt of their own, `ci` passed (without the checks named with `--check`) on a trusted head, no thread or review request is open, and the head is `--head` and did not move during the read; it writes nothing to GitHub |
-| `review-audit OWNER/REPO` | `taskalisk.review_audit_pull_request`, then its `taskalisk.review_finding` lines, for each closed pull request, then one `taskalisk.review_audit`: each review or thread finding with its `reviewed_sha`, `timing` (`pre_merge`, `post_merge`, `unmerged`), `resolution`, `blocking`, and `adjudication`, which is `adjudicated` only by a trusted, unedited `taskalisk.finding_disposition` comment and `unknown` when evidence was not read in full (flyingrobots/taskalisk#316); `--observations FILE` replays recorded pages; it writes nothing to GitHub |
-| `parked` | `taskalisk.parked`: each deliberately held task (`declared_status`, `reason`, `held_by`, `open_prerequisites`, `recoverable_branches`, `linked_pull_requests`) and the `warnings`; it writes nothing to GitHub |
-| `views render` | `taskalisk.view`: one generated comment per container, the ROADMAP's then each milestone's (`container`, `kind`, `digest`, `text_sha256`, `text`, `counts`, `estimate`, `board` or `milestones`, `degraded`); it writes nothing to GitHub |
+| `plan` | the lines under *Reading a plan*; with `--explain` and a plan without a blocking error finding, `taskalisk.explanation` alone in place of the plan lines; with a blocking error finding, the full plan lines (`ok: false`) and no explanation line <!-- claim: plan-explain-lines -->; with `--alias-settings FILE --check-alias-destination ISSUE`, one `taskalisk.repository_alias_destination` after the plan's results (`launch_authorized` is always `false`) <!-- claim: plan-alias-destination --> |
+| `edit` | `taskalisk.edge_edit` (`type`, `parent`, `child`, `changed`, `recorded_in`), then the plan lines <!-- claim: edit-lines --> |
+| `create` | `taskalisk.create`: `status` `approval_required` (the draft and its `approval` digest) or `created` (the `issue`) <!-- claim: create-lines --> |
+| `rfc` | `taskalisk.rfc_draft`: one task draft per row of an RFC's task table, in filing order (`row`, `marker`, `title`, `blocked_by`, `waits_on_rows`, `unresolved`, `ready`, `body`); it writes nothing to GitHub; with `--issues FILE`, `taskalisk.rfc_drift` instead: each row `rfc.row_current`, `rfc.row_drifted` or `rfc.row_unfiled` against its issues, then each issue whose row was removed (`rfc.row_removed`) <!-- claim: rfc-lines --> |
+| `doctor` | `taskalisk.doctor` (`outcome`, `errors`, `warnings`, `strict`, `ok`), then one `taskalisk.doctor.issue` for each subject that has findings, with its `findings`; `taskalisk.doctor.repositories` reports repository identity, never approving an alias <!-- claim: doctor-lines --> |
+| `compare-plans` | `taskalisk.plan_comparison`: what two profiles' plans of one bundle change <!-- claim: compare-plans-lines --> |
+| `compare-repo-moves` | `taskalisk.repository_move_comparison`: baseline, candidate, graph and destination preflight <!-- claim: compare-repo-moves-lines --> |
+| `budget-plan` | `taskalisk.budget_plan`: a cumulative merge budget plan (`recommended`, `requested_order`, `batch`) <!-- claim: budget-plan-lines --> |
+| `execute --dry-run` | `taskalisk.preflight`: the tasks it would start with the configured agent and the reason for each exclusion, plus local branches with commits on no remote and worktrees whose directory or branch is gone; it writes nothing to GitHub and refuses (`preflight.*` errors) unless the operator settings configure the sandbox and its broker <!-- claim: execute-dry-run-lines --> |
+| `gate OWNER/REPO#N` | `taskalisk.merge_gate`: the merge-gate inputs of one pull request at its exact `head` (`review` from an unedited, shown `taskalisk.review_receipt` comment for that head by a trusted author, with `self_receipt`; only `status: current` with `decision: READY` passes, and `unsettled` means a later receipt cannot be read; `unresolved_threads`, `open_review_requests`, the latest run of each check in `checks`, `required_missing`, `mergeable`, `ci`, and `ci_trusted`, false for a fork head); `authorizes_merge` is always `false`; it writes nothing to GitHub, and a head that moved during the read is the error `gate.head_moved` <!-- claim: gate-lines --> |
+| `admit OWNER/REPO#N --head SHA` | `taskalisk.merge_admission`: merge admission at the exact candidate head, for a trusted required check (flyingrobots/taskalisk#313). It reads what `gate` reads and refuses, exit 1, with every reason in `refusals`, unless the latest trusted receipt for the head is a `taskalisk.review_receipt` 1.1.0 `READY` with scope `full` and `open_findings: 0`, each `--require-reviewer` has such a receipt of their own, `ci` passed (without the checks named with `--check`) on a trusted head, no thread or review request is open, and the head is `--head` and did not move during the read; it writes nothing to GitHub <!-- claim: admit-lines --> |
+| `review-audit OWNER/REPO` | `taskalisk.review_audit_pull_request`, then its `taskalisk.review_finding` lines, for each closed pull request, then one `taskalisk.review_audit`: each review or thread finding with its `reviewed_sha`, `timing` (`pre_merge`, `post_merge`, `unmerged`), `resolution`, `blocking`, and `adjudication`, which is `adjudicated` only by a trusted, unedited `taskalisk.finding_disposition` comment and `unknown` when evidence was not read in full (flyingrobots/taskalisk#316); `--observations FILE` replays recorded pages; it writes nothing to GitHub <!-- claim: review-audit-lines --> |
+| `parked` | `taskalisk.parked`: each deliberately held task (`declared_status`, `reason`, `held_by`, `open_prerequisites`, `recoverable_branches`, `linked_pull_requests`) and the `warnings`; it writes nothing to GitHub <!-- claim: parked-lines --> |
+| `views render` | `taskalisk.view`: one generated comment per container, the ROADMAP's then each milestone's (`container`, `kind`, `digest`, `text_sha256`, `text`, `counts`, `estimate`, `board` or `milestones`, `degraded`); it writes nothing to GitHub <!-- claim: views-render-lines --> |
 | `progress` (macOS) | the receipt step `parley.receipt.step` that records a confirmed progress comment <!-- claim: progress-macos --> |
 
 The receipt is the run's record, kept after the run. It is
 `.parley/receipts/<run>.jsonl` in the working directory (not in `--repo`)
-and git-ignored. Read it with `jq -s . "$receipt"`: a `parley.receipt.head`
+and git-ignored. <!-- claim: receipt-location --> Read it with `jq -s . "$receipt"`: a `parley.receipt.head`
 (the argument vector, resolved options, input paths, effects), the
 `parley.receipt.step` lines (each a `decision` with its `because`), the
 result lines, `parley.receipt.inputs` (input paths and digests), and
-`parley.end`. A line over 65,536 bytes is stored in
-`.parley/receipts/<run>/` and a `sidecar` record stands in its place;
-`--capture-bundle` writes `bundle.json` and `evaluation.json` there.
+`parley.end`. <!-- claim: receipt-contents --> A line over 65,536 bytes is stored in
+`.parley/receipts/<run>/` and a `sidecar` record stands in its place; <!-- claim: receipt-sidecar -->
+`--capture-bundle` writes `bundle.json` and `evaluation.json` there. <!-- claim: capture-bundle-files -->
 
 Retention keeps roughly the newest 50 receipts: the binary itself deletes
 older completed ones (with their sidecars and capture directory) whenever it
 runs in that directory, skips receipts its selected input needs, and defers
 the pass when it cannot tell which those are, so a receipt can go earlier or
-later than the count suggests. Copy any receipt or capture you will cite
+later than the count suggests. <!-- claim: receipt-retention --> Copy any receipt or capture you will cite
 later to a durable place before running the binary again in that directory.
 
 To keep every receipt, the operator sets `TASKALISK_RECEIPT_ARCHIVE` to an
@@ -400,7 +400,7 @@ is relative, holds `..`, lies inside the working directory, or cannot be
 created keeps every receipt, and the step says
 `retention: kept every receipt; ...` with the reason. An existing archive
 entry is never overwritten. Nothing prunes the archive: it grows without
-bound until the operator clears it.
+bound until the operator clears it. <!-- claim: receipt-archive -->
 
 The writer replaces the value of a set declared secret (`GH_TOKEN`,
 `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`) with
@@ -415,23 +415,23 @@ line's `at`. In the receipt head and `parley.receipt.inputs`, a string under
 key, in a pointer that names such a key, or where it matches part of a
 digest or one of those fixed values. The head's `redacted` object names the
 replaced `argv` indexes, `resolved` pointers and `inputs` indexes, and each
-replaced effect has a `parley.redaction` line. An input's `sha256` is its
+replaced effect has a `parley.redaction` line. <!-- claim: redaction-rules --> An input's `sha256` is its
 content's digest and does not change; `inv` covers the redacted paths, and
-replay reads the path you give it, never the recorded one. `parley.end`
+replay reads the path you give it, never the recorded one. <!-- claim: redaction-input-digest --> `parley.end`
 carries `redacted: true` when any declared token variable is set (even
 empty) or a value was scrubbed; the marker says nothing about the kept
-fields or object keys. Receipts written by builds before
+fields or object keys. <!-- claim: redacted-true --> Receipts written by builds before
 flyingrobots/taskalisk#244 left the head's input paths and `effects` and
 `parley.receipt.inputs` unscrubbed. Read a receipt before you quote any part
 of it publicly, whatever its marker says.
 
 The `receipt` in `parley.end` and `paths.receipt` in the bootstrap are
 absolute machine-local paths. Before one appears in an issue, pull request
-or comment, rewrite it to `~` or a repository-relative path.
+or comment, rewrite it to `~` or a repository-relative path. <!-- claim: receipt-absolute -->
 
 Every run in a working directory writes under the same `.parley/receipts/`,
 so recency never identifies your receipt: another agent's run may be the
-newest. Take the receipt from your own run's bootstrap line (`paths.receipt`,
+newest. <!-- claim: receipt-location --> Take the receipt from your own run's bootstrap line (`paths.receipt`,
 `run`). Under `--human`, stdout is prose: a successful run prints neither the
 bootstrap nor `parley.end`, but ends with the line `run RUN; receipt at PATH`,
 naming its run ID and its receipt's absolute, machine-local path. <!-- claim: human-success-end --> A failed
@@ -439,7 +439,7 @@ naming its run ID and its receipt's absolute, machine-local path. <!-- claim: hu
 act on a result or receipt, still run without `--human` and keep the bootstrap
 line: the prose is a projection, not the lines you act on. If you only have a candidate path, confirm it before citing: its
 `parley.receipt.head` line holds the run ID and the argument vector, which
-must match your command; with concurrent runs even that proves only that the
+must match your command; <!-- claim: receipt-head-run-argv --> with concurrent runs even that proves only that the
 receipt belongs to a run like yours.
 
 ### Before acting on a result
