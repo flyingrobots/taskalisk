@@ -28,13 +28,14 @@ const LEASE: u64 = 60_000;
 /// The remote deadline of an ordinary test coordinator: long enough never to
 /// fire on a slow machine.
 const REMOTE_DEADLINE: u64 = 120_000;
-/// The remote deadline of a coordinator whose remote stops answering.
-const SHORT_DEADLINE: u64 = 1_000;
+/// The remote deadline of a coordinator whose remote stops answering: long
+/// enough for a freshly written script to start, which macOS may scan first.
+const SHORT_DEADLINE: u64 = 5_000;
 /// How long a silent remote stays silent, in seconds: far beyond
 /// [`SHORT_DEADLINE`] and the bound the tests check.
 const SILENCE_SECS: u64 = 60;
 /// The longest a bounded call may take, deadline and teardown included.
-const BOUND: std::time::Duration = std::time::Duration::from_secs(15);
+const BOUND: std::time::Duration = std::time::Duration::from_secs(30);
 const SCOPE: ScopeId = ScopeId::from_bytes([1; 16]);
 const STORE: StoreId = StoreId::from_bytes([2; 16]);
 
@@ -171,7 +172,7 @@ impl Fixture {
             ],
             None,
         );
-        config.remote = "claims".to_owned();
+        "claims".clone_into(&mut config.remote);
         config.remote_deadline_ms = NonZeroU64::new(SHORT_DEADLINE).expect("short deadline");
         let clock = Arc::clone(&self.clock);
         GitJournal::open(config, Box::new(move || Some(clock.load(Ordering::SeqCst))))
@@ -179,7 +180,8 @@ impl Fixture {
     }
 
     /// A shell script that answers its first `answered` calls with `git
-    /// <service>` and then never answers.
+    /// <service>` and then never answers. The silent process writes its ID
+    /// to `<service>.pid`.
     fn silent_after(&self, service: &str, answered: u32) -> PathBuf {
         let count = self.dir.path().join(format!("{service}.calls"));
         let script = self.dir.path().join(format!("{service}.sh"));
@@ -189,15 +191,38 @@ impl Fixture {
                 "#!/bin/sh\n\
                  calls=$(cat '{count}' 2>/dev/null || echo 0)\n\
                  echo $((calls + 1)) > '{count}'\n\
-                 if [ \"$calls\" -ge {answered} ]; then exec sleep {SILENCE_SECS}; fi\n\
+                 if [ \"$calls\" -ge {answered} ]; then echo $$ > '{pid}'; exec sleep {SILENCE_SECS}; fi\n\
                  exec git {service} \"$@\"\n",
                 count = count.display(),
+                pid = self.dir.path().join(format!("{service}.pid")).display(),
             ),
         )
         .expect("write script");
         std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755))
             .expect("make the script executable");
         script
+    }
+
+    /// Asserts that the silent `service` process has gone: the journal
+    /// killed Git's whole process group, not only Git.
+    fn assert_silent_stopped(&self, service: &str) {
+        let pid = std::fs::read_to_string(self.dir.path().join(format!("{service}.pid")))
+            .expect("the silent remote started");
+        let pid = pid.trim();
+        // An orphan is reaped by the init process shortly after it dies.
+        let gone = (0..100).any(|_| {
+            let alive = Command::new("kill")
+                .args(["-0", pid])
+                .stderr(Stdio::null())
+                .status()
+                .expect("run kill")
+                .success();
+            if alive {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            !alive
+        });
+        assert!(gone, "the silent {service} process {pid} is still running");
     }
 
     /// An independent coordinator clone named `name`.
@@ -799,7 +824,12 @@ fn a_fetch_from_a_remote_that_never_answers_ends_by_its_deadline_as_unavailable(
         "2",
         "the listing answered and the fetch reached the silent remote"
     );
+    assert!(
+        elapsed >= std::time::Duration::from_millis(SHORT_DEADLINE),
+        "the fetch ended at {elapsed:?}, before its deadline"
+    );
     assert!(elapsed < BOUND, "the fetch took {elapsed:?}");
+    fx.assert_silent_stopped("upload-pack");
 }
 
 #[test]
@@ -814,7 +844,12 @@ fn a_push_to_a_remote_that_never_answers_ends_by_its_deadline_as_unconfirmed() {
     let elapsed = started.elapsed();
 
     assert_eq!(live.receipt().outcome(), Outcome::Unconfirmed);
+    assert!(
+        elapsed >= std::time::Duration::from_millis(SHORT_DEADLINE),
+        "the push ended at {elapsed:?}, before its deadline"
+    );
     assert!(elapsed < BOUND, "the push took {elapsed:?}");
+    fx.assert_silent_stopped("receive-pack");
     assert_eq!(fx.remote_tip(7), None);
 
     // The caller reconciles. The push never landed, so the attempt stays

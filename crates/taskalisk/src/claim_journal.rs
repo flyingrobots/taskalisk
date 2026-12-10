@@ -49,6 +49,7 @@ mod record;
 
 use std::num::NonZeroU64;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
@@ -283,9 +284,23 @@ impl GitJournal {
         }))
     }
 
-    /// The commit the remote's claim ref names, or `None`.
-    fn remote_tip(&self, name: &str) -> Result<Option<String>, String> {
-        let out = self.git(&[], &["ls-remote", "--refs", &self.config.remote, name])?;
+    /// When a call to the remote that starts now must end.
+    fn deadline(&self) -> Instant {
+        let now = Instant::now();
+        // A deadline beyond what the clock can represent is a year away.
+        now.checked_add(Duration::from_millis(self.config.remote_deadline_ms.get()))
+            .unwrap_or_else(|| now + Duration::from_hours(365 * 24))
+    }
+
+    /// The commit the remote's claim ref names, or `None`; the listing ends
+    /// by `deadline`.
+    fn remote_tip(&self, name: &str, deadline: Instant) -> Result<Option<String>, String> {
+        let args = ["ls-remote", "--refs", &self.config.remote, name];
+        let output = git::run_by(&self.config.repository, &args, deadline)?;
+        if !output.success {
+            return Err(format!("git ls-remote failed: {}", output.diagnostic()));
+        }
+        let out = output.text()?;
         Ok(out.lines().find_map(|line| {
             let (oid, found) = line.split_once('\t')?;
             (found == name && git::is_oid(oid)).then(|| oid.to_owned())
@@ -302,8 +317,10 @@ impl GitJournal {
         let claim = format!("{CLAIM_REF_PREFIX}{id}");
         let fetched = format!("{FETCHED_PREFIX}{id}");
         let unavailable = JournalError::Unavailable;
+        // The listing and the fetch share one deadline.
+        let deadline = self.deadline();
         let last = self.local_ref(&fetched).map_err(unavailable)?;
-        let Some(remote) = self.remote_tip(&claim).map_err(unavailable)? else {
+        let Some(remote) = self.remote_tip(&claim, deadline).map_err(unavailable)? else {
             // A claim ref this coordinator fetched before has been deleted.
             if let Some(commit) = last {
                 return Err(JournalError::UnexpectedAncestry { commit });
@@ -319,9 +336,8 @@ impl GitJournal {
         // No `+`: a remote history that does not extend the last fetched tip
         // is refused, and the fetched ref keeps the tip it had.
         let refspec = format!("{claim}:{fetched}");
-        let fetch = git::run(
+        let fetch = git::run_by(
             &self.config.repository,
-            &[],
             &[
                 "fetch",
                 "--no-tags",
@@ -330,8 +346,7 @@ impl GitJournal {
                 &self.config.remote,
                 &refspec,
             ],
-            None,
-            &[],
+            deadline,
         )
         .map_err(unavailable)?;
         if !fetch.success {
@@ -689,12 +704,12 @@ impl GitJournal {
     fn push(&mut self, transition: &Transition, commit: &str) -> Option<MutationReply> {
         let claim = Self::claim_ref(&transition.request.subject)?;
         let refspec = format!("{commit}:{claim}");
-        let output = git::run(
+        // A push that outlives its deadline gets no reply: it may still
+        // land, so the caller reconciles.
+        let output = git::run_by(
             &self.config.repository,
-            &[],
             &["push", "--porcelain", &self.config.remote, &refspec],
-            None,
-            &[],
+            self.deadline(),
         )
         .ok()?;
         let stdout = String::from_utf8_lossy(&output.stdout);

@@ -6,10 +6,15 @@
 //! configuration. The user's own configuration still applies, because a
 //! real remote needs its credential helper; the signing and verification
 //! settings that decide trust are always passed on the command line.
+//!
+//! A call that reaches the remote ([`run_by`]) ends by a deadline the
+//! caller sets (flyingrobots/taskalisk#515).
 
-use std::io::Write as _;
+use std::io::{Read, Write as _};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 /// What one git call produced.
 pub(super) struct Output {
@@ -32,16 +37,9 @@ impl Output {
     }
 }
 
-/// One call against `git_dir`, with `config` as `-c` settings, `input` on
-/// standard input and `env` set after the inherited `GIT_*` variables are
-/// removed.
-pub(super) fn run(
-    git_dir: &Path,
-    config: &[String],
-    args: &[&str],
-    input: Option<&[u8]>,
-    env: &[(&str, String)],
-) -> Result<Output, String> {
+/// The command for one call against `git_dir`, with `config` as `-c`
+/// settings and `env` set after the inherited `GIT_*` variables are removed.
+fn command(git_dir: &Path, config: &[String], args: &[&str], env: &[(&str, String)]) -> Command {
     let mut command = Command::new("git");
     for (name, _) in std::env::vars_os() {
         if name.as_encoded_bytes().starts_with(b"GIT_") {
@@ -57,13 +55,27 @@ pub(super) fn run(
         .env("LC_ALL", "C")
         .env("GIT_TERMINAL_PROMPT", "0")
         .envs(env.iter().map(|(name, value)| (name, value)))
-        .stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    command
+}
+
+/// One call against `git_dir`, with `config` as `-c` settings, `input` on
+/// standard input and `env` set after the inherited `GIT_*` variables are
+/// removed.
+pub(super) fn run(
+    git_dir: &Path,
+    config: &[String],
+    args: &[&str],
+    input: Option<&[u8]>,
+    env: &[(&str, String)],
+) -> Result<Output, String> {
+    let mut command = command(git_dir, config, args, env);
+    command.stdin(if input.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    });
     let mut child = command
         .spawn()
         .map_err(|error| format!("git {}: {error}", args.join(" ")))?;
@@ -89,6 +101,86 @@ pub(super) fn run(
         stdout: output.stdout,
         stderr: output.stderr,
     })
+}
+
+/// How often a call to the remote is checked against its deadline.
+const POLL_INTERVAL: Duration = Duration::from_millis(5);
+
+/// One call that reaches the remote and must end by `deadline`.
+///
+/// Git runs in its own process group, as the runner runs its children.
+/// When the deadline passes first, the whole group is killed, so a
+/// transport helper or `ssh` that Git started cannot keep the call open,
+/// and the call fails. Its output is not read after the deadline, even if
+/// a process that left the group still holds it open.
+pub(super) fn run_by(git_dir: &Path, args: &[&str], deadline: Instant) -> Result<Output, String> {
+    let failed = |why: &dyn std::fmt::Display| format!("git {}: {why}", args.join(" "));
+    let late = || failed(&"the remote did not answer before the deadline");
+    let mut command = command(git_dir, &[], args, &[]);
+    command.stdin(Stdio::null());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    let mut child = command.spawn().map_err(|error| failed(&error))?;
+    let stdout = read_all(child.stdout.take());
+    let stderr = read_all(child.stderr.take());
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {}
+            Err(error) => {
+                stop(&mut child);
+                return Err(failed(&error));
+            }
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            stop(&mut child);
+            return Err(late());
+        }
+        std::thread::sleep(remaining.min(POLL_INTERVAL));
+    };
+    let mut collect = |output: mpsc::Receiver<std::io::Result<Vec<u8>>>| {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        output.recv_timeout(remaining).map_or_else(
+            |_| {
+                // Git exited, but a process it started still holds the pipe.
+                stop(&mut child);
+                Err(late())
+            },
+            |read| read.map_err(|error| failed(&error)),
+        )
+    };
+    let stdout = collect(stdout)?;
+    let stderr = collect(stderr)?;
+    Ok(Output {
+        success: status.success(),
+        stdout,
+        stderr,
+    })
+}
+
+/// Reads `pipe` to its end on another thread.
+fn read_all(pipe: Option<impl Read + Send + 'static>) -> mpsc::Receiver<std::io::Result<Vec<u8>>> {
+    let (sender, receiver) = mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let read = pipe.map_or(Ok(0), |mut pipe| pipe.read_to_end(&mut bytes));
+        let _ = sender.send(read.map(|_| bytes));
+    });
+    receiver
+}
+
+/// Kills the child's process group, then the child, and reaps it. The group
+/// is signalled before the child is reaped, while the child's process ID
+/// still pins the group ID.
+fn stop(child: &mut Child) {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        let group = rustix::process::Pid::from_child(child);
+        let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 /// One call that must succeed; returns its standard output as text.
