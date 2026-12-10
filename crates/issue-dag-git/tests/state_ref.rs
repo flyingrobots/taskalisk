@@ -368,3 +368,138 @@ fn a_dangling_symbolic_ref_is_refused_not_absent() {
         "the symbolic ref is left as it was"
     );
 }
+
+/// A bare repository at `scratch/remote.git`, configured in `repo` as
+/// `origin`.
+fn with_remote(scratch: &Scratch, repo: &Path) -> PathBuf {
+    let remote = scratch.0.join("remote.git");
+    fs::create_dir(&remote).expect("create remote dir");
+    git(&remote, &["init", "-q", "--bare"]);
+    let url = remote.to_str().expect("utf-8 path");
+    git(repo, &["remote", "add", "origin", url]);
+    remote
+}
+
+#[test]
+fn a_remote_branch_is_read_exactly_and_without_fetching() {
+    let scratch = Scratch::new("remote-ref");
+    let (repo, opened) = fixture(&scratch);
+    let remote = with_remote(&scratch, &repo);
+    assert_eq!(opened.read_remote_ref("origin", STATE), Ok(None));
+
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    git(
+        &repo,
+        &[
+            "push",
+            "-q",
+            "origin",
+            &format!("{head}:refs/heads/x/taskalisk/views-state"),
+        ],
+    );
+    assert_eq!(
+        opened.read_remote_ref("origin", STATE),
+        Ok(None),
+        "a ref that only ends with the name is another ref"
+    );
+
+    // A commit only the remote holds: reading its branch fetches nothing.
+    let tree = git(&remote, &["rev-parse", &format!("{head}^{{tree}}")]);
+    let theirs = git(
+        &remote,
+        &["commit-tree", &tree, "-p", &head, "-m", "theirs"],
+    );
+    git(&remote, &["update-ref", STATE, &theirs]);
+    assert_eq!(
+        opened.read_remote_ref("origin", STATE),
+        Ok(Some(theirs.clone()))
+    );
+    assert_eq!(opened.read_ref(STATE), Ok(None), "no local branch is made");
+    assert_eq!(
+        opened.is_ancestor(&theirs, &head),
+        Ok(false),
+        "the remote's commit was never fetched"
+    );
+    assert_eq!(
+        git(
+            &repo,
+            &["for-each-ref", "--format=%(refname)", "refs/remotes"]
+        ),
+        "",
+        "no remote-tracking ref is made"
+    );
+}
+
+#[test]
+fn a_remote_that_is_not_configured_or_cannot_be_read_is_never_a_missing_branch() {
+    let scratch = Scratch::new("remote-bad");
+    let (repo, opened) = fixture(&scratch);
+    let remote = with_remote(&scratch, &repo);
+    let url = remote.to_str().expect("utf-8 path");
+    for name in ["upstream", url, "--upload-pack=touch x", "-x", ""] {
+        assert!(
+            matches!(
+                opened.read_remote_ref(name, STATE),
+                Err(GitError::InvalidName { .. })
+            ),
+            "{name:?}"
+        );
+    }
+    for reference in ["refs/taskalisk/views-state-tip", "refs/tags/x", "HEAD"] {
+        assert!(
+            matches!(
+                opened.read_remote_ref("origin", reference),
+                Err(GitError::InvalidName { .. })
+            ),
+            "{reference}"
+        );
+    }
+    git(
+        &repo,
+        &["remote", "set-url", "origin", &format!("{url}-missing")],
+    );
+    let unreachable = opened.read_remote_ref("origin", STATE);
+    assert!(
+        matches!(unreachable, Err(GitError::Failed { .. })),
+        "{unreachable:?}"
+    );
+}
+
+#[test]
+fn ancestry_is_read_between_full_commit_ids() {
+    let scratch = Scratch::new("ancestry");
+    let (repo, opened) = fixture(&scratch);
+    let first = git(&repo, &["rev-parse", "HEAD"]);
+    let child = opened
+        .commit_files(Some(&first), &[("a.json", b"1".as_slice())], "child")
+        .expect("commit");
+    let unrelated = opened
+        .commit_files(None, &[("a.json", b"1".as_slice())], "unrelated")
+        .expect("commit");
+    assert_eq!(opened.is_ancestor(&first, &child), Ok(true));
+    assert_eq!(opened.is_ancestor(&child, &child), Ok(true));
+    assert_eq!(opened.is_ancestor(&child, &first), Ok(false));
+    assert_eq!(opened.is_ancestor(&unrelated, &child), Ok(false));
+    assert_eq!(
+        opened.is_ancestor(&"0".repeat(40), &child),
+        Ok(false),
+        "a commit the store does not hold is no ancestor"
+    );
+    assert!(opened.is_ancestor(&child, &"0".repeat(40)).is_err());
+    for revision in ["HEAD", "main", "--all", ""] {
+        assert!(
+            matches!(
+                opened.is_ancestor(revision, &child),
+                Err(GitError::InvalidRevision { .. })
+            ),
+            "{revision}"
+        );
+        assert!(
+            matches!(
+                opened.is_ancestor(&child, revision),
+                Err(GitError::InvalidRevision { .. })
+            ),
+            "{revision}"
+        );
+    }
+}

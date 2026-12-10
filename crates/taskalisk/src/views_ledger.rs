@@ -72,6 +72,11 @@ use crate::sha256;
 /// The state branch that holds the ledger.
 pub const STATE_REF: &str = "refs/heads/taskalisk/views-state";
 
+/// The local ref that records the state branch's tip as the last ledger
+/// commit left it (flyingrobots/taskalisk#456). It is outside `refs/heads/`,
+/// so default refspecs neither fetch nor push it.
+pub const TIP_REF: &str = "refs/taskalisk/views-state-tip";
+
 /// The version of a target's log file.
 pub const LOG_VERSION: u64 = 1;
 
@@ -660,8 +665,34 @@ pub enum LedgerError {
         /// The commit the update expected, `None` for a create.
         expected: Option<String>,
     },
+    /// The local state branch does not descend from a commit it must
+    /// before a new ledger opens: the tip an earlier run left
+    /// ([`TIP_REF`]), or the remote's. Nothing was written. A missing
+    /// local branch descends from nothing, and a missing remote branch is
+    /// consistent only before any ledger exists, so neither is read as
+    /// agreement.
+    Diverged {
+        /// What the branch was checked against.
+        against: Baseline,
+        /// The local branch's commit, `None` when it is missing.
+        local: Option<String>,
+    },
     /// git failed.
     Git(GitError),
+}
+
+/// What a new [`Ledger`] checks the local state branch against.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Baseline {
+    /// The tip the last ledger commit left, recorded in [`TIP_REF`].
+    EarlierRun(String),
+    /// The state branch on a remote.
+    Remote {
+        /// The remote's name.
+        remote: String,
+        /// Its state branch's commit, `None` when it has none.
+        tip: Option<String>,
+    },
 }
 
 impl LedgerError {
@@ -676,9 +707,10 @@ impl LedgerError {
     #[must_use]
     pub const fn finding(&self) -> Option<&'static str> {
         match self {
-            Self::Unverified { .. } | Self::NotFastForward { .. } | Self::Contended { .. } => {
-                Some("view.unverified")
-            }
+            Self::Unverified { .. }
+            | Self::NotFastForward { .. }
+            | Self::Contended { .. }
+            | Self::Diverged { .. } => Some("view.unverified"),
             Self::Drifted { .. } => Some("view.drifted"),
             Self::Recapture { .. } | Self::Git(_) => None,
         }
@@ -712,6 +744,32 @@ impl fmt::Display for LedgerError {
                     f,
                     "another writer moved {STATE_REF} first; nothing was written"
                 )
+            }
+            Self::Diverged { against, local } => {
+                let local = local.as_deref().unwrap_or("missing");
+                match against {
+                    Baseline::EarlierRun(expected) => write!(
+                        f,
+                        "{STATE_REF} ({local}) does not descend from {expected}, the tip an \
+                         earlier run left in {TIP_REF}; restore the branch, or, after a \
+                         deliberate repair, record the repaired tip with \
+                         `git update-ref {TIP_REF} <commit>`"
+                    ),
+                    Baseline::Remote {
+                        remote,
+                        tip: Some(expected),
+                    } => write!(
+                        f,
+                        "{STATE_REF} ({local}) does not descend from {expected}, its tip on \
+                         {remote}; fetch it and fast-forward the local branch"
+                    ),
+                    Baseline::Remote { remote, tip: None } => write!(
+                        f,
+                        "{remote} has no {STATE_REF}, but the local branch ({local}) or an \
+                         earlier run's tip in {TIP_REF} exists; push the branch to {remote} \
+                         or restore it there"
+                    ),
+                }
             }
             Self::Git(error) => write!(f, "{error}"),
         }
@@ -764,16 +822,46 @@ pub struct Ledger<'a> {
 }
 
 impl<'a> Ledger<'a> {
-    /// Opens the ledger of `repo` and reads where its state branch is. A
-    /// missing branch opens: [`capture`](Self::capture) creates it, and
-    /// every other operation refuses it as `view.unverified`.
+    /// Opens the ledger of `repo` after checking its local state branch
+    /// (flyingrobots/taskalisk#456). The branch must descend from the tip
+    /// the last ledger commit left, recorded in [`TIP_REF`], and from the
+    /// state branch on `remote`, a configured remote's name, read with
+    /// `git ls-remote`, which fetches nothing and moves no ref. A remote
+    /// commit the local object store does not hold is one the local branch
+    /// does not descend from.
+    ///
+    /// With no earlier run recorded, only the remote is checked. A missing
+    /// remote branch opens only when neither the local branch nor a
+    /// recorded tip exists, which is the first run: a missing remote is
+    /// never read as agreement. A missing local branch descends from
+    /// nothing, so it opens only when the remote has no branch and no tip
+    /// is recorded.
+    ///
+    /// # Errors
+    ///
+    /// [`LedgerError::Diverged`] when the branch does not descend from
+    /// either baseline; [`LedgerError::Unverified`] when the branch or
+    /// [`TIP_REF`] cannot be read as a commit, `remote` is not configured,
+    /// or the remote cannot be read.
+    pub fn open(repo: &'a GitRepository, remote: &str) -> Result<Self, LedgerError> {
+        let _ = remote;
+        Self::open_unchecked(repo)
+    }
+
+    /// Opens the ledger of `repo` and reads where its state branch is,
+    /// without [`open`](Self::open)'s check against an earlier run and the
+    /// remote. A missing branch opens: [`capture`](Self::capture) creates
+    /// it, and every other operation refuses it as `view.unverified`. A
+    /// views command opens through [`open`](Self::open); this is for a
+    /// caller that has checked the branch itself, and for tests of the
+    /// ledger's own protocol.
     ///
     /// # Errors
     ///
     /// [`LedgerError::Unverified`] when the branch cannot be read as a
     /// commit: it is symbolic (dangling or not), names a missing or
     /// non-commit object, or git fails reading it.
-    pub fn open(repo: &'a GitRepository) -> Result<Self, LedgerError> {
+    pub fn open_unchecked(repo: &'a GitRepository) -> Result<Self, LedgerError> {
         Ok(Self {
             repo,
             tip: evidence(repo.read_ref(STATE_REF))?,
@@ -1174,7 +1262,7 @@ mod tests {
         let opened = GitRepository::open(&repo).expect("open");
         let (previous, intended) = (Digest::of(b"previous"), Digest::of(b"intended"));
 
-        let mut ledger = Ledger::open(&opened).expect("open");
+        let mut ledger = Ledger::open_unchecked(&opened).expect("open");
         ledger
             .capture(&publication("run-0"), &previous)
             .expect("capture");

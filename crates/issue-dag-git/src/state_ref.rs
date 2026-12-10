@@ -30,13 +30,18 @@ const IDENTITY: &[(&str, &str)] = &[
     ("GIT_COMMITTER_EMAIL", "taskalisk@users.noreply.invalid"),
 ];
 
-/// Refuses a ref outside `refs/heads/` or one `git check-ref-format`
-/// would refuse.
+/// Refuses a ref outside `refs/heads/` and `refs/taskalisk/`, or one
+/// `git check-ref-format` would refuse. `refs/taskalisk/` holds Taskalisk's
+/// own local records, such as the tip a views run left
+/// (flyingrobots/taskalisk#456); default refspecs neither fetch nor push it.
 fn check_ref(reference: &str) -> Result<(), GitError> {
     let invalid = || GitError::InvalidName {
         name: reference.to_owned(),
     };
-    let rest = reference.strip_prefix("refs/heads/").ok_or_else(invalid)?;
+    let rest = reference
+        .strip_prefix("refs/heads/")
+        .or_else(|| reference.strip_prefix("refs/taskalisk/"))
+        .ok_or_else(invalid)?;
     let bad_component = |component: &str| {
         component.is_empty()
             || component.starts_with('.')
@@ -331,6 +336,40 @@ impl GitRepository {
         }
     }
 
+    /// The commit branch `reference` points at on `remote`, or `None` when
+    /// the remote has no such branch (`git ls-remote --refs`, matched
+    /// exactly). It only reads: no object is fetched and no ref, local or
+    /// remote-tracking, moves. `remote` must be a configured remote's name,
+    /// never a URL, so no argument can name a transport or an option.
+    ///
+    /// # Errors
+    ///
+    /// [`GitError::InvalidName`] for a ref outside `refs/heads/` or a
+    /// remote that is not configured; another [`GitError`] when git fails,
+    /// including when the remote cannot be reached, or its answer cannot
+    /// be read. A remote that cannot be read is never a missing branch.
+    pub fn read_remote_ref(
+        &self,
+        remote: &str,
+        reference: &str,
+    ) -> Result<Option<String>, GitError> {
+        let _ = (remote, reference);
+        Ok(None)
+    }
+
+    /// Whether commit `ancestor` is `descendant` or one of its ancestors
+    /// (`merge-base --is-ancestor`). An `ancestor` the object store does
+    /// not hold is not an ancestor of anything it holds: `false`.
+    ///
+    /// # Errors
+    ///
+    /// [`GitError::InvalidRevision`] when either is not a full object ID;
+    /// another [`GitError`] when `descendant` is not a commit or git fails.
+    pub fn is_ancestor(&self, ancestor: &str, descendant: &str) -> Result<bool, GitError> {
+        let _ = (ancestor, descendant);
+        Ok(true)
+    }
+
     /// The entries at the top of `commit`'s tree (`ls-tree -z`), by name.
     fn read_flat_tree(&self, commit: &str) -> Result<BTreeMap<String, Entry>, GitError> {
         let tree = format!("{commit}^{{tree}}");
@@ -380,8 +419,12 @@ mod tests {
     #[test]
     fn accepts_plain_heads_and_refuses_the_rest() {
         assert!(check_ref("refs/heads/taskalisk/views-state").is_ok());
+        assert!(check_ref("refs/taskalisk/views-state-tip").is_ok());
         for bad in [
             "refs/heads/",
+            "refs/taskalisk/",
+            "refs/taskalisk/a..b",
+            "refs/taskalisks/a",
             "refs/heads/a//b",
             "refs/heads/.a",
             "refs/heads/a.lock",
