@@ -101,7 +101,21 @@ cp .parley/receipts/<step 7 run>/evaluation.json candidate-evaluation.json
 
 The comparison's own `destination_preflight` stays `unverified` with the reason `remaining_live_preflight_not_observed`, even when step 7 verified the destination in the same run. Read the destination verdict from the `taskalisk.repository_alias_destination` result of step 7. That result is the fresh read-only preflight this rehearsal ran at the destination: it read the repository identity, the actor, the effect scope and the rules on `main`, and wrote nothing. The executor's own preflight before a launch (`taskalisk execute`) did not run, because nothing was launched.
 
-To check that no body was edited, record the edit count of every issue before step 4 and require the same count for each issue after the move, and again after a rollback. `repository(owner:, name:) { issues(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number userContentEdits { totalCount } } } }` is the GraphQL query; follow `endCursor` until `hasNextPage` is false, so that a backlog of more than 100 issues is read in full. An issue edited before the move keeps its earlier count, so the rule is an equal count, not zero. The rehearsal ran the query once, after the rollback, on issues created minutes earlier, and every count was zero, which shows no edit since creation.
+To check that no body was edited, record the edit count of every issue before step 4 and require the same count for each issue after the move, and again after a rollback. Record the counts of every repository the graph reaches, not only the moved one. After the move, query the moved repository under `$canonical`. For one repository, with `$owner` and `$name` set to its owner and name, this command prints one line per issue, its number and its edit count. `--paginate` follows `endCursor` until `hasNextPage` is false, so a backlog of more than 100 issues is read in full:
+
+```sh
+gh api graphql --paginate -F owner="$owner" -F name="$name" -f query='
+query($owner: String!, $name: String!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    issues(first: 100, after: $endCursor) {
+      pageInfo { hasNextPage endCursor }
+      nodes { number userContentEdits(first: 1) { totalCount } }
+    }
+  }
+}' --jq '.data.repository.issues.nodes[] | "\(.number) \(.userContentEdits.totalCount)"' > "edit-counts-$name-before.txt"
+```
+
+Run it again after the move and after any rollback, with `after` or `rollback` in place of `before` in the file name, and require each file to equal its `before` file. An issue edited before the move keeps its earlier count, so the rule is an equal count, not zero. The rehearsal ran the query once, after the rollback, on issues created minutes earlier, and every count was zero, which shows no edit since creation.
 
 A replay prints a different `artifact_hash` from its live run. A capture records no issue title or URL, so the replayed result document differs in those fields. `--from-record` is the check that a capture reproduces its recorded result.
 
