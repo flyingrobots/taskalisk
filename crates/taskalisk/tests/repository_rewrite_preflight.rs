@@ -66,7 +66,16 @@ impl Scratch {
         path
     }
 
+    /// Runs the binary and checks each JSON line against its schema.
     fn run(&self, arguments: &[&str]) -> Output {
+        let output = self.run_unchecked(arguments);
+        validate_output(&output.stdout);
+        validate_output(&output.stderr);
+        output
+    }
+
+    /// Runs the binary; `--human` prints prose, which no schema checks.
+    fn run_unchecked(&self, arguments: &[&str]) -> Output {
         let mut path = self.0.join("bin").into_os_string();
         path.push(":");
         path.push(std::env::var_os("PATH").unwrap_or_default());
@@ -84,10 +93,7 @@ impl Scratch {
         ] {
             command.env_remove(name);
         }
-        let output = command.output().expect("Taskalisk runs");
-        validate_output(&output.stdout);
-        validate_output(&output.stderr);
-        output
+        command.output().expect("Taskalisk runs")
     }
 
     /// The preflight of `baseline` against `settings`.
@@ -258,7 +264,7 @@ fn the_rehearsal_capture_is_an_alias_intact_baseline_for_its_candidate_settings(
 #[test]
 fn a_human_reader_sees_whether_the_rewrite_may_proceed() {
     let scratch = Scratch::new();
-    let output = scratch.run(&[
+    let output = scratch.run_unchecked(&[
         "compare-repo-moves",
         "--rewrite-preflight",
         "--human",
@@ -432,7 +438,7 @@ fn planned_settings_that_miss_a_reached_repository_refuse_naming_it() {
             "{case}"
         );
         assert!(
-            error["message"]
+            error["problem"]
                 .as_str()
                 .is_some_and(|text| text.contains(repository)),
             "{case}: the message names the repository: {error}"
@@ -478,7 +484,15 @@ fn both_refusals_are_reported_together() {
     let errors = refused(&output);
     one(&errors, "repository_move.baseline_not_alias_intact");
     let error = one(&errors, "repository_move.enrolment_missing");
-    assert_eq!(error["detail"]["repositories"][0]["repository"], PEER);
+    // The baseline names the moved repository by its historical name, which
+    // the planned settings no longer enrol, and the peer is missing too.
+    assert_eq!(
+        error["detail"]["repositories"],
+        json!([
+            {"repository": HISTORICAL, "side": "settings", "missing": ["enrolled_repositories"]},
+            {"repository": PEER, "side": "settings", "missing": ["enrolled_repositories"]},
+        ])
+    );
 }
 
 #[test]
@@ -579,5 +593,111 @@ fn the_preflight_declares_no_network_and_takes_only_its_own_flags() {
         );
         assert!(output.stdout.is_empty(), "{all:?}");
     }
+    assert_eq!(scratch.github_calls(), "", "the preflight read GitHub");
+}
+
+#[test]
+fn a_baseline_that_cannot_be_compared_refuses() {
+    let scratch = Scratch::new();
+    // Settings in place of a capture.
+    let output = scratch.preflight(
+        &evidence("settings-candidate.json"),
+        &evidence("settings-candidate.json"),
+    );
+    let error = one(
+        &refused(&output),
+        "repository_move.rewrite_preflight_refused",
+    );
+    assert_eq!(error["detail"]["reason"], "baseline_invalid");
+
+    // A capture whose plan does not compile: one issue's frontmatter is
+    // invalid, so a comparison could only call the graph unverifiable.
+    let text = fs::read_to_string(evidence("candidate.json")).expect("retained capture");
+    let invalid: Value = serde_json::from_str(&text.replacen(
+        &format!(".id: {HISTORICAL}#5\\n.kind: task"),
+        &format!(".id: {HISTORICAL}#5\\n.kind: unknown-kind"),
+        1,
+    ))
+    .expect("an invalid capture");
+    assert_ne!(invalid, retained("candidate.json"), "nothing was changed");
+    let baseline = scratch.write("invalid.json", &invalid);
+    let output = scratch.preflight(&baseline, &evidence("settings-candidate.json"));
+    let error = one(
+        &refused(&output),
+        "repository_move.rewrite_preflight_refused",
+    );
+    assert_eq!(error["detail"]["reason"], "baseline_incomplete");
+    assert_eq!(scratch.github_calls(), "", "the preflight read GitHub");
+}
+
+#[test]
+fn planned_settings_that_would_not_verify_refuse_with_the_alias_refusal() {
+    let scratch = Scratch::new();
+    // Every reached repository is enrolled, but the destination is no longer
+    // approved, so plan --alias-settings would refuse the alias.
+    let settings = scratch.write(
+        "settings.json",
+        &settings_with(|evidence| evidence["approved_destinations"] = json!([])),
+    );
+    let output = scratch.preflight(&evidence("candidate.json"), &settings);
+    let error = one(
+        &refused(&output),
+        "repository_move.rewrite_preflight_refused",
+    );
+    assert_eq!(error["detail"]["reason"], "settings_refused");
+    assert_eq!(
+        error["detail"]["refusal"],
+        json!({"code": "destination_outside_scope", "repository": CANONICAL})
+    );
+    assert_eq!(scratch.github_calls(), "", "the preflight read GitHub");
+}
+
+#[test]
+fn an_approved_alias_the_baseline_never_references_refuses() {
+    let scratch = Scratch::new();
+    // A second approved move, of a repository no issue of the graph names, so
+    // the baseline shows nothing a rewrite of it would change.
+    let (old, new, id) = ("flyingrobots/unreferenced", "taskalisk/unreferenced", 42);
+    let approve = |evidence: &mut Value| {
+        evidence["approvals"]
+            .as_array_mut()
+            .expect("approvals")
+            .push(json!({"historical": old, "canonical": new, "id": id}));
+        evidence["approved_destinations"]
+            .as_array_mut()
+            .expect("destinations")
+            .push(json!(new));
+        evidence["historical_ids"][old] = json!(id);
+        evidence["ordering"][id.to_string()] = json!(old);
+    };
+    let mut capture = retained("candidate.json");
+    approve(&mut capture["alias_evidence"]);
+    capture["alias_evidence"]["bindings"][new] = json!({"bound": {"canonical": new, "id": id}});
+    capture["alias_evidence"]["bindings"][old] = json!("absent");
+    capture["parameters"]["read_scope"]["repositories"]
+        .as_array_mut()
+        .expect("read scope")
+        .push(json!(new));
+    let baseline = scratch.write("unreferenced.json", &capture);
+    let replay = scratch.run(&[
+        "plan",
+        "--offline",
+        "--from-bundle",
+        baseline.to_str().expect("UTF-8 path"),
+    ]);
+    assert_eq!(replay.status.code(), Some(0), "{}", explain(&replay));
+    let mut settings = settings_with(approve);
+    settings["parameters"]["read_scope"]["repositories"]
+        .as_array_mut()
+        .expect("read scope")
+        .push(json!(new));
+    let settings = scratch.write("settings.json", &settings);
+    let output = scratch.preflight(&baseline, &settings);
+    let error = one(
+        &refused(&output),
+        "repository_move.baseline_not_alias_intact",
+    );
+    assert_eq!(error["detail"]["reason"], "no_historical_reference");
+    assert_eq!(error["detail"]["repositories"], json!([old]));
     assert_eq!(scratch.github_calls(), "", "the preflight read GitHub");
 }

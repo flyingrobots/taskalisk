@@ -1,0 +1,184 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:taskalisk:schema:repository-rewrite-preflight:1.0.0",
+  "title": "Taskalisk repository rewrite preflight",
+  "description": "An offline check, before a moved repository's frontmatter is rewritten to its canonical name, that the baseline capture is alias-intact and that the planned alias settings enrol every repository the baseline reaches, so compare-repo-moves would accept the planned captures. It is printed only when both hold; a refusal is a parley.error. It authorizes no transfer, dispatch or launch.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "_schema",
+    "verdict",
+    "rewrite_may_proceed",
+    "comparison_would_accept",
+    "baseline",
+    "settings_sha256",
+    "moved",
+    "repositories"
+  ],
+  "properties": {
+    "event": {
+      "const": "repository_rewrite_preflight"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1
+    },
+    "_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "const": "taskalisk.repository_rewrite_preflight"
+        },
+        "version": {
+          "const": "1.0.0"
+        }
+      }
+    },
+    "verdict": {
+      "const": "ready"
+    },
+    "rewrite_may_proceed": {
+      "const": true
+    },
+    "comparison_would_accept": {
+      "const": true
+    },
+    "baseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "capture_sha256",
+        "input_sha256",
+        "canonical_home",
+        "profile",
+        "alias_approvals"
+      ],
+      "properties": {
+        "capture_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "input_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "canonical_home": {
+          "type": "string",
+          "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+        },
+        "profile": {
+          "const": "taskalisk/verified-repository-aliases-preview/1"
+        },
+        "alias_approvals": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "historical",
+              "canonical",
+              "id"
+            ],
+            "properties": {
+              "historical": {
+                "type": "string",
+                "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+              },
+              "canonical": {
+                "type": "string",
+                "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+              },
+              "id": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "settings_sha256": {
+      "description": "The SHA-256 of the planned alias settings file's bytes.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "moved": {
+      "description": "Each repository the baseline approves an alias for, with the count of authored frontmatter references to each of its names. historical_references is at least 1 and canonical_references is 0.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "historical",
+          "canonical",
+          "id",
+          "historical_references",
+          "canonical_references"
+        ],
+        "properties": {
+          "historical": {
+            "type": "string",
+            "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+          },
+          "canonical": {
+            "type": "string",
+            "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "historical_references": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "canonical_references": {
+            "const": 0
+          }
+        }
+      }
+    },
+    "repositories": {
+      "description": "Every repository the baseline's plan reaches, by its canonical name, with the GitHub repository ID both sides enrol it under.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "repository",
+          "id"
+        ],
+        "properties": {
+          "repository": {
+            "type": "string",
+            "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+$"
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    }
+  }
+}

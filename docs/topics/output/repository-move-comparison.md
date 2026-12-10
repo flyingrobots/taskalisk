@@ -19,3 +19,23 @@ The graph verdict is `equivalent`, `different`, or `unverifiable`. The graph dig
 Pass `--execution-scope FILE` to check a separate JSON object with `owners` and `repositories` arrays. If an enrolled candidate repository is outside this scope, the receipt records a preflight refusal and the excluded repositories. Otherwise the preflight verdict remains `unverified` until live destination checks run. An unreadable or invalid scope file also leaves the preflight verdict unverified, with a reason. These outcomes leave the graph verdict and digests available.
 
 The [JSON Schema](../../../skills/taskalisk/schemas/taskalisk.repository_move_comparison.schema.json) defines the receipt. Use `compare-repo-moves --schema` to inspect the schema from the CLI.
+
+## Before a frontmatter rewrite
+
+A comparison needs a baseline captured before the frontmatter rewrite. Run the preflight before the first issue write:
+
+```sh
+taskalisk compare-repo-moves --rewrite-preflight --baseline FILE --alias-settings FILE
+```
+
+`--baseline` takes the alias-intact baseline: an alias capture or evaluation record taken after the move, under settings that approve the alias, while the issues still name the moved repository by its historical name. In the [rehearsal procedure](repository-move-rehearsal.md) this is the capture of step 7. `--alias-settings` takes the operator settings the rewritten graph will be planned with. The preflight takes no `--candidate` and no `--execution-scope`, and `--alias-settings` is accepted only with `--rewrite-preflight`. It reads only the two files.
+
+It refuses unless all of the following hold:
+
+1. **The baseline is alias-intact.** It replays, it approves at least one alias, and it approves each alias the planned settings approve, with the same historical name, canonical name and ID. Otherwise `repository_move.baseline_not_alias_intact` with reason `no_approved_alias`. For each approved alias, at least one authored frontmatter reference (`.id`, `.blocked_by` or `.children`) names the historical repository (else `no_historical_reference`) and none names the canonical one (else `references_already_canonical`; a partial rewrite counts).
+2. **Every reached repository is enrolled on both sides.** A reached repository is one that the baseline's plan reaches: the home, the roots, each node, container member, edge end and authored reference, by its canonical name. Moved or not, the baseline must hold its repository ID, and the planned settings must hold the same ID as an enrolment or an approved alias's canonical name, an `ordering` entry for that ID, and the `historical_ids` entry that ordering names. Each gap is reported in one `repository_move.enrolment_missing`, which names the repository, the side and the missing members. An entry with another ID counts as missing.
+3. **The comparison could use the evidence.** The baseline's plan compiles with a rank and a batch, and the planned settings verify against the baseline's recorded repository bindings as a live alias plan would. Otherwise `repository_move.rewrite_preflight_refused` with reason `baseline_incomplete` or `settings_refused`.
+
+The `taskalisk.repository_rewrite_preflight` result records the baseline's digests, the settings file's SHA-256, each moved repository with its count of historical and canonical references, and each reached repository with its ID. The [JSON Schema](../../../skills/taskalisk/schemas/taskalisk.repository_rewrite_preflight.schema.json) defines it.
+
+A ready result means the planned captures meet what the comparison checks before it compares. It does not show that the rewritten graph will be equivalent, and it authorizes no write by itself: the rewrite still needs its own approval. After the rewrite, capture the graph under the planned settings and compare it with the baseline as above.
