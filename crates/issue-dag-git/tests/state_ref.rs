@@ -526,6 +526,100 @@ fn a_configured_remote_whose_name_is_an_option_is_never_passed_to_git() {
     );
 }
 
+/// A remote section with no `url` is listed by `git remote`, yet git reads
+/// such a name as the URL itself. It is refused, so a name is
+/// never read as a URL.
+#[test]
+fn a_listed_remote_without_a_url_is_never_read_as_a_url() {
+    let scratch = Scratch::new("remote-no-url");
+    let (repo, opened) = fixture(&scratch);
+    let remote = with_remote(&scratch, &repo);
+    // git ignores a remote section whose name starts with `/`, so the
+    // name is the repository's `file://` URL.
+    let url = &format!("file://{}", remote.to_str().expect("utf-8 path"));
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["push", "-q", "origin", &format!("{head}:{STATE}")]);
+
+    // A section named for the URL, with a refspec and no `url`.
+    git(
+        &repo,
+        &[
+            "config",
+            &format!("remote.{url}.fetch"),
+            "+refs/heads/*:refs/remotes/by-path/*",
+        ],
+    );
+    let listed = git(&repo, &["remote"]);
+    assert!(
+        listed.lines().any(|line| line == url),
+        "the name must pass the listed-name check: {listed:?}"
+    );
+    let as_url = git(&repo, &["ls-remote", "--refs", url, STATE]);
+    assert!(
+        as_url.starts_with(&head),
+        "git reads the name as a URL: {as_url:?}"
+    );
+    let read = opened.read_remote_ref(url, STATE);
+    assert!(
+        matches!(read, Err(GitError::InvalidName { .. })),
+        "{read:?}"
+    );
+    assert_eq!(
+        opened.read_remote_ref("origin", STATE),
+        Ok(Some(head)),
+        "a remote with a configured URL is still read"
+    );
+}
+
+/// A branch name `git check-ref-format` would refuse never reaches
+/// `ls-remote`, which would read it as a pattern.
+#[test]
+fn a_malformed_remote_branch_name_is_refused_before_git_sees_it() {
+    let scratch = Scratch::new("remote-bad-ref");
+    let (repo, opened) = fixture(&scratch);
+    with_remote(&scratch, &repo);
+    for reference in [
+        "refs/heads/*",
+        "refs/heads/a..b",
+        "refs/heads/a b",
+        "refs/heads/",
+        "refs/heads/a.lock",
+    ] {
+        let read = opened.read_remote_ref("origin", reference);
+        assert!(
+            matches!(read, Err(GitError::InvalidName { .. })),
+            "{reference}: {read:?}"
+        );
+    }
+}
+
+/// The module comment's accepted risk, shown: `ls-remote` runs the
+/// transport command the user's own configuration names for the remote.
+/// If this stops holding, the comment in `src/lib.rs` must change with it.
+#[test]
+fn reading_a_remote_runs_the_transport_command_the_users_configuration_names() {
+    let scratch = Scratch::new("remote-transport");
+    let (repo, opened) = fixture(&scratch);
+    with_remote(&scratch, &repo);
+    let marker = scratch.0.join("ran");
+    git(
+        &repo,
+        &[
+            "config",
+            "remote.origin.uploadpack",
+            &format!(
+                "touch '{}'; git-upload-pack",
+                marker.to_str().expect("utf-8 path")
+            ),
+        ],
+    );
+    assert_eq!(opened.read_remote_ref("origin", STATE), Ok(None));
+    assert!(
+        marker.exists(),
+        "remote.origin.uploadpack did not run: the module comment is out of date"
+    );
+}
+
 #[test]
 fn ancestry_is_read_between_full_commit_ids() {
     let scratch = Scratch::new("ancestry");
