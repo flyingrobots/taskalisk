@@ -51,10 +51,6 @@ fn repository(value: &Value) -> Result<Repo, GhError> {
 }
 
 fn parse_pull(home: &Repo, row: &Value) -> Result<LifecyclePull, GhError> {
-    let number = row["number"]
-        .as_u64()
-        .filter(|n| *n > 0)
-        .ok_or_else(|| GhError::invalid(SOURCE, "expected a positive PR number"))?;
     let closes = complete(
         SOURCE,
         &row["closingIssuesReferences"],
@@ -67,6 +63,18 @@ fn parse_pull(home: &Repo, row: &Value) -> Result<LifecyclePull, GhError> {
             .ok_or_else(|| GhError::invalid(SOURCE, "invalid closing reference"))
     })
     .collect::<Result<_, _>>()?;
+    parse_associated_pull(home, row, closes)
+}
+
+pub fn parse_associated_pull(
+    home: &Repo,
+    row: &Value,
+    closes: Vec<IssueRef>,
+) -> Result<LifecyclePull, GhError> {
+    let number = row["number"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| GhError::invalid(SOURCE, "expected a positive PR number"))?;
     let merged_at = optional_text(SOURCE, &row["mergedAt"], "merge time")?;
     if !matches!(
         (row["state"].as_str(), &merged_at),

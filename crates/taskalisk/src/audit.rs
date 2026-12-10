@@ -1,5 +1,9 @@
 //! The read-only lifecycle audit.
 
+mod closures;
+mod inventory;
+mod local;
+
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -67,7 +71,7 @@ fn missing_link(home: &Repo, row: &LifecyclePull) -> Value {
         if row.merged_at.is_some() { "L1h" } else { "L1" },
         &format!("{home}#{}", row.pull.number),
         "violation",
-        &json!({"source":"closingIssuesReferences","count":0,"head":row.head_oid,"merged_at":row.merged_at}),
+        &json!({"source":"closingIssuesReferences","closing_references":row.pull.closes.iter().map(ToString::to_string).collect::<Vec<_>>(),"head":row.head_oid,"merged_at":row.merged_at}),
     )
 }
 
@@ -111,8 +115,8 @@ pub fn live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
         }
     };
     let p = cli::parameters(arguments, home.clone());
-    let forge = GhForge::new(home.clone()).current_dir(repo_dir);
-    let rows = match read_history(&forge, &p) {
+    let forge = GhForge::new(home).current_dir(repo_dir);
+    let (findings, invalid) = match audit(&forge, &p, repo_dir) {
         Ok(rows) => rows,
         Err(e) => {
             run.error(
@@ -125,10 +129,43 @@ pub fn live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
             return 2;
         }
     };
-    let mut violations = false;
-    for row in rows.iter().filter(|row| row.pull.closes.is_empty()) {
-        run.result(missing_link(&home, row));
-        violations = true;
+    let failed = findings.iter().any(|f| f["classification"] != "removable");
+    for row in findings {
+        run.result(row);
     }
-    u8::from(violations)
+    if invalid.is_empty() {
+        u8::from(failed)
+    } else {
+        run.error(
+            "frontmatter.invalid",
+            "some audited issues have invalid frontmatter",
+            Some("inspect the listed issue documents"),
+            Some(false),
+            Some(json!({"issues":invalid.iter().map(ToString::to_string).collect::<Vec<_>>()})),
+        );
+        2
+    }
+}
+
+fn audit(
+    forge: &GhForge,
+    p: &Parameters,
+    repo_dir: &Path,
+) -> Result<(Vec<Value>, Vec<issue_dag_core::IssueRef>), String> {
+    let rows = read_history(forge, p)?;
+    let inventory = inventory::read(forge, p, &rows)?;
+    let mut findings: Vec<_> = rows
+        .iter()
+        .filter(|row| {
+            !row.pull
+                .closes
+                .iter()
+                .any(|id| inventory.tasks.contains_key(id))
+        })
+        .map(|row| missing_link(&p.home, row))
+        .collect();
+    findings.extend(closures::findings(p, forge, &inventory)?);
+    let git = issue_dag_git::GitRepository::open(repo_dir).map_err(|e| e.to_string())?;
+    findings.extend(local::findings(&p.home, &inventory, &rows, &git)?);
+    Ok((findings, inventory.invalid))
 }
