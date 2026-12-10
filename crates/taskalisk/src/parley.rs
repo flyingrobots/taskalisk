@@ -265,7 +265,8 @@ pub struct StartupFailure {
     pub remedy: String,
 }
 
-/// Writes the one line of a run that cannot start, to stderr, and returns 3.
+/// Writes the one line of a run that cannot start, to stderr, and returns 3;
+/// 4 when that line cannot be written or flushed (an output failure).
 pub fn startup_failed(
     tool: &str,
     v: &str,
@@ -291,9 +292,7 @@ pub fn startup_failed(
     } else {
         format!("{line}\n")
     };
-    let _ = stderr.write_all(text.as_bytes());
-    let _ = stderr.flush();
-    3
+    if write(stderr, &text) { 3 } else { 4 }
 }
 
 /// One execution: a single sequence across stdout, stderr and the receipt;
@@ -1402,7 +1401,7 @@ mod tests {
                 &mut sink,
             );
             assert_eq!(status, 4, "human={human}");
-            assert!(sink.accepted.is_empty());
+            assert_eq!(sink.accepted, Vec::<u8>::new());
         }
     }
 
