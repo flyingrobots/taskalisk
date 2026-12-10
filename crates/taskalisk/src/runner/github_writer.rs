@@ -766,6 +766,16 @@ mod tests {
     /// `on_head` runs in the shell after the approved draft head is read,
     /// the last request before the POST.
     fn progress_write(on_head: &str, post: &str) -> (Progressed, String) {
+        progress_write_by(on_head, post, |_| Arc::new(SystemClock))
+    }
+
+    /// [`progress_write`] with the credential on the clock `clock_for` builds
+    /// from the fixture directory.
+    fn progress_write_by(
+        on_head: &str,
+        post: &str,
+        clock_for: impl FnOnce(&Path) -> Arc<dyn Clock>,
+    ) -> (Progressed, String) {
         const COMMIT: &str = "abcdef0123456789abcdef0123456789abcdef01";
         let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("fixture issue");
         let fixture = tempfile::tempdir().expect("fixture directory");
@@ -776,6 +786,7 @@ mod tests {
         fs::write(&curl, script).expect("write HTTP fixture");
         fs::set_permissions(&curl, fs::Permissions::from_mode(0o700))
             .expect("make fixture executable");
+        let clock = clock_for(fixture.path());
         let credential = GitHubWriteCredential::new(
             curl,
             "ghs_fixture".into(),
@@ -783,9 +794,10 @@ mod tests {
                 Repo::of(&issue),
                 NonZeroU64::new(89).expect("fixture repository"),
             )]),
-            Instant::now() + Duration::from_secs(3600),
+            clock.now() + PROGRESS_LIFETIME,
             NonZeroU64::new(123).expect("fixture app"),
-        );
+        )
+        .with_clock(clock);
         let writer = ScopedGitHubDraftWriter {
             credential: &credential,
             policy_token: "fixture_policy",
@@ -842,6 +854,85 @@ mod tests {
         );
         assert!(matches!(progressed, Progressed::Written), "{progressed:?}");
         assert_eq!(log, "attempt\n");
+    }
+
+    /// The credential lifetime [`progress_write_by`] grants.
+    const PROGRESS_LIFETIME: Duration = Duration::from_secs(3600);
+
+    /// A clock that stands still until `marker` exists, then reads past
+    /// [`PROGRESS_LIFETIME`]. The fixture creates the marker from inside a
+    /// request, so expiry lands at a chosen point with no real-time race.
+    struct ExpiresOnMarker {
+        base: Instant,
+        marker: PathBuf,
+    }
+
+    impl Clock for ExpiresOnMarker {
+        fn now(&self) -> Instant {
+            if self.marker.exists() {
+                self.base + PROGRESS_LIFETIME + Duration::from_secs(1)
+            } else {
+                self.base
+            }
+        }
+
+        fn request_limit(&self, _remaining: Duration) -> Duration {
+            SAFETY_STOP
+        }
+    }
+
+    /// The POST is sent and confirmed, but the deadline passes before the
+    /// writer reads the reply. GitHub may hold the comment, so the write is
+    /// unconfirmed, never refused: a refusal would let the broker drop the
+    /// reconciliation hold on a comment that exists.
+    #[test]
+    fn a_progress_write_sent_before_its_deadline_passes_is_unconfirmed() {
+        let (progressed, log) = progress_write_by(
+            ":",
+            r#"printf '%s\n201' '{"id":5,"body":"abcdef0123456789abcdef0123456789abcdef01"}'"#,
+            |root| {
+                Arc::new(ExpiresOnMarker {
+                    base: Instant::now(),
+                    marker: root.join("writes"),
+                })
+            },
+        );
+        assert!(
+            matches!(progressed, Progressed::Unconfirmed),
+            "{progressed:?}"
+        );
+        assert_eq!(log, "attempt\n");
+    }
+
+    /// A request whose deadline has already passed never launches the HTTP
+    /// client, so it reports `started: false` and sends nothing.
+    #[test]
+    fn a_request_past_its_deadline_never_starts() {
+        let fixture = tempfile::tempdir().expect("fixture directory");
+        let curl = fixture.path().join("fixture-curl");
+        fs::write(
+            &curl,
+            "#!/bin/sh\nprintf 'attempt\\n' >> \"${0%/*}/writes\"\nprintf '{}\\n201'\n",
+        )
+        .expect("write HTTP fixture");
+        fs::set_permissions(&curl, fs::Permissions::from_mode(0o700))
+            .expect("make fixture executable");
+        let clock = FakeClock::new();
+        let deadline = clock.now();
+        let Err(failure) = request_attempt_by_until(
+            &*clock,
+            &curl,
+            "repos/flyingrobots/taskalisk/issues/161/comments",
+            "ghs_fixture",
+            Some(&json!({"body": "late"})),
+            deadline,
+            &|| false,
+        ) else {
+            panic!("a request past its deadline succeeded");
+        };
+        assert!(!failure.started, "{:?}", failure.error);
+        assert_eq!(failure.error.kind(), io::ErrorKind::TimedOut);
+        assert!(!fixture.path().join("writes").exists(), "the POST was sent");
     }
 
     /// Answers the verification reads and the draft head read, then logs
