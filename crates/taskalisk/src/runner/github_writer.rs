@@ -14,7 +14,8 @@ use serde_json::{Value, json};
 
 use super::ScopedGitHubIssueReader;
 use super::github_issuer::{
-    Clock, SystemClock, request_by, request_by_until, revoke_installation_token,
+    Clock, SystemClock, request_attempt_by_until, request_by, request_by_until,
+    revoke_installation_token,
 };
 use super::unix_broker::{invalid, refused};
 
@@ -384,7 +385,10 @@ impl ScopedGitHubDraftWriter<'_> {
         if self.approved_draft_head_before(issue, number, branch, deadline, cancelled)? != commit {
             return Err(refused("GitHub no longer reports the approved task head").into());
         }
-        let comment: GitHubProgressComment = request_by_until(
+        // A POST that never launched sent nothing, so GitHub holds no
+        // comment and the write is refused. Once it launched, a lost or
+        // unexpected result may hide a comment and stays unconfirmed.
+        let comment: GitHubProgressComment = request_attempt_by_until(
             &*self.credential.clock,
             &self.credential.curl,
             &format!("repos/{repository}/issues/{number}/comments"),
@@ -393,7 +397,14 @@ impl ScopedGitHubDraftWriter<'_> {
             deadline,
             cancelled,
         )
-        .and_then(|reply| reply.json(201))
+        .map_err(|failure| {
+            if failure.started {
+                ProgressWriteFailure::Unconfirmed(failure.error)
+            } else {
+                ProgressWriteFailure::Refused(failure.error)
+            }
+        })?
+        .json(201)
         .map_err(ProgressWriteFailure::Unconfirmed)?;
         if comment.body != commit {
             return Err(ProgressWriteFailure::Unconfirmed(invalid(
