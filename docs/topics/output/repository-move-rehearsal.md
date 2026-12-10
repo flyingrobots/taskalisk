@@ -83,7 +83,13 @@ cp .parley/receipts/<step 7 run>/evaluation.json candidate-evaluation.json
    taskalisk plan --offline --from-record candidate-evaluation.json
    ```
 
-10. **Stop with dispatch paused.** The procedure ends here. The alias profile has no worker launch or resume path, and the destination result always carries `launch_authorized: false`, so a verified step 7 is the expected end state and not a permission. A passing comparison or replay is evidence, never permission to dispatch. Resuming dispatch at the destination is a separate step that flyingrobots/taskalisk#214 gates on a fresh destination preflight.
+10. **Preflight any frontmatter rewrite.** Before the first issue write that changes the moved repository's name in frontmatter, write the alias settings the rewritten graph will be planned with and run the offline preflight with the step 7 capture as the alias-intact baseline. Require exit 0 and a `taskalisk.repository_rewrite_preflight` result with `verdict: ready`. A refusal names what to fix: `repository_move.baseline_not_alias_intact` means the baseline approves no alias or the frontmatter was already rewritten, and `repository_move.enrolment_missing` names each reached repository, moved or not, that the baseline or the planned settings do not enrol. The command reads only the two files, so it can be run again after each correction. The rehearsal rewrote no frontmatter and so did not run this step; the retained `candidate.json` with `settings-candidate.json` passes it offline ([`repository_rewrite_preflight.rs`](../../../crates/taskalisk/tests/repository_rewrite_preflight.rs)). The rewrite itself still needs its own authorization.
+
+    ```sh
+    taskalisk compare-repo-moves --rewrite-preflight --baseline candidate.json --alias-settings settings-after-rewrite.json
+    ```
+
+11. **Stop with dispatch paused.** The procedure ends here. The alias profile has no worker launch or resume path, and the destination result always carries `launch_authorized: false`, so a verified step 7 is the expected end state and not a permission. A passing comparison or replay is evidence, never permission to dispatch. Resuming dispatch at the destination is a separate step that flyingrobots/taskalisk#214 gates on a fresh destination preflight.
 
 ## Observed outcomes
 
@@ -101,10 +107,10 @@ cp .parley/receipts/<step 7 run>/evaluation.json candidate-evaluation.json
 
 The comparison's own `destination_preflight` stays `unverified` with the reason `remaining_live_preflight_not_observed`, even when step 7 verified the destination in the same run. Read the destination verdict from the `taskalisk.repository_alias_destination` result of step 7. That result is the fresh read-only preflight this rehearsal ran at the destination: it read the repository identity, the actor, the effect scope and the rules on `main`, and wrote nothing. The executor's own preflight before a launch (`taskalisk execute`) did not run, because nothing was launched.
 
-To check that no body was edited, record the edit count of every issue before step 4 and require the same count for each issue after the move, and again after a rollback. Record the counts of every repository the graph reaches, not only the moved one. After the move, query the moved repository under `$canonical`. For one repository, with `$owner` and `$name` set to its owner and name, this command prints one line per issue, its number and its edit count. `--paginate` follows `endCursor` until `hasNextPage` is false, so a backlog of more than 100 issues is read in full:
+To check that no body was edited, record the edit count of every issue before step 4 and require the same count for each issue after the move, and again after a rollback. Record the counts of every repository the graph reaches, not only the moved one. Query the moved repository under `$historical` before the move and under `$canonical` after it. For one repository, with `$owner` and `$name` set to its owner and name, this command prints one line per issue, its number and its edit count. `--paginate` follows `endCursor` until `hasNextPage` is false, so a backlog of more than 100 issues is read in full. Pass both variables with `-f`, which sends them as strings: `-F` converts a value that looks like a number, so a repository whose name is all digits would be sent as a number and refused.
 
 ```sh
-gh api graphql --paginate -F owner="$owner" -F name="$name" -f query='
+gh api graphql --paginate -f owner="$owner" -f name="$name" -f query='
 query($owner: String!, $name: String!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
     issues(first: 100, after: $endCursor) {
@@ -112,10 +118,12 @@ query($owner: String!, $name: String!, $endCursor: String) {
       nodes { number userContentEdits(first: 1) { totalCount } }
     }
   }
-}' --jq '.data.repository.issues.nodes[] | "\(.number) \(.userContentEdits.totalCount)"' > "edit-counts-$name-before.txt"
+}' --jq '.data.repository.issues.nodes[] | "\(.number) \(.userContentEdits.totalCount)"' > "edit-counts-$owner-$name-before.txt"
 ```
 
-Run it again after the move and after any rollback, with `after` or `rollback` in place of `before` in the file name, and require each file to equal its `before` file. An issue edited before the move keeps its earlier count, so the rule is an equal count, not zero. The rehearsal ran the query once, after the rollback, on issues created minutes earlier, and every count was zero, which shows no edit since creation.
+Require the command to exit 0, and require the file to hold one line per issue: as many lines as the repository has issues, with no number repeated. A failed page can leave a short file that still looks valid, so never compare a file from a run that did not exit 0. The owner is in the file name because a transfer changes it.
+
+Run it again after the move and after any rollback, with `after` or `rollback` in place of `before` in the file name, and require each file to equal its `before` file. For the moved repository, the `after` file is named under `$canonical` and is compared with the `before` file named under `$historical`; after a rollback, the `rollback` file is named under `$historical` again. An issue edited before the move keeps its earlier count, so the rule is an equal count, not zero. An issue filed or deleted between the runs adds or removes a line, so the files differ although no body was edited: account for each such line before treating a difference as an edit. The rehearsal ran the query once, after the rollback, on issues created minutes earlier, and every count was zero, which shows no edit since creation.
 
 A replay prints a different `artifact_hash` from its live run. A capture records no issue title or URL, so the replayed result document differs in those fields. `--from-record` is the check that a capture reproduces its recorded result.
 
@@ -164,5 +172,5 @@ A rollback is available only while nothing else has taken the historical name. I
 - **Review tooling.** No review bot or merge gate ran against the moved repository.
 - **Name reuse.** Nothing took the historical name. The alias retirement fixtures cover reuse offline.
 - **Scale.** The graph had seven issues in two repositories. A production backlog has hundreds of issues and references to more repositories, each of which must be enrolled or left intentionally unenrolled.
-- **Frontmatter rewrite.** No issue body was rewritten to the canonical name. flyingrobots/taskalisk#214 sets the order that step must follow.
+- **Frontmatter rewrite.** No issue body was rewritten to the canonical name. flyingrobots/taskalisk#214 sets the order that step must follow, and step 10 runs its offline preflight before the first write; the preflight has not been run before a real rewrite.
 - **Claims that rest on this record alone.** The fixtures retain results, not exit statuses, so every exit status of a live run named on this page rests on the record; the offline test checks the exit status of each replay and comparison itself. These also rest on the record: that `destination.json` and `candidate.json` came from one run; that `rollback.json` came from a separate run after the rollback (its bytes equal `baseline.json`, so the file itself cannot show which run made it); that no issue body was edited (the edit counts were read live and are not retained; each capture keeps only an empty `editors` list per issue); the unplanned refusal and its fix; the binary commit; the transfer time; and that the ruleset was unchanged by the move. The two settings variants of Table 3 rows 3 and 4 are not retained; each row says how it differs from the candidate settings. Row 1 used no settings file and row 2 used the retained `settings-baseline.json`. That the refusal after the rollback used `settings-candidate.json` also rests on this record.
