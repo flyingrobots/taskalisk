@@ -22,23 +22,69 @@ const SCHEMA: &str = include_str!(
     "../../../skills/taskalisk/schemas/taskalisk.repository_move_comparison.schema.json"
 );
 
-struct Request<'a> {
-    baseline: &'a str,
-    candidate: &'a str,
-    scope: Option<&'a str>,
+mod rewrite_preflight;
+
+pub use rewrite_preflight::prose as preflight_prose;
+
+/// What one run of the command checks.
+enum Request<'a> {
+    /// Compare a baseline capture with a candidate capture.
+    Compare {
+        baseline: &'a str,
+        candidate: &'a str,
+        scope: Option<&'a str>,
+    },
+    /// Check, before a frontmatter rewrite, that a baseline is alias-intact
+    /// and that the planned settings enrol every reached repository.
+    RewritePreflight {
+        baseline: &'a str,
+        settings: &'a str,
+    },
+}
+
+impl Request<'_> {
+    /// The named files with their receipt roles, in input order.
+    fn files(&self) -> Vec<(&str, &'static str)> {
+        match self {
+            Self::Compare {
+                baseline,
+                candidate,
+                scope,
+            } => [
+                Some((*baseline, "baseline")),
+                Some((*candidate, "candidate")),
+                scope.map(|scope| (scope, "execution_scope")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            Self::RewritePreflight { baseline, settings } => {
+                vec![(*baseline, "baseline"), (*settings, "alias_settings")]
+            }
+        }
+    }
 }
 
 fn parse(args: &[String]) -> Result<Option<Request<'_>>, parley::StartupFailure> {
-    let (mut baseline, mut candidate, mut scope) = (None, None, None);
+    let (mut baseline, mut candidate, mut scope, mut settings) = (None, None, None, None);
+    let mut preflight = false;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let (flag, inline) = cli::split(arg);
         let slot = match flag {
             "--help" | "--schema" | "-h" if inline.is_none() => return Ok(None),
             "--human" | "--humanize" if inline.is_none() => continue,
+            rewrite_preflight::FLAG if inline.is_none() => {
+                if preflight {
+                    return Err(cli::usage(format!("give {flag} once")));
+                }
+                preflight = true;
+                continue;
+            }
             "--baseline" => &mut baseline,
             "--candidate" => &mut candidate,
             "--execution-scope" => &mut scope,
+            rewrite_preflight::SETTINGS_FLAG => &mut settings,
             _ => return Err(cli::usage(format!("unknown {COMMAND} option {flag}"))),
         };
         if slot.is_some() {
@@ -49,8 +95,31 @@ fn parse(args: &[String]) -> Result<Option<Request<'_>>, parley::StartupFailure>
             .filter(|value| !value.is_empty() && !value.starts_with("--"));
         *slot = Some(value.ok_or_else(|| cli::usage(format!("give a file for {flag}")))?);
     }
+    if preflight {
+        return match (baseline, settings, candidate, scope) {
+            (Some(baseline), Some(settings), None, None) => {
+                Ok(Some(Request::RewritePreflight { baseline, settings }))
+            }
+            (_, _, None, None) => Err(cli::usage(format!(
+                "give {} with --baseline FILE and {} FILE",
+                rewrite_preflight::FLAG,
+                rewrite_preflight::SETTINGS_FLAG
+            ))),
+            _ => Err(cli::usage(format!(
+                "{} compares no candidate: drop --candidate and --execution-scope",
+                rewrite_preflight::FLAG
+            ))),
+        };
+    }
+    if settings.is_some() {
+        return Err(cli::usage(format!(
+            "{} is read only with {}",
+            rewrite_preflight::SETTINGS_FLAG,
+            rewrite_preflight::FLAG
+        )));
+    }
     match (baseline, candidate) {
-        (Some(baseline), Some(candidate)) => Ok(Some(Request {
+        (Some(baseline), Some(candidate)) => Ok(Some(Request::Compare {
             baseline,
             candidate,
             scope,
@@ -76,19 +145,18 @@ pub fn main(
             return parley::startup_failed(TOOL, VERSION, &error, human_asked, secrets, stderr);
         }
     };
-    let files = request.as_ref().map_or_else(Vec::new, |request| {
-        [
-            Some(request.baseline),
-            Some(request.candidate),
-            request.scope,
-        ]
-        .into_iter()
-        .flatten()
-        .map(|name| cwd.join(name))
-        .collect()
-    });
+    let named = request.as_ref().map_or_else(Vec::new, Request::files);
+    let files: Vec<_> = named.iter().map(|(name, _)| cwd.join(name)).collect();
     let paths: Vec<_> = files.iter().map(|path| cli::relative(path, cwd)).collect();
-    let roles = ["baseline", "candidate", "execution_scope"];
+    let roles: Vec<_> = named.iter().map(|(_, role)| *role).collect();
+    let question = match &request {
+        Some(Request::RewritePreflight { .. }) => json!({
+            "mode": "rewrite_preflight", "baseline": paths.first(), "alias_settings": paths.get(1),
+        }),
+        _ => json!({
+            "baseline": paths.first(), "candidate": paths.get(1), "execution_scope": paths.get(2),
+        }),
+    };
     let start = Start {
         tool: TOOL,
         v: VERSION,
@@ -99,9 +167,7 @@ pub fn main(
             .map(str::to_owned)
             .chain(args.iter().cloned())
             .collect(),
-        resolved: json!({"command": COMMAND, "question": {
-            "baseline": paths.first(), "candidate": paths.get(1), "execution_scope": paths.get(2),
-        }}),
+        resolved: json!({"command": COMMAND, "question": question}),
         inputs: paths
             .iter()
             .zip(roles)
@@ -120,26 +186,38 @@ pub fn main(
             return parley::startup_failed(TOOL, VERSION, &error, human_asked, secrets, stderr);
         }
     };
-    if let Some(request) = request {
-        compare(&mut run, cwd, &request);
-    } else {
-        describe(&mut run, true);
+    match request {
+        Some(Request::Compare {
+            baseline,
+            candidate,
+            scope,
+        }) => compare(&mut run, cwd, baseline, candidate, scope),
+        Some(Request::RewritePreflight { baseline, settings }) => {
+            rewrite_preflight::check(&mut run, cwd, baseline, settings);
+        }
+        None => describe(&mut run, true),
     }
     run.end()
 }
 
 pub fn describe(run: &mut Run<'_>, errors: bool) {
-    let emits = [RESULT, schemas::ERROR, schemas::STARTUP_FAILED]
-        .map(|(id, version)| json!({"id": id, "version": version}));
+    let emits = [
+        RESULT,
+        rewrite_preflight::RESULT,
+        schemas::ERROR,
+        schemas::STARTUP_FAILED,
+    ]
+    .map(|(id, version)| json!({"id": id, "version": version}));
     run.describe(json!({
         "event":"command", "name":COMMAND,
-        "intent":"Compare verified repository move captures or records offline. Give --baseline FILE and --candidate FILE and optionally --execution-scope FILE.",
-        "effects":{"reads":["baseline", "candidate", "execution scope"],"writes":[],"network":false,"idempotent":true,"bookkeeping":run.bookkeeping()},
+        "intent":"Compare verified repository move captures or records offline. Give --baseline FILE and --candidate FILE and optionally --execution-scope FILE. Before rewriting a moved repository's frontmatter, give --rewrite-preflight --baseline FILE --alias-settings FILE to check that the baseline is alias-intact and that the planned settings enrol every reached repository.",
+        "effects":{"reads":["baseline", "candidate", "execution scope", "alias settings"],"writes":[],"network":false,"idempotent":true,"bookkeeping":run.bookkeeping()},
         "secrets":[],
         "emits":emits,
     }), schemas::COMMAND);
     for ((id, version), text) in [
         (RESULT, SCHEMA),
+        (rewrite_preflight::RESULT, rewrite_preflight::SCHEMA),
         (
             schemas::ERROR,
             include_str!("../schemas/parley.error.schema.json"),
@@ -150,7 +228,7 @@ pub fn describe(run: &mut Run<'_>, errors: bool) {
         ),
     ]
     .into_iter()
-    .take(if errors { 3 } else { 1 })
+    .take(if errors { 4 } else { 2 })
     {
         let schema: Value = serde_json::from_str(text).expect("checked-in output schema");
         run.describe(
@@ -160,12 +238,12 @@ pub fn describe(run: &mut Run<'_>, errors: bool) {
     }
 }
 
-fn compare(run: &mut Run<'_>, cwd: &Path, request: &Request<'_>) {
+fn compare(run: &mut Run<'_>, cwd: &Path, baseline: &str, candidate: &str, scope: Option<&str>) {
     let Some(baseline) = replay::read_input(
         run,
         "--baseline",
         "repository_move",
-        &cwd.join(request.baseline),
+        &cwd.join(baseline),
         Some(0),
     ) else {
         return;
@@ -174,14 +252,12 @@ fn compare(run: &mut Run<'_>, cwd: &Path, request: &Request<'_>) {
         run,
         "--candidate",
         "repository_move",
-        &cwd.join(request.candidate),
+        &cwd.join(candidate),
         Some(1),
     ) else {
         return;
     };
-    let scope = request
-        .scope
-        .map(|path| replay::read_limited(&cwd.join(path)));
+    let scope = scope.map(|path| replay::read_limited(&cwd.join(path)));
     if let Some(Ok(text)) = &scope {
         run.input_at(2, text);
     }

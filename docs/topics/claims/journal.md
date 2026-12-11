@@ -64,6 +64,7 @@ The first failure refuses the whole history: `UnexpectedAncestry`, `BadSignature
 | `signing_key` | The coordinator's SSH signing key, absolute, passed as `user.signingKey`. |
 | `allowed_signers` | An SSH allowed-signers file naming the trusted coordinator keys, absolute. |
 | `lease_ms` | The lease that each acquisition or renewal grants. ADR 0015 D6 sets a pilot default of 60 seconds. |
+| `remote_deadline_ms` | How long one read (the ref listing and the fetch together) or one push may wait on the remote. When it passes, the journal kills Git's process group, including any transport helper or `ssh` that Git started and that stayed in the group. A read that outlives it returns `Unavailable`; a push that outlives it gets no reply, so the caller treats it as unconfirmed and reconciles (flyingrobots/taskalisk#515). |
 
 _Table 3. Inputs to `GitJournal::open`. A relative path, an option-like remote or a directory that Git cannot open returns `Unavailable`._
 
@@ -75,7 +76,7 @@ The journal always passes the signing and verification settings on the command l
 | --- | --- |
 | The journal checks only what it can see. A coordinator that has never fetched a ref cannot tell a rewritten history from the original, so the remote's protection rules carry that guarantee. | Remote configuration for the multi-host staging gate |
 | A refused history stays refused. Repairing a malformed, forged or rewound ref needs operator recovery. The journal records a `recover` transition for an expired lease; deciding when one is safe belongs to the [coordinator](coordinator.md) (flyingrobots/taskalisk#199). | Migration (ADR 0015 D9) |
-| Fetches and pushes have no deadline of their own beyond Git's transport settings. `claim_watch` stops a worker when a check outlives its read deadline, but `ClaimWatch::supervise` returns only after the fetch does, and `AuthorityAcquisition` expects the authority to bound its own reads. A caller that abandons a push treats it as unconfirmed and reconciles. | Not yet assigned. A bounded fetch and push is needed before the multi-host staging gate. |
+| Each fetch and push ends by `remote_deadline_ms` (Table 3). The journal does not choose that deadline: `claim_watch` stops a worker when a check outlives its read deadline, but `ClaimWatch::supervise` returns only after the fetch does, and `AuthorityAcquisition` expects the authority to bound its own reads, so the caller sets a deadline shorter than its read deadline. A push that outlives its deadline may still land; the caller treats it as unconfirmed and reconciles. | flyingrobots/taskalisk#515 bounds every fetch and push; the caller that configures the journal chooses the deadline. |
 | Each observation re-verifies every signature in the ref's history. | A cached verified tip, if pilot measurements need one |
 
 _Table 4. Behaviour outside this adapter and who owns it._
@@ -92,5 +93,6 @@ The tests in `crates/taskalisk/tests/claim_journal.rs` run against real Git. A b
 | Identity: provider namespace, stable ID, full key and last display address; refused transfers and unresolved aliases | `the_record_names_the_provider_stable_id_full_key_and_display_address`, `a_same_host_or_foreign_store_subject_is_refused`, `a_moved_issue_is_refused_until_its_alias_is_reconciled` |
 | The lease lifecycle | `renewal_and_release_append_signed_transitions`, `an_expired_lease_is_not_renewed`, `a_claim_watch_confirms_a_journal_acquisition_until_it_is_released` (`claim_watch::AuthorityAcquisition` over the journal) |
 | Operator recovery of an expired lease (flyingrobots/taskalisk#199) | `an_expired_lease_is_recovered_only_after_its_deadline`, `a_recovery_recorded_before_the_deadline_is_an_illegal_transition` |
+| A remote that never answers: the fetch ends by its deadline as unavailable, and the push ends by its deadline as unconfirmed, then reconciles (flyingrobots/taskalisk#515) | `a_fetch_from_a_remote_that_never_answers_ends_by_its_deadline_as_unavailable`, `a_push_to_a_remote_that_never_answers_ends_by_its_deadline_as_unconfirmed` (both check that the silent remote process was killed with Git) |
 
 _Table 5. Acceptance cases and the tests that show them. They run in the default `cargo test --workspace --locked` and need `git` and `ssh-keygen` on `PATH`._

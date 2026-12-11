@@ -58,6 +58,8 @@ State shape:
                                                 "hidden": bool, "edited_at": str|null}],
                                   "comments_total": int,                             # pads with filler comments
                                   "comments_page_totals": [int, ...],                # the totalCount each comment page reports, by page
+                                  "comments_repeat_cursor_from": int,                # from this page on, a comment page answers the
+                                                                                     # cursor it was sent as its endCursor, with a next page
                                   "graphql_errors": bool,                            # the pull request read answers errors beside its data
                                   "contexts": null | [{"kind": "check_run", "name": str, "status": str,
                                                        "conclusion": str|null, "app": int|null,
@@ -277,9 +279,10 @@ def graphql_merge_gate(state, query, variables):
         end = start + len(page)
         reported = gate.get("comments_page_totals", [])
         index = start // first
+        repeat = index >= gate.get("comments_repeat_cursor_from", float("inf"))
         print(json.dumps({"data": {"repository": {"pullRequest": {"comments": {
             "totalCount": reported[index] if index < len(reported) else total,
-            "pageInfo": {"hasNextPage": end < total, "endCursor": str(end)},
+            "pageInfo": {"hasNextPage": repeat or end < total, "endCursor": str(start if repeat else end)},
             "nodes": page}}}}}))
         return
     threads = gate.get("threads", [])

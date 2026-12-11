@@ -14,6 +14,7 @@ Thank you for helping. Taskalisk plans its own work, so contributions follow the
 - Write the tests first and show them failing for the intended reason; then make them pass. Every compiler change comes with a test, and a security control without a test is not implemented.
 - Describe every user-visible change in the pull request body's `## Changelog` section: one line per change, `- Added: `, `- Changed: ` or `- Fixed: ` followed by the change and its issue as `flyingrobots/taskalisk#N`, or the single line `none` (Changelog entries, below). Never edit `CHANGELOG.md` in an ordinary pull request.
 - Update the docs your change makes untrue in the same pull request: the skills in `skills/`, the references under `docs/topics/`, and the schemas in `skills/taskalisk/schemas/`.
+- A sentence in a skill that states what the binary prints carries a marker, `<!-- claim: ID -->`, and a test file under `crates/taskalisk/tests/` holds the test `skill_claim_ID` (each `-` written `_`) that runs the binary and checks it, beside that command's other tests. A marked claim without a test fails the suite, which lists it as unverified.
 - Never amend, rebase or force-push a pushed branch, and never skip hooks.
 - `cargo test --workspace --locked` tests the compiler. Run `python3 -m unittest discover -s tests` for repository tooling checks.
 

@@ -1,0 +1,20 @@
+{
+  "settings": "taskalisk-repository-alias-settings/1",
+  "profile": "taskalisk/verified-repository-aliases-preview/1",
+  "parameters": {
+    "home": "flyingrobots/taskalisk-move-rehearsal",
+    "roots": [],
+    "read_scope": {"owners": [], "repositories": ["taskalisk/taskalisk-move-rehearsal", "flyingrobots/taskalisk-move-rehearsal-peer"]},
+    "trust": {"policy": "taskalisk/threat-model", "logins": ["flyingrobots"], "codeowners": false},
+    "capacities": {}
+  },
+  "metadata_scope": {"owners": [], "repositories": ["flyingrobots/taskalisk-move-rehearsal", "taskalisk/taskalisk-move-rehearsal", "flyingrobots/taskalisk-move-rehearsal-peer"]},
+  "effect_scope": {"owners": [], "repositories": ["taskalisk/taskalisk-move-rehearsal"]},
+  "alias_evidence": {
+    "approvals": [{"historical": "flyingrobots/taskalisk-move-rehearsal", "canonical": "taskalisk/taskalisk-move-rehearsal", "id": 1490877466}],
+    "historical_ids": {"flyingrobots/taskalisk-move-rehearsal": 1490877466, "flyingrobots/taskalisk-move-rehearsal-peer": 1490877545},
+    "approved_destinations": ["taskalisk/taskalisk-move-rehearsal"],
+    "enrolled_repositories": {"flyingrobots/taskalisk-move-rehearsal-peer": 1490877545},
+    "ordering": {"1490877466": "flyingrobots/taskalisk-move-rehearsal", "1490877545": "flyingrobots/taskalisk-move-rehearsal-peer"}
+  }
+}

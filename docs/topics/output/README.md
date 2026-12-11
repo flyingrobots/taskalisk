@@ -7,7 +7,7 @@ stderr is one JSON object that conforms to the [Parley protocol](https://github.
 The decision behind this page is [0002](../../decisions/0002-parley-output-contract.md); the
 tests are indexed in the [test plan](test-plan.md).
 
-For the operator procedure and a worked name-reuse example, see [Validate retirement of a repository alias](retiring-repository-aliases.md).
+For the operator procedure and a worked name-reuse example, see [Validate retirement of a repository alias](retiring-repository-aliases.md). [Rehearse a repository move](repository-move-rehearsal.md) records the move procedure, its refusals and its rollback as rehearsed on GitHub.
 
 [Task claim evidence](task-claim-evidence.md) describes the Rust authority boundary and retained receipts.
 
@@ -28,6 +28,7 @@ For the operator procedure and a worked name-reuse example, see [Validate retire
 | `doctor --repository-moves --repo OWNER/NAME` | GitHub repository identities, an optional graph capture, and an optional baseline | nothing |
 | `compare-plans --from-bundle FILE --before PROFILE --after PROFILE` | one saved observation bundle | nothing |
 | [`compare-repo-moves --baseline FILE --candidate FILE`](repository-move-comparison.md) | two retained alias captures or evaluation records and optional execution scope | nothing |
+| [`compare-repo-moves --rewrite-preflight --baseline FILE --alias-settings FILE`](repository-move-comparison.md#before-a-frontmatter-rewrite) | one retained alias capture or evaluation record and one alias settings file | nothing |
 | `budget-plan --from-bundle FILE --catalog FILE [--order ISSUE,ISSUE]` | one saved observation bundle and one budget catalog | nothing |
 | `execute --dry-run --config-dir DIR` | a live plan, current main check runs, git-locks inventory and operator settings | nothing |
 | [`gate OWNER/REPO#N [--trust LOGIN]`](#merge-gate-report) | one pull request's head, threads, review requests, comments and head checks, its base branch's required checks, and the permission of each review receipt's author | nothing |
@@ -102,7 +103,7 @@ The `taskalisk.merge_gate` result carries:
 | `unresolved_threads`, `open_review_requests` | The review threads not resolved, and the review requests still open. |
 | `mergeable` | `mergeable`, `conflicting` or `unknown`, as GitHub computes it. |
 | `ci` | Computed from the latest run of each check. `not_started` when none of the gating checks has reported for the head; `failed` when a gating check failed; `pending` when a gating check is not complete, waits for action (`ACTION_REQUIRED`), or a required check has not reported while another has; else `passed`. The gating checks are the required ones. When the base branch requires none, they are the check runs: a commit status alone never makes `ci` pass, and with no check run reported for the head `ci` is `not_started` (fail closed). GitHub starts no `pull_request` run on a conflicting pull request, so such a pull request reports `not_started`, even when another service posted a commit status for the head, unless the base branch requires that status. Act on `mergeable: conflicting` in any case: merge the base branch into the pull request first. |
-| `checks` | The latest run of each check run and status context of the head, in the order GitHub first listed each: `name`, `kind` (`check_run` or `status`), `required`, and `state` (`passed`, `pending` or `failed`; a neutral or skipped run passes, as GitHub counts a required check). GitHub lists every run of a check for a commit, a rerun included; only the latest counts. A run is later when it started later (a status: was created later), and a run that has not started yet, such as a queued rerun, is the latest. |
+| `checks` | The latest run of each check run and status context of the head, in the order GitHub first listed each: `name`, `kind` (`check_run` or `status`), `required`, and `state` (`passed`, `pending` or `failed`; a neutral or skipped run passes, as GitHub counts a required check). GitHub lists every run of a check for a commit, a rerun included; only the latest counts. A run is later when it started later (a status: was created later), and a run that has not started yet, such as a queued rerun, is the latest. Runs that started at the same time are all the latest, and the check reports the worst of their states. A completed run with no start time cannot be ordered: it is never chosen over another run, but its state still counts, so it can only make the check worse. |
 | `required_missing` | The required checks with no report for the head, sorted. |
 
 _Table 3. The fields of a merge gate report._
@@ -111,7 +112,7 @@ With `--human` the line prints as one sentence that starts `Merge gate of OWNER/
 
 #### Review receipts
 
-The review decision is read only from a review receipt, never from prose or from GitHub's review state. A reviewer records its decision for one head as a pull request comment that holds a [`taskalisk.review_receipt` 1.0.0](../../../skills/taskalisk/schemas/taskalisk.review_receipt.schema.json) or [1.1.0](../../../skills/taskalisk/schemas/taskalisk.review_receipt.v1.1.0.schema.json) object, laid out exactly so:
+The review decision is read only from a review receipt, never from prose or from GitHub's review state. The coordinator or a maintainer posts the review receipt for one head, quoting the fresh-context reviewer's decision word for word, never its own judgment. The receipt is a pull request comment that holds a [`taskalisk.review_receipt` 1.0.0](../../../skills/taskalisk/schemas/taskalisk.review_receipt.schema.json) or [1.1.0](../../../skills/taskalisk/schemas/taskalisk.review_receipt.v1.1.0.schema.json) object, laid out exactly so:
 
 1. The comment's first line is `<!-- taskalisk.review_receipt -->`. Nothing may come before it, not even a blank line.
 2. The second line is ```` ```json ````.
@@ -135,11 +136,11 @@ A 1.0.0 object has exactly these four members, each once: a key repeated at any 
 
 - a hidden (minimized) comment is counted in `hidden_receipts` and ignored;
 - one that holds anything else, names another pull request, or holds another decision is counted in `malformed_receipts` and ignored;
-- one edited after it was posted is counted in `edited_receipts` and ignored. Threat model C1 trusts a body only when every editor is trusted, and GitHub lets an account with write access, an app included, edit another person's comment. The command does not judge the editors: no edited receipt is a decision. A reviewer who wants to change a decision posts a new receipt.
+- one edited after it was posted is counted in `edited_receipts` and ignored. Threat model C1 trusts a body only when every editor is trusted, and GitHub lets an account with write access, an app included, edit another person's comment. The command does not judge the editors: no edited receipt is a decision. To change a decision, the coordinator or a maintainer posts a new receipt.
 
-Such an ignored comment may still hold a newer decision. When a trusted author (by the rule below) posted a hidden, malformed or edited marker comment after the receipt that would be reported, the review is `unsettled` and names no decision: an older `READY` is never reported over a later `BLOCKED` that the command cannot read. The same comment from an untrusted author, or one posted before the receipt reported, changes nothing. A fresh receipt posted after it settles the review again.
+Such an ignored comment may still hold a newer decision. When a trusted author (by the rule below) posted a hidden, malformed or edited marker comment after the receipt that would be reported, the review is `unsettled` and names no decision: an older `READY` is never reported over a later `BLOCKED` that the command cannot read. The same comment from an untrusted author, or one posted before the receipt reported, changes nothing. To settle it, the coordinator or a maintainer posts a fresh receipt for the head, quoting a fresh-context review of it; a fresh receipt posted after the ignored comment settles the review again.
 
-Anyone can comment on a pull request (threat model T03), so a receipt counts only when its author has `write`, `maintain` or `admin` permission on the repository, or is named with `--trust LOGIN`; a named login is never looked up. A bot counts only when named as `--trust NAME[bot]` or `--trust app/NAME`, which name the same bot and never a person called `NAME`; a deleted account never counts. Any other receipt is counted in `untrusted_receipts` and ignored. A permission that cannot be read fails the run; it is never read as untrusted. A receipt from the pull request's own author counts, and `self_receipt` says so: binding a gate to a reviewer other than the author is threat model C12, which flyingrobots/taskalisk#14 owes, so the operator checks it. `taskalisk gate --help` prints both schemas.
+Anyone can comment on a pull request (threat model T03), so a receipt counts only when its author has `write`, `maintain` or `admin` permission on the repository, or is named with `--trust LOGIN`; a named login is never looked up. A bot counts only when named as `--trust NAME[bot]` or `--trust app/NAME`, which name the same bot and never a person called `NAME`; a deleted account never counts. Any other receipt is counted in `untrusted_receipts` and ignored. A permission that cannot be read fails the run; it is never read as untrusted. A receipt from the pull request's own author counts, and `self_receipt` says so: binding a gate to a reviewer other than the author is threat model C12, which flyingrobots/taskalisk#14 owes, so before a merge check that the receipt quotes a fresh-context reviewer, word for word, and is not the author's own judgment. `taskalisk gate --help` prints both schemas.
 
 On macOS, an agent in a progress-enabled runner session uses `taskalisk progress COMMIT` to report the full current head SHA of its approved draft. The broker chooses the draft from the grant and checks its current state. A confirmed comment produces a receipt step and exits 0. A definitive refusal or an unconfirmed write exits 2 with a distinct error code. Check the draft before repeating an unconfirmed write.
 
@@ -718,6 +719,11 @@ cannot be combined with offline replay or either view flag.
 | `repository_alias.destination_refused` | `--check-alias-destination` could not verify current destination identity or policy for the requested issue. `detail.reason` matches the result's `reason`, and `detail.target` names the issue. GitHub was only read | false |
 | `repository_alias.settings_unreadable`, `repository_alias.effect_refused` | a live alias edit stopped before its write; nothing was written. `settings_unreadable` (with an underscore, unlike the start-of-run `settings.unreadable`): the operator settings could not be reread after the edit was prepared. `effect_refused`: destination authority or the candidate graph could not be verified (`detail.reason`), including a settings reload after the final GitHub checks that fails or differs (`OperatorSettingsChanged`) | false |
 | `repository_alias.refresh_failed` | a live alias edit was confirmed, but the follow-up plan failed (`detail.phase` is `after_edit`). Run a separate read-only plan; do not repeat the edit | false |
+| `repository_move.unreadable` | a `--baseline` or `--candidate` file of `compare-repo-moves` (with or without `--rewrite-preflight`) cannot be read or is over 64 MiB. The remedy is to name a readable file of at most 64 MiB; `detail` has `source` (the flag), `error`, `limit` and `phase: replay`. Nothing else was read | false |
+| `repository_move.comparison_refused` | `compare-repo-moves` could not compare the two inputs: one is not a reproducible alias capture or record, its alias evidence is refused, it has no evaluated graph, or a compared issue or the canonical home has no enrolled repository identity (`no verified repository identity was enrolled for ...`). The remedy is to provide verified alias captures with complete repository identity and supported planning evidence; `detail.phase` is `comparison`. No receipt line is printed | false |
+| `repository_move.baseline_not_alias_intact` | `compare-repo-moves --rewrite-preflight` found that the baseline is no alias-intact capture, so a frontmatter rewrite would leave the comparison nothing to compare. `detail.reason` is `no_approved_alias` (the baseline approves no alias, or not the alias the planned settings approve; `detail.repositories` names each such historical name), `references_already_canonical` (the baseline's frontmatter already names a moved repository by its canonical name, so the rewrite has begun) or `no_historical_reference` (the baseline never names an approved moved repository). Nothing was read from GitHub | false |
+| `repository_move.enrolment_missing` | `compare-repo-moves --rewrite-preflight` found a repository the baseline reaches that one side does not enrol, so the comparison would refuse for want of a verified identity. Each entry of `detail.repositories` names the `repository`, the `side` (`baseline` or `settings`) and the `missing` members: `enrolled_repositories` (the identity, as an enrolment or an approved alias's canonical name), `ordering` or `historical_ids`; an entry with another ID, or an ordering entry whose anchor differs from the baseline's, counts as missing | false |
+| `repository_move.rewrite_preflight_refused` | `compare-repo-moves --rewrite-preflight` could not show the comparison would accept: `detail.reason` is `baseline_invalid` (not a reproducible alias capture or record), `baseline_incomplete` (its plan has no complete rank and batch), `settings_refused` (the planned settings would not verify against the baseline's repository bindings; `detail.refusal` is the alias refusal), `settings_home_differs` (the planned settings resolve another home than the baseline's; `detail.baseline` and `detail.settings` name both) or `settings_roots_differ` (their roots, respelt through the approvals with canonical names, differ from the baseline's; `detail.baseline` and `detail.settings` list both). Respelling the home or a root with its canonical name passes | false |
 | `plan.reads_disabled` | `--offline` with no `--from-bundle` or `--from-record` | false |
 | `graph.cycle`, `graph.unresolved_prerequisites` | the graph could not be ranked | false |
 
@@ -729,7 +735,7 @@ An error from a `gh` or `git` call carries `detail: {source, error, phase}`, whe
 | 0 | the command succeeded |
 | 2 | it failed and reported one or more `parley.error` lines |
 | 3 | a usage error before the run began, or a schema file of the declaration that cannot be read (`startup.declaration_unreadable`): one `parley.startup.failed` line on stderr, nothing on stdout, no receipt |
-| 4 | an output or receipt sink failed, a build artifact included (`artifact.unwritable`) |
+| 4 | an output or receipt sink failed, a build artifact included (`artifact.unwritable`), or the `parley.startup.failed` line of a run that could not start could not be written or flushed to stderr |
 | 1 | `doctor` produced an error finding or a strict warning, or `plan --explain` found no issue in scope |
 
 1.x used 1 for "the graph or frontmatter is invalid" and 2 for "GitHub could not be read". Both are
@@ -1027,8 +1033,14 @@ The CLI integration tests cover these behaviors:
   a NUL byte (the Python writer's `_negation_reaches_receipts`, ported rule for rule, so
   `!.gitignore` is accepted). The file is the user's and is left alone; the binary creates it,
   holding `*`, only when it is absent, written to a temporary name and linked into place so a
-  concurrent first run never reads it empty. A run id that carries a declared secret is drawn
-  again up to 16 times, then the run is `startup.secret_in_path`.
+  concurrent first run never reads it empty. A run id is judged by the whole receipt path it
+  composes, `.parley/receipts/<run>.jsonl`, so a secret that spans the directory, the id and the
+  suffix counts: an id whose path carries a declared secret is drawn again up to 16 times, then
+  the run is `startup.secret_in_path`, before anything is created or printed. The `run` of every
+  `parley.startup.failed` line is drawn the same way, but since that line names no receipt path,
+  the id alone is judged: it holds no declared secret. When every candidate carries one, it is a
+  26-character id built without the ULID's time prefix that holds no declared secret, or
+  `[redacted]` when the secrets cover every printable character (flyingrobots/taskalisk#320).
 - **Redaction.** A declared secret's value is replaced by `[redacted]` in every string of every
   line, `resolved` included: the head records the argument indexes, the JSON Pointers into
   `resolved` and the variable names in `redacted`, and `inv` is computed over the redacted
@@ -1255,6 +1267,18 @@ The `taskalisk.repository_alias_destination` result records the target and polic
 ### Settle claims before a repository move
 
 Pause dispatch for the affected scope before cutover. Drain or explicitly settle every claim under its existing task key. Reconcile in-flight effects before releasing ownership. The alias profile can interpret historical issue addresses and produce a proposed batch. It leaves worker launch and resume unavailable. After cutover, an alias-aware executor must verify fresh destination preflight and the exact current acquisition and deadline before any launch or publication. A stale acquisition stays stale after a name resolves. The destination check accepts only the canonical address of a task in the proposed batch, so a historical address refuses with `ineligible_target` even when both names are in effect scope. For a coordinated lease, whose task identity is the repository and issue database IDs, the claim authority refuses an operation whose observed canonical address differs from the requested one (`canonical_address_changed`). A local lease is keyed by the issue address itself (ADR 0015 D2), so a request under the other address names a different task. A renewal or release under the other address is refused: with the reason `scope_or_task_changed`, or, finding no lease under that key, with the outcome `superseded`. An acquisition under the canonical address against a local store that holds the lease under the historical key is not refused: it finds no lease under its own key and can acquire, which is why claims must be drained before cutover. The alias profile has no launch or resume path, so resuming a claim through an alias is unavailable, not refused by a check. The end-to-end refusal of a stale resume belongs to [flyingrobots/taskalisk#15](https://github.com/flyingrobots/taskalisk/issues/15). [ADR 0015](../../decisions/0015-task-claiming.md) · [ADR 0016](../../adr/0016-transparent-repository-moves.md)
+
+### Preflight a frontmatter rewrite
+
+After a move, the issues still name the moved repository by its historical name, and the approved alias resolves it. Rewriting that frontmatter to the canonical name is an issue write, and it has an order: approve the alias, capture an alias-intact baseline from the unchanged frontmatter, and only then rewrite. A rewrite made first leaves `compare-repo-moves` nothing to compare, and a reached repository that either side does not enrol makes the comparison refuse after the writes (flyingrobots/taskalisk#214). Run the offline preflight before the first write:
+
+```sh
+taskalisk compare-repo-moves --rewrite-preflight --baseline candidate.json --alias-settings settings-after-rewrite.json
+```
+
+_Listing. Check the baseline and the planned settings before any frontmatter rewrite. `candidate.json` is the step 7 capture of the [rehearsal procedure](repository-move-rehearsal.md); the settings are those the rewritten graph will be planned with._
+
+The command reads the two files and nothing else: no GitHub or Git call. It exits 0 with one `taskalisk.repository_rewrite_preflight` result (`verdict: ready`, `rewrite_may_proceed: true`, `comparison_would_accept: true`) only when the baseline is alias-intact and every repository its plan reaches is enrolled on both sides. Otherwise it exits 2 with `repository_move.baseline_not_alias_intact`, `repository_move.enrolment_missing` or `repository_move.rewrite_preflight_refused` (see *Errors and exit status*); both of the first two are reported when both apply. The planned settings must resolve the baseline's home and name the baseline's roots; each may be respelt from the historical to the canonical name, but another home or an added, removed or changed root refuses (`settings_home_differs`, `settings_roots_differ`). A ready result authorizes no transfer, dispatch or launch. The preflight cannot prove from the file alone that the baseline is the step 7 capture of the [rehearsal procedure](repository-move-rehearsal.md); it checks what the capture records, not when it was taken. [Repository move comparison](repository-move-comparison.md#before-a-frontmatter-rewrite) gives the checks. [Result schema](../../../skills/taskalisk/schemas/taskalisk.repository_rewrite_preflight.schema.json)
 
 ### Replay verified repository aliases
 
