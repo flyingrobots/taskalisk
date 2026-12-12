@@ -1,0 +1,11 @@
+HEAD 30c27d962b954e40db5e0e2582b7e8e84107ab73
+CMD cargo clean -p taskalisk
+     Removed 20956 files, 2.7GiB total
+CMD cargo clippy --workspace --all-targets --locked -- -D warnings
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+    Checking taskalisk v0.1.0 (~/git/taskalisk-wt/pr-451/crates/taskalisk)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.29s
+CLIPPY_REBUILD_EXIT 0

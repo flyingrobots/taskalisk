@@ -1,0 +1,54 @@
+HEAD 30c27d962b954e40db5e0e2582b7e8e84107ab73
+CMD cargo test --locked -p issue-dag-core --test lifecycle_audit
+    Blocking waiting for file lock on build directory
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.15s
+     Running tests/lifecycle_audit.rs (target/debug/build/issue-dag-core/be44a65655a6dc9f/out/lifecycle_audit-be44a65655a6dc9f)
+
+running 4 tests
+test cleanup_requires_an_accounted_for_tip_and_a_clean_linked_checkout ... ok
+test abnormal_worktrees_always_need_attention ... ok
+test completion_evidence_tracks_delivery_and_record_types ... ok
+test branch_visibility_distinguishes_absent_and_unavailable_prs ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+CORE_EXIT 0
+CMD cargo test --locked -p issue-dag-gh --test lifecycle_history
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running tests/lifecycle_history.rs (target/debug/build/issue-dag-gh/5cd88668bbdc93bf/out/lifecycle_history-5cd88668bbdc93bf)
+
+running 3 tests
+test incomplete_refs_and_wrong_repository_fail_instead_of_becoming_missing_links ... ok
+test history_reports_absent_closing_relationship_and_preserves_foreign_issue_identity ... ok
+test issue_history_preserves_the_commit_that_closed_the_current_issue ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+GH_EXIT 0
+CMD cargo test --locked -p taskalisk --test skill_claims every_row_of_the_result_lines_table_carries_a_claim
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+   Compiling taskalisk v0.1.0 (~/git/taskalisk-wt/pr-451/crates/taskalisk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.51s
+     Running tests/skill_claims.rs (target/debug/build/taskalisk/5988cbd4ee62f6fb/out/skill_claims-5988cbd4ee62f6fb)
+
+running 1 test
+test every_row_of_the_result_lines_table_carries_a_claim ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.00s
+
+SKILL_EXIT 0
+CMD cargo test --locked -p taskalisk --test doctor help
+    Blocking waiting for file lock on build directory
+   Compiling taskalisk v0.1.0 (~/git/taskalisk-wt/pr-451/crates/taskalisk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.86s
+     Running tests/doctor.rs (target/debug/build/taskalisk/80cc9fb98d20cdb1/out/doctor-80cc9fb98d20cdb1)
+
+running 2 tests
+test doctor_help_describes_the_command_and_its_schemas ... ok
+test help_with_no_command_lists_the_supported_commands ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.69s
+
+DOCTOR_EXIT 0

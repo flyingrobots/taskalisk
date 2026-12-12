@@ -1,0 +1,10 @@
+HEAD 30c27d962b954e40db5e0e2582b7e8e84107ab73
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clean -p taskalisk
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy -p taskalisk --all-targets --locked -- -D warnings
+cargo fmt --all --check
+cargo test --locked -p taskalisk --lib audit
+cargo test --locked -p taskalisk --test lifecycle_audit
+cargo test --workspace --locked
+python3 -m unittest discover -s tests

@@ -1,0 +1,25 @@
+HEAD 30c27d962b954e40db5e0e2582b7e8e84107ab73
+CMD cargo test --locked -p taskalisk --test lifecycle_audit -- --nocapture
+   Compiling taskalisk v0.1.0 (~/git/taskalisk-wt/pr-451/crates/taskalisk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.38s
+     Running tests/lifecycle_audit.rs (target/debug/build/taskalisk/f38824c02eb80c8c/out/lifecycle_audit-f38824c02eb80c8c)
+
+running 4 tests
+test help_declares_the_read_only_lifecycle_audit_and_finding_schema ... ok
+test skill_claim_audit_lines ... ok
+test replay_withholds_committed_work_until_a_trusted_pull_is_visible ... ok
+test audit_honors_repo_path_from_another_working_directory ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.81s
+
+LIFECYCLE_EXIT 0
+CMD cargo test --locked -p taskalisk --test lifecycle_audit audit_honors_repo_path_from_another_working_directory -- --nocapture
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.05s
+     Running tests/lifecycle_audit.rs (target/debug/build/taskalisk/f38824c02eb80c8c/out/lifecycle_audit-f38824c02eb80c8c)
+
+running 1 test
+test audit_honors_repo_path_from_another_working_directory ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.67s
+
+REPO_PATH_EXIT 0

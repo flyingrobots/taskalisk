@@ -1,0 +1,6 @@
+HEAD 30c27d962b954e40db5e0e2582b7e8e84107ab73
+CMD cargo clippy -p taskalisk --all-targets --locked -- -D warnings
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.05s
+CLIPPY_PKG_EXIT 0
+CMD cargo fmt --all --check
+FMT_EXIT 0
