@@ -1,0 +1,9 @@
+sealed_at=2026-12-12T03:44:09Z
+head=e232e2f0b0747a2f9e1390ff455240a8b44b1e5f
+base=f33f142309ed16e8a7ea0089521b0a72e42fdb38
+merge_base=f33f142309ed16e8a7ea0089521b0a72e42fdb38
+branch=task/391-mission-manifest
+dirty=0
+e232e2f0b0747a2f9e1390ff455240a8b44b1e5f
+f33f142309ed16e8a7ea0089521b0a72e42fdb38
+e232e2f0b0747a2f9e1390ff455240a8b44b1e5f 2026-12-11 19:43:43 -0800 test(claim_watch): wait for poll reads instead of a fixed window

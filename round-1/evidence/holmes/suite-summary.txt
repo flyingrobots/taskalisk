@@ -1,0 +1,7 @@
+fmt_check=0
+clippy_D_warnings=0
+workspace_passed=1458
+workspace_failed=0
+workspace_ignored=75
+python_ran=187
+python_skipped=1
