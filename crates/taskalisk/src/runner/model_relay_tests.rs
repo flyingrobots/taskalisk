@@ -100,7 +100,11 @@ fn the_relay_accepts_supported_media_types_in_any_case_and_refuses_the_rest() {
         ("TEXT/EVENT-STREAM", 200, "text/event-stream"),
         ("text/event-stream; charset=utf-8", 200, "text/event-stream"),
         ("Text/Event-Stream; charset=utf-8", 200, "text/event-stream"),
-        ("Text/Event-Stream ; charset=utf-8", 200, "text/event-stream"),
+        (
+            "Text/Event-Stream ; charset=utf-8",
+            200,
+            "text/event-stream",
+        ),
         ("Application/JSON", 200, "application/json"),
         ("APPLICATION/JSON", 200, "application/json"),
         ("Application/JSON; charset=utf-8", 200, "application/json"),
