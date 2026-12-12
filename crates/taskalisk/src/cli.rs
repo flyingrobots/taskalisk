@@ -9,7 +9,8 @@
 //! flyingrobots/taskalisk#228).
 //!
 //! It accepts the legacy plan-mode flags where the core supports
-//! them: `--repo`, `--root`, `--sem-capacity`, `--trust`, `--trust-owner`,
+//! them: `--repo` (a local checkout directory, or `OWNER/NAME` like
+//! `doctor`), `--root`, `--sem-capacity`, `--trust`, `--trust-owner`,
 //! `--trust-repo`, `--trust-codeowners`, `--from-github` (which selects
 //! `plan`, as in 1.x), `--emit-roadmap` and `--emit-mermaid` (a view of the
 //! plan, [`crate::views`]; `--emit-mermaid` is the status-coloured diagram
@@ -69,7 +70,7 @@ pub(crate) const SECRETS: [&str; 4] = [
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
 ];
-const INTENT: &str = "Compile issue-dag frontmatter into a reduced DAG, rank the open frontier and propose a conflict-free batch (read-only). Select --profile issue-dag-planning/4 to admit versions two through four, or use --explain OWNER/REPO#N to explain one issue. Use --alias-settings FILE for an operator-approved live repository move plan and --check-alias-destination ISSUE to check destination policy.";
+const INTENT: &str = "Compile issue-dag frontmatter into a reduced DAG, rank the open frontier and propose a conflict-free batch (read-only). --repo accepts a local checkout directory or OWNER/NAME (as doctor). Select --profile issue-dag-planning/4 to admit versions two through four, or use --explain OWNER/REPO#N to explain one issue. Use --alias-settings FILE for an operator-approved live repository move plan and --check-alias-destination ISSUE to check destination policy.";
 pub(crate) const GITHUB_FINDING_READS: [&str; 3] = [
     "github:issues and their body edit history",
     "github:pull-requests",
@@ -231,7 +232,8 @@ pub(crate) struct Arguments {
     argv: Vec<String>,
     inferred: bool,
     writer: WriterFlags,
-    repo: Option<String>,
+    /// `--repo`: a checkout directory or `OWNER/NAME`.
+    pub(crate) repo: Option<String>,
     pub(crate) roots: Vec<String>,
     /// `views render`: each `--roadmap` given.
     pub(crate) roadmaps: Vec<String>,
@@ -332,7 +334,7 @@ fn command(args: &[String]) -> (Option<String>, Vec<String>, bool) {
 
 /// `views` names its one subcommand, `render`, as the first positional
 /// argument of the rest, which may follow options as the command itself
-/// may (`taskalisk --repo DIR views render ...`); only `--help` may stand
+/// may (`taskalisk --repo OWNER/NAME views render ...`); only `--help` may stand
 /// in for it.
 fn views_subcommand(rest: &mut Vec<String>) -> Result<&'static str, StartupFailure> {
     if let Some(i) = first_positional(rest)
@@ -733,7 +735,7 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
             return parley::startup_failed(TOOL, VERSION, &failure, human_asked, &secrets, stderr);
         }
     };
-    let repo_dir = cwd.join(arguments.repo.as_deref().unwrap_or("."));
+    let repo_dir = repo_display_dir(cwd, arguments.repo.as_deref());
     let recorded = arguments
         .replay
         .as_ref()
@@ -792,7 +794,7 @@ pub fn main(args: &[OsString], cwd: &Path, stdout: &mut dyn Write, stderr: &mut 
         &arguments,
         recorded,
         alias_settings.as_deref(),
-        &repo_dir,
+        cwd,
     );
     run.end_with(status)
 }
@@ -879,7 +881,7 @@ fn execute(
     arguments: &Arguments,
     recorded: Option<(Source, PathBuf)>,
     alias_settings: Option<&Path>,
-    repo_dir: &Path,
+    cwd: &Path,
 ) -> u8 {
     if arguments.inferred {
         run.step(
@@ -892,7 +894,7 @@ fn execute(
         aliases::execute(
             run,
             path,
-            repo_dir,
+            cwd,
             arguments.edge.as_ref(),
             arguments.alias_destination.as_ref(),
             arguments.emit,
@@ -910,17 +912,112 @@ fn execute(
             Some(json!({"phase": "discovery"})),
         ),
         None => match &arguments.edge {
-            Some(request) => edit::edit_live(run, arguments, request, repo_dir),
+            Some(request) => edit::edit_live(run, arguments, request, cwd),
             None if arguments.command == crate::parked::COMMAND => {
-                crate::parked::live(run, arguments, repo_dir);
+                crate::parked::live(run, arguments, cwd);
             }
             None if arguments.command == crate::views_command::COMMAND => {
-                crate::views_command::live(run, arguments, repo_dir);
+                crate::views_command::live(run, arguments, cwd);
             }
-            None => return plan_live(run, arguments, repo_dir),
+            None => return plan_live(run, arguments, cwd),
         },
     }
     0
+}
+
+/// How `--repo` names the home repository for a live plan, edit, parked or
+/// views run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LiveHome {
+    /// The GitHub home repository.
+    pub home: Repo,
+    /// Directory for local branch listing and as `gh`'s working directory.
+    pub dir: PathBuf,
+    /// True when `--repo` was `OWNER/NAME` and home was not resolved via
+    /// `gh repo view`.
+    pub named: bool,
+}
+
+/// Path shown in the resolved receipt for `--repo`: the checkout when the
+/// argument is a directory, otherwise the working directory (named form).
+fn repo_display_dir(cwd: &Path, repo_arg: Option<&str>) -> PathBuf {
+    match classify_repo_arg(cwd, repo_arg) {
+        RepoArg::Checkout(dir) => dir,
+        RepoArg::Named(_) => cwd.to_path_buf(),
+    }
+}
+
+/// Classifies `--repo` without contacting GitHub.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum RepoArg {
+    Checkout(PathBuf),
+    Named(Repo),
+}
+
+fn classify_repo_arg(cwd: &Path, repo_arg: Option<&str>) -> RepoArg {
+    let arg = repo_arg.unwrap_or(".");
+    let as_path = if Path::new(arg).is_absolute() {
+        PathBuf::from(arg)
+    } else {
+        cwd.join(arg)
+    };
+    if as_path.is_dir() {
+        return RepoArg::Checkout(as_path);
+    }
+    if let Some(home) = Repo::parse(arg) {
+        return RepoArg::Named(home);
+    }
+    RepoArg::Checkout(as_path)
+}
+
+/// Resolves the live home repository from `--repo`.
+///
+/// An existing directory (including `.`) is resolved with `gh repo view` in
+/// that checkout. An `OWNER/NAME` that is not an existing directory is taken
+/// as the home name, matching `doctor --repo`, and local git/`gh` use `cwd`.
+///
+/// # Errors
+///
+/// A [`GhError`] when `gh repo view` fails for a checkout, or when `--repo`
+/// is neither an existing directory nor an `owner/name`.
+pub(crate) fn live_home(cwd: &Path, repo_arg: Option<&str>) -> Result<LiveHome, GhError> {
+    match classify_repo_arg(cwd, repo_arg) {
+        RepoArg::Checkout(dir) => {
+            if !dir.is_dir() {
+                let shown = repo_arg.unwrap_or(".");
+                return Err(GhError::CommandFailed {
+                    source: "--repo".to_owned(),
+                    detail: format!(
+                        "{shown} is neither an existing checkout directory nor an OWNER/NAME"
+                    ),
+                });
+            }
+            let home = repository_of("gh", &[], &dir)?;
+            Ok(LiveHome {
+                home,
+                dir,
+                named: false,
+            })
+        }
+        RepoArg::Named(home) => Ok(LiveHome {
+            home,
+            dir: cwd.to_path_buf(),
+            named: true,
+        }),
+    }
+}
+
+pub(crate) fn report_live_home(run: &mut Run<'_>, live: &LiveHome) {
+    let reason = if live.named {
+        "--repo OWNER/NAME sets the home repository; local git and gh use the working directory"
+    } else {
+        "gh resolves it from --repo; references compare in this lowercase spelling"
+    };
+    run.step(
+        &format!("the home repository is {}", live.home),
+        reason,
+        None,
+    );
 }
 
 /// What the run reads and writes: a live plan reads GitHub and git, and
@@ -1540,24 +1637,20 @@ pub(crate) fn listed_branches(run: &mut Run<'_>, repo_dir: &Path) -> Option<Vec<
 }
 
 /// Reads the backlog, plans it, and writes the result lines and errors.
-fn plan_live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
-    let home = match repository_of("gh", &[], repo_dir) {
-        Ok(home) => home,
+fn plan_live(run: &mut Run<'_>, arguments: &Arguments, cwd: &Path) -> u8 {
+    let resolved = match live_home(cwd, arguments.repo.as_deref()) {
+        Ok(resolved) => resolved,
         Err(error) => {
             Failure::gh(&error).report(run);
             return 0;
         }
     };
-    run.step(
-        &format!("the home repository is {home}"),
-        "gh resolves it from --repo; references compare in this lowercase spelling",
-        None,
-    );
-    let Some(branches) = listed_branches(run, repo_dir) else {
+    report_live_home(run, &resolved);
+    let Some(branches) = listed_branches(run, &resolved.dir) else {
         return 0;
     };
-    let parameters = parameters(arguments, home.clone());
-    let forge = GhForge::new(home).current_dir(repo_dir);
+    let parameters = parameters(arguments, resolved.home.clone());
+    let forge = GhForge::new(resolved.home).current_dir(&resolved.dir);
     let profile = arguments.profile;
     let outcome = plan_with_profile(&parameters, &forge, profile);
     let target = match (&outcome, &arguments.explain) {
@@ -1842,8 +1935,8 @@ pub(crate) fn reject_with_scope_remedy(run: &mut Run<'_>, rejection: &Rejection,
 #[cfg(test)]
 mod tests {
     use super::{
-        Artifacts, artifacts, capacities, codeowners_teams, command, conclude, effects,
-        names_issue, parse, relative,
+        Artifacts, RepoArg, artifacts, capacities, classify_repo_arg, codeowners_teams, command,
+        conclude, effects, live_home, names_issue, parse, relative,
     };
     use crate::parley::{Run, Start};
     use crate::render::Display;
@@ -2098,5 +2191,68 @@ mod tests {
         assert_eq!(relative(Path::new("/a/b/c"), Path::new("/a/b")), "c");
         assert_eq!(relative(Path::new("/a/x"), Path::new("/a/b")), "../x");
         assert_eq!(relative(Path::new("/a"), Path::new("/a")), ".");
+    }
+
+    #[test]
+    fn classify_repo_arg_prefers_an_existing_checkout_directory() {
+        let dir = std::env::temp_dir().join(format!(
+            "taskalisk-repo-arg-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a directory");
+        let nested = dir.join("flyingrobots").join("wesley-ui");
+        std::fs::create_dir_all(&nested).expect("a nested checkout path");
+
+        assert_eq!(
+            classify_repo_arg(&dir, None),
+            RepoArg::Checkout(dir.clone())
+        );
+        assert_eq!(
+            classify_repo_arg(&dir, Some(".")),
+            RepoArg::Checkout(dir.clone())
+        );
+        assert_eq!(
+            classify_repo_arg(&dir, Some("flyingrobots/wesley-ui")),
+            RepoArg::Checkout(nested)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn classify_repo_arg_takes_owner_name_when_no_checkout_directory_exists() {
+        let dir = std::env::temp_dir().join(format!(
+            "taskalisk-repo-named-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a directory");
+
+        assert_eq!(
+            classify_repo_arg(&dir, Some("flyingrobots/wesley-ui")),
+            RepoArg::Named(Repo::parse("flyingrobots/wesley-ui").expect("repo"))
+        );
+        assert_eq!(
+            classify_repo_arg(&dir, Some("FlyingRobots/Wesley-UI")),
+            RepoArg::Named(Repo::parse("flyingrobots/wesley-ui").expect("repo"))
+        );
+        match classify_repo_arg(&dir, Some("not-a-repo")) {
+            RepoArg::Checkout(path) => assert_eq!(path, dir.join("not-a-repo")),
+            RepoArg::Named(_) => panic!("a bare name is not OWNER/NAME"),
+        }
+        let resolved = live_home(&dir, Some("flyingrobots/wesley-ui")).expect("named home");
+        assert!(resolved.named);
+        assert_eq!(resolved.home.to_string(), "flyingrobots/wesley-ui");
+        assert_eq!(resolved.dir, dir);
+        let err = live_home(&dir, Some("not-a-repo")).expect_err("neither form");
+        assert_eq!(err.code(), "gh.command_failed");
+        assert!(
+            err.to_string()
+                .contains("neither an existing checkout directory nor an OWNER/NAME"),
+            "{err}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -105,6 +105,7 @@ pub fn render(line: &Value) -> Option<String> {
             hs(&line["verdict"]),
         )),
         "repository_move_comparison" => Some(repository_move_comparison(line)),
+        "repository_rewrite_preflight" => Some(crate::repository_moves::preflight_prose(line)),
         "budget_plan" => Some(budget_plan(line)),
         "explanation" => Some(explanation(line)),
         "frontier_node" => Some(format!(
