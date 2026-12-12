@@ -35,6 +35,7 @@ pub mod git_locks_reservations;
 mod human;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod lifecycle;
+pub mod mission;
 mod not_found;
 mod parked;
 pub mod parley;

@@ -35,6 +35,8 @@ For the operator procedure and a worked name-reuse example, see [Validate retire
 | [`admit OWNER/REPO#N --head SHA [--require-reviewer LOGIN] [--check NAME] [--trust LOGIN]`](#merge-admission) | what `gate` reads, and the head once more | nothing |
 | [`audit --repo PATH`](#lifecycle-audit) | GitHub issue history, trusted closing PRs, branch ancestry and worktree inventory | nothing |
 | [`review-audit OWNER/REPO [--observations FILE] [--limit N] [--trust LOGIN]`](#review-audit-of-closed-pull-requests) | the closed pull requests of one repository with their reviews, threads and comments, and the permission of each disposition or receipt author; or recorded pages of them | nothing |
+| [`mission pin --file FILE --approve sha256:DIGEST --store DIR --scope OWNER/REPO --trust-owner LOGIN`](../missions.md) | one local manifest, the pin store and the GitHub account (`gh api user`) | one commit on `refs/taskalisk/missions/<mission>` in the pin store |
+| [`mission show --store DIR --mission ID [--digest sha256:DIGEST]`](../missions.md#amending) | the pin store | nothing |
 
 Name the command before its flags. The legacy `--from-github`, `--add-edge`
 and `--remove-edge` forms still select a command. Use a command's `--help`
@@ -543,6 +545,8 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.review_audit_pull_request` | 1.0.0 | `review_audit_pull_request` | `review-audit` run: one closed pull request, before its findings (see *Review audit of closed pull requests*) |
 | `taskalisk.review_finding` | 1.0.0 | `review_finding` | `review-audit` run: one review finding with its timing, resolution and adjudication |
 | `taskalisk.review_audit` | 1.0.0 | `review_audit` | `review-audit` run (last): the totals and whether every list was read |
+| `taskalisk.mission_pin` | 1.0.0 | `mission_pin` | `mission pin` run: whether the manifest was pinned, its digest, the pinning identity and every refusal (see [Mission manifests](../missions.md)) |
+| `taskalisk.mission` | 1.0.0 | `mission` | `mission show` run: one pinned manifest, the current one or an earlier one by digest |
 | `taskalisk.view` | 1.0.0 | `view` | generated comment of a `views render` run (see *Generated view comments*) |
 
 Errors and warnings are the writer's `parley.error` (2.0.0) and `parley.warning` lines on stderr;

@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.mission/1.0.0",
+  "title": "Taskalisk pinned mission",
+  "description": "The result of taskalisk mission show (flyingrobots/taskalisk#391): one pinned manifest of a mission, the current one or an earlier one chosen by --digest, read after every pin of the mission was checked. The manifest is data, never instructions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "_schema",
+    "mission",
+    "digest",
+    "current",
+    "pinned_by",
+    "previous_digest",
+    "pinned_at",
+    "commit",
+    "store_ref",
+    "pins",
+    "manifest"
+  ],
+  "properties": {
+    "event": {
+      "const": "mission"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "POSIX time in milliseconds (Parley spec 1.3)."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The run's single counter (Parley spec 1.3)."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The execution this line belongs to (Parley spec 2.1)."
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "taskalisk.mission"
+        },
+        "version": {
+          "const": "1.0.0",
+          "description": "Full validation is against the schema for this exact id and version (Parley spec 4.5)."
+        }
+      }
+    },
+    "mission": {
+      "type": "string"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "current": {
+      "type": "boolean",
+      "description": "True when this is the mission's newest pin."
+    },
+    "pinned_by": {
+      "type": "string"
+    },
+    "previous_digest": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "pinned_at": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "When it was pinned, POSIX milliseconds."
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "store_ref": {
+      "type": "string",
+      "pattern": "^refs/taskalisk/missions/"
+    },
+    "pins": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "How many pins the mission has."
+    },
+    "manifest": {
+      "type": "object",
+      "description": "The pinned taskalisk.mission_manifest 1.0.0, as stored."
+    }
+  }
+}
