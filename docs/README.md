@@ -11,6 +11,7 @@
 | [topics/claims/README.md](topics/claims/README.md) | Reference: same-host task and resource reservations in Git Locks, their outcomes, guarded renewal, stopping a run when its claim lapses, the trusted publisher that gates protected writes, limits and verification evidence |
 | [topics/claims/journal.md](topics/claims/journal.md) | Reference: the coordinated claim journal on a dedicated Git remote, its signed records, verification, outcomes, limits and verification evidence |
 | [topics/claims/coordinator.md](topics/claims/coordinator.md) | Reference: the one coordinator that authorizes multi-host execution, its roles, authority time, barriers, operator recovery, transition history, limits and verification evidence |
+| [topics/missions.md](topics/missions.md) | Reference: mission manifests, pinning them where the executing agent cannot write, amending, the pin store, and verification evidence |
 | [topics/findings/README.md](topics/findings/README.md) | Reference: every finding code of `issue-dag-core` (document, run and body findings), its rule, and what to do about it |
 | [decisions/0001-rust-issue-dag-contract.md](decisions/0001-rust-issue-dag-contract.md) | Decision: rebuild Taskalisk in Rust around a versioned contract |
 | [decisions/0002-parley-output-contract.md](decisions/0002-parley-output-contract.md) | Decision: the output contract is Parley, and the Rust binary inherits it |

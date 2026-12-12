@@ -44,7 +44,7 @@
 //! what it can see, but a coordinator that has never fetched a ref cannot
 //! tell a rewritten history from the original.
 
-mod git;
+pub(crate) mod git;
 mod record;
 
 use std::num::NonZeroU64;
