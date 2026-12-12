@@ -1,0 +1,303 @@
+[
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#16",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#17",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#39",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#40",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#55",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#80",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#84",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#99",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#116",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#147",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#148",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#149",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#153",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#157",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#159",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#186",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#188",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#264",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#268",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#271",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#373",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#383",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#386",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#414",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#418",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#420",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#427",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#435",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1",
+    "subject": "flyingrobots/taskalisk#449",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L1h",
+    "subject": "flyingrobots/taskalisk#450",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L3",
+    "subject": "flyingrobots/taskalisk#25",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L3",
+    "subject": "flyingrobots/taskalisk#54",
+    "classification": "unavailable",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L3",
+    "subject": "flyingrobots/taskalisk#81",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L3",
+    "subject": "flyingrobots/taskalisk#187",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L3",
+    "subject": "flyingrobots/taskalisk#235",
+    "classification": "unavailable",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L3",
+    "subject": "flyingrobots/taskalisk#265",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L3",
+    "subject": "flyingrobots/taskalisk#277",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L3",
+    "subject": "flyingrobots/taskalisk#285",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L3",
+    "subject": "flyingrobots/taskalisk#292",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L3",
+    "subject": "flyingrobots/taskalisk#303",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L3",
+    "subject": "flyingrobots/taskalisk#425",
+    "classification": "violation",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L4",
+    "subject": "flyingrobots/taskalisk#25",
+    "classification": "needs_attention",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  },
+  {
+    "rule": "L4",
+    "subject": "flyingrobots/taskalisk#25",
+    "classification": "needs_attention",
+    "withhold_dispatch": false,
+    "repository": "flyingrobots/taskalisk"
+  }
+]
