@@ -1,0 +1,16 @@
+   Compiling serde_core v1.0.229
+   Compiling bitflags v2.13.2
+   Compiling pulldown-cmark v0.13.6
+   Compiling issue-dag-core v0.1.0 (~/git/taskalisk-wt/pr-451/crates/issue-dag-core)
+   Compiling serde_json v1.0.157
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.45s
+     Running tests/lifecycle_audit.rs (target/debug/build/issue-dag-core/be44a65655a6dc9f/out/lifecycle_audit-be44a65655a6dc9f)
+
+running 4 tests
+test cleanup_requires_an_accounted_for_tip_and_a_clean_linked_checkout ... ok
+test branch_visibility_distinguishes_absent_and_unavailable_prs ... ok
+test abnormal_worktrees_always_need_attention ... ok
+test completion_evidence_tracks_delivery_and_record_types ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
