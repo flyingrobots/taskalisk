@@ -1,0 +1,14 @@
+Sealed head: 30c27d962b954e40db5e0e2582b7e8e84107ab73
+Sealed base and merge-base: 8f27d1504bbd6423167f91e1a3c6cf9b4133782a
+Worktree: pr-451 review worktree, clean tracked tree
+Review basis: FULL
+Material change: same head as the prior delta review; this case reassesses the complete candidate because merge admission requires a full-scope review.
+
+audit.rs sha256 cbf29ef87c0f7bf96ac35f350627aaaed19eea3c52ffe39061fe0f5cfce19cc6
+closures.rs sha256 48ae8a8b7498159934c00755c1eac9c0aa5c35ae9be2e596e60cd9e5c52870f2
+local.rs sha256 4a78f0a7eae2eea93c09e9298773a69ac6df24771834f5f35bfa526f46efde58
+inventory.rs sha256 c3e1b2c26fa9e23e1fb9b1bd8148e91697085fe9715b65ed57708d71e8d01698
+lifecycle finding schema sha256 75a66c5ac6de299d794ba19da5812544aa04f16fe7ea633fbca44ecbad5575d7
+pull request body sha256 389ff46a9ac0dabb3215009a199634d49a9c07e28ed140dbc22c9e5b2fa606d0
+
+Runtime observed: rustc 1.100.1, cargo 1.100.1, Python 3.12.16 for header preparation, Python 3.9.6 for unittest discovery.
