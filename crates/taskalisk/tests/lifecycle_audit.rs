@@ -192,10 +192,9 @@ fn audit_honors_repo_path_from_another_working_directory() {
     if receipt.is_dir() {
         let text = fs::read_dir(&receipt)
             .unwrap()
-            .filter_map(|e| e.ok())
+            .filter_map(Result::ok)
             .find(|e| e.path().extension().is_some_and(|ext| ext == "jsonl"))
-            .map(|e| fs::read_to_string(e.path()).unwrap())
-            .unwrap_or_default();
+            .map_or_default(|e| fs::read_to_string(e.path()).unwrap());
         assert!(
             text.contains("flyingrobots/taskalisk") || text.contains("the home repository"),
             "receipt should name the --repo home: {text}"

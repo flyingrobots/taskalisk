@@ -10,7 +10,7 @@ fn completed_finding(
     home: &Repo,
     subject: &str,
     kind: TaskType,
-    closed_at: &Option<String>,
+    closed_at: Option<&String>,
     merged: &Observed<bool>,
     record: &Observed<bool>,
 ) -> Option<Value> {
@@ -89,7 +89,7 @@ pub fn findings(p: &Parameters, forge: &GhForge, inv: &Inventory) -> Result<Vec<
                     &p.home,
                     &subject,
                     task.kind,
-                    &row.closed_at,
+                    row.closed_at.as_ref(),
                     &merged,
                     &record,
                 ) {
@@ -116,12 +116,12 @@ mod tests {
     #[test]
     fn a_completed_feature_without_a_merge_is_an_l3_violation() {
         let home = Repo::parse("o/r").unwrap();
-        let closed_at = Some("2026-01-01T00:00:00Z".into());
+        let closed_at = "2026-01-01T00:00:00Z".to_owned();
         let missing = completed_finding(
             &home,
             "o/r#1",
             TaskType::Feature,
-            &closed_at,
+            Some(&closed_at),
             &Read(false),
             &Unavailable("durable closing record needs verification".into()),
         )
@@ -137,13 +137,13 @@ mod tests {
     #[test]
     fn a_completed_decision_with_a_record_and_no_merge_emits_no_l3() {
         let home = Repo::parse("o/r").unwrap();
-        let closed_at = Some("2026-01-01T00:00:00Z".into());
+        let closed_at = "2026-01-01T00:00:00Z".to_owned();
         assert!(
             completed_finding(
                 &home,
                 "o/r#2",
                 TaskType::Decision,
-                &closed_at,
+                Some(&closed_at),
                 &Read(false),
                 &Read(true),
             )
