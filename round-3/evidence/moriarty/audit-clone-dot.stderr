@@ -1,0 +1,1 @@
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"frontmatter.invalid","detail":{"issues":["flyingrobots/taskalisk#382","flyingrobots/taskalisk#384"]},"event":"error","problem":"some audited issues have invalid frontmatter","remedy":"inspect the listed issue documents","retryable":false,"run":"01M9M894XVGNRXZRSTCHNR048G","seq":46,"t":1797049886723}
