@@ -8,6 +8,7 @@
 
 mod dump;
 mod evaluation;
+mod lifecycle;
 mod repository_aliases;
 mod result;
 mod strict;
@@ -44,6 +45,8 @@ pub const PROFILE: &str = "issue-dag-planning/2";
 pub const WEIGHTED_BUNDLE_VERSION: &str = "taskalisk-weighted-observations/1";
 /// Taskalisk bundle with inventories of the discovered task repositories.
 pub const REPOSITORY_PULLS_BUNDLE_VERSION: &str = "taskalisk-repository-pulls-observations/1";
+/// Taskalisk's envelope for replayable local branch observations.
+pub const LIFECYCLE_BUNDLE_VERSION: &str = "taskalisk-lifecycle-observations/1";
 /// Taskalisk observation envelope for the mixed-format planning profile.
 pub const MIXED_FORMAT_BUNDLE_VERSION: &str = "taskalisk-mixed-format-observations/1";
 /// Where a CODEOWNERS file may be found (OB11).
@@ -102,6 +105,8 @@ fn load_envelope(text: &str, allow_taskalisk: bool) -> Read<(Bundle, PlanningPro
     )?;
     let profile = if allow_taskalisk && top["bundle"] == WEIGHTED_BUNDLE_VERSION {
         PlanningProfile::WeightedCriticalPath
+    } else if allow_taskalisk && top["bundle"] == LIFECYCLE_BUNDLE_VERSION {
+        PlanningProfile::LifecycleAudit
     } else if allow_taskalisk && top["bundle"] == REPOSITORY_PULLS_BUNDLE_VERSION {
         PlanningProfile::CrossRepositoryPullRequests
     } else if allow_taskalisk && top["bundle"] == MIXED_FORMAT_BUNDLE_VERSION {
@@ -335,8 +340,11 @@ fn observations(
         "permissions",
         "codeowners",
     ];
-    if profile == PlanningProfile::CrossRepositoryPullRequests {
+    if profile.reads_repository_pulls() {
         fields.push("repository_open_pull_requests");
+    }
+    if profile == PlanningProfile::LifecycleAudit {
+        fields.push("lifecycle_local");
     }
     let o = exact(value, at, &[], &fields)?;
     let home_open_issues = match o.get("home_open_issues") {
@@ -363,12 +371,7 @@ fn observations(
         .get("home_open_pull_requests")
         .map(|v| {
             slot(v, "observations.home_open_pull_requests", |v, at| {
-                pull_inventory(
-                    v,
-                    at,
-                    &parameters.home,
-                    profile == PlanningProfile::CrossRepositoryPullRequests,
-                )
+                pull_inventory(v, at, &parameters.home, profile.reads_repository_pulls())
             })
         })
         .transpose()?;
@@ -394,6 +397,10 @@ fn observations(
         (Some(v), true) => Some(codeowners(v)?),
     };
     Ok(Observations {
+        lifecycle_local: o
+            .get("lifecycle_local")
+            .map(|v| slot(v, "observations.lifecycle_local", lifecycle::load))
+            .transpose()?,
         home_open_issues,
         home_open_pull_requests,
         repository_open_pull_requests,

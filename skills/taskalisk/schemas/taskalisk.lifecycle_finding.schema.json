@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.lifecycle_finding/1.0.0",
+  "title": "Taskalisk lifecycle finding",
+  "description": "A lifecycle finding with the recorded subject, source observations and dispatch consequence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "_schema",
+    "repository",
+    "rule",
+    "subject",
+    "classification",
+    "withhold_dispatch",
+    "evidence"
+  ],
+  "properties": {
+    "event": {
+      "const": "lifecycle_finding"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "POSIX time in milliseconds (Parley spec 1.3)."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The run's single counter (Parley spec 1.3)."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The execution this line belongs to (Parley spec 2.1)."
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "taskalisk.lifecycle_finding"
+        },
+        "version": {
+          "const": "1.0.0",
+          "description": "Full validation is against the schema for this exact id and version (Parley spec 4.5)."
+        }
+      }
+    },
+    "repository": {
+      "type": "string",
+      "pattern": "^[^/#\\s]+/[^/#\\s]+$"
+    },
+    "rule": {
+      "enum": [
+        "L1",
+        "L1h",
+        "L2",
+        "L3",
+        "L4"
+      ]
+    },
+    "subject": {
+      "type": "string",
+      "minLength": 1
+    },
+    "classification": {
+      "enum": [
+        "violation",
+        "unavailable",
+        "removable",
+        "needs_attention"
+      ]
+    },
+    "withhold_dispatch": {
+      "type": "boolean"
+    },
+    "evidence": {
+      "type": "object",
+      "minProperties": 1
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "adjudication": {
+            "const": "adjudicated"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "disposition": {
+            "type": "object"
+          },
+          "unknown_because": {
+            "maxItems": 0
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "disposition": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "adjudication": {
+            "const": "unknown"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "unknown_because": {
+            "minItems": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "adjudication": {
+            "const": "unadjudicated"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "unknown_because": {
+            "maxItems": 0
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "closed_unmerged"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "merged_at": {
+            "type": "null"
+          },
+          "timing": {
+            "const": "unmerged"
+          },
+          "blocking": {
+            "const": false
+          }
+        }
+      }
+    }
+  ]
+}

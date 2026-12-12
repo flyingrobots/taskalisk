@@ -56,6 +56,7 @@ fn graph_json(graph: &Graph, out: &mut Map<String, Value>, profile: PlanningProf
                 PlanningProfile::V3
                     | PlanningProfile::V4
                     | PlanningProfile::CrossRepositoryPullRequests
+                    | PlanningProfile::LifecycleAudit
             ) && !n.pull_requests.is_empty()
             {
                 node["linked_pull_requests"] = json!(
@@ -101,7 +102,7 @@ fn graph_json(graph: &Graph, out: &mut Map<String, Value>, profile: PlanningProf
         "untrusted_pull_requests".into(),
         json!(graph.untrusted_pull_requests),
     );
-    if profile == PlanningProfile::CrossRepositoryPullRequests {
+    if profile.reads_repository_pulls() {
         out.insert("repository_untrusted_pull_requests".into(), sorted(graph.untrusted_pull_request_reasons.iter().map(|pull| {
             json!({"repository": pull.repository.to_string(), "number": pull.number})
         }).collect()));

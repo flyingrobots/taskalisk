@@ -236,6 +236,9 @@ fn built(
         out.extend(c.edge_lines());
     }
     out.extend(finding_lines(&report, &discovery, compiled.as_ref()));
+    if let Some(graph) = graph {
+        out.extend(crate::audit::dispatch_findings(&parameters.home, graph));
+    }
     if let Some(display) = display {
         out.extend(
             display
@@ -471,12 +474,16 @@ fn plan_line(
             PlanningProfile::WeightedCriticalPath => "1.1.0",
             PlanningProfile::V3 => "1.2.0",
             PlanningProfile::V4 => "1.3.0",
+            PlanningProfile::LifecycleAudit => "1.5.0",
             _ => return message("plan", fields),
         };
         (version, profile.id())
     };
     fields.insert("planning_profile".into(), json!(identity));
-    if matches!(profile, PlanningProfile::V3 | PlanningProfile::V4) {
+    if matches!(
+        profile,
+        PlanningProfile::V3 | PlanningProfile::V4 | PlanningProfile::LifecycleAudit
+    ) {
         fields["source"]["schema"] = json!(profile.latest_format().as_str());
         fields["source"]["formats"] = json!(profile.latest_format().admitted());
     }

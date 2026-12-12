@@ -152,7 +152,11 @@ impl EvaluationRecord {
                 "default_size_hours",
             ]);
         }
-        if r["profile"] == PlanningProfile::CrossRepositoryPullRequests.id() {
+        if r["profile"]
+            .as_str()
+            .and_then(PlanningProfile::named)
+            .is_some_and(PlanningProfile::reads_repository_pulls)
+        {
             members.extend(["repository_untrusted_pull_requests"]);
         }
         let result = exact(&r["result"], "result", &["outcome"], &members)?;
@@ -585,6 +589,7 @@ pub fn replay(record_text: &str, evaluator: &Evaluator) -> Read<Replay> {
                 | PlanningProfile::V4
                 | PlanningProfile::WeightedCriticalPath
                 | PlanningProfile::CrossRepositoryPullRequests
+                | PlanningProfile::LifecycleAudit
         ) && *record.member("formats") == formats_through(&json!(profile.latest_format().as_str()))
     }) {
         return Ok(Replay::Unavailable(format!(
