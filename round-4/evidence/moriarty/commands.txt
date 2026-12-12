@@ -1,0 +1,10 @@
+Scratch clone detached at 30c27d962b954e40db5e0e2582b7e8e84107ab73, origin set to the GitHub repository, main pointed at the examined base commit.
+audit --repo <clone> from a non-git directory
+audit --repo . from the clone
+audit --repo <clone> from another Git checkout
+audit --repo clone from the scratch parent
+audit --repo <clone> --human from a non-git directory
+audit --repo <missing path>
+audit --repo . from a non-git directory
+audit --help
+audit --repo flyingrobots/taskalisk from the clone

@@ -1,0 +1,35 @@
+{
+  "_schema": {
+    "id": "taskalisk.artifact_manifest",
+    "version": "1.0.0"
+  },
+  "artifact_hash": "1017334c9fd9f97bb81a483c1acf4c0fccf1eb38615efd9d2bd14d1c688b5321",
+  "artifacts": [
+    {
+      "bytes": 93477,
+      "kind": "graph",
+      "path": "dag.json",
+      "sha256": "32f14dda62585139cbd2e64eac195b8c09bfbb74135c90fde564a728cf645c44"
+    },
+    {
+      "bytes": 50129,
+      "kind": "mermaid",
+      "path": "dag.md",
+      "sha256": "a996d395f12a66641867641209dc9c31b4fdc1081fecec4cc493351a4ac4549b"
+    },
+    {
+      "bytes": 59134,
+      "kind": "dot",
+      "path": "dag.dot",
+      "sha256": "de2b6d1373eec8e1f70e7c36f1e67f8426f17a04c0ac583691bc6d4cec4c714c"
+    },
+    {
+      "bytes": 959320,
+      "kind": "html",
+      "path": "dag.html",
+      "sha256": "0d69ace08078164d2201f8580b53476b80a0cb8c7bf027d8506f6100b161788e"
+    }
+  ],
+  "receipt": "../01M9M9BEHGWX47ZD08HDMPXRNF.jsonl",
+  "run": "01M9M9BEHGWX47ZD08HDMPXRNF"
+}
