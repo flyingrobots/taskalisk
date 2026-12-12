@@ -4,6 +4,11 @@ use serde_json::Value;
 use std::{fs, process::Command};
 
 #[test]
+fn skill_claim_audit_lines() {
+    help_declares_the_read_only_lifecycle_audit_and_finding_schema();
+}
+
+#[test]
 fn help_declares_the_read_only_lifecycle_audit_and_finding_schema() {
     let dir = std::env::temp_dir().join(format!("taskalisk-audit-help-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();

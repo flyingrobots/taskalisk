@@ -1708,7 +1708,7 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, cwd: &Path) -> u8 {
     let forge = GhForge::new(resolved.home).current_dir(&resolved.dir);
     let profile = arguments.profile;
     if profile == PlanningProfile::LifecycleAudit {
-        forge.record_local_work(crate::audit::planning_work(&forge, repo_dir));
+        forge.record_local_work(crate::audit::planning_work(&forge, &resolved.dir));
     }
     let outcome = plan_with_profile(&parameters, &forge, profile);
     let target = match (&outcome, &arguments.explain) {
