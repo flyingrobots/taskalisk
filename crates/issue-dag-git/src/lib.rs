@@ -9,19 +9,35 @@
 //! `rev-list --left-right --count`.
 //!
 //! It only reads, except for the state-branch helpers ([`state_ref`]):
-//! they write objects and move one named ref under `refs/heads/`, by
-//! compare-and-swap and only as a fast-forward, and never touch `HEAD`,
-//! the index or a work tree (flyingrobots/taskalisk#378). Every call passes `--no-optional-locks`, so `status`
+//! they write objects and move one named ref under `refs/heads/` or
+//! `refs/taskalisk/`, by compare-and-swap and only as a fast-forward, and
+//! never touch `HEAD`, the index or a work tree (flyingrobots/taskalisk#378).
+//! One helper reads a configured remote's branch tip with `ls-remote`,
+//! the only call that contacts a remote, which fetches nothing
+//! (flyingrobots/taskalisk#456). Every call passes `--no-optional-locks`, so `status`
 //! never rewrites the index, and turns off `core.fsmonitor` and
 //! `core.untrackedCache`, so a configured monitor command never runs and a
-//! stale cache never hides an untracked file. Two configured commands can
-//! still run: a clean filter (`filter.<driver>.clean`) that `status` uses
-//! to compare a file whose stat data changed, and, for the state-branch
-//! ref update alone, the repository's `reference-transaction` hook, which
-//! git runs on every ref update. Both are accepted: a filter or a hook
-//! comes only from the user's own configuration or hooks directory, which
-//! a clone cannot set, so it runs with the same trust as the user's own
-//! `git status` or `git update-ref`. Every inherited `GIT_*` variable is removed (`GIT_DIR`, `GIT_CONFIG_*`,
+//! stale cache never hides an untracked file. Configured commands can
+//! still run in three places. `status` runs a clean filter
+//! (`filter.<driver>.clean`) to compare a file whose stat data changed.
+//! The state-branch ref update alone runs the repository's
+//! `reference-transaction` hook, which git runs on every ref update. And
+//! `ls-remote` runs the commands of the remote's transport, which depend
+//! on the URL the configuration gives that remote:
+//! `remote.<name>.uploadpack` for a local path or a `file://` URL;
+//! `core.sshCommand`, or else `ssh`, for an SSH URL; `core.gitProxy` for a
+//! `git://` URL; a credential helper (`credential.helper`) or an askpass
+//! program (`core.askPass`, or `SSH_ASKPASS` in the environment) when an
+//! HTTP server asks for credentials; and a `git-remote-<name>` helper
+//! program for another scheme or a `remote.<name>.vcs` setting. A test
+//! shows the first
+//! (`reading_a_remote_runs_the_transport_command_the_users_configuration_names`
+//! in `tests/state_ref.rs`); the others are as git documents them, and
+//! this list of transport commands may be incomplete. All are accepted: a
+//! filter, a hook or a transport command comes only from the user's own
+//! configuration, hooks directory or environment, which a clone cannot
+//! set, so it runs with the same trust as the user's own `git status`,
+//! `git update-ref` or `git ls-remote`. Every inherited `GIT_*` variable is removed (`GIT_DIR`, `GIT_CONFIG_*`,
 //! `GIT_CEILING_DIRECTORIES`, `GIT_NO_REPLACE_OBJECTS` and the rest), so a
 //! run inside a hook, or under a caller's injected configuration, reads the
 //! repository it was given as that repository configures it.
