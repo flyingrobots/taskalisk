@@ -29,6 +29,7 @@ RFCs describe proposed behavior and how it would be built and verified. The [doc
 | [0015. Scheduling policies from operating systems](0015-scheduling-from-operating-systems.md) | Draft | Scheduler classes, wait channels, backpressure, ageing, task control blocks and wait-for graphs |
 | [0016. CI performance trends and improvement proposals](0016-ci-performance-intelligence.md) | Draft | Regressions and flakiness from recorded runs, and bounded investigation proposals; depends on flyingrobots/taskalisk#233 |
 | [0017. Observatory reports and views](0017-observatory-reports.md) | Draft | Burn-up, workstream pulses and analytics projected from the compiled plan and history |
+| [0019. Verified delivery across repository boundaries](0019-release-availability.md) | Draft, approved with amendments on 2026-12-10. Decision proposed in [ADR 0018](../decisions/0018-release-availability.md) | Per-edge delivery evidence, replay and dispatch, held consumers and mixed-version migration |
 
 _Table 1. Proposed changes. Completion evidence and issue sources are independent of the milestone rollout._
 
