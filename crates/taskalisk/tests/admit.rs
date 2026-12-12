@@ -586,3 +586,134 @@ fn the_human_rendering_names_the_refusals() {
     );
     assert!(text.contains("draft"), "{text}");
 }
+
+/// The skill's result lines for `admit OWNER/REPO#N --head SHA`: one
+/// `taskalisk.merge_admission`. It refuses, exit 1, with every reason in
+/// `refusals`, unless the latest trusted receipt for the head is a 1.1.0
+/// `READY` with scope `full` and `open_findings: 0`, each
+/// `--require-reviewer` has such a receipt, `ci` passed (without the checks
+/// named with `--check`) on a trusted head, no thread or review request is
+/// open, and the head is `--head` and did not move; it writes nothing to
+/// GitHub. (`admit` asserts the exit status from `admitted` and that every
+/// call was a read.)
+#[test]
+fn skill_claim_admit_lines() {
+    let fixture = Fixture::new(&state(&admissible()));
+    let run = fixture.admit(&[PR, "--head", HEAD, "--check", "merge-admission"]);
+    let result = run.result();
+    let results: Vec<String> = run
+        .stdout()
+        .iter()
+        .filter_map(|l| l["_schema"]["id"].as_str().map(str::to_owned))
+        .filter(|id| id.starts_with("taskalisk."))
+        .collect();
+    assert_eq!(results, ["taskalisk.merge_admission"], "{}", run.explain());
+    assert_eq!(result["admitted"], true, "{result}");
+    fixture.assert_only_github_reads();
+
+    for (gate, extra, expected) in short_admissions() {
+        let result = admit(&gate, &extra);
+        assert_eq!(result["admitted"], false, "{expected:?}: {result}");
+        let refused = refusals(&result);
+        for code in &expected {
+            assert!(refused.contains(code), "{code}: {result}");
+        }
+    }
+
+    // A check named with `--check` does not count toward `ci`.
+    let gate = with(admissible(), |g| {
+        g["contexts"]
+            .as_array_mut()
+            .expect("contexts")
+            .push(check_run("merge-admission", "IN_PROGRESS", None));
+    });
+    assert_eq!(admit(&gate, &[])["admitted"], true);
+
+    // The head must be `--head`.
+    let fixture = Fixture::new(&state(&admissible()));
+    let result = fixture
+        .admit(&[PR, "--head", OLD, "--check", "merge-admission"])
+        .result();
+    assert_eq!(refusals(&result), ["head_mismatch"], "{result}");
+    fixture.assert_only_github_reads();
+}
+
+/// Candidates admission refuses, each with the extra arguments and the
+/// refusals it must list.
+fn short_admissions() -> Vec<(Value, Vec<&'static str>, Vec<&'static str>)> {
+    let full = |head, decision, findings| receipt(head, decision, "full", findings);
+    vec![
+        // Every reason at once, not only the first.
+        (
+            with(admissible(), |g| {
+                g["comments"] = json!([comment("reviewer", &receipt(HEAD, "READY", "delta", 0))]);
+                g["threads"] = json!([false]);
+                g["review_requests"] = json!(1);
+            }),
+            vec!["--require-reviewer", "reviewer"],
+            vec![
+                "review_delta_only",
+                "required_review_pending",
+                "unresolved_threads",
+                "open_review_requests",
+            ],
+        ),
+        (
+            with(admissible(), |g| {
+                g["comments"] = json!([comment("reviewer", &receipt_without_scope(HEAD, "READY"))]);
+            }),
+            vec![],
+            vec!["review_scope_undeclared"],
+        ),
+        (
+            with(admissible(), |g| {
+                g["comments"] = json!([comment("reviewer", &full(HEAD, "READY", 1))]);
+            }),
+            vec![],
+            vec!["review_findings_open"],
+        ),
+        (
+            with(admissible(), |g| {
+                g["comments"] = json!([comment("reviewer", &full(HEAD, "CHANGES_REQUIRED", 0))]);
+            }),
+            vec![],
+            vec!["review_not_ready"],
+        ),
+        // The latest receipt for the head decides.
+        (
+            with(admissible(), |g| {
+                g["comments"] = json!([
+                    comment("reviewer", &full(HEAD, "READY", 0)),
+                    comment("reviewer", &full(HEAD, "BLOCKED", 0)),
+                ]);
+            }),
+            vec![],
+            vec!["review_not_ready"],
+        ),
+        // A stranger's receipt is not trusted.
+        (
+            with(admissible(), |g| {
+                g["comments"] = json!([comment("stranger", &full(HEAD, "READY", 0))]);
+            }),
+            vec![],
+            vec!["review_not_current"],
+        ),
+        (
+            with(admissible(), |g| {
+                g["contexts"] = json!([check_run("test", "IN_PROGRESS", None)]);
+            }),
+            vec![],
+            vec!["ci_not_passed"],
+        ),
+        (
+            with(admissible(), |g| g["cross_repository"] = json!(true)),
+            vec![],
+            vec!["ci_untrusted"],
+        ),
+        (
+            with(admissible(), |g| g["moved_head"] = json!(OLD)),
+            vec![],
+            vec!["head_moved"],
+        ),
+    ]
+}

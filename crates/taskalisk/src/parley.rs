@@ -27,6 +27,7 @@ use serde_json::{Map, Value, json};
 
 use crate::sha256;
 
+mod archive;
 mod input_path;
 
 /// The text a declared secret's value is replaced with.
@@ -264,7 +265,8 @@ pub struct StartupFailure {
     pub remedy: String,
 }
 
-/// Writes the one line of a run that cannot start, to stderr, and returns 3.
+/// Writes the one line of a run that cannot start, to stderr, and returns 3;
+/// 4 when that line cannot be written or flushed (an output failure).
 pub fn startup_failed(
     tool: &str,
     v: &str,
@@ -273,10 +275,27 @@ pub fn startup_failed(
     secrets: &[String],
     stderr: &mut dyn Write,
 ) -> u8 {
+    startup_failed_with(tool, v, failure, human, secrets, stderr, || ulid(now_ms()))
+}
+
+/// [`startup_failed`], drawing candidate run ids from `next`.
+fn startup_failed_with(
+    tool: &str,
+    v: &str,
+    failure: &StartupFailure,
+    human: bool,
+    secrets: &[String],
+    stderr: &mut dyn Write,
+    mut next: impl FnMut() -> String,
+) -> u8 {
     let mut problem = Value::String(failure.problem.clone());
     scrub(&mut problem, secrets, "", &mut Vec::new());
+    // The same 17 draws as a run's id (flyingrobots/taskalisk#320). The line
+    // names no receipt path, so the id alone is judged: it holds no secret.
+    let carries = |id: &str| secrets.iter().any(|s| id.contains(s.as_str()));
+    let run = draw_id(carries, &mut next).unwrap_or_else(|_| fallback_id(secrets));
     let line = json!({
-        "event": "startup.failed", "t": now_ms(), "seq": 0, "run": ulid(now_ms()),
+        "event": "startup.failed", "t": now_ms(), "seq": 0, "run": run,
         "tool": tool, "v": v, "code": failure.code, "problem": problem,
         "remedy": failure.remedy, "_schema": schema_ref(schemas::STARTUP_FAILED),
     });
@@ -290,9 +309,7 @@ pub fn startup_failed(
     } else {
         format!("{line}\n")
     };
-    let _ = stderr.write_all(text.as_bytes());
-    let _ = stderr.flush();
-    3
+    if write(stderr, &text) { 3 } else { 4 }
 }
 
 /// One execution: a single sequence across stdout, stderr and the receipt;
@@ -351,6 +368,24 @@ impl<'w> Run<'w> {
         stderr: &'w mut dyn Write,
         input_paths: &[&Path],
     ) -> Result<Self, StartupFailure> {
+        Self::open(
+            start,
+            stdout,
+            stderr,
+            input_paths,
+            archive::setting().as_deref(),
+        )
+    }
+
+    /// Starts a run whose retention archives to `archive`, when given,
+    /// instead of deleting.
+    fn open(
+        start: Start<'_>,
+        stdout: &'w mut dyn Write,
+        stderr: &'w mut dyn Write,
+        input_paths: &[&Path],
+        archive: Option<&Path>,
+    ) -> Result<Self, StartupFailure> {
         let parley = start.cwd.join(".parley");
         let receipt_dir = parley.join("receipts");
         let unwritable = |error: &std::io::Error| StartupFailure {
@@ -374,7 +409,7 @@ impl<'w> Run<'w> {
                 remedy: "run from a directory whose path does not contain the secret".to_owned(),
             });
         }
-        let id = choose_id(&start.secrets, || ulid(now_ms()))?;
+        let id = choose_id(&receipt_dir, &start.secrets, || ulid(now_ms()))?;
         fs::create_dir_all(&parley).map_err(|e| unwritable(&e))?;
         if let Some(why) = hygiene(&parley, &id).map_err(|e| unwritable(&e))? {
             return Err(StartupFailure {
@@ -430,11 +465,7 @@ impl<'w> Run<'w> {
             supplied,
             bookkeeping: Value::Null,
         };
-        run.bookkeeping = json!([
-            {"op": "create", "scope": format!("{}/", run.receipt_dir.display())},
-            {"op": "create", "scope": parley.join(".gitignore").display().to_string()},
-            {"op": "delete", "scope": format!("{}/", run.receipt_dir.display())},
-        ]);
+        run.bookkeeping = bookkeeping(&run.receipt_dir, &parley, archive);
         let inv = if run.inputs.is_empty() {
             inv(&run.tool, &run.v, &run.command, &run.resolved, &[])
         } else {
@@ -449,7 +480,13 @@ impl<'w> Run<'w> {
             &resolved_found,
             &input_indexes,
         );
-        run.retain(start.tool, start.retention, input_paths);
+        let retention = Retention {
+            tool: start.tool,
+            count: start.retention,
+            cwd: start.cwd,
+            archive,
+        };
+        run.retain(&retention, input_paths);
         Ok(run)
     }
 
@@ -940,8 +977,10 @@ impl<'w> Run<'w> {
     }
 
     /// Past `count` receipts of this tool, deletes the oldest completed ones
-    /// with their sidecars; other tools' receipts are never touched.
-    fn retain(&mut self, tool: &str, count: usize, input_paths: &[&Path]) {
+    /// with their sidecars, or moves them to the archive when one is
+    /// configured; other tools' receipts are never touched.
+    fn retain(&mut self, retention: &Retention<'_>, input_paths: &[&Path]) {
+        let (tool, count) = (retention.tool, retention.count);
         let Ok(entries) = fs::read_dir(&self.receipt_dir) else {
             return;
         };
@@ -985,16 +1024,24 @@ impl<'w> Run<'w> {
         });
         mine.sort();
         let now = SystemTime::now();
-        let mut deleted = Vec::new();
-        for (modified, name) in mine {
-            if deleted.len() >= total - count {
-                break;
-            }
-            let path = self.receipt_dir.join(&name);
+        let eligible = mine.into_iter().filter_map(|(modified, name)| {
             let old = now
                 .duration_since(modified)
                 .is_ok_and(|age| age.as_millis() > INCOMPLETE_GRACE_MS);
-            if !(has_ended(&path) || old) || fs::remove_file(&path).is_err() {
+            (has_ended(&self.receipt_dir.join(&name)) || old).then_some(name)
+        });
+        let excess = total - count;
+        if let Some(archive) = retention.archive {
+            let eligible: Vec<String> = eligible.collect();
+            self.archive(archive, retention, total, excess, eligible);
+            return;
+        }
+        let mut deleted = Vec::new();
+        for name in eligible {
+            if deleted.len() >= excess {
+                break;
+            }
+            if fs::remove_file(self.receipt_dir.join(&name)).is_err() {
                 continue;
             }
             let _ = fs::remove_dir_all(self.receipt_dir.join(name.trim_end_matches(".jsonl")));
@@ -1006,6 +1053,95 @@ impl<'w> Run<'w> {
         );
         self.step(&decision, &because, Some(json!({"receipts": deleted})));
     }
+
+    /// Moves the oldest `excess` of the `eligible` bundles, oldest first,
+    /// to `archive`, and records the moves in one retention step. Nothing is
+    /// deleted: a bundle that cannot be moved stays where it is, and an
+    /// archive that cannot be used keeps every receipt.
+    fn archive(
+        &mut self,
+        archive: &Path,
+        retention: &Retention<'_>,
+        total: usize,
+        excess: usize,
+        eligible: Vec<String>,
+    ) {
+        let (tool, count) = (retention.tool, retention.count);
+        let shown = archive.display().to_string();
+        if let Err(refusal) = archive::prepare(archive, retention.cwd) {
+            let (why, error) = match refusal {
+                archive::Refusal::NotAbsolute => ("the archive path is not absolute", None),
+                archive::Refusal::InsideWorkingDirectory => {
+                    ("the archive is inside the working directory", None)
+                }
+                archive::Refusal::NotWritable(error) => {
+                    ("the archive is not writable", Some(error.to_string()))
+                }
+            };
+            let because = format!(
+                "{total} receipts of {tool} exceeded its retention count of {count}, and {} names an archive, but {why}; nothing is moved or deleted (an archive must be an absolute path, without .., outside the working directory, that can be created)",
+                archive::SETTING
+            );
+            let mut detail = json!({"archive": shown});
+            if let Some(error) = error {
+                detail["error"] = json!(error);
+            }
+            self.step(
+                &format!("retention: kept every receipt; {why}"),
+                &because,
+                Some(detail),
+            );
+            return;
+        }
+        let mut archived = Vec::new();
+        let mut kept = Vec::new();
+        for name in eligible {
+            if archived.len() >= excess {
+                break;
+            }
+            match archive::move_bundle(&self.receipt_dir, &name, archive) {
+                Ok(()) => archived.push(name),
+                Err(error) => kept.push(json!({"receipt": name, "error": error.to_string()})),
+            }
+        }
+        let decision = format!("retention: archived {} receipt bundle(s)", archived.len());
+        let because = format!(
+            "{total} receipts of {tool} exceeded its retention count of {count}; {} is set, so the oldest eligible bundles of this tool are archived, not deleted, with their sidecars and captures; a bundle that could not be moved is kept in place; the current input and other tools' receipts are kept (spec section 5.1)",
+            archive::SETTING
+        );
+        self.step(
+            &decision,
+            &because,
+            Some(json!({"archive": shown, "archived": archived, "kept": kept})),
+        );
+    }
+}
+
+/// The writer's own effects, in the receipt head: the receipt directory and
+/// `.gitignore` it creates, the receipts retention deletes, and the archive
+/// retention creates when one is configured.
+fn bookkeeping(receipt_dir: &Path, parley: &Path, archive: Option<&Path>) -> Value {
+    let mut ops = vec![
+        json!({"op": "create", "scope": format!("{}/", receipt_dir.display())}),
+        json!({"op": "create", "scope": parley.join(".gitignore").display().to_string()}),
+        json!({"op": "delete", "scope": format!("{}/", receipt_dir.display())}),
+    ];
+    if let Some(archive) = archive {
+        ops.push(json!({"op": "create", "scope": format!("{}/", archive.display())}));
+    }
+    Value::Array(ops)
+}
+
+/// What retention needs to know about a run.
+struct Retention<'a> {
+    /// The tool whose receipts are counted.
+    tool: &'a str,
+    /// How many of them to keep.
+    count: usize,
+    /// The working directory, which an archive must be outside.
+    cwd: &'a Path,
+    /// Where bundles past the count go instead of being deleted.
+    archive: Option<&'a Path>,
 }
 
 /// The `(id, version)` a line names in `_schema`.
@@ -1184,17 +1320,37 @@ fn glob_matches(glob: &[Token], text: &[u8]) -> bool {
     }
 }
 
-/// A run id free of every declared secret: the first `next()` and up to 16
-/// more, as the Python writer tries (spec 5.3).
+/// A run id whose whole receipt path, `<receipt_dir>/<id>.jsonl`, is free of
+/// every declared secret: the first `next()` and up to 16 more, as the Python
+/// writer tries (spec 5.3). The joined path is judged, not its parts, so a
+/// secret that spans the directory, the id and the suffix is caught.
 ///
 /// # Errors
 ///
 /// `startup.secret_in_path` when every id tried carries a secret.
 fn choose_id(
+    receipt_dir: &Path,
     secrets: &[String],
+    next: impl FnMut() -> String,
+) -> Result<String, StartupFailure> {
+    let carries = |id: &str| {
+        let path = receipt_dir.join(format!("{id}.jsonl"));
+        let path = path.to_string_lossy();
+        secrets.iter().any(|s| path.contains(s.as_str()))
+    };
+    draw_id(carries, next)
+}
+
+/// The first `next()` for which `carries` is false, trying it and up to 16
+/// more, as the Python writer tries (spec 5.3).
+///
+/// # Errors
+///
+/// `startup.secret_in_path` when every id tried carries a secret.
+fn draw_id(
+    carries: impl Fn(&str) -> bool,
     mut next: impl FnMut() -> String,
 ) -> Result<String, StartupFailure> {
-    let carries = |id: &str| secrets.iter().any(|s| id.contains(s.as_str()));
     let mut id = next();
     for _ in 0..16 {
         if !carries(&id) {
@@ -1210,6 +1366,35 @@ fn choose_id(
         });
     }
     Ok(id)
+}
+
+/// A 26-character id for a startup diagnostic when [`draw_id`] refused:
+/// built a character at a time, Crockford base32 first and then the rest of
+/// printable ASCII, never ending in a declared secret, so it holds none and
+/// does not depend on the ULID's time prefix. Only a secret set covering
+/// every printable character leaves it short; then it is [`REDACTED`].
+fn fallback_id(secrets: &[String]) -> String {
+    let alphabet: Vec<u8> = CROCKFORD
+        .iter()
+        .copied()
+        .chain((b'!'..=b'~').filter(|b| !CROCKFORD.contains(b)))
+        .collect();
+    let mut id = String::with_capacity(26);
+    for _ in 0..26 {
+        let clean = alphabet.iter().find_map(|&b| {
+            let mut next = id.clone();
+            next.push(char::from(b));
+            let carries = secrets
+                .iter()
+                .any(|s| !s.is_empty() && next.ends_with(s.as_str()));
+            (!carries).then_some(next)
+        });
+        match clean {
+            Some(next) => id = next,
+            None => return REDACTED.to_owned(),
+        }
+    }
+    id
 }
 
 fn first_line(path: &Path) -> Option<String> {
@@ -1228,8 +1413,193 @@ fn has_ended(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{canonical, choose_id, hygiene, inv, negation_reaches_receipts, scrub, ulid};
+    use super::{
+        StartupFailure, canonical, choose_id, hygiene, inv, negation_reaches_receipts, scrub,
+        startup_failed, startup_failed_with, ulid,
+    };
     use serde_json::json;
+    use std::io::{self, Write};
+    use std::path::Path;
+
+    /// A sink whose `write` fails, or whose `flush` fails after the bytes
+    /// were accepted.
+    struct BrokenSink {
+        write_fails: bool,
+        accepted: Vec<u8>,
+    }
+
+    impl Write for BrokenSink {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.write_fails {
+                return Err(io::Error::other("write refused"));
+            }
+            self.accepted.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::other("flush refused"))
+        }
+    }
+
+    fn usage_failure() -> StartupFailure {
+        StartupFailure {
+            code: "startup.arguments_invalid",
+            problem: "unknown flag --nope".to_owned(),
+            remedy: "run with --help".to_owned(),
+        }
+    }
+
+    /// flyingrobots/taskalisk#321: a startup diagnostic that cannot be
+    /// delivered is an output failure (4), not a usage failure (3).
+    #[test]
+    fn a_startup_diagnostic_whose_write_fails_exits_4() {
+        for human in [false, true] {
+            let mut sink = BrokenSink {
+                write_fails: true,
+                accepted: Vec::new(),
+            };
+            let status = startup_failed(
+                "taskalisk",
+                "2.0.0",
+                &usage_failure(),
+                human,
+                &[],
+                &mut sink,
+            );
+            assert_eq!(status, 4, "human={human}");
+            assert_eq!(sink.accepted, Vec::<u8>::new());
+        }
+    }
+
+    #[test]
+    fn a_startup_diagnostic_whose_flush_fails_exits_4() {
+        for human in [false, true] {
+            let mut sink = BrokenSink {
+                write_fails: false,
+                accepted: Vec::new(),
+            };
+            let status = startup_failed(
+                "taskalisk",
+                "2.0.0",
+                &usage_failure(),
+                human,
+                &[],
+                &mut sink,
+            );
+            assert_eq!(status, 4, "human={human}");
+            assert!(
+                !sink.accepted.is_empty(),
+                "the bytes reached the sink before flush"
+            );
+        }
+    }
+
+    #[test]
+    fn a_delivered_startup_diagnostic_exits_3() {
+        let mut sink = Vec::new();
+        let status = startup_failed(
+            "taskalisk",
+            "2.0.0",
+            &usage_failure(),
+            false,
+            &[],
+            &mut sink,
+        );
+        assert_eq!(status, 3);
+        let text = String::from_utf8(sink).expect("utf-8");
+        let line: serde_json::Value = serde_json::from_str(text.trim_end()).expect("one JSON line");
+        assert_eq!(line["event"], "startup.failed");
+        assert_eq!(line["code"], "startup.arguments_invalid");
+        assert!(text.ends_with('\n') && text.matches('\n').count() == 1);
+    }
+
+    /// The `run` of the one `startup.failed` line `startup_failed_with`
+    /// writes, drawing candidate ids from `ids`.
+    fn diagnostic_run(secrets: &[String], ids: impl FnMut() -> String) -> String {
+        let mut sink = Vec::new();
+        let status = startup_failed_with(
+            "taskalisk",
+            "2.0.0",
+            &usage_failure(),
+            false,
+            secrets,
+            &mut sink,
+            ids,
+        );
+        assert_eq!(status, 3);
+        let line: serde_json::Value =
+            serde_json::from_slice(sink.trim_ascii_end()).expect("one JSON line");
+        line["run"].as_str().expect("a run id").to_owned()
+    }
+
+    /// flyingrobots/taskalisk#320: a startup diagnostic's run id passes the
+    /// same secret check as a run's id; when every candidate carries the
+    /// secret (a short value the ULID's time prefix always holds), the
+    /// fallback does not depend on that prefix and carries no secret.
+    #[test]
+    fn a_startup_diagnostic_run_id_never_carries_a_declared_secret() {
+        let secrets = ["01".to_owned()];
+        let mut tries = 0;
+        let run = diagnostic_run(&secrets, || {
+            tries += 1;
+            "01M839M6BA0000000000000000".to_owned()
+        });
+        assert!(!run.contains("01"), "the run id {run} carries the secret");
+        assert_ne!(run, "");
+        assert!(run.bytes().all(|b| super::CROCKFORD.contains(&b)), "{run}");
+        assert_eq!(tries, 17, "the same 17 candidates a run tries");
+    }
+
+    #[test]
+    fn a_startup_diagnostic_keeps_the_first_clean_candidate() {
+        let secrets = ["SECRET".to_owned()];
+        let mut ids = ["01SECRETX".to_owned(), "01CLEAN".to_owned()].into_iter();
+        let run = diagnostic_run(&secrets, || ids.next().expect("an id"));
+        assert_eq!(run, "01CLEAN");
+        let mut once = std::iter::once("01PLAIN".to_owned());
+        assert_eq!(
+            diagnostic_run(&[], || once.next().expect("an id")),
+            "01PLAIN"
+        );
+    }
+
+    /// Secrets that cover every character a run id can hold leave no clean
+    /// id; the line still names no secret.
+    #[test]
+    fn a_startup_diagnostic_with_no_clean_id_names_no_secret() {
+        let secrets: Vec<String> = super::CROCKFORD
+            .iter()
+            .map(|&b| char::from(b).to_string())
+            .collect();
+        let run = diagnostic_run(&secrets, || "0123456789".to_owned());
+        assert_ne!(run, "");
+        for secret in &secrets {
+            assert!(!run.contains(secret.as_str()), "{run} carries {secret}");
+        }
+    }
+
+    /// Secrets that cover every printable character leave the fallback no
+    /// character to add; the line's `run` is then `[redacted]`.
+    #[test]
+    fn a_startup_diagnostic_whose_secrets_cover_every_printable_character_is_redacted() {
+        let secrets: Vec<String> = (b'!'..=b'~').map(|b| char::from(b).to_string()).collect();
+        let run = diagnostic_run(&secrets, || "0123456789".to_owned());
+        assert_eq!(run, super::REDACTED);
+    }
+
+    /// A startup diagnostic names no receipt path, so its id is judged
+    /// alone: a secret that only the receipt suffix completes does not cost
+    /// the line its first candidate.
+    #[test]
+    fn a_startup_diagnostic_judges_its_run_id_alone() {
+        let secrets = ["BA.jsonl".to_owned()];
+        let mut ids = std::iter::once("01M839M6BA".to_owned());
+        assert_eq!(
+            diagnostic_run(&secrets, || ids.next().expect("an id")),
+            "01M839M6BA"
+        );
+    }
 
     /// The Python writer's `_negation_reaches_receipts`, case by case.
     #[test]
@@ -1322,9 +1692,10 @@ mod tests {
 
     #[test]
     fn a_run_id_that_always_carries_a_secret_refuses_the_run() {
+        let dir = Path::new("/work/.parley/receipts");
         let secrets = ["SECRET".to_owned()];
         let mut tries = 0;
-        let refused = choose_id(&secrets, || {
+        let refused = choose_id(dir, &secrets, || {
             tries += 1;
             "01SECRET0000000000000000000".to_owned()
         })
@@ -1333,9 +1704,65 @@ mod tests {
         assert_eq!(tries, 17, "the first id and 16 more tries");
         let mut ids = ["01SECRETX".to_owned(), "01CLEAN".to_owned()].into_iter();
         assert_eq!(
-            choose_id(&secrets, || ids.next().expect("an id")).expect("a clean id"),
+            choose_id(dir, &secrets, || ids.next().expect("an id")).expect("a clean id"),
             "01CLEAN"
         );
+    }
+
+    #[test]
+    fn a_run_id_is_judged_by_the_whole_receipt_path_it_composes() {
+        // Each secret is absent from the directory, the id and the suffix
+        // alone, and present only where the three are joined.
+        let dir = Path::new("/work/.parley/receipts");
+        for (secret, carrying, clean) in [
+            ("ts/01", "01M839M6BA", "7ZM839M6BA"),
+            ("BA.js", "01M839M6BA", "01M839M6BZ"),
+            ("s/01AB.jsonl", "01AB", "01ABC"),
+        ] {
+            let secrets = [secret.to_owned()];
+            for part in [dir.to_string_lossy().as_ref(), carrying, ".jsonl"] {
+                assert!(!part.contains(secret), "{secret} is in {part}");
+            }
+            let refused = choose_id(dir, &secrets, || carrying.to_owned())
+                .expect_err("every id composes a path that carries the secret");
+            assert_eq!(refused.code, "startup.secret_in_path", "{secret}");
+            let mut ids = [carrying.to_owned(), clean.to_owned()].into_iter();
+            assert_eq!(
+                choose_id(dir, &secrets, || ids.next().expect("an id")).expect("a clean id"),
+                clean,
+                "{secret}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_secret_spanning_the_receipt_path_refuses_before_anything_is_written() {
+        // A run id is a ULID, led by `0` until the year 10889, so the
+        // secret `receipts/0` occurs in every receipt path and in no part.
+        let cwd = parley_dir("composed-path");
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let start = super::Start {
+            tool: "taskalisk",
+            v: "0",
+            command: "plan",
+            cwd: &cwd,
+            argv: Vec::new(),
+            resolved: json!({}),
+            inputs: Vec::new(),
+            effects: json!({"reads": [], "writes": [], "network": false, "idempotent": true}),
+            secrets: vec!["receipts/0".to_owned()],
+            secret_names: vec!["TOKEN".to_owned()],
+            human: None,
+            retention: 50,
+        };
+        let refused = super::Run::open(start, &mut out, &mut err, &[], None)
+            .err()
+            .expect("the run refuses");
+        let parley_exists = cwd.join(".parley").exists();
+        let _ = std::fs::remove_dir_all(&cwd);
+        assert_eq!(refused.code, "startup.secret_in_path");
+        assert!(!parley_exists, "nothing is created");
+        assert!(out.is_empty() && err.is_empty(), "nothing is emitted");
     }
 
     #[test]
@@ -1641,5 +2068,76 @@ mod tests {
             let (ended, line) = ended_with(status, true);
             assert_eq!((ended, line["status"].as_u64()), (2, Some(2)));
         }
+    }
+
+    /// Edge: a protected input receipt. Retention that archives skips the
+    /// receipt whose run directory holds the run's input, as deleting
+    /// retention does, and archives the next oldest instead.
+    #[cfg(unix)]
+    #[test]
+    fn archiving_retention_keeps_a_protected_input_receipt() {
+        use std::time::{Duration, SystemTime};
+
+        let root = parley_dir("archive-protected");
+        let cwd = root.join("work");
+        let receipts = cwd.join(".parley/receipts");
+        let archive = root.join("archive");
+        std::fs::create_dir_all(receipts.join("r00")).expect("receipts");
+        let ended = "{\"event\":\"receipt.head\",\"tool\":\"taskalisk\"}\n{\"event\":\"end\"}\n";
+        for n in 0..51u64 {
+            let path = receipts.join(format!("r{n:02}.jsonl"));
+            std::fs::write(&path, ended).expect("a receipt");
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .and_then(|f| f.set_modified(SystemTime::now() - Duration::from_secs(3600 - n)))
+                .expect("its age");
+        }
+        let input = receipts.join("r00/bundle.json");
+        std::fs::write(&input, "{}").expect("the input");
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let start = super::Start {
+            tool: "taskalisk",
+            v: "0",
+            command: "plan",
+            cwd: &cwd,
+            argv: Vec::new(),
+            resolved: json!({}),
+            inputs: Vec::new(),
+            effects: json!({"reads": [], "writes": [], "network": false, "idempotent": true}),
+            secrets: Vec::new(),
+            secret_names: Vec::new(),
+            human: None,
+            retention: 50,
+        };
+        let run = super::Run::open(
+            start,
+            &mut out,
+            &mut err,
+            &[input.as_path()],
+            Some(archive.as_path()),
+        )
+        .expect("a run");
+        let receipt = run.receipt_path().to_owned();
+        drop(run);
+        assert!(
+            receipts.join("r00.jsonl").is_file(),
+            "the input's receipt stays"
+        );
+        assert!(input.is_file(), "the input stays");
+        assert!(archive.join("r01.jsonl").is_file());
+        assert!(archive.join("r02.jsonl").is_file());
+        assert!(!archive.join("r00.jsonl").exists());
+        let text = std::fs::read_to_string(receipt).expect("the receipt");
+        let _ = std::fs::remove_dir_all(&root);
+        let step = text
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("JSON"))
+            .find(|line| line["event"] == "receipt.step")
+            .expect("a retention step");
+        assert_eq!(
+            step["detail"]["archived"],
+            json!(["r01.jsonl", "r02.jsonl"])
+        );
     }
 }

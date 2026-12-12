@@ -13,8 +13,13 @@ use rustix::io::Errno;
 use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
 
 use super::AgentOutcome;
+use super::containment::{ProcessTable, RunTree, SystemProcesses, TEARDOWN_LIMIT};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(10);
+/// How often a live run's process tree is observed. Each observation reads
+/// the whole process table, so this trades cost against the residual window
+/// described in the containment module.
+const OBSERVE_INTERVAL: Duration = Duration::from_millis(250);
 
 #[cfg(any(target_os = "macos", test))]
 pub(super) fn supervise(command: &mut Command, timeout: Duration) -> io::Result<AgentOutcome> {
@@ -90,9 +95,19 @@ fn wait_for_group(
 ) -> io::Result<AgentOutcome> {
     let start = Instant::now();
     let pid = Pid::from_child(&child);
+    let mut tree = RunTree::new(pid, group);
+    let mut observed = start;
     let exited = loop {
         if cancelled() {
             break Err(Errno::INTR);
+        }
+        if observed.elapsed() >= OBSERVE_INTERVAL {
+            // Record descendants while their parent links still exist.
+            // Teardown reads the table again and fails closed on error.
+            if let Ok(rows) = SystemProcesses.snapshot() {
+                tree.observe(&rows);
+            }
+            observed = Instant::now();
         }
         match waitid(
             WaitId::Pid(pid),
@@ -110,8 +125,17 @@ fn wait_for_group(
         }
         thread::sleep(remaining.min(POLL_INTERVAL));
     };
-    // Reap only after signalling the group so the leader's PID still pins the group ID.
-    let cleanup = kill_process_group(group, Signal::KILL);
+    // Stop the whole tree, including descendants that left the group, before
+    // reaping: the unreaped supervisor keeps its parent links and group ID.
+    let teardown = tree.stop_all(&mut SystemProcesses, Instant::now() + TEARDOWN_LIMIT);
+    // A confirmed teardown leaves no live group member to signal. Otherwise
+    // signal the group as well, and reap only after signalling it so the
+    // leader's PID still pins the group ID.
+    let cleanup = if teardown.is_ok() {
+        Ok(())
+    } else {
+        kill_process_group(group, Signal::KILL)
+    };
     #[cfg(target_os = "macos")]
     let cleanup = if exited == Ok(true)
         && cleanup == Err(Errno::PERM)
@@ -125,6 +149,7 @@ fn wait_for_group(
         child.kill()?;
     }
     let status = child.wait()?;
+    teardown?;
     match cleanup {
         Ok(()) | Err(Errno::SRCH) => (),
         Err(error) => return Err(error.into()),
@@ -148,20 +173,48 @@ pub(super) fn capture(
     timeout: Duration,
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<(AgentOutcome, Vec<u8>)> {
+    capture_attempt(command, input, limit, timeout, cancelled).map_err(|failure| failure.error)
+}
+
+/// A [`capture`] failure that says whether the host tool was launched.
+#[cfg(target_os = "macos")]
+pub(super) struct CaptureFailure {
+    /// The tool was spawned, so it may have acted before the failure.
+    pub(super) started: bool,
+    pub(super) error: io::Error,
+}
+
+/// [`capture`], reporting whether a failure happened before the tool launched.
+#[cfg(target_os = "macos")]
+pub(super) fn capture_attempt(
+    command: &mut Command,
+    input: Option<&[u8]>,
+    limit: usize,
+    timeout: Duration,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(AgentOutcome, Vec<u8>), CaptureFailure> {
     use std::io::{Read, Write};
     use std::process::Stdio;
 
+    let unstarted = |error| CaptureFailure {
+        started: false,
+        error,
+    };
     if cancelled() {
-        return Err(cancelled_error());
+        return Err(unstarted(cancelled_error()));
     }
     command.stdout(Stdio::piped());
     if input.is_some() {
         command.stdin(Stdio::piped());
     }
-    let mut child = command.process_group(0).spawn()?;
+    let mut child = command.process_group(0).spawn().map_err(unstarted)?;
     let input_pipe = child.stdin.take();
     let output_pipe = child.stdout.take();
-    thread::scope(|scope| {
+    let started = |error| CaptureFailure {
+        started: true,
+        error,
+    };
+    thread::scope(|scope| -> io::Result<_> {
         let output = scope.spawn(move || {
             let stream = output_pipe.ok_or_else(|| io::Error::other("missing output pipe"))?;
             let mut bytes = Vec::new();
@@ -191,6 +244,7 @@ pub(super) fn capture(
         }
         Ok((outcome, bytes))
     })
+    .map_err(started)
 }
 
 /// Darwin reports EPERM for a group containing only an unreaped zombie.

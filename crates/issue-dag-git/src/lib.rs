@@ -346,6 +346,36 @@ impl GitRepository {
             .collect())
     }
 
+    /// Each local branch with commits that no remote-tracking branch
+    /// reaches, and how many, in ref-name order (`git rev-list --count
+    /// refs/heads/<name> --not --remotes`). Its upstream plays no part: a
+    /// branch with none counts the same way. In a shallow clone the walk
+    /// stops at the shallow boundary, which only the remote's history
+    /// reaches, so only local commits count.
+    ///
+    /// # Errors
+    ///
+    /// A [`GitError`] when git fails or its output cannot be read.
+    pub fn read_unpushed_branches(&self) -> Result<Vec<(String, u64)>, GitError> {
+        let at = self.at();
+        let mut unpushed = Vec::new();
+        for branch in self.read_branch_names()? {
+            // A full ref name starts with `refs/`, never `-`, so git reads it
+            // as a revision.
+            let refname = format!("refs/heads/{branch}");
+            let args = ["rev-list", "--count", &refname, "--not", "--remotes"];
+            let out = text(at, &args, git(at, &args)?)?;
+            let commits: u64 = out.trim_end().parse().map_err(|_| GitError::Unreadable {
+                command: command_line(at, &args),
+                why: format!("{:?} is not a count", out.trim_end()),
+            })?;
+            if commits > 0 {
+                unpushed.push((branch, commits));
+            }
+        }
+        Ok(unpushed)
+    }
+
     /// The local and remote-tracking branches, ordered by ref name
     /// (`git for-each-ref refs/heads refs/remotes`). Symbolic refs such as
     /// `origin/HEAD` are left out. Ref names and object names must be

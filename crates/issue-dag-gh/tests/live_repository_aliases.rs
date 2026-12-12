@@ -986,3 +986,161 @@ fn mutation_count(fake: &Fake) -> usize {
         .filter(|call| call.iter().any(|arg| arg == "--input"))
         .count()
 }
+
+fn plan_for(input: &Value, parameters: &Parameters) -> LiveAliasPlan {
+    Fake::new(input)
+        .forge(OLD)
+        .plan_verified_aliases(parameters, &metadata_scope(), &approvals())
+        .expect("the original plan compiles")
+}
+
+/// The destination is replaced under its name at the last read of the task,
+/// after every other destination observation. Only the trailing alias
+/// recheck (`alias_effects.rs`, `observe_destination_authority`) sees it.
+#[test]
+fn a_binding_change_after_the_final_issue_read_refuses_the_effect() {
+    let initial = effect_state();
+    let parameters = parameters();
+    let scope = metadata_scope();
+    let approvals = approvals();
+    let settings = AliasEffectSettings {
+        parameters: &parameters,
+        metadata_scope: &scope,
+        aliases: &approvals,
+        effect_scope: &parameters.read_scope,
+    };
+    let plan = plan_for(&initial, &parameters);
+    let target = IssueRef::parse("moved/zeta#1").expect("target");
+    let mut replaced = initial;
+    replaced["edit_on_get"] = json!({
+        "issue": "moved/zeta#1", "read": 2,
+        "repository_identities": {CURRENT: {"full_name": CURRENT, "id": 18, "default_branch": "main"}},
+    });
+    let fake = Fake::new(&replaced);
+    let refused =
+        fake.forge(OLD)
+            .check_alias_effect(&plan, &settings, &target, AliasEffectKind::IssueEdit);
+    assert!(
+        matches!(
+            refused,
+            Err(AliasEffectError::Aliases(LiveAliasError::Plan(
+                AliasRefusal::DestinationUnverified(ref address)
+            ))) if *address == repo(CURRENT)
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(
+        fake.state()["issue_gets"]["moved/zeta#1"],
+        2,
+        "the change must land at the final issue read"
+    );
+    let calls = fake.calls();
+    let last_get = calls
+        .iter()
+        .rposition(|call| call == &["api", "repos/moved/zeta/issues/1"])
+        .expect("the final issue read");
+    assert!(
+        calls[..last_get]
+            .iter()
+            .any(|call| call == &["api", "repos/moved/zeta"]),
+        "earlier identity reads saw the planned binding"
+    );
+    assert!(
+        calls[last_get..]
+            .iter()
+            .any(|call| call == &["api", "repos/moved/zeta"]),
+        "only the trailing recheck reads the binding after the change"
+    );
+    assert_eq!(mutation_count(&fake), 0);
+}
+
+fn codeowners_parameters() -> Parameters {
+    let mut parameters = parameters();
+    // The issue author is allowlisted, so planning and the issue reread
+    // decide trust without CODEOWNERS; only the writer's admission reads it.
+    parameters.trust.logins = vec!["moved".to_owned()];
+    parameters.trust.codeowners = true;
+    parameters
+}
+
+/// With CODEOWNERS trust on, the writer's admission reads the destination's
+/// CODEOWNERS. A read that fails only after planning leaves admission
+/// undecided, and an undecided admission refuses the effect.
+#[test]
+fn an_undecidable_writer_admission_refuses_the_effect() {
+    let mut initial = effect_state();
+    initial["codeowners"][CURRENT] = json!({".github/CODEOWNERS": "* @maintainer\n"});
+    let parameters = codeowners_parameters();
+    let scope = metadata_scope();
+    let approvals = approvals();
+    let settings = AliasEffectSettings {
+        parameters: &parameters,
+        metadata_scope: &scope,
+        aliases: &approvals,
+        effect_scope: &parameters.read_scope,
+    };
+    let plan_fake = Fake::new(&initial);
+    let plan = plan_fake
+        .forge(OLD)
+        .plan_verified_aliases(&parameters, &scope, &approvals)
+        .expect("the original plan compiles");
+    assert!(
+        plan_fake
+            .calls()
+            .iter()
+            .flatten()
+            .all(|arg| !arg.contains("CODEOWNERS")),
+        "planning decides trust without CODEOWNERS"
+    );
+    let target = IssueRef::parse("moved/zeta#1").expect("target");
+    let readable = Fake::new(&initial);
+    readable
+        .forge(OLD)
+        .check_alias_effect(&plan, &settings, &target, AliasEffectKind::IssueEdit)
+        .expect("a readable CODEOWNERS file admits the writer");
+
+    let admission_path = format!("repos/{CURRENT}/contents/.github/CODEOWNERS");
+    let mut failing = initial;
+    failing["fail_paths"] = json!({admission_path.clone(): "gh: Internal Server Error (HTTP 500)"});
+    let fake = Fake::new(&failing);
+    let refused =
+        fake.forge(OLD)
+            .check_alias_effect(&plan, &settings, &target, AliasEffectKind::IssueEdit);
+    assert!(
+        matches!(refused, Err(AliasEffectError::Observation(_))),
+        "{refused:?}"
+    );
+    assert!(
+        fake.calls()
+            .iter()
+            .any(|call| call.first().is_some_and(|arg| arg == "api")
+                && call.get(1) == Some(&admission_path)),
+        "the writer's admission read CODEOWNERS"
+    );
+    assert_eq!(mutation_count(&fake), 0);
+}
+
+/// A non-home binding that GitHub no longer resolves after planning is a
+/// changed binding: the recheck never reuses the planned observation.
+#[test]
+fn a_binding_unavailable_after_planning_fails_the_live_recheck() {
+    let initial = state();
+    let parameters = parameters();
+    let scope = metadata_scope();
+    let approvals = approvals();
+    let plan = plan_for(&initial, &parameters);
+    let mut gone = initial;
+    gone["fail_paths"] = json!({format!("repos/{OLD}"): "gh: Not Found (HTTP 404)"});
+    let fake = Fake::new(&gone);
+    let refused = fake
+        .forge(OLD)
+        .recheck_live_aliases(&plan, &parameters, &scope, &approvals);
+    assert!(
+        matches!(
+            refused,
+            Err(LiveAliasError::Plan(AliasRefusal::HistoricalBindingUnverified(ref address)))
+                if *address == repo(OLD)
+        ),
+        "{refused:?}"
+    );
+}

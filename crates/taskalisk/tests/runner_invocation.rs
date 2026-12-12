@@ -7,7 +7,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::num::NonZeroUsize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -25,6 +25,9 @@ struct FixtureSandbox {
     scopes: Mutex<Vec<BTreeSet<Repo>>>,
     prompt_path: Mutex<Option<PathBuf>>,
     pause_probe: Mutex<Option<ProbePause>>,
+    /// Moves the private runtime owner during invocation, so its cleanup fails.
+    displace_runtime: bool,
+    displaced: Mutex<Option<PathBuf>>,
 }
 
 struct ProbePause {
@@ -112,6 +115,9 @@ impl AgentSandbox for FixtureSandbox {
                     Some(prompt_file.as_os_str())
                 );
                 *self.prompt_path.lock().expect("fixture prompt path") = Some(prompt_file.into());
+                if self.displace_runtime {
+                    displace_owner(prompt_file, &self.displaced)?;
+                }
                 "test -z \"${HOME+x}\" || exit 22\ntest \"$TASKALISK_FIXTURE_VALUE\" = yes || exit 21\nexit 23"
             }
         };
@@ -172,6 +178,7 @@ fn settings() -> OperatorSettings {
         max_concurrent_agents: NonZeroUsize::MIN,
         seatbelt: None,
         github_broker: None,
+        disk: None,
         ignored_repository_settings: false,
     }
 }
@@ -472,5 +479,75 @@ fn a_cancelled_run_prepares_no_sandbox_command() {
         *sandbox.operations.lock().expect("fixture operations"),
         Vec::<String>::new(),
         "no probe or invocation was prepared"
+    );
+}
+
+/// Renames the prompt's owner directory. The cleanup process checks that its
+/// working directory is still the owner it was given, so it then fails.
+fn displace_owner(prompt_file: &Path, displaced: &Mutex<Option<PathBuf>>) -> io::Result<()> {
+    let owner = prompt_file
+        .parent()
+        .and_then(Path::parent)
+        .ok_or_else(|| io::Error::other("prompt file has no owner directory"))?;
+    let mut moved = owner.as_os_str().to_owned();
+    moved.push("-displaced");
+    let moved = PathBuf::from(moved);
+    fs::rename(owner, &moved)?;
+    *displaced.lock().expect("fixture displaced owner") = Some(moved);
+    Ok(())
+}
+
+fn run_with_displaced_runtime(credential: FixtureCredential) -> Result<AgentOutcome, RunError> {
+    let sandbox = FixtureSandbox {
+        credential,
+        displace_runtime: true,
+        ..FixtureSandbox::default()
+    };
+    let runner = AgentRunner::new(settings());
+    let worktree = tempfile::tempdir().expect("fixture worktree");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("issue reference");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
+    let outcome = runner.run(
+        Some(&sandbox),
+        &AgentRun {
+            target: AgentTarget {
+                issue: &issue,
+                worktree: worktree.path(),
+                repositories: &repositories,
+            },
+            prompt: "fixture prompt",
+        },
+    );
+    let displaced = sandbox
+        .displaced
+        .into_inner()
+        .expect("fixture displaced owner")
+        .expect("the invocation displaced the runtime owner");
+    // The cleanup emptied the displaced owner before it refused to remove it.
+    fs::remove_dir(&displaced).expect("remove the emptied displaced owner");
+    outcome
+}
+
+#[test]
+fn simultaneous_invocation_and_cleanup_failures_are_both_reported() {
+    let outcome = run_with_displaced_runtime(FixtureCredential::Missing);
+    match outcome {
+        Err(RunError::CleanupFailed { run, cleanup }) => {
+            assert!(
+                matches!(*run, RunError::Io(ref error) if error.kind() == io::ErrorKind::PermissionDenied),
+                "{run:?}"
+            );
+            assert_eq!(cleanup.to_string(), "private runtime could not be removed");
+        }
+        other => panic!("expected both the invocation and cleanup errors, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_cleanup_failure_after_a_completed_invocation_is_reported() {
+    let outcome = run_with_displaced_runtime(FixtureCredential::Valid);
+    assert!(
+        matches!(outcome, Err(RunError::Io(ref error)) if error.to_string() == "private runtime could not be removed"),
+        "{outcome:?}"
     );
 }

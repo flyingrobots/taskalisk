@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 #[cfg(unix)]
 mod fixture_executable;
+mod scratch_guard;
 
 use issue_dag_core::{IssueRef, MeterClaim};
 use taskalisk::claim_authority::{AcquisitionId, AttemptId, Lease};
@@ -137,7 +138,7 @@ fn released_git_locks_holds_the_whole_reservation_for_the_caller() {
     let bin =
         PathBuf::from(std::env::var_os("TASKALISK_TEST_GIT_LOCKS").expect("trusted test binary"));
     let path = std::env::var_os("PATH").expect("trusted utilities");
-    let authority = native_store(&bin);
+    let (_scratch, authority) = native_store(&bin);
     let backend = GitLocksStore::open(&bin, &authority, &path).expect("open exact isolated store");
     let absent = authority.with_file_name("missing");
     assert!(matches!(
@@ -324,24 +325,21 @@ fn await_event(event: &str, mut happened: impl FnMut() -> bool) {
     }
 }
 
-/// Distinguishes scratch directories made in the same clock tick. Parallel
-/// tests share one process ID, and some clocks report only microseconds.
-fn scratch_sequence() -> u32 {
-    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+/// A fresh scratch directory under the temporary directory, named with
+/// `prefix`. The returned guard removes it when the test ends, including by
+/// panic (flyingrobots/taskalisk#270).
+fn scratch_directory(prefix: &str) -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .prefix(prefix)
+        .tempdir()
+        .expect("unique scratch directory")
 }
 
-fn native_store(bin: &Path) -> PathBuf {
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("working clock")
-        .as_nanos();
-    let temp = std::env::temp_dir().join(format!(
-        "taskalisk-locks-{}-{nonce}-{}",
-        std::process::id(),
-        scratch_sequence()
-    ));
-    let authority = temp.join("authority");
+/// A Git Locks store configured by `bin`. Hold the returned guard for as
+/// long as the store is used; dropping it removes the store.
+fn native_store(bin: &Path) -> (tempfile::TempDir, PathBuf) {
+    let scratch = scratch_directory("taskalisk-locks-");
+    let authority = scratch.path().join("authority");
     assert!(
         fixture_git()
             .args(["init", "--bare", "-q"])
@@ -362,7 +360,7 @@ fn native_store(bin: &Path) -> PathBuf {
                 .success()
         );
     }
-    authority
+    (scratch, authority)
 }
 
 fn verify_meter_loss(
@@ -483,23 +481,15 @@ fn verify_snapshot_damage(
         .expect("valid after restoring the original scratch store");
 }
 
+/// A pending-submission fixture store and its scripted client. Hold the
+/// returned guard for as long as the store is used; dropping it removes the
+/// fixture directory.
 #[cfg(unix)]
-fn uncertain_store() -> (PathBuf, PathBuf) {
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("working clock")
-        .as_nanos();
-    let directory = std::env::temp_dir()
-        .join(format!(
-            "taskalisk-pending-{}-{nonce}-{}",
-            std::process::id(),
-            scratch_sequence()
-        ))
-        // The store sits inside the fixture directory, so the lease marker beside
-        // it (flyingrobots/taskalisk#10) stays there too.
-        .join("store");
+fn uncertain_store() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let scratch = scratch_directory("taskalisk-pending-");
+    // The store sits inside the fixture directory, so the lease marker beside
+    // it (flyingrobots/taskalisk#10) stays there too.
+    let directory = scratch.path().join("store");
     assert!(
         fixture_git()
             .args(["init", "--bare", "-q"])
@@ -526,7 +516,37 @@ fn uncertain_store() -> (PathBuf, PathBuf) {
         ),
         0o700,
     );
-    (directory, client)
+    (scratch, directory, client)
+}
+
+/// `native_store` with a client that accepts every setup command, so the
+/// fixture runs without the pinned Git Locks executable.
+fn accepting_native_store() -> (tempfile::TempDir, PathBuf) {
+    let (scratch, authority) = native_store(Path::new("/usr/bin/true"));
+    let root = authority.parent().expect("scratch root").to_owned();
+    (scratch, root)
+}
+
+#[cfg(unix)]
+fn uncertain_store_root() -> (tempfile::TempDir, PathBuf) {
+    let (scratch, directory, _client) = uncertain_store();
+    let root = directory.parent().expect("scratch root").to_owned();
+    (scratch, root)
+}
+
+#[test]
+fn the_native_store_fixture_removes_its_scratch_directory() {
+    use scratch_guard::{Ending, assert_removes_scratch};
+    assert_removes_scratch(Ending::Passes, accepting_native_store);
+    assert_removes_scratch(Ending::Panics, accepting_native_store);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_uncertain_store_fixture_removes_its_scratch_directory() {
+    use scratch_guard::{Ending, assert_removes_scratch};
+    assert_removes_scratch(Ending::Passes, uncertain_store_root);
+    assert_removes_scratch(Ending::Panics, uncertain_store_root);
 }
 
 /// A fixture client whose `with` prints one lifecycle line on stderr and
@@ -750,7 +770,7 @@ fn a_store_write_error_stays_unconfirmed() {
 #[cfg(unix)]
 #[test]
 fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
-    let (directory, client) = uncertain_store();
+    let (_scratch, directory, client) = uncertain_store();
     // A manual clock: no adapter deadline passes, however slow the host.
     let backend = fixture_backend(&client, &directory);
     let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
@@ -785,76 +805,192 @@ fn an_uncertain_submission_retains_the_original_process_until_cleanup() {
     assert_eq!(backend.observe_pending_task_lease(&task), Ok(None));
 }
 
+/// A pending reservation whose lease evidence the test writes by hand into
+/// the store's state tree.
+#[cfg(unix)]
+struct EvidenceFixture {
+    directory: PathBuf,
+    client: PathBuf,
+    backend: GitLocksStore,
+    task: IssueRef,
+    attempt: AttemptId,
+    job: String,
+    job_oid: String,
+    path_oid: String,
+    /// Removes the fixture directory when dropped; declared last, so it
+    /// outlives the store that uses it.
+    _scratch: tempfile::TempDir,
+}
+
+#[cfg(unix)]
+impl EvidenceFixture {
+    const STATE: &str = "refs/locks/state";
+
+    fn new() -> Self {
+        let (scratch, directory, client) = uncertain_store();
+        let backend = fixture_backend(&client, &directory);
+        let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
+        let attempt = AttemptId::from_bytes([6; 16]);
+        let Err(ReserveFailure::Pending(_pending)) =
+            backend.reserve(&task, attempt, "executor", 45, &BTreeSet::new(), &[])
+        else {
+            panic!("expected an unresolved submission");
+        };
+        std::fs::write(directory.join("settled"), b"let the fixture exit").expect("settle fixture");
+        let args = wrapper_args(&task, "executor", 45, &BTreeSet::new(), &[]).expect("job key");
+        let job = args[2].clone();
+        let key = format!("task/{task}");
+        let note =
+            "taskalisk-attempt-v1:344676f277e8e49a34ac18103730d1627b621a68c87f0f0556a7640f03e4a44a";
+        std::fs::write(
+            directory.join("job"),
+            format!(
+                "schema: git-locks/1\njob: {job}\nholder: executor\nacquisition: fixture\nclaimed: 1\nexpires: 60\nfamily: 0\nnote: {note}\npaths:\n{key}\n"
+            ),
+        )
+        .expect("write scratch job record");
+        std::fs::write(directory.join("path-key"), &key).expect("write scratch path key");
+        let mut fixture = Self {
+            directory,
+            client,
+            backend,
+            task,
+            attempt,
+            job,
+            job_oid: String::new(),
+            path_oid: String::new(),
+            _scratch: scratch,
+        };
+        fixture.job_oid = fixture.git(&["hash-object", "-w", "job"]);
+        fixture.path_oid = fixture.git(&["hash-object", "-w", "path-key"]);
+        fixture
+    }
+
+    fn git(&self, args: &[&str]) -> String {
+        scratch_git(&self.directory, args).trim().to_owned()
+    }
+
+    /// Writes a state tree with the job record under `mode` and the task's
+    /// path index entry pointing at it, and returns the tree.
+    fn tree_with_job_mode(&self, mode: &str) -> String {
+        self.git(&["read-tree", "--empty"]);
+        self.git(&[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("{mode},{},jobs/{}", self.job_oid, self.job),
+        ]);
+        self.git(&[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("100644,{},paths/{}", self.job_oid, self.path_oid),
+        ]);
+        self.git(&["write-tree"])
+    }
+
+    /// The lease that a valid evidence tree records.
+    fn lease() -> Lease {
+        let acquisition = AcquisitionId::from_backend_handle(b"fixture").expect("fixture handle");
+        Lease::new(acquisition, 60_000)
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn evidence_entries_must_be_ordinary_record_blobs() {
     // Git Locks 0.9.0 refuses a state tree whose entries are not 100644
     // blobs, so such a tree cannot be evidence of a lease either.
-    const STATE: &str = "refs/locks/state";
-    let (directory, client) = uncertain_store();
-    let backend = fixture_backend(&client, &directory);
-    let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
-    let attempt = AttemptId::from_bytes([6; 16]);
-    let Err(ReserveFailure::Pending(_pending)) =
-        backend.reserve(&task, attempt, "executor", 45, &BTreeSet::new(), &[])
-    else {
-        panic!("expected an unresolved submission");
-    };
-    std::fs::write(directory.join("settled"), b"let the fixture exit").expect("settle fixture");
-    let git = |args: &[&str]| scratch_git(&directory, args).trim().to_owned();
-    let args = wrapper_args(&task, "executor", 45, &BTreeSet::new(), &[]).expect("job key");
-    let job = &args[2];
-    let key = format!("task/{task}");
-    let note =
-        "taskalisk-attempt-v1:344676f277e8e49a34ac18103730d1627b621a68c87f0f0556a7640f03e4a44a";
-    std::fs::write(
-        directory.join("job"),
-        format!(
-            "schema: git-locks/1\njob: {job}\nholder: executor\nacquisition: fixture\nclaimed: 1\nexpires: 60\nfamily: 0\nnote: {note}\npaths:\n{key}\n"
-        ),
-    )
-    .expect("write scratch job record");
-    std::fs::write(directory.join("path-key"), &key).expect("write scratch path key");
-    let job_oid = git(&["hash-object", "-w", "job"]);
-    let path_oid = git(&["hash-object", "-w", "path-key"]);
-    let tree_with_job_mode = |mode: &str| {
-        git(&["read-tree", "--empty"]);
-        git(&[
-            "update-index",
-            "--add",
-            "--cacheinfo",
-            &format!("{mode},{job_oid},jobs/{job}"),
-        ]);
-        git(&[
-            "update-index",
-            "--add",
-            "--cacheinfo",
-            &format!("100644,{job_oid},paths/{path_oid}"),
-        ]);
-        git(&["write-tree"])
-    };
-    let ordinary = tree_with_job_mode("100644");
-    let executable = tree_with_job_mode("100755");
-    git(&["update-ref", STATE, &executable]);
+    let fixture = EvidenceFixture::new();
+    let ordinary = fixture.tree_with_job_mode("100644");
+    let executable = fixture.tree_with_job_mode("100755");
+    fixture.git(&["update-ref", EvidenceFixture::STATE, &executable]);
     assert_eq!(
-        backend.observe_pending_task_lease(&task),
+        fixture.backend.observe_pending_task_lease(&fixture.task),
         Err(ReservationError::Unconfirmed),
         "an executable job entry is not a Git Locks record"
     );
-    git(&["update-ref", STATE, &ordinary, &executable]);
-    let acquisition = AcquisitionId::from_backend_handle(b"fixture").expect("fixture handle");
+    fixture.git(&["update-ref", EvidenceFixture::STATE, &ordinary, &executable]);
     assert_eq!(
-        backend.observe_pending_task_lease(&task),
-        Ok(Some((attempt, Lease::new(acquisition, 60_000)))),
+        fixture.backend.observe_pending_task_lease(&fixture.task),
+        Ok(Some((fixture.attempt, EvidenceFixture::lease()))),
         "the same record as an ordinary blob is valid evidence"
     );
+}
+
+/// Each guard on an evidence entry has a case that only it refuses. Real Git
+/// never lists a `100644` entry as another object type, under another path,
+/// or with a second entry for one literal pathspec, so a scripted `git`
+/// answers the job record's `ls-tree` with bytes the test chooses
+/// (flyingrobots/taskalisk#274).
+#[cfg(unix)]
+#[test]
+fn an_evidence_entry_is_one_blob_at_exactly_the_requested_path() {
+    let fixture = EvidenceFixture::new();
+    let root = fixture.tree_with_job_mode("100644");
+    fixture.git(&["update-ref", EvidenceFixture::STATE, &root]);
+
+    let helper = fixture.directory.join("ls-tree-helper");
+    std::fs::create_dir(&helper).expect("scratch Git shim directory");
+    let git = std::env::split_paths(&std::env::var_os("PATH").expect("test PATH"))
+        .map(|path| path.join("git"))
+        .find(|path| path.is_absolute() && path.is_file())
+        .expect("absolute trusted fixture git");
+    std::fs::write(helper.join("real-git"), format!("{}\n", git.display())).expect("Git path");
+    fixture_executable::write(
+        &helper.join("git"),
+        concat!(
+            "#!/bin/sh\nhelper=${0%/*}\n",
+            "IFS= read -r git < \"$helper/real-git\"\n",
+            "case \"$*\" in\n",
+            "  *ls-tree*jobs/*) exec /bin/cat \"$helper/reply\" ;;\n",
+            "esac\nexec \"$git\" \"$@\"\n",
+        ),
+        0o700,
+    );
+    let path = std::env::join_paths([helper.as_path(), Path::new("/usr/bin"), Path::new("/bin")])
+        .expect("trusted fixture PATH");
+    let observer =
+        GitLocksStore::open_with_clock(&fixture.client, &fixture.directory, &path, Clock::manual())
+            .expect("open observer");
+
+    let job_path = format!("jobs/{}", fixture.job);
+    let entry = |kind: &str, path: &str| format!("100644 {kind} {}\t{path}\0", fixture.job_oid);
+    let exact = entry("blob", &job_path);
+    let observe = |reply: &str| {
+        std::fs::write(helper.join("reply"), reply).expect("script the ls-tree reply");
+        observer.observe_pending_task_lease(&fixture.task)
+    };
+
+    assert_eq!(
+        observe(&exact),
+        Ok(Some((fixture.attempt, EvidenceFixture::lease()))),
+        "the scripted reply of the real entry is valid evidence"
+    );
+    for (case, reply) in [
+        ("a tree object", entry("tree", &job_path)),
+        ("a commit object", entry("commit", &job_path)),
+        ("another path", entry("blob", &format!("{job_path}-other"))),
+        ("a parent path", entry("blob", "jobs")),
+        (
+            "a trailing entry",
+            format!("{exact}{}", entry("blob", &format!("{job_path}-other"))),
+        ),
+        ("a repeated entry", format!("{exact}{exact}")),
+    ] {
+        assert_eq!(
+            observe(&reply),
+            Err(ReservationError::Unconfirmed),
+            "{case} at the job record is not lease evidence"
+        );
+    }
 }
 
 #[cfg(unix)]
 #[test]
 fn recovery_observation_verifies_the_exact_tree_and_intent() {
     const STATE: &str = "refs/locks/state";
-    let (directory, client) = uncertain_store();
+    let (_scratch, directory, client) = uncertain_store();
     let backend = fixture_backend(&client, &directory);
     let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
     let attempt = AttemptId::from_bytes([6; 16]);
@@ -1056,7 +1192,7 @@ fn verify_intervening_changes(
 #[cfg(unix)]
 #[test]
 fn an_active_job_response_cannot_disprove_an_unacknowledged_grant() {
-    let (directory, client) = uncertain_store();
+    let (_scratch, directory, client) = uncertain_store();
     std::fs::write(directory.join("report-active"), b"1").expect("select uncertain response");
     let backend = fixture_backend(&client, &directory);
     let task = IssueRef::parse("example/taskalisk#12").expect("canonical task");
@@ -1075,7 +1211,7 @@ fn an_active_job_response_cannot_disprove_an_unacknowledged_grant() {
 fn an_abandoned_submission_blocks_a_new_process() {
     use std::os::unix::process::ExitStatusExt;
 
-    let (directory, _) = uncertain_store();
+    let (_scratch, directory, _) = uncertain_store();
     let mut submitter = Command::new(std::env::current_exe().expect("current test binary"))
         .args(["--exact", "submitting_worker_is_terminated_without_drop"])
         .env("TASKALISK_TEST_ADMISSION_STORE", &directory)
@@ -1197,7 +1333,7 @@ fn a_watched_git_locks_acquisition_is_current_until_its_reservation_is_released(
     let bin =
         PathBuf::from(std::env::var_os("TASKALISK_TEST_GIT_LOCKS").expect("trusted test binary"));
     let path = std::env::var_os("PATH").expect("trusted utilities");
-    let authority = native_store(&bin);
+    let (_scratch, authority) = native_store(&bin);
     let backend = GitLocksStore::open(&bin, &authority, &path).expect("open exact isolated store");
     let task = IssueRef::parse("example/taskalisk#21").expect("canonical task");
     let mut claim = backend
@@ -1279,7 +1415,7 @@ fn the_lifecycle_lease_holds_renews_and_releases_the_exact_reservation() {
     let bin =
         PathBuf::from(std::env::var_os("TASKALISK_TEST_GIT_LOCKS").expect("trusted test binary"));
     let path = std::env::var_os("PATH").expect("trusted utilities");
-    let authority = native_store(&bin);
+    let (_scratch, authority) = native_store(&bin);
     let backend = GitLocksStore::open(&bin, &authority, &path).expect("open exact isolated store");
     let lease = GitLocksLease::new(&backend, "lifecycle", 45);
     let task = IssueRef::parse("example/taskalisk#43").expect("canonical task");

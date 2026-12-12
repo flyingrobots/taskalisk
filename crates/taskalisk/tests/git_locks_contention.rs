@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, MeterClaim};
@@ -16,6 +16,7 @@ use taskalisk::claim_authority::AttemptId;
 use taskalisk::git_locks_reservations::{Clock, GitLocksStore, ReservationError, ReserveFailure};
 
 mod fixture_executable;
+mod scratch_guard;
 
 const RACE_DIR: &str = "TASKALISK_TEST_RACE_DIR";
 const RACE_WORKER: &str = "TASKALISK_TEST_RACE_WORKER";
@@ -42,18 +43,15 @@ fn meter(name: &str, slots: u32) -> MeterClaim {
     }
 }
 
-fn scratch_store(bin: &Path) -> PathBuf {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let nonce = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("working clock")
-        .as_nanos();
-    let temp = std::env::temp_dir().join(format!(
-        "taskalisk-contention-{}-{nonce}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let authority = temp.join("authority");
+/// A Git Locks store configured by `bin`. Hold the returned guard for as
+/// long as the store is used; dropping it removes the store, including when
+/// the test panics (flyingrobots/taskalisk#270).
+fn scratch_store(bin: &Path) -> (tempfile::TempDir, PathBuf) {
+    let scratch = tempfile::Builder::new()
+        .prefix("taskalisk-contention-")
+        .tempdir()
+        .expect("unique scratch directory");
+    let authority = scratch.path().join("authority");
     let status = Command::new("git")
         .env_clear()
         .env("PATH", utilities())
@@ -71,7 +69,22 @@ fn scratch_store(bin: &Path) -> PathBuf {
             &["sem", "create", name, "--capacity", slots],
         );
     }
-    authority
+    (scratch, authority)
+}
+
+/// `scratch_store` with a client that accepts every setup command, so the
+/// fixture runs without the pinned Git Locks executable.
+fn accepting_scratch_store() -> (tempfile::TempDir, PathBuf) {
+    let (scratch, authority) = scratch_store(Path::new("/usr/bin/true"));
+    let root = authority.parent().expect("scratch root").to_owned();
+    (scratch, root)
+}
+
+#[test]
+fn the_contention_store_fixture_removes_its_scratch_directory() {
+    use scratch_guard::{Ending, assert_removes_scratch};
+    assert_removes_scratch(Ending::Passes, accepting_scratch_store);
+    assert_removes_scratch(Ending::Panics, accepting_scratch_store);
 }
 
 /// Runs one read or setup command of the pinned client in the scratch store.
@@ -130,7 +143,7 @@ fn publish(directory: &Path, name: &str, text: &str) {
 #[ignore = "requires the pinned Git Locks 0.9.0 executable and access to process state"]
 fn competing_processes_admit_one_task_owner_and_independent_siblings() {
     let bin = pinned_client();
-    let authority = scratch_store(&bin);
+    let (_scratch, authority) = scratch_store(&bin);
     let rendezvous = authority.with_file_name("race");
     std::fs::create_dir(&rendezvous).expect("race directory");
     let workers = (1..=SAME_TASK_WORKERS)
@@ -288,7 +301,7 @@ fn competing_reservation_worker() {
 #[ignore = "requires the pinned Git Locks 0.9.0 executable and access to process state"]
 fn a_contended_meter_grants_nothing_and_leaves_no_task_lease() {
     let bin = pinned_client();
-    let authority = scratch_store(&bin);
+    let (_scratch, authority) = scratch_store(&bin);
     let backend = GitLocksStore::open(&bin, &authority, &utilities()).expect("open scratch store");
     let holder_task = IssueRef::parse("example/taskalisk#20").expect("holder task");
     let loser_task = IssueRef::parse("example/taskalisk#21").expect("losing task");
@@ -465,11 +478,14 @@ struct MovingRef {
     reservation: taskalisk::git_locks_reservations::Reservation,
     job: String,
     granted: String,
+    /// Removes the scratch store when dropped; declared last, so it outlives
+    /// the backend and reservation that use the store.
+    _scratch: tempfile::TempDir,
 }
 
 fn granted_behind_a_moving_ref() -> MovingRef {
     let bin = pinned_client();
-    let authority = scratch_store(&bin);
+    let (scratch, authority) = scratch_store(&bin);
     let (helper, path) = ref_moving_git(&authority);
     // A manual clock: only the test decides when a verification deadline passes.
     let clock = Clock::manual();
@@ -506,6 +522,7 @@ fn granted_behind_a_moving_ref() -> MovingRef {
         reservation,
         job,
         granted,
+        _scratch: scratch,
     }
 }
 
@@ -676,7 +693,7 @@ fn a_watched_store_read_that_runs_out_of_time_is_unavailable_not_lost() {
 #[ignore = "requires the pinned Git Locks 0.9.0 executable and access to process state"]
 fn an_undefined_meter_is_refused_without_a_grant() {
     let bin = pinned_client();
-    let authority = scratch_store(&bin);
+    let (_scratch, authority) = scratch_store(&bin);
     let backend = GitLocksStore::open(&bin, &authority, &utilities()).expect("open scratch store");
     let task = IssueRef::parse("example/taskalisk#40").expect("task");
     let request = [meter("cpu", 1), meter("gpu", 1)];

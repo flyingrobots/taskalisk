@@ -106,6 +106,7 @@ pub fn render(line: &Value) -> Option<String> {
             hs(&line["verdict"]),
         )),
         "repository_move_comparison" => Some(repository_move_comparison(line)),
+        "repository_rewrite_preflight" => Some(crate::repository_moves::preflight_prose(line)),
         "budget_plan" => Some(budget_plan(line)),
         "explanation" => Some(explanation(line)),
         "frontier_node" => Some(format!(
@@ -241,6 +242,48 @@ fn preflight(line: &Value) -> String {
     }
     if line["ignored_repository_settings"] == true {
         lines.push("Ignored repository settings in .taskalisk/settings.toml".to_owned());
+    }
+    for item in line["unpushed_branches"].as_array().into_iter().flatten() {
+        let commits = item["commits"].as_u64().unwrap_or_default();
+        lines.push(format!(
+            "Unpushed branch {}: {commits} commit{} on no remote",
+            hs(&item["branch"]),
+            if commits == 1 { "" } else { "s" }
+        ));
+    }
+    for item in line["stale_worktrees"].as_array().into_iter().flatten() {
+        let branch = if item["branch"].is_string() {
+            format!("branch {}", hs(&item["branch"]))
+        } else {
+            "detached".to_owned()
+        };
+        let reasons: Vec<_> = item["reasons"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(hs)
+            .collect();
+        lines.push(format!(
+            "Stale worktree {} ({branch}): {}",
+            hs(&item["path"]),
+            reasons.join(", ")
+        ));
+    }
+    for item in line["disk"]["volumes"].as_array().into_iter().flatten() {
+        lines.push(format!(
+            "Free disk for {} {}: {} bytes (floor {})",
+            hs(&item["role"]),
+            hs(&item["path"]),
+            hs(&item["free_bytes"]),
+            hs(&line["disk"]["required_bytes"])
+        ));
+    }
+    for item in line["build_outputs"].as_array().into_iter().flatten() {
+        lines.push(format!(
+            "Build output {}: {} bytes",
+            hs(&item["path"]),
+            hs(&item["bytes"])
+        ));
     }
     lines.join("\n")
 }

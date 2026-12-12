@@ -699,3 +699,146 @@ fn bad_arguments_and_bad_observations_are_refused() {
     assert_eq!(run.status(), 2, "{}", run.explain());
     assert_eq!(fixture.gh_calls(), "");
 }
+
+/// The skill's result lines for `review-audit OWNER/REPO`: for each closed
+/// pull request a `taskalisk.review_audit_pull_request`, then its
+/// `taskalisk.review_finding` lines, then one `taskalisk.review_audit`. Each
+/// finding has its `reviewed_sha`, `timing` (`pre_merge`, `post_merge`,
+/// `unmerged`), `resolution`, `blocking` and `adjudication`, which is
+/// `adjudicated` only by a trusted, unedited `taskalisk.finding_disposition`
+/// comment and `unknown` when evidence was not read in full;
+/// `--observations FILE` replays recorded pages, and nothing is written to
+/// GitHub (the fixture's `gh` logs every call and fails).
+#[test]
+fn skill_claim_review_audit_lines() {
+    let fixture = Fixture::new(&observations(&[page(&claim_pulls(), false)]));
+    let run = fixture.audit(&[]);
+    let lines = run.stdout();
+    let shape: Vec<(String, String)> = lines
+        .iter()
+        .filter(|l| {
+            l["_schema"]["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("taskalisk."))
+        })
+        .map(|l| {
+            (
+                l["_schema"]["id"].as_str().expect("an id").to_owned(),
+                l["finding"]
+                    .as_str()
+                    .or_else(|| l["pull_request"].as_str())
+                    .unwrap_or_default()
+                    .to_owned(),
+            )
+        })
+        .collect();
+    let line = |id: &str, of: &str| (id.to_owned(), of.to_owned());
+    assert_eq!(
+        shape,
+        [
+            line("taskalisk.review_audit_pull_request", "o/r#5"),
+            line("taskalisk.review_finding", "PRR_pre"),
+            line("taskalisk.review_finding", "PRR_post"),
+            line("taskalisk.review_finding", "PRR_edited"),
+            line("taskalisk.review_finding", "PRR_stranger"),
+            line("taskalisk.review_audit_pull_request", "o/r#7"),
+            line("taskalisk.review_finding", "PRRT_long"),
+            line("taskalisk.review_audit", ""),
+        ],
+        "{}",
+        run.explain()
+    );
+    for finding in run.findings() {
+        for field in [
+            "reviewed_sha",
+            "timing",
+            "resolution",
+            "blocking",
+            "adjudication",
+        ] {
+            assert!(finding.get(field).is_some(), "no {field}: {finding}");
+        }
+    }
+    let at = |id: &str| run.finding(id);
+    assert_eq!(at("PRR_pre")["timing"], "pre_merge");
+    assert_eq!(at("PRR_pre")["reviewed_sha"], EARLIER);
+    assert_eq!(at("PRR_post")["timing"], "post_merge");
+    assert_eq!(at("PRRT_long")["timing"], "unmerged");
+    assert_eq!(at("PRR_post")["adjudication"], "adjudicated");
+    assert_ne!(
+        at("PRR_edited")["adjudication"],
+        "adjudicated",
+        "an edited disposition"
+    );
+    assert_ne!(
+        at("PRR_stranger")["adjudication"],
+        "adjudicated",
+        "a reader's disposition"
+    );
+    assert_eq!(at("PRRT_long")["adjudication"], "unknown");
+    assert_eq!(run.summary()["forge_writes"], 0);
+    assert_eq!(fixture.gh_calls(), "", "a replay makes no forge call");
+}
+
+/// The closed pull requests of `skill_claim_review_audit_lines`: #5, merged,
+/// with a pre-merge change request and three post-merge reviews whose
+/// fixes are declared by a maintainer, by a maintainer in an edited
+/// comment, and by a reader; and #7, closed unmerged, with a thread whose
+/// comments were not read in full.
+fn claim_pulls() -> [Value; 2] {
+    let fixed = |id: &str, author: &Value, edited: bool| {
+        let mut c = comment(author, AFTER, &disposition(5, id, "fixed", FIX));
+        c["id"] = json!(format!("IC_{id}"));
+        if edited {
+            c["lastEditedAt"] = json!(AFTER);
+        }
+        c
+    };
+    let first = with(merged(5), |pull| {
+        pull["reviews"] = connection(
+            &[
+                review(
+                    "PRR_pre",
+                    &user("owner"),
+                    "CHANGES_REQUESTED",
+                    BEFORE,
+                    EARLIER,
+                ),
+                review("PRR_post", &bot("coderabbitai"), "COMMENTED", AFTER, HEAD),
+                review("PRR_edited", &bot("coderabbitai"), "COMMENTED", AFTER, HEAD),
+                review(
+                    "PRR_stranger",
+                    &bot("coderabbitai"),
+                    "COMMENTED",
+                    AFTER,
+                    HEAD,
+                ),
+            ],
+            false,
+        );
+        pull["comments"] = connection(
+            &[
+                fixed("PRR_post", &user("maintainer"), false),
+                fixed("PRR_edited", &user("maintainer"), true),
+                fixed("PRR_stranger", &user("stranger"), false),
+            ],
+            false,
+        );
+    });
+    let second = with(unmerged(7), |pull| {
+        let mut open = thread(
+            "PRRT_long",
+            false,
+            &[thread_comment(
+                "C9",
+                &bot("coderabbitai"),
+                BEFORE,
+                HEAD,
+                "Many.",
+            )],
+        );
+        open["comments"]["pageInfo"]["hasNextPage"] = json!(true);
+        pull["reviewThreads"] = connection(&[open], false);
+    });
+    [first, second]
+}

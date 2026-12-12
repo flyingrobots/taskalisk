@@ -83,7 +83,7 @@ never replaces it. Report the receipt path from your run's bootstrap line
 
 A successful `--human` run prints neither the bootstrap nor `parley.end`; it
 ends with `run RUN; receipt at PATH`, an absolute machine-local path to
-rewrite before you publish it. The newest file in `.parley/receipts/` may be
+rewrite before you publish it. <!-- claim: human-success-end --> The newest file in `.parley/receipts/` may be
 another agent's run, so never pick a receipt by recency. Run without
 `--human` and keep the bootstrap line when you will cite or act on the
 result: the prose is a projection, not the lines you act on. Never rerun `create`, `edit` or `progress` to display it: a second
@@ -178,17 +178,23 @@ request's exact head: the review decision from a review receipt for that head
 (`review`), `unresolved_threads`, `open_review_requests`, the latest run of
 each check, `mergeable`, and `ci`. Only `review.status: current` with
 `review.decision: READY` meets the Baker Street condition. A `stale` review
-names an older head, so its decision does not count; `missing` has none; and
-`unsettled` means a trusted reviewer posted a later receipt that cannot be read
-(edited, hidden or malformed), so ask for a fresh receipt. `mergeable: unknown`
-means GitHub has not computed mergeability yet: do not merge; run the gate once
-more later.
+names an older head, so its decision does not count; `missing` has none; for
+either, get a fresh-context review of the current head. `unsettled` means a
+trusted reviewer posted a later receipt that cannot be read (edited, hidden or
+malformed): the coordinator or a maintainer posts a fresh receipt for the head,
+quoting a fresh-context review of it. `mergeable: unknown` means GitHub has not
+computed mergeability yet: do not merge; run the gate once more later.
 `ci: not_started` means no gating check has reported for the head yet, which
-is what GitHub's missing run on a conflicting pull request looks like; when the
-base branch requires no checks, only check runs gate `ci`, so a commit status
-alone never makes it pass. On `mergeable: conflicting`, merge `main` into the
-branch first, whatever `ci` says. CI of a fork head does not count
-(`ci_trusted: false`, threat model C13).
+is what GitHub's missing run on a conflicting pull request looks like; when
+the pull request is not conflicting, re-run the workflow for the head and run
+the gate once more after it completes. When the base branch requires no
+checks, only check runs gate `ci`, so a commit status alone never makes it
+pass. On `mergeable: conflicting`, merge the base branch into the pull request
+first, whatever `ci` says. CI of a fork head does not count
+(`ci_trusted: false`, threat model C13): do not merge the fork's pull request;
+after reading every change at that head, workflow files included, a
+human maintainer pushes the fork's head to a branch of this repository and opens a
+pull request from it, whose CI counts.
 The coordinator posts the review receipt: a comment pinned to the head that was
 reviewed (the receipt format is in the output reference), quoting the
 fresh-context reviewer's decision word for word, never its own judgment, and

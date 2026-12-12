@@ -33,6 +33,15 @@ impl AgentSlots {
     }
 }
 
+impl AgentSlot<'_> {
+    /// Keeps the slot occupied for the runner's lifetime. Use it when the
+    /// invocation's teardown could not be confirmed, so no new invocation
+    /// starts beside processes that may still be running.
+    pub const fn retain(self) {
+        std::mem::forget(self);
+    }
+}
+
 impl Drop for AgentSlot<'_> {
     fn drop(&mut self) {
         self.0.available.fetch_add(1, Ordering::Relaxed);

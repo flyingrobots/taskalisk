@@ -4,10 +4,10 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::{
     fs::{MetadataExt, PermissionsExt},
-    net::UnixListener,
+    net::{UnixListener, UnixStream},
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -17,8 +17,9 @@ use std::time::{Duration, Instant};
 use issue_dag_core::{IssueRef, Repo};
 use serde_json::{Value, json};
 use taskalisk::runner::{
-    AgentTarget, SeatbeltBroker, SeatbeltGrant, UnixBrokerIssueService, UnixBrokerTarget,
-    UnixSeatbeltBroker, UnixSeatbeltBrokerProvider, UnixSeatbeltBrokerService, read_broker_issue,
+    AgentTarget, BROKER_FRAME_LIMIT, SeatbeltBroker, SeatbeltGrant, UnixBrokerIssueService,
+    UnixBrokerTarget, UnixSeatbeltBroker, UnixSeatbeltBrokerProvider, UnixSeatbeltBrokerService,
+    read_broker_issue,
 };
 
 #[test]
@@ -187,6 +188,107 @@ fn issue_data_socket_denies_reads_outside_the_grant() {
         ..grant
     };
     assert!(UnixBrokerIssueService::new(&target, &expired, &reader).is_err());
+}
+
+/// The issue body that makes a `read` reply frame exactly `frame` bytes long,
+/// newline included. Key order does not change the encoded length.
+fn issue_with_reply_frame_length(reference: &IssueRef, frame: usize) -> Value {
+    let reply = |body: &str| json!({"status":"read","issue":reference.to_string(),"data":{"title":"Large issue","body":body}});
+    let empty = serde_json::to_vec(&reply("")).expect("encode reply").len() + 1;
+    let body = "x".repeat(frame - empty);
+    assert_eq!(
+        serde_json::to_vec(&reply(&body))
+            .expect("encode reply")
+            .len()
+            + 1,
+        frame
+    );
+    json!({"title":"Large issue","body":body})
+}
+
+#[test]
+fn issue_replies_fit_the_frame_limit_or_return_a_typed_too_large_result() {
+    let fixture = tempfile::tempdir_in("/tmp").expect("short private fixture path");
+    fs::set_permissions(fixture.path(), fs::Permissions::from_mode(0o700))
+        .expect("private broker directory");
+    let socket = fixture.path().join("issue.sock");
+    let listener = UnixListener::bind(&socket).expect("data socket");
+    listener
+        .set_nonblocking(true)
+        .expect("bounded fixture accept");
+    let worktree = fixture.path().join("worktree");
+    fs::create_dir(&worktree).expect("worktree");
+    let at_limit = IssueRef::parse("flyingrobots/taskalisk#1").expect("issue at the limit");
+    let over_limit = IssueRef::parse("flyingrobots/taskalisk#2").expect("issue over the limit");
+    let repos = BTreeSet::from([Repo::of(&at_limit)]);
+    let target = AgentTarget {
+        worktree: &worktree,
+        issue: &at_limit,
+        repositories: &repos,
+    };
+    let grant = SeatbeltGrant {
+        socket,
+        credential_valid_until: Instant::now() + Duration::from_secs(20),
+    };
+    let fitting = issue_with_reply_frame_length(&at_limit, BROKER_FRAME_LIMIT);
+    let oversized = issue_with_reply_frame_length(&over_limit, BROKER_FRAME_LIMIT + 1);
+    let reader = |reference: &IssueRef| {
+        Ok(if reference == &at_limit {
+            fitting.clone()
+        } else {
+            oversized.clone()
+        })
+    };
+    let service =
+        UnixBrokerIssueService::new(&target, &grant, &reader).expect("bound issue service");
+
+    thread::scope(|thread| {
+        let serve = thread.spawn(|| {
+            let mut results = Vec::new();
+            for _ in 0..3 {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                results.push(loop {
+                    let result = service.serve_next(&listener);
+                    if !matches!(&result, Err(error) if error.kind() == ErrorKind::WouldBlock)
+                        || Instant::now() >= deadline
+                    {
+                        break result;
+                    }
+                    thread::sleep(Duration::from_millis(5));
+                });
+            }
+            results
+        });
+
+        assert_eq!(
+            read_broker_issue(&grant.socket, &at_limit).expect("reply at the frame limit"),
+            fitting
+        );
+
+        let mut raw = UnixStream::connect(&grant.socket).expect("raw data client");
+        writeln!(raw, "{}", json!({"issue": over_limit.to_string()})).expect("raw request");
+        raw.set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("bounded raw read");
+        let mut wire = Vec::new();
+        raw.read_to_end(&mut wire).expect("raw reply");
+        assert_eq!(
+            String::from_utf8(wire).expect("UTF-8 reply"),
+            "{\"status\":\"too_large\"}\n",
+            "an oversized reply is one typed frame with no issue text"
+        );
+
+        let error = read_broker_issue(&grant.socket, &over_limit).expect_err("oversized reply");
+        assert_eq!(error.kind(), ErrorKind::FileTooLarge, "{error}");
+
+        let results = serve.join().expect("serve fixture data requests");
+        assert!(results[0].is_ok(), "{:?}", results[0]);
+        for result in &results[1..] {
+            assert!(
+                matches!(result, Err(error) if error.kind() == ErrorKind::FileTooLarge),
+                "{result:?}"
+            );
+        }
+    });
 }
 
 struct FixtureGrantProvider {
@@ -389,4 +491,133 @@ fn broker_provider_keeps_the_original_checkout_and_refuses_readiness_after_repla
         server.join().expect("serve both rejected requests");
     });
     assert_eq!(provider.calls.load(Ordering::Relaxed), 1);
+}
+
+/// The control protocol carries durations in whole milliseconds, so both
+/// sides accept exactly the durations it can encode: one millisecond or more,
+/// with no fraction of a millisecond. A sub-millisecond cap or request is
+/// refused before any socket traffic, never rounded into a value the other
+/// side would judge differently.
+#[test]
+fn broker_service_accepts_only_whole_millisecond_caps() {
+    let fixture = tempfile::tempdir_in("/tmp").expect("private socket directory");
+    let worktree = fixture.path().join("worktree");
+    fs::create_dir(&worktree).expect("fixture worktree");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("task");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
+    let approved = AgentTarget {
+        issue: &issue,
+        worktree: &worktree,
+        repositories: &repositories,
+    };
+    let provider = FixtureGrantProvider {
+        socket: fixture.path().join("data.sock"),
+        grants: AtomicUsize::new(0),
+    };
+    assert!(UnixSeatbeltBrokerService::new(&approved, &provider, Duration::from_millis(1)).is_ok());
+    for cap in [
+        Duration::ZERO,
+        Duration::from_micros(999),
+        Duration::from_micros(1_500),
+        Duration::from_nanos(2_000_001),
+    ] {
+        let Err(error) = UnixSeatbeltBrokerService::new(&approved, &provider, cap) else {
+            panic!("broker service accepted an unencodable cap of {cap:?}");
+        };
+        assert_eq!(
+            error.kind(),
+            ErrorKind::PermissionDenied,
+            "{cap:?}: {error}"
+        );
+    }
+}
+
+#[test]
+fn broker_client_refuses_unencodable_timeouts_before_contacting_the_broker() {
+    let fixture = tempfile::tempdir_in("/tmp").expect("private socket directory");
+    fs::set_permissions(fixture.path(), fs::Permissions::from_mode(0o700))
+        .expect("private broker directory");
+    let control = fixture.path().join("control.sock");
+    let listener = UnixListener::bind(&control).expect("control listener");
+    listener
+        .set_nonblocking(true)
+        .expect("observe connections without blocking");
+    let worktree = fixture.path().join("worktree");
+    fs::create_dir(&worktree).expect("fixture worktree");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("task");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
+    let target = AgentTarget {
+        issue: &issue,
+        worktree: &worktree,
+        repositories: &repositories,
+    };
+    let client = UnixSeatbeltBroker::new(&control).expect("client");
+    for timeout in [
+        Duration::ZERO,
+        Duration::from_micros(999),
+        Duration::from_micros(1_500),
+        Duration::from_nanos(2_000_001),
+    ] {
+        let Err(error) = client.grant(&target, timeout) else {
+            panic!("broker client sent an unencodable timeout of {timeout:?}");
+        };
+        assert_eq!(error.kind(), ErrorKind::InvalidData, "{timeout:?}: {error}");
+        assert_eq!(
+            listener
+                .accept()
+                .expect_err("no request reaches the broker")
+                .kind(),
+            ErrorKind::WouldBlock,
+            "{timeout:?}",
+        );
+    }
+}
+
+#[test]
+fn broker_grants_a_request_at_the_smallest_accepted_duration() {
+    let fixture = tempfile::tempdir_in("/tmp").expect("private socket directory");
+    fs::set_permissions(fixture.path(), fs::Permissions::from_mode(0o700))
+        .expect("private broker directory");
+    let control = fixture.path().join("control.sock");
+    let data = fixture.path().join("data.sock");
+    let worktree = fixture.path().join("worktree");
+    fs::create_dir(&worktree).expect("fixture worktree");
+    let listener = UnixListener::bind(&control).expect("control listener");
+    listener
+        .set_nonblocking(true)
+        .expect("bounded fixture accept");
+    let _data_listener = UnixListener::bind(&data).expect("data listener");
+    let issue = IssueRef::parse("flyingrobots/taskalisk#13").expect("task");
+    let repositories = BTreeSet::from([Repo::of(&issue)]);
+    let approved = AgentTarget {
+        issue: &issue,
+        worktree: &worktree,
+        repositories: &repositories,
+    };
+    let provider = FixtureGrantProvider {
+        socket: data,
+        grants: AtomicUsize::new(0),
+    };
+    let smallest = Duration::from_millis(1);
+    let service = UnixSeatbeltBrokerService::new(&approved, &provider, smallest)
+        .expect("the smallest encodable cap is accepted");
+    let client = UnixSeatbeltBroker::new(&control).expect("client");
+
+    thread::scope(|thread| {
+        let server = thread.spawn(|| {
+            for admitted in [true, false] {
+                let result = serve_control_request(&service, &listener);
+                assert_eq!(result.is_ok(), admitted, "{result:?}");
+            }
+        });
+        client
+            .grant(&approved, smallest)
+            .expect("a request equal to the smallest cap is granted");
+        let Err(error) = client.grant(&approved, smallest + Duration::from_millis(1)) else {
+            panic!("one millisecond over the cap was granted");
+        };
+        assert_eq!(error.kind(), ErrorKind::PermissionDenied, "{error}");
+        server.join().expect("serve both fixture requests");
+    });
+    assert_eq!(provider.grants.load(Ordering::Relaxed), 1);
 }

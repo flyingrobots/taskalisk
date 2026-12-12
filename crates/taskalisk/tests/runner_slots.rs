@@ -28,3 +28,14 @@ fn a_concurrent_invocation_cannot_start_when_all_slots_are_in_use() {
         assert!(returned.is_some(), "the released slot can be reused");
     });
 }
+
+#[test]
+fn a_retained_slot_is_never_returned() {
+    // flyingrobots/taskalisk#292: a slot whose teardown is unconfirmed stays held.
+    let slots = AgentSlots::new(NonZeroUsize::new(1).expect("positive limit"));
+    slots.try_acquire().expect("one slot available").retain();
+    assert!(
+        slots.try_acquire().is_none(),
+        "the retained slot stays held"
+    );
+}

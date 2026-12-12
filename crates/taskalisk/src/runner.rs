@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "macos")]
 mod broker_data;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod containment;
 #[cfg(target_os = "macos")]
 mod github_egress;
 #[cfg(target_os = "macos")]
@@ -38,7 +40,9 @@ pub use broker_data::{
     ProgressSubmissionError, UnixBrokerIssueService, post_broker_progress, read_broker_issue,
 };
 #[cfg(target_os = "macos")]
-pub use github_issuer::{GitHubIssueCredential, GitHubIssueCredentialIssuer};
+pub use github_issuer::{
+    GitHubIssueCredential, GitHubIssueCredentialIssuer, IssuanceOutcome, issuance_outcome,
+};
 #[cfg(target_os = "macos")]
 pub use github_signer::GitHubAppSigner;
 #[cfg(target_os = "macos")]
@@ -48,7 +52,7 @@ pub use github_writer::{GitHubWriteCredential, ScopedGitHubDraftWriter};
 #[cfg(target_os = "macos")]
 pub use host_broker::{
     ConfiguredGitHubBroker, GitHubProgressApproval, GitHubScopeAuthority, HostGitHubIssueBroker,
-    LegacyGitHubAccess,
+    LegacyGitHubAccess, PublishedProgress,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use invocation::{
@@ -66,11 +70,12 @@ pub use scoped_github::ScopedGitHubIssueReader;
 #[cfg(target_os = "macos")]
 pub use seatbelt::{SeatbeltBroker, SeatbeltGrant, SeatbeltSandbox};
 pub use settings::{
-    AgentSettings, GitHubBrokerSettings, OperatorSettings, SeatbeltSettings, SettingsError,
-    load_operator_settings,
+    AgentSettings, DEFAULT_BUILD_OUTPUT, DiskSettings, GitHubBrokerSettings, OperatorSettings,
+    SeatbeltSettings, SettingsError, load_operator_settings,
 };
 pub use slots::{AgentSlot, AgentSlots};
 #[cfg(target_os = "macos")]
 pub use unix_broker::{
-    UnixBrokerTarget, UnixSeatbeltBroker, UnixSeatbeltBrokerProvider, UnixSeatbeltBrokerService,
+    BROKER_FRAME_LIMIT, UnixBrokerTarget, UnixSeatbeltBroker, UnixSeatbeltBrokerProvider,
+    UnixSeatbeltBrokerService,
 };

@@ -19,7 +19,11 @@ use serde::{Deserialize, Serialize};
 use super::settings::path_within;
 use super::{AgentTarget, SeatbeltBroker, SeatbeltGrant};
 
-const MAX_FRAME: usize = 128 * 1024;
+/// The largest broker frame, in bytes, including its newline delimiter.
+///
+/// Both sockets carry one JSON frame each way per connection. A reply that
+/// would exceed this limit is never sent in part.
+pub const BROKER_FRAME_LIMIT: usize = 128 * 1024;
 const REPLY_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Talks to a trusted service over a private Unix control socket.
@@ -117,13 +121,17 @@ impl<'a> UnixSeatbeltBrokerService<'a> {
     /// Bind a service to the authorized task, checkout, repositories, and duration.
     ///
     /// # Errors
-    /// Refuses an unavailable checkout, missing authorization, or zero maximum duration.
+    /// Refuses an unavailable checkout, missing authorization, or a maximum
+    /// duration the protocol cannot encode exactly: less than one millisecond,
+    /// or with a fraction of a millisecond.
     pub fn new(
         approved: &'a AgentTarget<'a>,
         provider: &'a dyn UnixSeatbeltBrokerProvider,
         max_duration: Duration,
     ) -> io::Result<Self> {
-        if !approved.repositories.contains(&Repo::of(approved.issue)) || max_duration.is_zero() {
+        if !approved.repositories.contains(&Repo::of(approved.issue))
+            || whole_millis(max_duration).is_err()
+        {
             return Err(refused(
                 "broker service requires an authorized task and duration",
             ));
@@ -316,8 +324,7 @@ impl SeatbeltBroker for UnixSeatbeltBroker {
     }
 
     fn grant(&self, target: &AgentTarget<'_>, timeout: Duration) -> io::Result<SeatbeltGrant> {
-        let timeout_ms = u64::try_from(timeout.as_nanos().div_ceil(1_000_000))
-            .map_err(|_| invalid("broker timeout exceeds the protocol range"))?;
+        let timeout_ms = whole_millis(timeout)?;
         let (reply, started) = self.request(target, Operation::Grant, Some(timeout_ms))?;
         let socket = reply
             .socket
@@ -397,15 +404,33 @@ pub(super) fn write_frame(
     value: &impl Serialize,
     started: Instant,
 ) -> io::Result<()> {
+    write_encoded(stream, &encode_frame(value)?, started)
+}
+
+/// Encode one newline-terminated frame. A frame above the limit is an
+/// `ErrorKind::FileTooLarge` error, so a caller can answer with a typed
+/// result instead of sending part of it.
+pub(super) fn encode_frame(value: &impl Serialize) -> io::Result<Vec<u8>> {
     let mut frame =
         serde_json::to_vec(value).map_err(|_| invalid("could not encode broker frame"))?;
     frame.push(b'\n');
-    if frame.len() > MAX_FRAME {
-        return Err(invalid("broker frame exceeds the limit"));
+    if frame.len() > BROKER_FRAME_LIMIT {
+        return Err(io::Error::new(
+            io::ErrorKind::FileTooLarge,
+            "broker frame exceeds the limit",
+        ));
     }
+    Ok(frame)
+}
+
+pub(super) fn write_encoded(
+    stream: &mut UnixStream,
+    frame: &[u8],
+    started: Instant,
+) -> io::Result<()> {
     let deadline = started + REPLY_TIMEOUT;
     stream.set_nonblocking(true)?;
-    let mut pending = frame.as_slice();
+    let mut pending = frame;
     while !pending.is_empty() {
         remaining(deadline)?;
         match stream.write(pending) {
@@ -452,7 +477,7 @@ pub(super) fn read_frame_until<T: DeserializeOwned>(
         let received = &buffer[..length];
         if let Some(end) = received.iter().position(|&byte| byte == b'\n') {
             bytes.extend_from_slice(&received[..end]);
-            if bytes.len() >= MAX_FRAME
+            if bytes.len() >= BROKER_FRAME_LIMIT
                 || received[end + 1..]
                     .iter()
                     .any(|byte| !byte.is_ascii_whitespace())
@@ -462,7 +487,7 @@ pub(super) fn read_frame_until<T: DeserializeOwned>(
             return serde_json::from_slice(&bytes).map_err(|_| invalid("invalid broker JSON"));
         }
         bytes.extend_from_slice(received);
-        if bytes.len() >= MAX_FRAME {
+        if bytes.len() >= BROKER_FRAME_LIMIT {
             return Err(invalid("broker frame exceeds the limit"));
         }
     }
@@ -493,6 +518,20 @@ fn remaining(deadline: Instant) -> io::Result<Duration> {
         ));
     }
     Ok(remaining)
+}
+
+/// Encode a broker duration as the control protocol carries it: a whole
+/// number of milliseconds, at least one. The client and the service both
+/// apply this rule, so neither side rounds a value the other would judge
+/// differently.
+fn whole_millis(duration: Duration) -> io::Result<u64> {
+    if duration < Duration::from_millis(1) || !duration.subsec_nanos().is_multiple_of(1_000_000) {
+        return Err(invalid(
+            "broker durations must be a whole number of milliseconds",
+        ));
+    }
+    u64::try_from(duration.as_millis())
+        .map_err(|_| invalid("broker duration exceeds the protocol range"))
 }
 
 pub(super) fn refused(reason: &'static str) -> io::Error {

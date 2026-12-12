@@ -10,7 +10,11 @@ use std::time::{Duration, Instant};
 
 use issue_dag_core::{IssueRef, Repo};
 
-use super::{AgentSlots, OperatorSettings, PromptFile, SettingsError, process::supervise_agent};
+use super::containment::is_teardown_unconfirmed;
+use super::{
+    AgentSettings, AgentSlots, OperatorSettings, PromptFile, SettingsError,
+    process::supervise_agent,
+};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -117,6 +121,28 @@ pub enum RunError {
     Settings(SettingsError),
     /// Sandbox admission, process supervision, or temporary storage failed.
     Io(io::Error),
+    /// The run's containment unit could not confirm that every supervised
+    /// descendant stopped. The run's slot stays held for the runner's lifetime.
+    TeardownUnconfirmed(io::Error),
+    /// The run failed, and its private runtime could not be removed either.
+    /// Both failures are kept: `run` is the run's own error and `cleanup` is
+    /// the removal failure.
+    CleanupFailed {
+        /// The error the run returned before cleanup.
+        run: Box<Self>,
+        /// The private runtime cleanup failure.
+        cleanup: io::Error,
+    },
+}
+
+impl From<io::Error> for RunError {
+    fn from(error: io::Error) -> Self {
+        if is_teardown_unconfirmed(&error) {
+            Self::TeardownUnconfirmed(error)
+        } else {
+            Self::Io(error)
+        }
+    }
 }
 
 /// Owns the agent settings and shared capacity for one executor instance.
@@ -160,13 +186,17 @@ impl AgentRunner {
     }
 
     /// Runs like [`AgentRunner::run`], and stops the supervised process
-    /// group as soon as `cancelled` reports true. A cancelled run starts no
+    /// tree as soon as `cancelled` reports true. A cancelled run starts no
     /// further process and returns an [`io::ErrorKind::Interrupted`] error
-    /// after the group is stopped.
+    /// after the tree is stopped.
+    ///
+    /// The run's slot is released only after every supervised descendant,
+    /// including one that left the supervisor's process group, has stopped.
     ///
     /// # Errors
     /// Returns an error when the runner cannot admit or supervise the run,
-    /// or when it was cancelled.
+    /// or when it was cancelled. [`RunError::TeardownUnconfirmed`] means a
+    /// descendant could not be confirmed stopped, and the slot stays held.
     pub fn run_until(
         &self,
         sandbox: Option<&dyn AgentSandbox>,
@@ -179,7 +209,26 @@ impl AgentRunner {
             worktree: &worktree,
             ..request.target
         };
-        let _slot = self.slots.try_acquire().ok_or(RunError::AtCapacity)?;
+        let slot = self.slots.try_acquire().ok_or(RunError::AtCapacity)?;
+        // The slot is released only after supervision confirmed that every
+        // supervised descendant stopped.
+        let result = self.select_and_run(sandbox, &target, request, cancelled);
+        if result
+            .as_ref()
+            .is_err_and(RunError::is_teardown_unconfirmed)
+        {
+            slot.retain();
+        }
+        result
+    }
+
+    fn select_and_run(
+        &self,
+        sandbox: &dyn AgentSandbox,
+        target: &AgentTarget<'_>,
+        request: &AgentRun<'_>,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<AgentOutcome, RunError> {
         for agent in &self.settings.agents {
             let executable = agent
                 .argv
@@ -188,39 +237,79 @@ impl AgentRunner {
             let probe = SandboxOperation::Probe {
                 executable: OsStr::new(executable),
             };
-            let result = sandbox
-                .run(
-                    &target,
-                    probe,
-                    agent.timeout.min(PROBE_TIMEOUT),
-                    None,
-                    cancelled,
-                )
-                .map_err(RunError::Io)?;
+            let result = sandbox.run(
+                target,
+                probe,
+                agent.timeout.min(PROBE_TIMEOUT),
+                None,
+                cancelled,
+            )?;
             if matches!(result, AgentOutcome::Exited(status) if status.success()) {
                 let prompt =
                     PromptFile::new(&std::env::temp_dir(), request.prompt).map_err(RunError::Io)?;
-                let argv = agent
-                    .render_argv(request.prompt, prompt.path(), target.worktree, target.issue)
-                    .map_err(RunError::Settings)?;
-                let result = sandbox.run(
-                    &target,
-                    SandboxOperation::Invoke {
-                        argv: &argv,
-                        prompt_file: prompt.path(),
-                        timeout: agent.timeout,
-                    },
-                    agent.timeout,
-                    Some(prompt.cleanup_lease().map_err(RunError::Io)?),
-                    cancelled,
-                );
-                let cleanup = prompt.close();
-                let outcome = result.map_err(RunError::Io)?;
-                cleanup.map_err(RunError::Io)?;
-                return Ok(outcome);
+                // Every result after the prompt exists goes through explicit
+                // cleanup, so a cleanup failure is never left to `Drop`.
+                let result = invoke(sandbox, target, request, agent, &prompt, cancelled);
+                return with_cleanup(result, prompt.close());
             }
         }
         Err(RunError::NoAgent)
+    }
+}
+
+fn invoke(
+    sandbox: &dyn AgentSandbox,
+    target: &AgentTarget<'_>,
+    request: &AgentRun<'_>,
+    agent: &AgentSettings,
+    prompt: &PromptFile,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<AgentOutcome, RunError> {
+    let argv = agent
+        .render_argv(request.prompt, prompt.path(), target.worktree, target.issue)
+        .map_err(RunError::Settings)?;
+    let lease = prompt.cleanup_lease().map_err(RunError::Io)?;
+    let outcome = sandbox.run(
+        target,
+        SandboxOperation::Invoke {
+            argv: &argv,
+            prompt_file: prompt.path(),
+            timeout: agent.timeout,
+        },
+        agent.timeout,
+        Some(lease),
+        cancelled,
+    )?;
+    Ok(outcome)
+}
+
+/// Combines a run's result with its private runtime cleanup. A successful
+/// cleanup returns the run's result unchanged; a failed one is reported,
+/// together with the run's own error when the run failed too.
+fn with_cleanup(
+    result: Result<AgentOutcome, RunError>,
+    cleanup: io::Result<()>,
+) -> Result<AgentOutcome, RunError> {
+    match (result, cleanup) {
+        (result, Ok(())) => result,
+        (Ok(_), Err(cleanup)) => Err(RunError::Io(cleanup)),
+        (Err(run), Err(cleanup)) => Err(RunError::CleanupFailed {
+            run: Box::new(run),
+            cleanup,
+        }),
+    }
+}
+
+impl RunError {
+    /// Whether this error, or the run error it keeps beside a cleanup
+    /// failure, means a supervised descendant could not be confirmed stopped.
+    #[must_use]
+    pub fn is_teardown_unconfirmed(&self) -> bool {
+        match self {
+            Self::TeardownUnconfirmed(_) => true,
+            Self::CleanupFailed { run, .. } => run.is_teardown_unconfirmed(),
+            _ => false,
+        }
     }
 }
 
@@ -283,5 +372,180 @@ impl dyn AgentSandbox + '_ {
             cleanup_lease,
             cancelled,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::fs;
+    use std::io;
+    use std::num::NonZeroUsize;
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    use issue_dag_core::{IssueRef, Repo};
+
+    use super::{
+        AgentOutcome, AgentRun, AgentRunner, AgentSandbox, AgentSettings, AgentTarget,
+        OperatorSettings, RunError, SandboxCommand, SandboxOperation, SettingsError, with_cleanup,
+    };
+    use crate::runner::containment::teardown_unconfirmed;
+
+    fn cleanup_failure() -> io::Result<()> {
+        Err(io::Error::other("private runtime could not be removed"))
+    }
+
+    #[test]
+    fn a_successful_cleanup_returns_the_run_result_unchanged() {
+        assert!(matches!(
+            with_cleanup(Err(RunError::Settings(SettingsError::Invalid)), Ok(())),
+            Err(RunError::Settings(SettingsError::Invalid))
+        ));
+        assert!(matches!(
+            with_cleanup(Ok(AgentOutcome::TimedOut), Ok(())),
+            Ok(AgentOutcome::TimedOut)
+        ));
+    }
+
+    #[test]
+    fn an_argument_render_error_keeps_the_cleanup_failure() {
+        match with_cleanup(
+            Err(RunError::Settings(SettingsError::Invalid)),
+            cleanup_failure(),
+        ) {
+            Err(RunError::CleanupFailed { run, cleanup }) => {
+                assert!(matches!(*run, RunError::Settings(SettingsError::Invalid)));
+                assert_eq!(cleanup.to_string(), "private runtime could not be removed");
+            }
+            other => panic!("expected both errors, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_unconfirmed_teardown_beside_a_cleanup_failure_is_still_recognised() {
+        let combined = with_cleanup(
+            Err(RunError::from(teardown_unconfirmed())),
+            cleanup_failure(),
+        )
+        .expect_err("both failed");
+        assert!(combined.is_teardown_unconfirmed(), "{combined:?}");
+        assert!(!RunError::NoAgent.is_teardown_unconfirmed());
+    }
+
+    /// A sandbox whose probe succeeds and whose invocation reports an
+    /// unconfirmed teardown. With `break_cleanup`, it first moves the run's
+    /// private runtime owner aside, so the runtime cleanup fails as well.
+    struct UnconfirmedSandbox {
+        break_cleanup: bool,
+        moved_owner: Mutex<Option<PathBuf>>,
+    }
+
+    impl UnconfirmedSandbox {
+        const fn new(break_cleanup: bool) -> Self {
+            Self {
+                break_cleanup,
+                moved_owner: Mutex::new(None),
+            }
+        }
+
+        /// Removes the moved, already emptied runtime owner.
+        fn remove_moved_owner(&self) {
+            let moved = self.moved_owner.lock().expect("owner lock").take();
+            if let Some(moved) = moved {
+                fs::remove_dir(&moved).expect("remove the emptied runtime owner");
+            }
+        }
+    }
+
+    impl AgentSandbox for UnconfirmedSandbox {
+        fn verify(&self, _target: &AgentTarget<'_>) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn prepare(
+            &self,
+            _target: &AgentTarget<'_>,
+            operation: SandboxOperation<'_>,
+        ) -> io::Result<SandboxCommand> {
+            match operation {
+                SandboxOperation::Probe { .. } => Ok(SandboxCommand {
+                    executable: "/bin/sh".into(),
+                    arguments: vec!["-c".into(), "exit 0".into()],
+                    environment: Vec::new(),
+                    credential_valid_until: None,
+                }),
+                SandboxOperation::Invoke { prompt_file, .. } => {
+                    if self.break_cleanup {
+                        let owner = prompt_file
+                            .parent()
+                            .and_then(Path::parent)
+                            .expect("prompt runtime owner");
+                        let mut name = owner.file_name().expect("owner name").to_owned();
+                        name.push("-moved");
+                        let moved = owner.with_file_name(name);
+                        fs::rename(owner, &moved)?;
+                        *self.moved_owner.lock().expect("owner lock") = Some(moved);
+                    }
+                    Err(teardown_unconfirmed())
+                }
+            }
+        }
+    }
+
+    /// Runs once against `sandbox` with a single slot, then asserts that a
+    /// second run is refused because the first run kept its slot.
+    fn assert_slot_held_after(sandbox: &UnconfirmedSandbox, expect_cleanup_failure: bool) {
+        let worktree = tempfile::tempdir().expect("fixture worktree");
+        let issue = IssueRef::parse("flyingrobots/taskalisk#301").expect("issue reference");
+        let repositories = BTreeSet::from([Repo::of(&issue)]);
+        let runner = AgentRunner::new(OperatorSettings {
+            agents: vec![AgentSettings {
+                name: "fixture".into(),
+                argv: vec!["fixture".into(), "{prompt_file}".into()],
+                timeout: Duration::from_secs(5),
+            }],
+            trust: Vec::new(),
+            max_concurrent_agents: NonZeroUsize::MIN,
+            seatbelt: None,
+            github_broker: None,
+            disk: None,
+            ignored_repository_settings: false,
+        });
+        let request = AgentRun {
+            target: AgentTarget {
+                issue: &issue,
+                worktree: worktree.path(),
+                repositories: &repositories,
+            },
+            prompt: "fixture prompt",
+        };
+        let first = runner.run(Some(sandbox), &request);
+        sandbox.remove_moved_owner();
+        match &first {
+            Err(RunError::CleanupFailed { run, .. }) if expect_cleanup_failure => {
+                assert!(matches!(**run, RunError::TeardownUnconfirmed(_)), "{run:?}");
+            }
+            Err(RunError::TeardownUnconfirmed(_)) if !expect_cleanup_failure => {}
+            other => panic!("unexpected first run result: {other:?}"),
+        }
+        let second = runner.run(Some(sandbox), &request);
+        // A released slot lets the second run reach the sandbox too.
+        sandbox.remove_moved_owner();
+        assert!(
+            matches!(second, Err(RunError::AtCapacity)),
+            "the slot was released after an unconfirmed teardown: {second:?}"
+        );
+    }
+
+    #[test]
+    fn an_unconfirmed_teardown_keeps_the_slot_held() {
+        assert_slot_held_after(&UnconfirmedSandbox::new(false), false);
+    }
+
+    #[test]
+    fn an_unconfirmed_teardown_beside_a_cleanup_failure_keeps_the_slot_held() {
+        assert_slot_held_after(&UnconfirmedSandbox::new(true), true);
     }
 }

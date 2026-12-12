@@ -1474,6 +1474,420 @@ fn executor_dry_run_human_output_names_rejected_pull_requests_and_ignored_settin
     assert!(!text.contains("{\""), "no JSON on stdout under --human");
 }
 
+/// Runs git for a fixture repository: unsigned, as a fixed author.
+fn fixture_git(dir: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .current_dir(dir)
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .env("GIT_AUTHOR_NAME", "Fixture")
+        .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
+        .env("GIT_COMMITTER_NAME", "Fixture")
+        .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
+        .stdin(Stdio::null())
+        .output()
+        .expect("git runs");
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).expect("UTF-8")
+}
+
+/// An executor fixture whose home checkout pushed `main` to `origin` and
+/// then left work behind (flyingrobots/taskalisk#259): `local-only` has a
+/// commit no remote holds, the worktree `removed` lost its directory, and
+/// the worktree `orphaned` lost its branch `deleted`. Every other branch
+/// sits on the pushed `main`.
+fn recovery_fixture() -> Fixture {
+    let fixture = executor_fixture(|_| {}, None);
+    let repo = fixture.repo();
+    fixture_git(&fixture.dir, &["init", "-q", "--bare", "origin.git"]);
+    fixture_git(&repo, &["remote", "add", "origin", "../origin.git"]);
+    fixture_git(&repo, &["push", "-q", "origin", "main"]);
+    fixture_git(&repo, &["checkout", "-q", "-b", "local-only"]);
+    fixture_git(&repo, &["commit", "-q", "--allow-empty", "-m", "local"]);
+    fixture_git(&repo, &["checkout", "-q", "main"]);
+    fixture_git(
+        &repo,
+        &["worktree", "add", "-q", "-b", "kept", "../removed"],
+    );
+    fs::remove_dir_all(fixture.dir.join("removed")).expect("remove the fixture's own worktree");
+    fixture_git(
+        &repo,
+        &["worktree", "add", "-q", "-b", "deleted", "../orphaned"],
+    );
+    fixture_git(&repo, &["update-ref", "-d", "refs/heads/deleted"]);
+    fixture
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn executor_dry_run_reports_unpushed_branches_and_stale_worktrees() {
+    let fixture = recovery_fixture();
+    let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let result = of(&lines, "taskalisk.preflight")[0];
+    assert_eq!(
+        result["unpushed_branches"],
+        json!([{"branch": "local-only", "commits": 1}]),
+        "{}",
+        run.explain()
+    );
+    let at = |name: &str| fixture.dir.join(name).to_str().expect("UTF-8").to_owned();
+    assert_eq!(
+        result["stale_worktrees"],
+        json!([
+            {"path": at("orphaned"), "branch": "deleted", "reasons": ["branch-missing"]},
+            {"path": at("removed"), "branch": "kept", "reasons": ["directory-missing"]},
+        ]),
+        "{}",
+        run.explain()
+    );
+
+    let human = fixture.run_in(
+        "repo",
+        &[
+            "execute",
+            "--dry-run",
+            "--config-dir",
+            "../operator",
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+            "--human",
+        ],
+    );
+    assert_eq!(human.status(), 0, "{}", human.explain());
+    let text = human.text();
+    for expected in [
+        "Unpushed branch local-only: 1 commit on no remote".to_owned(),
+        format!(
+            "Stale worktree {} (branch deleted): branch-missing",
+            at("orphaned")
+        ),
+        format!(
+            "Stale worktree {} (branch kept): directory-missing",
+            at("removed")
+        ),
+    ] {
+        assert!(
+            text.lines().any(|line| line == expected),
+            "{expected}\n{text}"
+        );
+    }
+}
+
+/// Every file under `dir`, with its contents, in path order.
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut files = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        for entry in fs::read_dir(&next).expect("a fixture directory") {
+            let path = entry.expect("an entry").path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                let contents = fs::read(&path).expect("a fixture file");
+                files.push((path, contents));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+/// The refs, the worktree records and every file of the home checkout, its
+/// remaining linked worktree and its remote.
+fn recovery_state(fixture: &Fixture) -> (String, String, Vec<(PathBuf, Vec<u8>)>) {
+    let repo = fixture.repo();
+    let refs = fixture_git(&repo, &["for-each-ref"]);
+    let worktrees = fixture_git(&repo, &["worktree", "list", "--porcelain"]);
+    let files = ["repo", "orphaned", "origin.git"]
+        .iter()
+        .flat_map(|name| tree(&fixture.dir.join(name)))
+        .collect();
+    (refs, worktrees, files)
+}
+
+// flyingrobots/taskalisk#259: the report reads and never repairs. The run
+// starts outside the checkout, so its receipt lands elsewhere too.
+#[test]
+fn executor_dry_run_changes_no_ref_worktree_or_file() {
+    let fixture = recovery_fixture();
+    let before = recovery_state(&fixture);
+    let run = fixture.run_in(
+        "elsewhere",
+        &[
+            "execute",
+            "--dry-run",
+            "--repo",
+            "../repo",
+            "--config-dir",
+            "../operator",
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+        ],
+    );
+    assert_ready(&run, true);
+    if cfg!(target_os = "macos") {
+        let lines = run.stdout();
+        let result = of(&lines, "taskalisk.preflight")[0];
+        assert_eq!(
+            result["unpushed_branches"].as_array().map(Vec::len),
+            Some(1),
+            "{}",
+            run.explain()
+        );
+    }
+    assert_only_github_reads(&fixture);
+    assert!(
+        before == recovery_state(&fixture),
+        "the run changed the checkout"
+    );
+}
+
+/// An executor fixture whose operator settings add `disk` (a `[disk]`
+/// table) and whose fake `df` reports `worktree_kib` free for every path
+/// except one ending in `shared-target`, which gets `shared_kib`. The fake
+/// logs each path it is asked about to `df-log` (flyingrobots/taskalisk#258).
+fn disk_fixture(disk: &str, worktree_kib: u64, shared_kib: u64) -> Fixture {
+    let fixture = executor_fixture(|_| {}, None);
+    fs::write(
+        fixture.dir.join("operator/settings.toml"),
+        format!("{EXECUTOR_AGENT}{EXECUTOR_SANDBOX}{EXECUTOR_BROKER}{disk}"),
+    )
+    .expect("operator settings with a disk floor");
+    let log = fixture.dir.join("df-log");
+    fixture_executable::write(
+        &fixture.dir.join("bin/df"),
+        format!(
+            "#!/bin/sh\n[ \"$#\" = 3 ] && [ \"$1\" = -P ] && [ \"$2\" = -k ] || exit 2\nprintf '%s\\n' \"$3\" >> '{}'\ncase \"$3\" in\n  */shared-target) free={shared_kib}; mount='/Volumes/build output' ;;\n  *) free={worktree_kib}; mount=/ ;;\nesac\nprintf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n'\nprintf '/dev/fixture 999999999 1 %s 1%% %s\\n' \"$free\" \"$mount\"\n",
+            log.display()
+        ),
+        0o755,
+    );
+    fixture
+}
+
+fn assert_disk_refusal(run: &Run, fixture: &Fixture, expected: &Value) {
+    assert_ne!(run.status(), 0, "{}", run.explain());
+    assert!(
+        of(&run.stdout(), "taskalisk.preflight").is_empty(),
+        "{}",
+        run.explain()
+    );
+    let errors = run.stderr();
+    let refusal = errors
+        .iter()
+        .find(|line| line["code"] == "preflight.disk")
+        .unwrap_or_else(|| panic!("no preflight.disk refusal: {}", run.explain()));
+    assert_eq!(&refusal["detail"], expected, "{}", run.explain());
+    assert!(!fixture.repo().join("agent-was-started").exists());
+    assert!(!fixture.dir.join("agent-was-started").exists());
+}
+
+// flyingrobots/taskalisk#258: a host below the floor refuses before any
+// candidate is reported, and no agent starts. The reason names the
+// measured and the required values.
+#[test]
+fn executor_dry_run_refuses_below_the_disk_floor() {
+    let fixture = disk_fixture("[disk]\nmin_free_mib = 2048\n", 1024, 1024);
+    let run = executor_preflight(
+        &fixture,
+        &[
+            "--approve",
+            EXECUTOR_ISSUE,
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+        ],
+    );
+    let repo = fixture.repo();
+    let at = |path: &Path| path.to_str().expect("UTF-8").to_owned();
+    assert_disk_refusal(
+        &run,
+        &fixture,
+        &json!({
+            "reason": "below-floor",
+            "required_bytes": 2048_u64 * 1024 * 1024,
+            "volumes": [
+                {"role": "worktree", "path": at(&repo), "free_bytes": 1024 * 1024, "below_floor": true},
+                {"role": "build-output", "path": at(&repo.join("target")), "free_bytes": 1024 * 1024, "below_floor": true},
+            ],
+        }),
+    );
+}
+
+// flyingrobots/taskalisk#258: build output on another volume is measured
+// there, not on the worktree's volume. Either volume below the floor
+// refuses, and the detail says which.
+#[test]
+fn executor_dry_run_measures_build_output_on_its_own_volume() {
+    let at = |path: &Path| path.to_str().expect("UTF-8").to_owned();
+    let floor = 2048_u64 * 1024 * 1024;
+    let plenty = 4096_u64 * 1024;
+    for (worktree_kib, shared_kib) in [(plenty, 1024), (1024, plenty)] {
+        let fixture = disk_fixture("", worktree_kib, shared_kib);
+        let shared = fixture.dir.join("volume/shared-target");
+        fs::create_dir_all(&shared).expect("shared build output");
+        fs::write(
+            fixture.dir.join("operator/settings.toml"),
+            format!(
+                "{EXECUTOR_AGENT}{EXECUTOR_SANDBOX}{EXECUTOR_BROKER}[disk]\nmin_free_mib = 2048\nbuild_output = \"{}\"\n",
+                at(&shared)
+            ),
+        )
+        .expect("operator settings with shared build output");
+        let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+        let volume = |role: &str, path: String, kib: u64| {
+            json!({"role": role, "path": path, "free_bytes": kib * 1024,
+                "below_floor": kib * 1024 < floor})
+        };
+        assert_disk_refusal(
+            &run,
+            &fixture,
+            &json!({
+                "reason": "below-floor",
+                "required_bytes": floor,
+                "volumes": [
+                    volume("worktree", at(&fixture.repo()), worktree_kib),
+                    volume("build-output", at(&shared), shared_kib),
+                ],
+            }),
+        );
+        let measured = fs::read_to_string(fixture.dir.join("df-log")).expect("df log");
+        assert!(
+            measured.lines().any(|line| line == at(&shared)),
+            "{measured}"
+        );
+    }
+}
+
+// flyingrobots/taskalisk#258: a free-space reading that cannot be taken
+// refuses; it never counts as enough.
+#[test]
+fn executor_dry_run_refuses_when_free_space_cannot_be_measured() {
+    let fixture = disk_fixture("[disk]\nmin_free_mib = 1\n", 1024, 1024);
+    fixture_executable::write(
+        &fixture.dir.join("bin/df"),
+        "#!/bin/sh\nprintf 'not a df report\\n'\n",
+        0o755,
+    );
+    let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+    let at = |path: &Path| path.to_str().expect("UTF-8").to_owned();
+    assert_disk_refusal(
+        &run,
+        &fixture,
+        &json!({"reason": "unmeasurable", "role": "worktree", "path": at(&fixture.repo())}),
+    );
+}
+
+// flyingrobots/taskalisk#258: above the floor, the result carries the
+// measured volumes, and each worktree's build-output size. A hard link is
+// counted once and a symbolic link is not followed.
+#[test]
+fn executor_dry_run_reports_free_space_and_build_output_per_worktree() {
+    let fixture = disk_fixture("[disk]\nmin_free_mib = 2048\n", 4096 * 1024, 4096 * 1024);
+    let repo = fixture.repo();
+    fs::create_dir_all(repo.join("target/debug/deps")).expect("home build output");
+    fs::write(repo.join("target/debug/deps/a"), vec![0_u8; 1000]).expect("a build artifact");
+    fs::write(repo.join("target/debug/b"), vec![0_u8; 24]).expect("a build artifact");
+    fs::hard_link(
+        repo.join("target/debug/deps/a"),
+        repo.join("target/debug/a"),
+    )
+    .expect("a hard-linked artifact");
+    fs::write(fixture.dir.join("outside"), vec![0_u8; 5000]).expect("a file outside");
+    std::os::unix::fs::symlink(fixture.dir.join("outside"), repo.join("target/link"))
+        .expect("a symbolic link");
+    fixture_git(&repo, &["worktree", "add", "-q", "-b", "built", "../built"]);
+    fs::create_dir_all(fixture.dir.join("built/target")).expect("worker build output");
+    fs::write(fixture.dir.join("built/target/c"), vec![0_u8; 300]).expect("a build artifact");
+    fixture_git(&repo, &["worktree", "add", "-q", "-b", "clean", "../clean"]);
+
+    let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+    assert_ready(&run, true);
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    let lines = run.stdout();
+    let result = of(&lines, "taskalisk.preflight")[0];
+    let at = |name: &str| fixture.dir.join(name).to_str().expect("UTF-8").to_owned();
+    assert_eq!(
+        result["disk"],
+        json!({
+            "required_bytes": 2048_u64 * 1024 * 1024,
+            "volumes": [
+                {"role": "worktree", "path": at("repo"), "free_bytes": 4096_u64 * 1024 * 1024, "below_floor": false},
+                {"role": "build-output", "path": at("repo/target"), "free_bytes": 4096_u64 * 1024 * 1024, "below_floor": false},
+            ],
+        }),
+        "{}",
+        run.explain()
+    );
+    assert_eq!(
+        result["build_outputs"],
+        json!([
+            {"worktree": at("built"), "path": at("built/target"), "bytes": 300},
+            {"worktree": at("clean"), "path": at("clean/target"), "bytes": 0},
+            {"worktree": at("repo"), "path": at("repo/target"), "bytes": 1024},
+        ]),
+        "{}",
+        run.explain()
+    );
+
+    let human = fixture.run_in(
+        "repo",
+        &[
+            "execute",
+            "--dry-run",
+            "--config-dir",
+            "../operator",
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+            "--human",
+        ],
+    );
+    assert_eq!(human.status(), 0, "{}", human.explain());
+    let text = human.text();
+    for expected in [
+        format!(
+            "Free disk for worktree {}: 4294967296 bytes (floor 2147483648)",
+            at("repo")
+        ),
+        format!("Build output {}: 300 bytes", at("built/target")),
+        format!("Build output {}: 1024 bytes", at("repo/target")),
+    ] {
+        assert!(
+            text.lines().any(|line| line == expected),
+            "{expected}\n{text}"
+        );
+    }
+}
+
+// flyingrobots/taskalisk#258: without a floor nothing is measured, and the
+// build output is still reported, under the default `target`.
+#[test]
+fn executor_dry_run_without_a_disk_floor_measures_nothing() {
+    let fixture = disk_fixture("", 1, 1);
+    let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+    assert_ready(&run, true);
+    assert!(!fixture.dir.join("df-log").exists(), "df was run");
+    if cfg!(target_os = "macos") {
+        let lines = run.stdout();
+        let result = of(&lines, "taskalisk.preflight")[0];
+        assert_eq!(result["disk"], Value::Null, "{}", run.explain());
+        let at = |name: &str| fixture.dir.join(name).to_str().expect("UTF-8").to_owned();
+        assert_eq!(
+            result["build_outputs"],
+            json!([{"worktree": at("repo"), "path": at("repo/target"), "bytes": 0}]),
+            "{}",
+            run.explain()
+        );
+    }
+}
+
 #[test]
 fn executor_refuses_execution_and_any_operator_sandbox_override() {
     let fixture = executor_fixture(|_| {}, None);
@@ -3366,6 +3780,54 @@ fn explain_declares_and_writes_no_build_artifact() {
     );
 }
 
+/// `plan --explain` on a graph with an error finding has no explanation to
+/// give and prints the plan instead (flyingrobots/taskalisk#269). That
+/// fallback is reached only by a plan that is not `ok`: every error finding
+/// but X3 both withholds the explanation and makes the plan not `ok`. It
+/// writes and declares no build artifact.
+#[test]
+fn explain_that_falls_back_to_the_plan_writes_no_build_artifact() {
+    let fixture = Fixture::new(&changed_state(PLAN_STATE, |state| {
+        state["issues"]["flyingrobots/echo#5"]["body"] = json!(concat!(
+            "```yaml\n.dag: issue-dag/2\n.id: flyingrobots/echo#5\n.kind: task\n.type: feature\n",
+            ".blocked_by: [flyingrobots/geordi#2]\n```\n"
+        ));
+    }));
+    let run = fixture.plan(&[
+        "--root",
+        "flyingrobots/geordi#9",
+        "--explain",
+        "flyingrobots/echo#5",
+    ]);
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    let out = run.stdout();
+    assert_valid(&out);
+    assert!(
+        of(&out, "taskalisk.explanation").is_empty(),
+        "{}",
+        run.explain()
+    );
+    let plan = of(&out, "taskalisk.plan");
+    assert_eq!(plan.len(), 1, "{}", run.explain());
+    assert_eq!(plan[0]["ok"], false);
+    assert!(
+        of(&out, "taskalisk.artifact").is_empty(),
+        "{}",
+        run.explain()
+    );
+    let writes = run.receipt()[0]["effects"]["writes"].clone();
+    assert_eq!(writes, json!([]), "declared writes: {writes}");
+    let dirs: Vec<PathBuf> = fs::read_dir(run.cwd.join(".parley/receipts"))
+        .expect("the receipts")
+        .map(|e| e.expect("an entry").path())
+        .filter(|p| p.is_dir())
+        .collect();
+    assert!(
+        dirs.is_empty(),
+        "a fallback plan wrote beside its receipt: {dirs:?}"
+    );
+}
+
 #[test]
 fn explain_traces_open_blockers_and_their_frontmatter_evidence() {
     let fixture = Fixture::new(RICH_STATE);
@@ -4207,4 +4669,213 @@ fn doctor_repository_moves_refuses_a_rejected_capture_before_metadata_reads() {
         ""
     );
     assert_valid(&run.stderr());
+}
+
+/// The skill's result lines for `create`: `taskalisk.create` with `status`
+/// `approval_required` (the draft and its `approval` digest), before any
+/// GitHub request, or, approved, `created` (the `issue`).
+#[test]
+fn skill_claim_create_lines() {
+    let fixture = Fixture::new(RICH_STATE);
+    fs::write(fixture.dir.join("task.md"), CREATE_BODY).expect("draft");
+    let preview = create_task(&fixture, None);
+    assert_eq!(preview.status(), 0, "{}", preview.explain());
+    let lines = preview.stdout();
+    let results: Vec<&str> = lines
+        .iter()
+        .map(schema)
+        .filter(|id| id.starts_with("taskalisk."))
+        .collect();
+    assert_eq!(results, ["taskalisk.create"], "{}", preview.explain());
+    let draft = of(&lines, "taskalisk.create")[0];
+    assert_eq!(draft["status"], "approval_required");
+    assert_eq!(draft["repository"], "flyingrobots/geordi");
+    assert_eq!(draft["title"], "Add one task");
+    assert_eq!(draft["body"], CREATE_BODY);
+    let digest = draft["approval"].as_str().expect("approval").to_owned();
+    assert!(
+        digest.len() == 64 && digest.chars().all(|c| c.is_ascii_hexdigit()),
+        "{digest}"
+    );
+    assert!(draft.get("issue").is_none(), "{draft}");
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
+        ""
+    );
+
+    let applied = create_task(&fixture, Some(&digest));
+    assert_eq!(applied.status(), 0, "{}", applied.explain());
+    let lines = applied.stdout();
+    let created = of(&lines, "taskalisk.create");
+    assert_eq!(created.len(), 1, "{}", applied.explain());
+    assert_eq!(created[0]["status"], "created");
+    let issue = created[0]["issue"].as_str().expect("the issue");
+    assert!(issue.starts_with("flyingrobots/geordi#"), "{issue}");
+    assert_valid(&lines);
+}
+
+/// The skill's result lines for `execute --dry-run`: `taskalisk.preflight`
+/// with the tasks it would start with the configured agent, the reason for
+/// each exclusion, local branches with commits on no remote and worktrees
+/// whose directory or branch is gone. It writes nothing to GitHub, and it
+/// refuses (`preflight.*` errors) unless the operator settings configure the
+/// sandbox and its broker; where no production sandbox exists it always
+/// refuses.
+#[test]
+fn skill_claim_execute_dry_run_lines() {
+    // Refused without the sandbox, and without its broker.
+    for (settings, reason) in [
+        (EXECUTOR_AGENT.to_owned(), "sandbox-not-configured"),
+        (
+            format!("{EXECUTOR_AGENT}{EXECUTOR_SANDBOX}"),
+            "broker-not-configured",
+        ),
+    ] {
+        let fixture = executor_fixture(|_| {}, None);
+        fs::write(fixture.dir.join("operator/settings.toml"), settings)
+            .expect("operator settings without a complete sandbox");
+        let run = executor_preflight(&fixture, &["--approved-body", EXECUTOR_APPROVED_BODY]);
+        assert_sandbox_refusal(&run, reason);
+    }
+    let fixture = recovery_fixture();
+    let run = executor_preflight(
+        &fixture,
+        &[
+            "--approve",
+            EXECUTOR_ISSUE,
+            "--approved-body",
+            EXECUTOR_APPROVED_BODY,
+        ],
+    );
+    if !cfg!(target_os = "macos") {
+        assert_sandbox_refusal(&run, "platform-unsupported");
+        return;
+    }
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let results: Vec<&str> = lines
+        .iter()
+        .map(schema)
+        .filter(|id| id.starts_with("taskalisk."))
+        .collect();
+    assert_eq!(results, ["taskalisk.preflight"], "{}", run.explain());
+    let result = of(&lines, "taskalisk.preflight")[0];
+    assert_eq!(result["selected"][0]["issue"], EXECUTOR_ISSUE, "{result}");
+    assert_eq!(result["selected"][0]["agent"], "fixture-agent", "{result}");
+    assert!(result["excluded"].is_array(), "{result}");
+    assert_eq!(
+        result["unpushed_branches"],
+        json!([{"branch": "local-only", "commits": 1}]),
+        "{result}"
+    );
+    let stale = result["stale_worktrees"]
+        .as_array()
+        .expect("stale worktrees");
+    let reasons: Vec<&Value> = stale.iter().map(|w| &w["reasons"]).collect();
+    assert_eq!(
+        reasons,
+        [&json!(["branch-missing"]), &json!(["directory-missing"])],
+        "{result}"
+    );
+
+    // An excluded task carries its reason.
+    let fixture = executor_fixture(
+        |state| {
+            state["issues"][EXECUTOR_ISSUE]["author"] = json!("stranger");
+            state["issues"][EXECUTOR_ISSUE]["association"] = json!("NONE");
+        },
+        None,
+    );
+    let run = executor_preflight(&fixture, &["--approve", EXECUTOR_ISSUE]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let result = of(&lines, "taskalisk.preflight")[0];
+    assert_eq!(result["selected"], json!([]), "{result}");
+    assert!(
+        result["excluded"]
+            .as_array()
+            .expect("excluded")
+            .iter()
+            .any(|row| row["issue"] == EXECUTOR_ISSUE && row["reason"] == "untrusted"),
+        "{result}"
+    );
+}
+
+/// The skill's result lines for `doctor`: `taskalisk.doctor` (`outcome`,
+/// `errors`, `warnings`, `strict`, `ok`), then one `taskalisk.doctor.issue`
+/// for each subject that has findings, with its `findings`;
+/// `taskalisk.doctor.repositories` reports repository identity and never
+/// approves an alias: it writes no setting and no GitHub state.
+#[test]
+fn skill_claim_doctor_lines() {
+    let fixture = Fixture::new(RICH_STATE);
+    let run = fixture.run_in("doctor", &["doctor", "--repo", HOME]);
+    let lines = run.stdout();
+    let results: Vec<&str> = lines
+        .iter()
+        .map(schema)
+        .filter(|id| id.starts_with("taskalisk."))
+        .collect();
+    assert_eq!(
+        results.first(),
+        Some(&"taskalisk.doctor"),
+        "{}",
+        run.explain()
+    );
+    assert!(
+        results[1..]
+            .iter()
+            .all(|id| *id == "taskalisk.doctor.issue"),
+        "{results:?}"
+    );
+    let summary = of(&lines, "taskalisk.doctor")[0];
+    for field in ["outcome", "errors", "warnings", "strict", "ok"] {
+        assert!(summary.get(field).is_some(), "no {field}: {summary}");
+    }
+    let groups = of(&lines, "taskalisk.doctor.issue");
+    assert!(
+        !groups.is_empty(),
+        "the fixture has findings: {}",
+        run.explain()
+    );
+    let mut subjects = std::collections::BTreeSet::new();
+    let mut counted = 0;
+    for group in &groups {
+        let findings = group["findings"].as_array().expect("findings");
+        assert!(!findings.is_empty(), "a subject without findings: {group}");
+        counted += findings.len();
+        let subject = group["subject"].as_str().expect("a subject").to_owned();
+        assert!(subjects.insert(subject), "a subject twice: {group}");
+    }
+    let total = summary["errors"].as_u64().expect("errors")
+        + summary["warnings"].as_u64().expect("warnings");
+    assert_eq!(
+        u64::try_from(counted).expect("a count"),
+        total,
+        "{}",
+        run.explain()
+    );
+
+    let state = repository_move_state();
+    let fixture = Fixture::new(&state);
+    let run = fixture.run_in("moves", &["doctor", "--repo", HOME, "--repository-moves"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let reports = of(&lines, "taskalisk.doctor.repositories");
+    assert_eq!(reports.len(), 1, "{}", run.explain());
+    assert!(reports[0]["repositories"].is_array(), "{}", reports[0]);
+    let text = reports[0].to_string();
+    assert!(
+        !text.contains("approv"),
+        "an approval in the report: {text}"
+    );
+    assert_eq!(
+        fs::read_to_string(fixture.dir.join("state.json")).expect("state"),
+        state,
+        "GitHub state changed"
+    );
+    assert!(
+        !fixture.dir.join("moves/.taskalisk").exists(),
+        "a setting was written"
+    );
 }
