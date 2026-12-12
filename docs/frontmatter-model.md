@@ -62,7 +62,9 @@ words without quotes. The alternatives fail somewhere:
 Every reference is `owner/repo#123`, where `owner/repo` is the path after
 `github.com`. A bare `#123` or `123` is invalid everywhere: in `.id`,
 `.blocked_by`, `.children`, and the command line. Output node ids use the same
-form.
+form, and so does a mission manifest's `authorized_tasks`, which is not
+frontmatter (`docs/topics/missions.md`); no `.` key names a
+mission.
 
 Why: GitHub can transfer an issue to another repository, and a transfer does
 not rewrite the frontmatter of other issues. A repository-relative reference

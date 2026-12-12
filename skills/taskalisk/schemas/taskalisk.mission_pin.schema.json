@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.mission_pin/1.0.0",
+  "title": "Taskalisk mission pin",
+  "description": "The result of taskalisk mission pin (flyingrobots/taskalisk#391): whether the manifest was pinned on refs/taskalisk/missions/<mission> in the store. The command exits 0 when pinned and 1 when refused, with every reason in refusals.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "_schema",
+    "mission",
+    "digest",
+    "approved",
+    "pinned",
+    "changed",
+    "refusals",
+    "problems",
+    "identity",
+    "pinned_by",
+    "executor",
+    "previous_digest",
+    "store_ref",
+    "commit",
+    "authority",
+    "authorized_tasks"
+  ],
+  "properties": {
+    "event": {
+      "const": "mission_pin"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "POSIX time in milliseconds (Parley spec 1.3)."
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "The run's single counter (Parley spec 1.3)."
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The execution this line belongs to (Parley spec 2.1)."
+    },
+    "_schema": {
+      "type": "object",
+      "required": [
+        "id",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "const": "taskalisk.mission_pin"
+        },
+        "version": {
+          "const": "1.0.0",
+          "description": "Full validation is against the schema for this exact id and version (Parley spec 4.5)."
+        }
+      }
+    },
+    "mission": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The manifest's mission ID; null when the manifest was not read."
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "The SHA-256 of the manifest file's exact bytes."
+    },
+    "approved": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "The digest given with --approve."
+    },
+    "pinned": {
+      "type": "boolean",
+      "description": "True exactly when refusals is empty: the digest is the mission's current pin."
+    },
+    "changed": {
+      "type": "boolean",
+      "description": "True when this run wrote a new pin; false when the digest was already the current pin, or when refused."
+    },
+    "refusals": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "digest_mismatch",
+          "manifest_invalid",
+          "task_outside_scope",
+          "pinner_untrusted",
+          "pinner_is_executor"
+        ]
+      },
+      "description": "Every reason nothing was pinned: digest_mismatch (the file is not the approved bytes); manifest_invalid; task_outside_scope (a task outside every --scope repository); pinner_untrusted (the identity is not a --trust-owner); pinner_is_executor (the identity is the executor of this manifest or of a manifest pinned for the mission before)."
+    },
+    "problems": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "One sentence for each problem behind the refusals."
+    },
+    "identity": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "description": "The pinning identity (gh api user), in lower case; null when it was not read."
+    },
+    "pinned_by": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "description": "Who pinned the current pin; null when refused."
+    },
+    "executor": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "previous_digest": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "The digest of the pin this one replaced, or null for the first."
+    },
+    "store_ref": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^refs/taskalisk/missions/"
+    },
+    "commit": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+    },
+    "authority": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "waive_merge_gates",
+            "admit_plan_delta"
+          ],
+          "properties": {
+            "waive_merge_gates": {
+              "type": "boolean"
+            },
+            "admit_plan_delta": {
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The manifest's authority flags with their defaults applied."
+    },
+    "authorized_tasks": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

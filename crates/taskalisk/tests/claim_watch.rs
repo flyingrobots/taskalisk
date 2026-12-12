@@ -1013,9 +1013,16 @@ fn a_run_that_keeps_its_claim_is_polled_and_finishes_normally() {
     );
     let supervised = watch
         .supervise(|cancelled| {
-            let stop = Instant::now() + Duration::from_millis(400);
-            while Instant::now() < stop {
+            // Wait for the poller, not a wall clock: under CI load a fixed
+            // 400 ms window sometimes sees fewer than four reads.
+            let bound = Instant::now() + Duration::from_secs(2);
+            while source.reads() < 4 {
                 assert!(!cancelled(), "an eligible run was cancelled");
+                assert!(
+                    Instant::now() < bound,
+                    "the running poll read the issue only {} times before the bound",
+                    source.reads()
+                );
                 thread::sleep(Duration::from_millis(5));
             }
             "done"
@@ -1025,7 +1032,7 @@ fn a_run_that_keeps_its_claim_is_polled_and_finishes_normally() {
     assert_eq!(supervised.stopped, None);
     assert!(
         source.reads() >= 4,
-        "the running poll read the issue {} times in 400 ms at a 50 ms interval",
+        "the running poll read the issue {} times at a 50 ms interval",
         source.reads()
     );
     assert_eq!(watch.admitted(), [Effect::Launch]);
