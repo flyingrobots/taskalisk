@@ -1,0 +1,2 @@
+{"_schema":{"id":"parley.run.bootstrap","version":"1.1.1"},"event":"run","paths":{"receipt":"~/git/taskalisk-wt/pr-451/.parley/receipts/01M9M7A7YQ2EB4MD3JC6Q5AFKY.jsonl"},"run":"01M9M7A7YQ2EB4MD3JC6Q5AFKY","seq":0,"t":1797048836055,"tool":"taskalisk","v":"0.1.0"}
+{"_schema":{"id":"parley.end","version":"1.0.0"},"event":"end","receipt":"~/git/taskalisk-wt/pr-451/.parley/receipts/01M9M7A7YQ2EB4MD3JC6Q5AFKY.jsonl","redacted":false,"run":"01M9M7A7YQ2EB4MD3JC6Q5AFKY","seq":5,"status":2,"t":1797048875081}
