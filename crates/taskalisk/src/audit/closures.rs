@@ -1,9 +1,37 @@
 //! L3 findings and the sources of completion observations.
 use super::{finding, inventory::Inventory};
 use issue_dag_core::lifecycle_audit::completion_evidence;
-use issue_dag_core::{Admission, Observed, Parameters};
+use issue_dag_core::{Admission, Observed, Parameters, Repo, TaskType};
 use issue_dag_gh::GhForge;
 use serde_json::{Value, json};
+
+/// L3 finding for a completed task given merge and durable-record observations.
+fn completed_finding(
+    home: &Repo,
+    subject: &str,
+    kind: TaskType,
+    closed_at: &Option<String>,
+    merged: &Observed<bool>,
+    record: &Observed<bool>,
+) -> Option<Value> {
+    match completion_evidence(kind, merged, record) {
+        Observed::Value(true) => None,
+        Observed::Value(false) => Some(finding(
+            home,
+            "L3",
+            subject,
+            "violation",
+            &json!({"source":"missing_trusted_closing_merge","task_type":kind.as_str(),"closed_at":closed_at}),
+        )),
+        Observed::Unavailable(why) => Some(finding(
+            home,
+            "L3",
+            subject,
+            "unavailable",
+            &json!({"source":"closing_record","reason":why,"task_type":kind.as_str(),"closed_at":closed_at}),
+        )),
+    }
+}
 
 pub fn findings(p: &Parameters, forge: &GhForge, inv: &Inventory) -> Result<Vec<Value>, String> {
     let mut result = Vec::new();
@@ -57,11 +85,15 @@ pub fn findings(p: &Parameters, forge: &GhForge, inv: &Inventory) -> Result<Vec<
                 let merged = Observed::Value(links.iter().any(|pr| pr.merged_at.is_some()));
                 let record =
                     Observed::Unavailable("durable closing record needs verification".into());
-                let outcome = completion_evidence(task.kind, &merged, &record);
-                match outcome {
-                    Observed::Value(true) => {},
-                    Observed::Value(false)=>result.push(finding(&p.home,"L3",&subject,"violation",&json!({"source":"missing_trusted_closing_merge","task_type":task.kind.as_str(),"closed_at":row.closed_at}))),
-                    Observed::Unavailable(why)=>result.push(finding(&p.home,"L3",&subject,"unavailable",&json!({"source":"closing_record","reason":why,"task_type":task.kind.as_str(),"closed_at":row.closed_at}))),
+                if let Some(row) = completed_finding(
+                    &p.home,
+                    &subject,
+                    task.kind,
+                    &row.closed_at,
+                    &merged,
+                    &record,
+                ) {
+                    result.push(row);
                 }
             }
             _ => result.push(finding(
@@ -74,4 +106,48 @@ pub fn findings(p: &Parameters, forge: &GhForge, inv: &Inventory) -> Result<Vec<
         }
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use issue_dag_core::Observed::{Unavailable, Value as Read};
+
+    #[test]
+    fn a_completed_feature_without_a_merge_is_an_l3_violation() {
+        let home = Repo::parse("o/r").unwrap();
+        let closed_at = Some("2026-01-01T00:00:00Z".into());
+        let missing = completed_finding(
+            &home,
+            "o/r#1",
+            TaskType::Feature,
+            &closed_at,
+            &Read(false),
+            &Unavailable("durable closing record needs verification".into()),
+        )
+        .expect("finding");
+        assert_eq!(missing["rule"], "L3");
+        assert_eq!(missing["classification"], "violation");
+        assert_eq!(
+            missing["evidence"]["source"],
+            "missing_trusted_closing_merge"
+        );
+    }
+
+    #[test]
+    fn a_completed_decision_with_a_record_and_no_merge_emits_no_l3() {
+        let home = Repo::parse("o/r").unwrap();
+        let closed_at = Some("2026-01-01T00:00:00Z".into());
+        assert!(
+            completed_finding(
+                &home,
+                "o/r#2",
+                TaskType::Decision,
+                &closed_at,
+                &Read(false),
+                &Read(true),
+            )
+            .is_none()
+        );
+    }
 }

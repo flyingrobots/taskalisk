@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use issue_dag_core::{Admission, Parameters, Repo};
-use issue_dag_gh::{GhForge, LifecyclePull, repository_of};
+use issue_dag_gh::{GhForge, LifecyclePull};
 use serde_json::{Value, json};
 
 use crate::cli::{self, Arguments, Failure};
@@ -106,17 +106,18 @@ fn read_history(forge: &GhForge, p: &Parameters) -> Result<Vec<LifecyclePull>, S
     }
 }
 
-pub fn live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) -> u8 {
-    let home = match repository_of("gh", &[], repo_dir) {
-        Ok(home) => home,
-        Err(e) => {
-            Failure::gh(&e).report(run);
+pub fn live(run: &mut Run<'_>, arguments: &Arguments, cwd: &Path) -> u8 {
+    let resolved = match cli::live_home(cwd, arguments.repo.as_deref()) {
+        Ok(resolved) => resolved,
+        Err(error) => {
+            Failure::gh(&error).report(run);
             return 2;
         }
     };
-    let p = cli::parameters(arguments, home.clone());
-    let forge = GhForge::new(home).current_dir(repo_dir);
-    let (findings, invalid) = match audit(&forge, &p, repo_dir) {
+    cli::report_live_home(run, &resolved);
+    let p = cli::parameters(arguments, resolved.home.clone());
+    let forge = GhForge::new(resolved.home.clone()).current_dir(&resolved.dir);
+    let (findings, invalid) = match audit(&forge, &p, &resolved.dir) {
         Ok(rows) => rows,
         Err(e) => {
             run.error(
@@ -215,5 +216,61 @@ pub fn planning_work(
     match collect() {
         Ok(v) => Observed::Value(v),
         Err(e) => Observed::Unavailable(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use issue_dag_core::{IssueRef, Observed, PullRequest};
+
+    fn pull(home: &Repo, number: u64, closes: Vec<IssueRef>, merged: bool) -> LifecyclePull {
+        LifecyclePull {
+            pull: PullRequest {
+                number,
+                repository: home.clone(),
+                head_repository: Some(home.clone()),
+                cross_repository: Some(false),
+                author: None,
+                draft: Observed::Value(false),
+                closes,
+            },
+            head_ref: "task/1-work".into(),
+            head_oid: "abc".into(),
+            merged_at: merged.then(|| "2026-01-01T00:00:00Z".into()),
+        }
+    }
+
+    #[test]
+    fn a_merged_pull_without_a_task_link_is_l1h_and_an_open_one_is_l1() {
+        let home = Repo::parse("o/r").unwrap();
+        let merged = missing_link(&home, &pull(&home, 9, Vec::new(), true));
+        assert_eq!(merged["rule"], "L1h");
+        assert_eq!(merged["classification"], "violation");
+        assert_eq!(merged["evidence"]["closing_references"], json!([]));
+        let open = missing_link(&home, &pull(&home, 8, Vec::new(), false));
+        assert_eq!(open["rule"], "L1");
+        assert!(open["evidence"]["merged_at"].is_null());
+    }
+
+    #[test]
+    fn a_closing_reference_to_an_inventoried_task_suppresses_the_missing_link() {
+        let home = Repo::parse("o/r").unwrap();
+        let id = IssueRef::parse("o/r#1").unwrap();
+        let linked = pull(&home, 9, vec![id.clone()], true);
+        assert!(
+            linked.pull.closes.iter().any(|linked| linked == &id),
+            "trusted association present"
+        );
+        let empty = pull(&home, 10, Vec::new(), true);
+        let rows = [linked, empty];
+        let emitted: Vec<_> = rows
+            .iter()
+            .filter(|row| !row.pull.closes.iter().any(|linked| linked == &id))
+            .map(|row| missing_link(&home, row))
+            .collect();
+        assert_eq!(emitted.len(), 1);
+        assert_eq!(emitted[0]["rule"], "L1h");
+        assert_eq!(emitted[0]["subject"], "o/r#10");
     }
 }

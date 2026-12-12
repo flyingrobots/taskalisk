@@ -175,7 +175,7 @@ mod tests {
     use super::super::inventory::Task;
     use super::*;
     use issue_dag_core::Observed::Value as Read;
-    use issue_dag_core::{AheadBehind, Branch, PullRequest, TaskType};
+    use issue_dag_core::{AheadBehind, Branch, IssueRef, PullRequest, TaskType};
 
     struct Local;
     impl LocalRepository for Local {
@@ -248,5 +248,46 @@ mod tests {
         assert_eq!(got.len(), 1);
         assert_eq!(got[0]["rule"], "L1");
         assert_eq!(got[0]["withhold_dispatch"], false);
+    }
+
+    #[test]
+    fn a_closed_task_branch_tip_on_main_is_removable_and_a_dirty_worktree_needs_attention() {
+        let home = Repo::parse("o/r").unwrap();
+        let id = IssueRef::parse("o/r#33").unwrap();
+        let removable = worktree_finding(
+            &home,
+            &id,
+            &Worktree {
+                path: "linked".into(),
+                path_exists: true,
+                head: Some("base".into()),
+                checkout: Checkout::Branch("task/33-work".into()),
+                locked: false,
+                prunable: false,
+                dirty: Some(false),
+            },
+            false,
+            true,
+            "base",
+        );
+        assert_eq!(removable["rule"], "L4");
+        assert_eq!(removable["classification"], "removable");
+        let attention = worktree_finding(
+            &home,
+            &id,
+            &Worktree {
+                path: "linked".into(),
+                path_exists: true,
+                head: Some("base".into()),
+                checkout: Checkout::Branch("task/33-work".into()),
+                locked: false,
+                prunable: false,
+                dirty: Some(true),
+            },
+            false,
+            true,
+            "base",
+        );
+        assert_eq!(attention["classification"], "needs_attention");
     }
 }
