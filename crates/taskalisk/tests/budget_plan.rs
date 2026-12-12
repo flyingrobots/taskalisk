@@ -421,3 +421,40 @@ fn a_selected_path_with_a_declared_secret_is_refused_before_receipt_creation() {
     assert_eq!(out.stdout, Vec::<u8>::new());
     assert!(!inputs.0.join(".parley/receipts").exists());
 }
+
+/// The skill's result lines for `budget-plan`: one `taskalisk.budget_plan`,
+/// a cumulative merge budget plan with `recommended`, `requested_order` and
+/// `batch`.
+#[test]
+fn skill_claim_budget_plan_lines() {
+    let out = Inputs::new(BUNDLE).run(&["--order", "o/r#1,o/r#2,o/r#4,o/r#3"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let results: Vec<Value> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).expect("a JSON line"))
+        .filter(|l| {
+            l["_schema"]["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("taskalisk."))
+        })
+        .collect();
+    assert_eq!(results.len(), 1, "{results:?}");
+    let plan = &results[0];
+    assert_eq!(plan["_schema"]["id"], "taskalisk.budget_plan");
+    for part in ["recommended", "requested_order", "batch"] {
+        assert!(plan[part].is_object(), "no {part}: {plan}");
+    }
+    // Cumulative: a step is judged after every step before it, so the
+    // requested order fails where the running total first goes short.
+    assert!(plan["recommended"]["steps"].is_array(), "{plan}");
+    assert_eq!(plan["requested_order"]["fits"], false, "{plan}");
+    assert!(
+        plan["requested_order"]["first_failure"].is_object(),
+        "{plan}"
+    );
+    assert!(plan["batch"]["fits"].is_boolean(), "{plan}");
+}

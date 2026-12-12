@@ -2523,3 +2523,90 @@ fn a_token_that_contains_another_leaves_no_tail_in_a_receipt() {
         );
     }
 }
+
+/// The skill's result lines for `compare-plans`: one
+/// `taskalisk.plan_comparison`, what two profiles' plans of one bundle
+/// change, read from the bundle alone.
+#[test]
+fn skill_claim_compare_plans_lines() {
+    let fixture = Fixture::new(PLAN_STATE);
+    let bundle = root().join(
+        "tests/fixtures/issue-dag/corpus/cases/graph/s2-pull-request-overrides-blocked/bundle.json",
+    );
+    let run = fixture.run(
+        "noread",
+        "claim",
+        &[
+            "compare-plans",
+            "--from-bundle",
+            bundle.to_str().expect("UTF-8"),
+            "--before",
+            "issue-dag-planning/2",
+            "--after",
+            "taskalisk/unconditional-hold-preview/1",
+        ],
+        &[],
+    );
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let lines = run.stdout();
+    let results: Vec<&str> = lines
+        .iter()
+        .map(schema)
+        .filter(|id| id.starts_with("taskalisk."))
+        .collect();
+    assert_eq!(results, ["taskalisk.plan_comparison"], "{}", run.explain());
+    let comparison = &lines[1];
+    assert_eq!(schema(comparison), "taskalisk.plan_comparison");
+    assert_eq!(comparison["before"], "issue-dag-planning/2");
+    assert_eq!(
+        comparison["after"],
+        "taskalisk/unconditional-hold-preview/1"
+    );
+    for change in [
+        "newly_blocked",
+        "newly_ready",
+        "rank_changes",
+        "resource_conflict_changes",
+        "finding_consequence_changes",
+    ] {
+        assert!(comparison[change].is_array(), "no {change}: {comparison}");
+    }
+    assert_eq!(
+        comparison["newly_blocked"],
+        json!(["o/r#1"]),
+        "a change is reported"
+    );
+    let digest: String = {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(fs::read(&bundle).expect("the bundle"))
+            .iter()
+            .fold(String::new(), |mut out, b| {
+                use std::fmt::Write as _;
+                let _ = write!(out, "{b:02x}");
+                out
+            })
+    };
+    assert_eq!(comparison["bundle_sha256"], digest, "one bundle");
+    assert_eq!(fixture.reads(), "", "a comparison read gh or git");
+}
+
+/// `--capture-bundle` writes `bundle.json` and `evaluation.json` in the
+/// run's own directory beside its receipt, `.parley/receipts/<run>/`.
+#[test]
+fn skill_claim_capture_bundle_files() {
+    let fixture = Fixture::new(RICH_STATE);
+    let run = fixture.live("capture", &["--capture-bundle"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let boot = &run.stdout()[0];
+    let id = boot["run"].as_str().expect("a run id");
+    let receipt = PathBuf::from(boot["paths"]["receipt"].as_str().expect("a receipt"));
+    let dir = receipt.with_extension("");
+    assert_eq!(dir, run.receipts().join(id));
+    for name in ["bundle.json", "evaluation.json"] {
+        let file = dir.join(name);
+        let text = fs::read_to_string(&file).unwrap_or_else(|_| panic!("{}", file.display()));
+        serde_json::from_str::<Value>(&text).expect("a JSON file");
+    }
+    assert_eq!(run.captured("bundle"), dir.join("bundle.json"));
+    assert_eq!(run.captured("evaluation"), dir.join("evaluation.json"));
+}
