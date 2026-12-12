@@ -83,7 +83,15 @@ pub(crate) const READS: [&str; 5] = [
     "github:CODEOWNERS (--trust-codeowners)",
     "<repo> git branches",
 ];
-const COMMANDS: [&str; 6] = ["plan", "edit", "parked", "views", "verify", "inventory"];
+const COMMANDS: [&str; 7] = [
+    "plan",
+    "audit",
+    "edit",
+    "parked",
+    "views",
+    "verify",
+    "inventory",
+];
 /// The flags only `views render` takes, each with a value.
 const VIEW_VALUE_FLAGS: [&str; 1] = ["--roadmap"];
 /// The Python's flags that take a value.
@@ -377,6 +385,7 @@ fn parse(raw: &[String]) -> Result<Arguments, StartupFailure> {
     parsed.command = match name.as_deref() {
         Some("plan") | None => "plan",
         Some("edit") => "edit",
+        Some("audit") => crate::audit::COMMAND,
         Some("parked") => crate::parked::COMMAND,
         Some("views") => views_subcommand(&mut rest)?,
         Some(other) => {
@@ -485,6 +494,7 @@ fn value_flag(
                             | PlanningProfile::V4
                             | PlanningProfile::WeightedCriticalPath
                             | PlanningProfile::CrossRepositoryPullRequests
+                            | PlanningProfile::LifecycleAudit
                     )
                 })
                 .ok_or_else(|| usage(format!("unsupported plan profile {value}")))?;
@@ -580,20 +590,43 @@ fn view_contradictions(parsed: &Arguments) -> Result<(), StartupFailure> {
     Ok(())
 }
 
+fn observation_command_flags(parsed: &Arguments) -> Result<(), StartupFailure> {
+    if matches!(
+        parsed.command,
+        crate::parked::COMMAND | crate::audit::COMMAND
+    ) && let Some(flag) = crate::parked::REFUSED
+        .into_iter()
+        .find(|flag| parsed.given.contains(*flag))
+    {
+        return Err(usage(format!(
+            "{flag} belongs to plan: {} reads live observations",
+            parsed.command
+        )));
+    }
+    if parsed.command == crate::audit::COMMAND
+        && parsed
+            .given
+            .iter()
+            .any(|s| matches!(s.as_str(), "--root" | "--profile" | "--sem-capacity"))
+    {
+        return Err(usage(
+            "audit covers the repository issue and PR inventories; --root, --profile and --sem-capacity belong to plan",
+        ));
+    }
+    if parsed.profile == PlanningProfile::LifecycleAudit && parsed.command != "plan" {
+        return Err(usage(
+            "the lifecycle-audit planning profile is selected on plan",
+        ));
+    }
+    Ok(())
+}
+
 /// The capture and replay flags that contradict each other or the run
 /// parameters a recorded bundle already holds (flyingrobots/taskalisk#59).
 /// An edit reads GitHub live, so it takes none of them.
 fn contradictions(parsed: &Arguments, rest: &[String]) -> Result<(), StartupFailure> {
     view_contradictions(parsed)?;
-    if parsed.command == crate::parked::COMMAND
-        && let Some(flag) = crate::parked::REFUSED
-            .into_iter()
-            .find(|flag| parsed.given.contains(*flag))
-    {
-        return Err(usage(format!(
-            "{flag} belongs to plan: parked reads the live plan and writes one parked line"
-        )));
-    }
+    observation_command_flags(parsed)?;
     if parsed.alias_destination.is_some()
         && (parsed.command != "plan" || parsed.alias_settings.is_none())
     {
@@ -863,6 +896,7 @@ fn list_subcommands(run: &mut Run<'_>) {
     crate::compare::describe(run, false);
     crate::repository_moves::describe(run, false);
     crate::budget_plan::describe(run, false);
+    crate::audit::describe(run, false);
     crate::parked::describe(run, &READS, false);
     crate::views_command::describe(run, &READS, false);
     crate::create::describe(run, false);
@@ -915,6 +949,9 @@ fn execute(
         ),
         None => match &arguments.edge {
             Some(request) => edit::edit_live(run, arguments, request, cwd),
+            None if arguments.command == crate::audit::COMMAND => {
+                return crate::audit::live(run, arguments, cwd);
+            }
             None if arguments.command == crate::parked::COMMAND => {
                 crate::parked::live(run, arguments, cwd);
             }
@@ -1055,6 +1092,9 @@ fn effects(arguments: &Arguments, cwd: &Path) -> Value {
     if arguments.command == "edit" {
         return edit::effects(&READS);
     }
+    if arguments.command == crate::audit::COMMAND {
+        return crate::audit::effects();
+    }
     if arguments.command == crate::parked::COMMAND {
         return crate::parked::effects(&READS);
     }
@@ -1113,7 +1153,7 @@ fn resolved(arguments: &Arguments, cwd: &Path, repo_dir: &Path) -> Value {
     if arguments.command == crate::views_command::COMMAND {
         options["roadmap"] = json!(arguments.roadmaps);
     }
-    let live_repository_pulls = arguments.profile == PlanningProfile::CrossRepositoryPullRequests
+    let live_repository_pulls = arguments.profile.reads_repository_pulls()
         && matches!(
             arguments.command,
             "plan" | crate::parked::COMMAND | crate::views_command::COMMAND
@@ -1212,6 +1252,9 @@ pub(crate) fn finding_schemas() -> Vec<(&'static str, &'static str)> {
 /// `plan --help` or `edit --help`: the command and the schemas of its
 /// results and errors.
 fn help(run: &mut Run<'_>, command: &str) {
+    if command == crate::audit::COMMAND {
+        return crate::audit::describe(run, true);
+    }
     if command == crate::parked::COMMAND {
         crate::parked::describe(run, &READS, true);
         return;
@@ -1248,6 +1291,18 @@ fn help(run: &mut Run<'_>, command: &str) {
                 include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.4.0.schema.json"),
             ),
         );
+        described.extend([
+            (
+                "taskalisk.plan",
+                include_str!("../../../skills/taskalisk/schemas/taskalisk.plan.v1.5.0.schema.json"),
+            ),
+            (
+                "taskalisk.lifecycle_finding",
+                include_str!(
+                    "../../../skills/taskalisk/schemas/taskalisk.lifecycle_finding.schema.json"
+                ),
+            ),
+        ]);
         described.push(aliases::DESTINATION_SCHEMA);
         described.extend(ARTIFACT_SCHEMAS);
         described.extend([
@@ -1654,6 +1709,9 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, cwd: &Path) -> u8 {
     let parameters = parameters(arguments, resolved.home.clone());
     let forge = GhForge::new(resolved.home).current_dir(&resolved.dir);
     let profile = arguments.profile;
+    if profile == PlanningProfile::LifecycleAudit {
+        forge.record_local_work(crate::audit::planning_work(&forge, &resolved.dir));
+    }
     let outcome = plan_with_profile(&parameters, &forge, profile);
     let target = match (&outcome, &arguments.explain) {
         (Ok(Outcome::Planned { graph, findings }), Some(target))

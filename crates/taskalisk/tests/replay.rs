@@ -970,7 +970,10 @@ fn replay_discovery_names_each_supported_plan_schema_version() {
         .filter(|line| schema(line) == "parley.schema" && line["id"] == "taskalisk.plan")
         .map(|line| line["version"].as_str().expect("schema version"))
         .collect();
-    assert_eq!(versions, ["1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0"]);
+    assert_eq!(
+        versions,
+        ["1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0"]
+    );
     assert_eq!(fixture.reads(), "");
     validate(&lines);
 }

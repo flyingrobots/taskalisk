@@ -44,6 +44,7 @@ pub fn dump_for_ranking(bundle: &Bundle, weighted: bool) -> String {
 pub fn envelope_for_profile(bundle: &Bundle, profile: PlanningProfile) -> Read<Value> {
     let version = match profile {
         PlanningProfile::V2 => BUNDLE_VERSION,
+        PlanningProfile::LifecycleAudit => crate::LIFECYCLE_BUNDLE_VERSION,
         PlanningProfile::V3 | PlanningProfile::V4 => MIXED_FORMAT_BUNDLE_VERSION,
         PlanningProfile::WeightedCriticalPath => WEIGHTED_BUNDLE_VERSION,
         PlanningProfile::CrossRepositoryPullRequests => REPOSITORY_PULLS_BUNDLE_VERSION,
@@ -113,7 +114,12 @@ fn observations(o: &Observations, profile: PlanningProfile) -> Value {
             slot(pulls, |pulls| pulls.iter().map(pull_request).collect()),
         );
     }
-    if profile == PlanningProfile::CrossRepositoryPullRequests {
+    if profile == PlanningProfile::LifecycleAudit
+        && let Some(work) = &o.lifecycle_local
+    {
+        out.insert("lifecycle_local".into(), slot(work, crate::lifecycle::dump));
+    }
+    if profile.reads_repository_pulls() {
         let repositories: Map<String, Value> = o
             .repository_open_pull_requests
             .iter()

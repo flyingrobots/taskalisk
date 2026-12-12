@@ -178,6 +178,9 @@ pub struct Edge {
 /// The graph of a run, its readiness and the lists rule W1 reports.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Graph {
+    /// Recorded L2 dispatch holds. Dependency readiness is evaluated independently.
+    pub lifecycle_holds: BTreeMap<IssueRef, Vec<crate::lifecycle_audit::DispatchHold>>,
+
     /// The nodes (rule G1).
     pub nodes: BTreeMap<IssueRef, Node>,
     /// The containers, with their children in written order (rules D9, W1).
@@ -273,7 +276,10 @@ impl Graph {
             .iter()
             .filter(|id| {
                 self.nodes.get(*id).is_some_and(|n| {
-                    !n.opaque && !n.untrusted && n.status != Some(NodeStatus::Blocked)
+                    !n.opaque
+                        && !n.untrusted
+                        && n.status != Some(NodeStatus::Blocked)
+                        && !self.lifecycle_holds.contains_key(*id)
                 })
             })
             .cloned()
@@ -351,15 +357,26 @@ pub enum PlanningProfile {
     WeightedCriticalPath,
     /// Uses the published graph rules with PR inventory across the discovered task repositories.
     CrossRepositoryPullRequests,
+    /// Mixed-format planning with lifecycle observations and L2 dispatch holds.
+    LifecycleAudit,
 }
 
 impl PlanningProfile {
+    /// This profile inventories PRs in every discovered task repository.
+    #[must_use]
+    pub const fn reads_repository_pulls(self) -> bool {
+        matches!(
+            self,
+            Self::CrossRepositoryPullRequests | Self::LifecycleAudit
+        )
+    }
+
     /// The latest document format this profile admits.
     #[must_use]
     pub const fn latest_format(self) -> FormatVersion {
         match self {
             Self::V3 => FormatVersion::V3,
-            Self::V4 => FormatVersion::V4,
+            Self::V4 | Self::LifecycleAudit => FormatVersion::V4,
             _ => FormatVersion::V2,
         }
     }
@@ -385,6 +402,7 @@ impl PlanningProfile {
             Self::RepositoryHoldsPreview => "taskalisk/repository-holds-preview/1",
             Self::WeightedCriticalPath => "taskalisk/weighted-critical-path/1",
             Self::CrossRepositoryPullRequests => "taskalisk/cross-repository-pull-requests/1",
+            Self::LifecycleAudit => "taskalisk/lifecycle-audit/1",
         }
     }
 
@@ -400,6 +418,7 @@ impl PlanningProfile {
             Self::RepositoryHoldsPreview,
             Self::WeightedCriticalPath,
             Self::CrossRepositoryPullRequests,
+            Self::LifecycleAudit,
         ]
         .into_iter()
         .find(|profile| profile.id() == id)
@@ -702,7 +721,18 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
         let home = self.parameters.home.clone();
         let mut linked = Linked::new();
         let mut untrusted_pull_requests = Vec::new();
-        let home_pulls = self.forge.home_open_pull_requests();
+        let mut unavailable_prs = Vec::new();
+        let inventory = |slot: Lookup<Vec<PullRequest>>, unavailable: &mut Vec<String>| {
+            if profile == PlanningProfile::LifecycleAudit
+                && let Ok(Observed::Unavailable(reason)) = &slot
+            {
+                unavailable.push(reason.clone());
+                Ok(Observed::Value(Vec::new()))
+            } else {
+                slot
+            }
+        };
+        let home_pulls = inventory(self.forge.home_open_pull_requests(), &mut unavailable_prs);
         self.link_pull_requests(
             home_pulls,
             &home,
@@ -711,13 +741,16 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             &mut gaps,
         );
         let closure = self.closure(seeds, has_roots, &mut gaps, profile.latest_format());
-        if profile == PlanningProfile::CrossRepositoryPullRequests {
+        if profile.reads_repository_pulls() {
             for repo in closure
                 .open_task_repositories()
                 .into_iter()
                 .filter(|repo| *repo != home)
             {
-                let pulls = self.forge.repository_open_pull_requests(&repo);
+                let pulls = inventory(
+                    self.forge.repository_open_pull_requests(&repo),
+                    &mut unavailable_prs,
+                );
                 self.link_pull_requests(
                     pulls,
                     &repo,
@@ -732,6 +765,10 @@ impl<'a, F: Forge + ?Sized> Run<'a, F> {
             Assembly::new(&closure, untrusted_pull_requests, profile.latest_format());
         assembly.prerequisites(profile);
         assembly.statuses(&linked, &self.parameters.home, profile)?;
+        if profile == PlanningProfile::LifecycleAudit {
+            let local = value(self.forge.lifecycle_local()?)?;
+            crate::lifecycle_audit::apply(&mut assembly.graph, &home, local, &unavailable_prs);
+        }
         Ok(assembly.outcome())
     }
 
@@ -1200,8 +1237,8 @@ impl<'c> Assembly<'c> {
                 .readings
                 .get(id)
                 .is_some_and(|r| r.kind == Some(Kind::Task));
-            let in_pr_scope = Repo::of(id) == *home
-                || (profile == PlanningProfile::CrossRepositoryPullRequests && is_task);
+            let in_pr_scope =
+                Repo::of(id) == *home || (profile.reads_repository_pulls() && is_task);
             if in_pr_scope && !node.untrusted {
                 for (repository, number, slot) in linked.get(id).into_iter().flatten() {
                     if repository != home && !is_task {
@@ -1223,7 +1260,7 @@ impl<'c> Assembly<'c> {
             node.declared_status = declared;
             node.deferred = reading.filter(|_| is_task).and_then(|r| r.deferred.clone());
             let held = match profile {
-                PlanningProfile::V3 | PlanningProfile::V4 => {
+                PlanningProfile::V3 | PlanningProfile::V4 | PlanningProfile::LifecycleAudit => {
                     is_task
                         && reading.is_some_and(|r| {
                             r.deferred.is_some() || r.status == Some(Status::Blocked)

@@ -173,7 +173,10 @@ pub fn rank_with_ordering(
     }
 
     // K3 to K5, with the version-three K9 ranking inputs.
-    let declared_bonuses = !matches!(profile, PlanningProfile::V3 | PlanningProfile::V4);
+    let declared_bonuses = !matches!(
+        profile,
+        PlanningProfile::V3 | PlanningProfile::V4 | PlanningProfile::LifecycleAudit
+    );
     let terms: Vec<Terms> = (0..n)
         .map(|u| {
             let status = graph.nodes.get(&ids[u]).and_then(|node| node.status);

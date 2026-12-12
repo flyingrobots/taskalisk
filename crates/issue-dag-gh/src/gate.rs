@@ -182,7 +182,11 @@ pub fn nodes<'v>(source: &str, connection: &'v Value, what: &str) -> Result<&'v 
 
 /// The nodes of a one-page connection, refused when GitHub counts more
 /// than it returned.
-fn complete<'v>(source: &str, connection: &'v Value, what: &str) -> Result<&'v [Value], GhError> {
+pub fn complete<'v>(
+    source: &str,
+    connection: &'v Value,
+    what: &str,
+) -> Result<&'v [Value], GhError> {
     let listed = nodes(source, connection, what)?;
     let count = total(source, connection, what)?;
     match u64::try_from(listed.len()).ok() {

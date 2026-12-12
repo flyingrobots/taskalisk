@@ -22,6 +22,7 @@ mod edit;
 mod finding;
 mod forge;
 mod label;
+pub mod lifecycle_audit;
 mod local;
 mod observation;
 mod plan;
