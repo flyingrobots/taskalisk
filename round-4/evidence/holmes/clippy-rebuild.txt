@@ -1,0 +1,11 @@
+HEAD 30c27d962b954e40db5e0e2582b7e8e84107ab73
+start 2026-12-12T04:37:58Z
+fmt_exit=0
+     Removed 11606 files, 1.8GiB total
+clean_exit=0
+    Checking taskalisk v0.1.0 (~/git/taskalisk-wt/pr-451/crates/taskalisk)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.72s
+clippy_workspace_exit=0
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.11s
+clippy_pkg_exit=0
+end 2026-12-12T04:38:06Z

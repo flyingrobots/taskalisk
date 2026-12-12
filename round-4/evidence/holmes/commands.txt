@@ -1,0 +1,14 @@
+HEAD 30c27d962b954e40db5e0e2582b7e8e84107ab73
+cargo fmt --all --check
+cargo clean -p taskalisk
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo clippy -p taskalisk --all-targets --locked -- -D warnings
+cargo test --locked -p taskalisk --lib audit
+cargo test --locked -p taskalisk --test lifecycle_audit
+cargo test --locked -p issue-dag-core --test lifecycle_audit
+cargo test --locked -p issue-dag-gh --test lifecycle_history
+cargo test --locked -p taskalisk --test doctor
+cargo test --locked -p taskalisk --test skill_claims
+cargo test --workspace --locked
+python3 -m unittest discover -s tests
+cargo build --locked -p taskalisk
