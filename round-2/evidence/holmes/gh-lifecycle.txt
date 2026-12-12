@@ -1,0 +1,10 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.03s
+     Running tests/lifecycle_history.rs (target/debug/build/issue-dag-gh/5cd88668bbdc93bf/out/lifecycle_history-5cd88668bbdc93bf)
+
+running 3 tests
+test incomplete_refs_and_wrong_repository_fail_instead_of_becoming_missing_links ... ok
+test history_reports_absent_closing_relationship_and_preserves_foreign_issue_identity ... ok
+test issue_history_preserves_the_commit_that_closed_the_current_issue ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

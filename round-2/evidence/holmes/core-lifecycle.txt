@@ -1,0 +1,11 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running tests/lifecycle_audit.rs (target/debug/build/issue-dag-core/be44a65655a6dc9f/out/lifecycle_audit-be44a65655a6dc9f)
+
+running 4 tests
+test branch_visibility_distinguishes_absent_and_unavailable_prs ... ok
+test abnormal_worktrees_always_need_attention ... ok
+test cleanup_requires_an_accounted_for_tip_and_a_clean_linked_checkout ... ok
+test completion_evidence_tracks_delivery_and_record_types ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

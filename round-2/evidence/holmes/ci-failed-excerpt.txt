@@ -1,0 +1,406 @@
+Rust native runner (macOS)	Lint macOS runner code	﻿2026-12-12T04:07:36.8843700Z ##[group]Run cargo clippy -p taskalisk --all-targets --locked -- -D warnings
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:36.8844420Z ^[[36;1mcargo clippy -p taskalisk --all-targets --locked -- -D warnings^[[0m
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:36.8952670Z shell: /bin/bash -e {0}
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:36.8953770Z ##[endgroup]
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.1724600Z     Updating crates.io index
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.7060080Z  Downloading crates ...
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.7795490Z   Downloaded fastrand v2.5.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.7879990Z   Downloaded stable_deref_trait v1.2.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.7968110Z   Downloaded futures-macro v0.3.34
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.7989980Z   Downloaded percent-encoding v2.3.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.8006030Z   Downloaded futures-io v0.3.34
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.8040290Z   Downloaded futures-core v0.3.34
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.8103500Z   Downloaded serde_urlencoded v0.7.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.8140380Z   Downloaded atomic-waker v1.1.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.8161740Z   Downloaded form_urlencoded v1.2.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.8162960Z   Downloaded axum-core v0.5.6
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.8216630Z   Downloaded slab v0.4.12
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.8247990Z   Downloaded litemap v0.8.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.8297290Z   Downloaded futures-channel v0.3.34
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.8342090Z   Downloaded find-msvc-tools v0.1.16
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.8681080Z   Downloaded base64 v0.22.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.8807660Z   Downloaded base64 v0.23.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.8887210Z   Downloaded cc v1.12.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.9032180Z   Downloaded errno v0.3.15
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.9057770Z   Downloaded rand v0.10.4
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.9091180Z   Downloaded getrandom v0.4.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.9207070Z   Downloaded tinystr v0.8.5
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.9549770Z   Downloaded axum v0.8.9
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.9731170Z   Downloaded cfg-if v1.0.5
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.9752860Z   Downloaded http v1.6.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.9837510Z   Downloaded ipnet v2.12.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.9905860Z   Downloaded rustc-hash v2.1.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.9937280Z   Downloaded shlex v2.0.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:37.9963440Z   Downloaded hashbrown v0.17.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.0457950Z   Downloaded http-body v1.1.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.0504980Z   Downloaded httpdate v1.0.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.0542370Z   Downloaded hyper v1.13.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.0697690Z   Downloaded hyper-rustls v0.27.10
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.0733590Z   Downloaded hyper-util v0.1.21
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.0946980Z   Downloaded icu_properties_data v2.4.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.1569070Z   Downloaded itoa v1.0.19
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.1735500Z   Downloaded quinn-proto v0.11.19
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.2276670Z   Downloaded rand_core v0.10.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.2278920Z   Downloaded rustls-webpki v0.103.17
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.2324390Z   Downloaded serde_spanned v1.1.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.2346050Z   Downloaded socket2 v0.6.5
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.2377840Z   Downloaded crypto-common v0.2.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.2409150Z   Downloaded equivalent v1.0.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.2740380Z   Downloaded futures-sink v0.3.34
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.2756730Z   Downloaded futures-util v0.3.34
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.3126860Z   Downloaded lru-slab v0.1.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.3149890Z   Downloaded tower-layer v0.3.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.3171740Z   Downloaded zerofrom v0.1.8
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.3199320Z   Downloaded want v0.3.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.3221580Z   Downloaded zerofrom-derive v0.1.8
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.3242800Z   Downloaded tower v0.5.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.3886620Z   Downloaded cpufeatures v0.3.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.3923570Z   Downloaded sync_wrapper v1.0.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.3939420Z   Downloaded block-buffer v0.12.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.3969690Z   Downloaded futures-task v0.3.34
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.4004060Z   Downloaded matchit v0.8.4
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.4048580Z   Downloaded idna_adapter v1.2.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.4068210Z   Downloaded num-conv v0.2.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.4083350Z   Downloaded potential_utf v0.1.6
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.4117480Z   Downloaded powerfmt v0.2.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.4504350Z   Downloaded quote v1.0.47
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.4592990Z   Downloaded rand_pcg v0.10.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.4635680Z   Downloaded subtle v2.6.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.4666970Z   Downloaded tower-service v0.3.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.4695440Z   Downloaded cfg_aliases v0.2.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.4722960Z   Downloaded deranged v0.5.8
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.4824940Z   Downloaded hybrid-array v0.4.15
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.4825950Z   Downloaded synstructure v0.14.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.4858350Z   Downloaded mime v0.3.18
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.4897480Z   Downloaded once_cell v1.21.4
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.4967440Z   Downloaded pin-project-lite v0.2.19
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.5591660Z   Downloaded quinn-udp v0.5.16
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.5626730Z   Downloaded sha2 v0.11.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.5713380Z   Downloaded smallvec v1.16.6
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.5749520Z   Downloaded thiserror v2.0.21
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.5981760Z   Downloaded try-lock v0.2.5
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.6007390Z   Downloaded untrusted v0.9.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.6051340Z   Downloaded utf8_iter v1.1.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.6408710Z   Downloaded yoke-derive v0.8.4
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.6432590Z   Downloaded time-core v0.1.9
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.6457030Z   Downloaded chacha20 v0.10.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.6519280Z   Downloaded digest v0.11.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.6577150Z   Downloaded displaydoc v0.2.7
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.6643350Z   Downloaded getrandom v0.2.17
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.6704090Z   Downloaded http-body-util v0.1.5
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.6743480Z   Downloaded httparse v1.10.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.6791790Z   Downloaded icu_properties v2.4.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.6855020Z   Downloaded icu_provider v2.4.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.7224780Z   Downloaded log v0.4.35
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.7306100Z   Downloaded rustls-pki-types v1.16.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.7392770Z   Downloaded ryu v1.0.23
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.7470640Z   Downloaded serde_derive v1.0.229
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.7533610Z   Downloaded bitflags v2.13.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.8115840Z   Downloaded bytes v1.12.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.8219580Z   Downloaded icu_locale_core v2.4.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.8658020Z   Downloaded proc-macro2 v1.0.107
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.8726330Z   Downloaded serde_core v1.0.229
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.8774730Z   Downloaded icu_normalizer_data v2.4.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.8814740Z   Downloaded quinn v0.11.12
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.8897950Z   Downloaded serde v1.0.229
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.8981020Z   Downloaded icu_collections v2.4.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.9377960Z   Downloaded indexmap v2.14.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.9464440Z   Downloaded memchr v2.8.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.9622900Z   Downloaded mio v1.2.5
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:38.9800680Z   Downloaded reqwest v0.12.28
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.0203260Z   Downloaded unicase v2.10.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.0314960Z   Downloaded thiserror-impl v2.0.21
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.0320690Z   Downloaded tokio-macros v2.7.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.0330980Z   Downloaded idna v1.1.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.0405630Z   Downloaded serde_json v1.0.157
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.0676840Z   Downloaded toml_datetime v1.1.3+spec-1.1.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.0698780Z   Downloaded writeable v0.6.4
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.0767690Z   Downloaded zeroize v1.9.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.0867850Z   Downloaded zerovec-derive v0.11.7
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.1343680Z   Downloaded zmij v1.0.23
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.1392090Z   Downloaded time-macros v0.2.32
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.1458110Z   Downloaded tokio-rustls v0.26.6
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.1494040Z   Downloaded pulldown-cmark v0.13.6
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.1708430Z   Downloaded toml_writer v1.2.0+spec-1.1.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.1759390Z   Downloaded unicode-ident v1.0.27
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.1843350Z   Downloaded utf_types v1.0.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.1895070Z   Downloaded yoke v0.8.4
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.1939160Z   Downloaded tinyvec v1.13.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.2338750Z   Downloaded tempfile v3.27.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.2391340Z   Downloaded tracing-core v0.1.36
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.2456570Z   Downloaded syn v3.0.10
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.2741070Z   Downloaded toml_parser v1.1.6+spec-1.1.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.2794670Z   Downloaded zerotrie v0.2.5
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.2877020Z   Downloaded toml v1.2.2+spec-1.1.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.3262460Z   Downloaded typenum v1.20.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.3348450Z   Downloaded url v2.5.9
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.3393810Z   Downloaded rustls v0.23.47
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.3892820Z   Downloaded tokio-util v0.7.20
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.4314840Z   Downloaded zerovec v0.11.9
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.4463310Z   Downloaded winnow v1.0.5
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.4674710Z   Downloaded rustix v1.1.6
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.6002350Z   Downloaded tower-http v0.6.11
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.6278530Z   Downloaded webpki-roots v1.0.12
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.6343630Z   Downloaded icu_normalizer v2.4.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.6542250Z   Downloaded time v0.3.55
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.7216300Z   Downloaded tracing v0.1.44
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.7560760Z   Downloaded libc v0.2.191
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:39.9986870Z   Downloaded tokio v1.54.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:40.1987280Z   Downloaded ring v0.17.14
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:40.4819150Z    Compiling proc-macro2 v1.0.107
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:40.4823220Z    Compiling quote v1.0.47
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:40.4823620Z    Compiling unicode-ident v1.0.27
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:40.7635450Z    Compiling libc v0.2.191
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:44.4475040Z     Checking stable_deref_trait v1.2.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:44.5117390Z     Checking bytes v1.12.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:44.9359230Z     Checking pin-project-lite v0.2.19
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:44.9899920Z     Checking itoa v1.0.19
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:45.1079990Z     Checking futures-core v0.3.34
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:45.2126920Z    Compiling serde_core v1.0.229
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:45.2732910Z    Compiling syn v3.0.10
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:45.2888560Z     Checking mio v1.2.5
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:45.5854850Z     Checking socket2 v0.6.5
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:45.7449430Z     Checking smallvec v1.16.6
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:45.8866890Z     Checking cfg-if v1.0.5
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:45.9405500Z    Compiling find-msvc-tools v0.1.16
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:46.1033070Z    Compiling shlex v2.0.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:46.2600060Z    Compiling cc v1.12.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:46.8535230Z     Checking http v1.6.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:47.5321760Z     Checking bitflags v2.13.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:47.6447010Z     Checking writeable v0.6.4
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:47.7698980Z     Checking litemap v0.8.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:47.7911860Z     Checking once_cell v1.21.4
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:47.9050320Z     Checking utf_types v1.0.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:47.9259240Z    Compiling ring v0.17.14
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:48.0578190Z     Checking utf8_iter v1.1.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:48.1503690Z     Checking http-body v1.1.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:48.2430180Z     Checking percent-encoding v2.3.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:48.3379250Z    Compiling icu_properties_data v2.4.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:48.3782520Z    Compiling icu_normalizer_data v2.4.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:48.6071200Z    Compiling synstructure v0.14.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:49.1088760Z     Checking tower-service v0.3.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:49.1612430Z     Checking futures-task v0.3.34
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:49.2341240Z     Checking slab v0.4.12
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:49.3247210Z     Checking memchr v2.8.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:49.5522080Z     Checking zeroize v1.9.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:49.6503270Z    Compiling httparse v1.10.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:49.7742930Z    Compiling zerofrom-derive v0.1.8
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:49.8968750Z    Compiling yoke-derive v0.8.4
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:50.6263590Z     Checking zerofrom v0.1.8
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:50.7159110Z    Compiling zerovec-derive v0.11.7
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:50.7170540Z     Checking yoke v0.8.4
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:50.8259860Z    Compiling displaydoc v0.2.7
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:51.3654590Z    Compiling tokio-macros v2.7.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:51.5227480Z     Checking zerovec v0.11.9
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:51.8896500Z     Checking tokio v1.54.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:51.9364380Z     Checking tinystr v0.8.5
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:52.0485170Z     Checking icu_locale_core v2.4.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:52.7686450Z     Checking potential_utf v0.1.6
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:52.8632840Z     Checking zerotrie v0.2.5
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:52.9108830Z     Checking icu_collections v2.4.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:53.0425800Z     Checking icu_provider v2.4.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:53.2097500Z     Checking rustls-pki-types v1.16.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:53.2126830Z     Checking futures-util v0.3.34
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:53.6748760Z     Checking getrandom v0.2.17
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:53.7986480Z    Compiling pulldown-cmark v0.13.6
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:53.9798530Z     Checking untrusted v0.9.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:54.0957620Z     Checking try-lock v0.2.5
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:54.1910340Z     Checking want v0.3.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:54.6435680Z     Checking icu_properties v2.4.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:55.2062610Z     Checking icu_normalizer v2.4.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:55.5284450Z     Checking tracing-core v0.1.36
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:55.6116390Z     Checking sync_wrapper v1.0.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:55.7036050Z     Checking httpdate v1.0.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:55.7302610Z     Checking tower-layer v0.3.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:55.8074750Z    Compiling serde v1.0.229
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:55.8426900Z     Checking unicase v2.10.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:55.8750820Z     Checking atomic-waker v1.1.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:55.9362860Z     Checking typenum v1.20.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:55.9775040Z    Compiling zmij v1.0.23
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:56.0638080Z    Compiling rustls v0.23.47
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:56.3721720Z     Checking hyper v1.13.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:56.8159080Z     Checking hybrid-array v0.4.15
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:57.0682400Z     Checking tracing v0.1.44
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:57.1305960Z     Checking idna_adapter v1.2.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:57.2378940Z     Checking rustls-webpki v0.103.17
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:57.2482050Z    Compiling serde_derive v1.0.229
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:57.3879220Z     Checking form_urlencoded v1.2.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:57.4747410Z     Checking futures-channel v0.3.34
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:57.6144890Z    Compiling serde_json v1.0.157
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:57.6812790Z     Checking subtle v2.6.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:57.8064310Z     Checking base64 v0.23.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:57.8149750Z     Checking ipnet v2.12.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:58.1141590Z     Checking hyper-util v0.1.21
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:59.3781350Z     Checking idna v1.1.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:07:59.6506320Z     Checking issue-dag-core v0.1.0 (~runner/work/taskalisk/taskalisk/crates/issue-dag-core)
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:01.1818580Z     Checking tower v0.5.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:01.2412810Z     Checking http-body-util v0.1.5
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:01.4361690Z    Compiling rustix v1.1.6
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:01.4661770Z    Compiling getrandom v0.4.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:01.8513700Z     Checking tokio-rustls v0.26.6
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:02.0337620Z     Checking url v2.5.9
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:02.0651740Z     Checking block-buffer v0.12.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:02.1715510Z     Checking crypto-common v0.2.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:02.3397550Z     Checking webpki-roots v1.0.12
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:02.3474560Z     Checking errno v0.3.15
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:02.4286900Z     Checking mime v0.3.18
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:02.4389050Z     Checking futures-sink v0.3.34
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:02.5275880Z     Checking winnow v1.0.5
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:02.5377770Z     Checking ryu v1.0.23
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:02.6752570Z     Checking serde_urlencoded v0.7.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:02.7533970Z     Checking digest v0.11.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:02.8047750Z     Checking toml_parser v1.1.6+spec-1.1.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:02.8538450Z     Checking axum-core v0.5.6
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:02.8566460Z     Checking tokio-util v0.7.20
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:03.0911470Z     Checking hyper-rustls v0.27.10
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:03.2220350Z     Checking tower-http v0.6.11
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:03.5283300Z     Checking serde_spanned v1.1.3
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:03.6231580Z     Checking toml_datetime v1.1.3+spec-1.1.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:03.7628820Z     Checking cpufeatures v0.3.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:03.8155280Z     Checking num-conv v0.2.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:03.8594740Z     Checking log v0.4.35
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:03.9300890Z     Checking fastrand v2.5.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:03.9939290Z     Checking matchit v0.8.4
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:04.1026720Z     Checking powerfmt v0.2.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:04.1752720Z     Checking deranged v0.5.8
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:04.2264890Z     Checking time-core v0.1.9
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:04.3145770Z     Checking base64 v0.22.1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:04.3902590Z     Checking tempfile v3.27.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:04.5579160Z     Checking reqwest v0.12.28
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:04.5904480Z     Checking axum v0.8.9
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:05.0452560Z     Checking time v0.3.55
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:05.2334900Z     Checking sha2 v0.11.2
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:05.4493130Z     Checking toml v1.2.2+spec-1.1.0
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:05.7855600Z     Checking issue-dag-gh v0.1.0 (~runner/work/taskalisk/taskalisk/crates/issue-dag-gh)
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:06.0688880Z     Checking issue-dag-bundle v0.1.0 (~runner/work/taskalisk/taskalisk/crates/issue-dag-bundle)
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:06.3465770Z     Checking issue-dag-git v0.1.0 (~runner/work/taskalisk/taskalisk/crates/issue-dag-git)
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:06.8111480Z     Checking taskalisk v0.1.0 (~runner/work/taskalisk/taskalisk/crates/taskalisk)
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8611600Z error: it is more idiomatic to use `Option<&T>` instead of `&Option<T>`
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8612400Z   --> crates/taskalisk/src/audit/closures.rs:9:1
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8612880Z    |
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8613270Z  9 | / fn completed_finding(
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8614050Z 10 | |     home: &Repo,
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8614570Z 11 | |     subject: &str,
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8615000Z 12 | |     kind: TaskType,
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8615400Z ...  |
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8615720Z 34 | | }
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8616090Z    | |_^
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8616370Z    |
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8616950Z    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#ref_option
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8626880Z    = note: `-D clippy::ref-option` implied by `-D clippy::pedantic`
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8627480Z    = help: to override `-D clippy::pedantic` add `#[allow(clippy::ref_option)]`
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8627820Z help: change this to
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8631060Z    |
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8631270Z 13 -     closed_at: &Option<String>,
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8631660Z 13 +     closed_at: Option<&String>,
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8631930Z    |
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:10.8632060Z 
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:11.8539520Z error: could not compile `taskalisk` (lib) due to 1 previous error
+Rust native runner (macOS)	Lint macOS runner code	2026-12-12T04:08:11.9718820Z ##[error]Process completed with exit code 101.
+Rust workspace	Lint	﻿2026-12-12T04:07:39.6023468Z ##[group]Run cargo clippy --workspace --all-targets --locked -- -D warnings
+Rust workspace	Lint	2026-12-12T04:07:39.6023966Z ^[[36;1mcargo clippy --workspace --all-targets --locked -- -D warnings^[[0m
+Rust workspace	Lint	2026-12-12T04:07:39.6052800Z shell: /usr/bin/bash -e {0}
+Rust workspace	Lint	2026-12-12T04:07:39.6053216Z ##[endgroup]
+Rust workspace	Lint	2026-12-12T04:07:39.6657139Z     Updating crates.io index
+Rust workspace	Lint	2026-12-12T04:07:39.9269988Z  Downloading crates ...
+Rust workspace	Lint	2026-12-12T04:07:39.9859942Z   Downloaded cfg-if v1.0.5
+Rust workspace	Lint	2026-12-12T04:07:39.9883117Z   Downloaded equivalent v1.0.3
+Rust workspace	Lint	2026-12-12T04:07:39.9912044Z   Downloaded cpufeatures v0.3.1
+Rust workspace	Lint	2026-12-12T04:07:39.9919191Z   Downloaded errno v0.3.15
+Rust workspace	Lint	2026-12-12T04:07:39.9962386Z   Downloaded block-buffer v0.12.1
+Rust workspace	Lint	2026-12-12T04:07:39.9973453Z   Downloaded indexmap v2.14.2
+Rust workspace	Lint	2026-12-12T04:07:39.9992808Z   Downloaded crypto-common v0.2.2
+Rust workspace	Lint	2026-12-12T04:07:39.9997819Z   Downloaded fastrand v2.5.0
+Rust workspace	Lint	2026-12-12T04:07:40.0013819Z   Downloaded digest v0.11.3
+Rust workspace	Lint	2026-12-12T04:07:40.0051472Z   Downloaded hybrid-array v0.4.15
+Rust workspace	Lint	2026-12-12T04:07:40.0067056Z   Downloaded serde_spanned v1.1.3
+Rust workspace	Lint	2026-12-12T04:07:40.0075376Z   Downloaded bitflags v2.13.2
+Rust workspace	Lint	2026-12-12T04:07:40.0093520Z   Downloaded getrandom v0.4.3
+Rust workspace	Lint	2026-12-12T04:07:40.0109676Z   Downloaded zmij v1.0.23
+Rust workspace	Lint	2026-12-12T04:07:40.0126255Z   Downloaded itoa v1.0.19
+Rust workspace	Lint	2026-12-12T04:07:40.0133660Z   Downloaded quote v1.0.47
+Rust workspace	Lint	2026-12-12T04:07:40.0147635Z   Downloaded rand_core v0.10.1
+Rust workspace	Lint	2026-12-12T04:07:40.0153689Z   Downloaded unicase v2.10.0
+Rust workspace	Lint	2026-12-12T04:07:40.0159975Z   Downloaded toml_datetime v1.1.3+spec-1.1.0
+Rust workspace	Lint	2026-12-12T04:07:40.0166523Z   Downloaded once_cell v1.21.4
+Rust workspace	Lint	2026-12-12T04:07:40.0177899Z   Downloaded toml_parser v1.1.6+spec-1.1.0
+Rust workspace	Lint	2026-12-12T04:07:40.0188331Z   Downloaded serde_derive v1.0.229
+Rust workspace	Lint	2026-12-12T04:07:40.0203830Z   Downloaded toml_writer v1.2.0+spec-1.1.0
+Rust workspace	Lint	2026-12-12T04:07:40.0210950Z   Downloaded tempfile v3.27.0
+Rust workspace	Lint	2026-12-12T04:07:40.0226440Z   Downloaded sha2 v0.11.2
+Rust workspace	Lint	2026-12-12T04:07:40.0244316Z   Downloaded unicode-ident v1.0.27
+Rust workspace	Lint	2026-12-12T04:07:40.0257046Z   Downloaded serde v1.0.229
+Rust workspace	Lint	2026-12-12T04:07:40.0273516Z   Downloaded serde_core v1.0.229
+Rust workspace	Lint	2026-12-12T04:07:40.0288196Z   Downloaded proc-macro2 v1.0.107
+Rust workspace	Lint	2026-12-12T04:07:40.0303523Z   Downloaded toml v1.2.2+spec-1.1.0
+Rust workspace	Lint	2026-12-12T04:07:40.0325117Z   Downloaded memchr v2.8.3
+Rust workspace	Lint	2026-12-12T04:07:40.0349106Z   Downloaded hashbrown v0.17.2
+Rust workspace	Lint	2026-12-12T04:07:40.0375400Z   Downloaded serde_json v1.0.157
+Rust workspace	Lint	2026-12-12T04:07:40.0408864Z   Downloaded typenum v1.20.1
+Rust workspace	Lint	2026-12-12T04:07:40.0427139Z   Downloaded pulldown-cmark v0.13.6
+Rust workspace	Lint	2026-12-12T04:07:40.0451221Z   Downloaded winnow v1.0.5
+Rust workspace	Lint	2026-12-12T04:07:40.0494807Z   Downloaded syn v3.0.10
+Rust workspace	Lint	2026-12-12T04:07:40.0545909Z   Downloaded rustix v1.1.6
+Rust workspace	Lint	2026-12-12T04:07:40.0652074Z   Downloaded libc v0.2.191
+Rust workspace	Lint	2026-12-12T04:07:40.0854619Z   Downloaded linux-raw-sys v0.12.1
+Rust workspace	Lint	2026-12-12T04:07:40.1452100Z     Checking bitflags v2.13.2
+Rust workspace	Lint	2026-12-12T04:07:40.1468220Z     Checking memchr v2.8.3
+Rust workspace	Lint	2026-12-12T04:07:40.1485978Z    Compiling pulldown-cmark v0.13.6
+Rust workspace	Lint	2026-12-12T04:07:40.1487934Z    Compiling serde_core v1.0.229
+Rust workspace	Lint	2026-12-12T04:07:40.2201012Z     Checking unicase v2.10.0
+Rust workspace	Lint	2026-12-12T04:07:40.2670257Z    Compiling zmij v1.0.23
+Rust workspace	Lint	2026-12-12T04:07:40.3629706Z    Compiling serde_json v1.0.157
+Rust workspace	Lint	2026-12-12T04:07:40.6283446Z     Checking itoa v1.0.19
+Rust workspace	Lint	2026-12-12T04:07:40.6951344Z    Compiling proc-macro2 v1.0.107
+Rust workspace	Lint	2026-12-12T04:07:40.7778699Z    Compiling quote v1.0.47
+Rust workspace	Lint	2026-12-12T04:07:40.8803628Z    Compiling unicode-ident v1.0.27
+Rust workspace	Lint	2026-12-12T04:07:40.9051379Z    Compiling serde v1.0.229
+Rust workspace	Lint	2026-12-12T04:07:41.0319147Z     Checking typenum v1.20.1
+Rust workspace	Lint	2026-12-12T04:07:41.2178857Z     Checking issue-dag-core v0.1.0 (~runner/work/taskalisk/taskalisk/crates/issue-dag-core)
+Rust workspace	Lint	2026-12-12T04:07:41.4688472Z    Compiling syn v3.0.10
+Rust workspace	Lint	2026-12-12T04:07:41.6248734Z     Checking hybrid-array v0.4.15
+Rust workspace	Lint	2026-12-12T04:07:41.9588824Z    Compiling libc v0.2.191
+Rust workspace	Lint	2026-12-12T04:07:42.0867786Z    Compiling rustix v1.1.6
+Rust workspace	Lint	2026-12-12T04:07:42.1860498Z    Compiling getrandom v0.4.3
+Rust workspace	Lint	2026-12-12T04:07:42.2539144Z     Checking cfg-if v1.0.5
+Rust workspace	Lint	2026-12-12T04:07:42.3069148Z     Checking issue-dag-git v0.1.0 (~runner/work/taskalisk/taskalisk/crates/issue-dag-git)
+Rust workspace	Lint	2026-12-12T04:07:42.4669029Z     Checking issue-dag-gh v0.1.0 (~runner/work/taskalisk/taskalisk/crates/issue-dag-gh)
+Rust workspace	Lint	2026-12-12T04:07:42.4812851Z     Checking crypto-common v0.2.2
+Rust workspace	Lint	2026-12-12T04:07:42.8857006Z     Checking block-buffer v0.12.1
+Rust workspace	Lint	2026-12-12T04:07:42.9462945Z     Checking winnow v1.0.5
+Rust workspace	Lint	2026-12-12T04:07:42.9916123Z     Checking linux-raw-sys v0.12.1
+Rust workspace	Lint	2026-12-12T04:07:43.1418778Z     Checking toml_parser v1.1.6+spec-1.1.0
+Rust workspace	Lint	2026-12-12T04:07:43.1808965Z     Checking digest v0.11.3
+Rust workspace	Lint	2026-12-12T04:07:43.2209802Z    Compiling serde_derive v1.0.229
+Rust workspace	Lint	2026-12-12T04:07:43.2391971Z     Checking toml_datetime v1.1.3+spec-1.1.0
+Rust workspace	Lint	2026-12-12T04:07:43.3468635Z     Checking serde_spanned v1.1.3
+Rust workspace	Lint	2026-12-12T04:07:43.3817959Z     Checking cpufeatures v0.3.1
+Rust workspace	Lint	2026-12-12T04:07:43.3881059Z     Checking fastrand v2.5.0
+Rust workspace	Lint	2026-12-12T04:07:43.3965013Z     Checking once_cell v1.21.4
+Rust workspace	Lint	2026-12-12T04:07:43.4703199Z     Checking sha2 v0.11.2
+Rust workspace	Lint	2026-12-12T04:07:43.4788305Z     Checking toml v1.2.2+spec-1.1.0
+Rust workspace	Lint	2026-12-12T04:07:44.8389415Z     Checking tempfile v3.27.0
+Rust workspace	Lint	2026-12-12T04:07:45.3318850Z     Checking issue-dag-bundle v0.1.0 (~runner/work/taskalisk/taskalisk/crates/issue-dag-bundle)
+Rust workspace	Lint	2026-12-12T04:07:45.6288964Z     Checking taskalisk v0.1.0 (~runner/work/taskalisk/taskalisk/crates/taskalisk)
+Rust workspace	Lint	2026-12-12T04:07:48.5371526Z error: it is more idiomatic to use `Option<&T>` instead of `&Option<T>`
+Rust workspace	Lint	2026-12-12T04:07:48.5372179Z   --> crates/taskalisk/src/audit/closures.rs:9:1
+Rust workspace	Lint	2026-12-12T04:07:48.5372711Z    |
+Rust workspace	Lint	2026-12-12T04:07:48.5373075Z  9 | / fn completed_finding(
+Rust workspace	Lint	2026-12-12T04:07:48.5373316Z 10 | |     home: &Repo,
+Rust workspace	Lint	2026-12-12T04:07:48.5373599Z 11 | |     subject: &str,
+Rust workspace	Lint	2026-12-12T04:07:48.5373833Z 12 | |     kind: TaskType,
+Rust workspace	Lint	2026-12-12T04:07:48.5374106Z ...  |
+Rust workspace	Lint	2026-12-12T04:07:48.5374365Z 34 | | }
+Rust workspace	Lint	2026-12-12T04:07:48.5374545Z    | |_^
+Rust workspace	Lint	2026-12-12T04:07:48.5374749Z    |
+Rust workspace	Lint	2026-12-12T04:07:48.5375137Z    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#ref_option
+Rust workspace	Lint	2026-12-12T04:07:48.5382347Z    = note: `-D clippy::ref-option` implied by `-D clippy::pedantic`
+Rust workspace	Lint	2026-12-12T04:07:48.5383091Z    = help: to override `-D clippy::pedantic` add `#[allow(clippy::ref_option)]`
+Rust workspace	Lint	2026-12-12T04:07:48.5383609Z help: change this to
+Rust workspace	Lint	2026-12-12T04:07:48.5383967Z    |
+Rust workspace	Lint	2026-12-12T04:07:48.5384327Z 13 -     closed_at: &Option<String>,
+Rust workspace	Lint	2026-12-12T04:07:48.5384743Z 13 +     closed_at: Option<&String>,
+Rust workspace	Lint	2026-12-12T04:07:48.5385141Z    |
+Rust workspace	Lint	2026-12-12T04:07:48.5385280Z 
+Rust workspace	Lint	2026-12-12T04:07:49.3178245Z error: could not compile `taskalisk` (lib) due to 1 previous error
+Rust workspace	Lint	2026-12-12T04:07:49.3744102Z ##[error]Process completed with exit code 101.

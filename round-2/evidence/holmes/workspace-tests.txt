@@ -1,0 +1,2100 @@
+   Compiling taskalisk v0.1.0 (~/git/taskalisk-wt/pr-451/crates/taskalisk)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.74s
+     Running unittests src/lib.rs (target/debug/build/issue-dag-bundle/18d4849e7d5c6621/out/issue_dag_bundle-18d4849e7d5c6621)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/dump.rs (target/debug/build/issue-dag-bundle/f087b21774c32db0/out/dump-f087b21774c32db0)
+
+running 4 tests
+test observations_never_recorded_are_left_out_not_written_empty ... ok
+test a_dump_is_compact_with_its_members_in_order ... ok
+test every_kind_of_slot_survives_a_dump ... ok
+test every_corpus_bundle_dumps_to_the_bundle_it_was_read_from ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests/evaluation.rs (target/debug/build/issue-dag-bundle/d57a528cd449eb21/out/evaluation-d57a528cd449eb21)
+
+running 13 tests
+test a_record_names_formats_profile_evaluator_scope_and_facts_not_observed ... ok
+test a_run_that_kept_no_bundle_records_that_replay_is_unavailable ... ok
+test a_record_of_another_profile_is_not_replayed_by_this_evaluator ... ok
+test a_retained_input_that_is_not_a_bundle_makes_replay_unavailable ... ok
+test every_kind_of_unavailable_slot_is_a_fact_not_observed ... ok
+test a_changed_result_is_reported_as_differing_never_reproduced ... ok
+test observations_not_retained_make_replay_unavailable ... ok
+test version_three_replay_detects_a_changed_draft_observation_on_a_deferred_task ... ok
+test a_retained_bundle_that_lacks_a_slot_the_run_reads_makes_replay_unavailable ... ok
+test a_malformed_record_is_refused ... ok
+test a_record_that_contradicts_its_bundle_is_refused ... ok
+test replay_reports_the_recorded_and_the_replaying_evaluator ... ok
+test every_graph_case_replays_byte_for_byte ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+
+     Running tests/graph_corpus.rs (target/debug/build/issue-dag-bundle/1dc733c816abdba7/out/graph_corpus-1dc733c816abdba7)
+
+running 1 test
+test every_graph_case_of_the_corpus ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/load.rs (target/debug/build/issue-dag-bundle/42881503704c3875/out/load-42881503704c3875)
+
+running 20 tests
+test a_member_given_twice_is_rejected_at_its_path ... ok
+test ob15_an_unknown_observation_member_is_rejected ... ok
+test ob1_another_version_or_member_set_is_rejected ... ok
+test ob10_permission_logins_are_lower_case ... ok
+test ob14_the_body_of_an_issue_the_run_never_reads_may_be_left_out ... ok
+test ob3_roots_and_policy_are_recorded_unvalidated ... ok
+test ob11_codeowners_is_present_exactly_when_the_policy_reads_it ... ok
+test ob3_parameters_have_exactly_their_members ... ok
+test ob17_a_cause_anywhere_else_is_rejected ... ok
+test ob6_the_home_listing_is_absent_when_the_run_has_roots ... ok
+test ob7_a_draft_flag_is_a_boolean_never_a_value_slot ... ok
+test ob17_an_unknown_cause_is_rejected ... ok
+test ob17_an_unavailable_issue_records_which_part_was_not_found ... ok
+test the_example_bundle_loads ... ok
+test ob4_a_slot_has_exactly_one_member_and_a_reason ... ok
+test ob8_and_ob13_issue_keys_are_canonical_references ... ok
+test ob7_a_pull_request_has_exactly_its_members_and_a_slot_for_draft ... ok
+test ob8_a_malformed_body_is_rejected_at_its_path ... ok
+test ob3_and_ob13_scope_owners_are_names_of_rule_l1 ... ok
+test every_bundle_of_the_corpus_loads ... ok
+
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/repository_alias_replay.rs (target/debug/build/issue-dag-bundle/a7a42684c09f56f7/out/repository_alias_replay-a7a42684c09f56f7)
+
+running 6 tests
+test invalid_evidence_shapes_cannot_fall_back_to_the_legacy_planner ... ok
+test reproduces_refusals_without_inventing_missing_observations ... ok
+test a_verified_move_replays_with_only_the_current_home_in_read_scope ... ok
+test the_capture_writer_round_trips_typed_evidence ... ok
+test alias_records_distinguish_evidence_drift_from_unsupported_profiles ... ok
+test reproduces_both_sides_of_an_ordering_tie_with_authored_provenance ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/build/issue-dag-core/e5d67073fd241d73/out/issue_dag_core-e5d67073fd241d73)
+
+running 144 tests
+test admission::tests::bots_and_persons_never_share_an_identity ... ok
+test batch::scale::perf_a_chain_of_5000_nodes_ranks_and_selects_within_the_bound ... ignored, wall-clock bound; run with --release --ignored
+test batch::scale::perf_a_fan_of_5000_nodes_ranks_within_the_bound ... ignored, wall-clock bound; run with --release --ignored
+test batch::scale::perf_a_wide_frontier_of_5000_nodes_ranks_and_selects_within_the_bound ... ignored, wall-clock bound; run with --release --ignored
+test batch::tests::b1_keys_are_subtrees ... ok
+test admission::tests::ad2_an_allowlisted_actor_is_not_trusted_outside_the_scope ... ok
+test admission::tests::ob16_a_missing_slot_is_reported_before_an_unavailable_one ... ok
+test admission::tests::ad8_a_missing_editor_lookup_is_not_hidden_by_an_earlier_unavailable_one ... ok
+test admission::tests::codeowners_names_persons_after_the_path ... ok
+test admission::tests::ob16_the_least_unavailable_reason_is_reported ... ok
+test admission::tests::ob16_the_least_missing_path_is_reported ... ok
+test batch::tests::b1_the_held_index_agrees_with_the_rule_for_every_pair ... ok
+test batch::tests::b2_keys_conflict_across_repositories ... ok
+test batch::tests::b5_a_holds_conflict_skips_the_lower_ranked_node ... ok
+test batch::tests::b5_a_node_whose_own_need_exceeds_the_capacity_is_skipped ... ok
+test batch::tests::b5_a_holds_conflict_is_the_reason_even_when_a_semaphore_is_full ... ok
+test batch::tests::b3_an_unknown_capacity_is_one_and_is_reported ... ok
+test batch::tests::b4_the_need_is_the_sum_of_the_claims ... ok
+test batch::tests::b5_semaphore_full_names_every_semaphore_over_capacity ... ok
+test batch::tests::b3_only_names_of_considered_nodes_are_reported ... ok
+test batch::tests::only_the_literal_host_prefix_selects_machine_wide_scope ... ok
+test batch::tests::q2_only_dispatchable_nodes_enter_the_batch_in_rank_order ... ok
+test create::tests::a_failed_completion_preserves_the_known_reference ... ok
+test create::tests::creation_keeps_the_version_two_draft_contract ... ok
+test create::tests::an_assigned_issue_gets_a_valid_document_with_its_own_reference ... ok
+test batch::tests::repository_holds_keep_local_prefixes_and_global_semaphore_capacity ... ok
+test edit::incomplete_baseline::tests::a_missing_reference_is_removed_beside_another_problem_of_the_same_child ... ok
+test edit::incomplete_baseline::tests::a_missing_reference_is_removed_from_a_child_that_is_on_a_cycle ... ok
+test edit::incomplete_baseline::tests::a_missing_reference_is_removed_beside_invalid_frontmatter_elsewhere ... ok
+test edit::incomplete_baseline::tests::a_finding_about_the_removed_parent_is_not_shown_to_be_there_already ... ok
+test edit::incomplete_baseline::tests::a_violation_of_the_childs_own_document_is_not_shown_to_be_there_already ... ok
+test edit::incomplete_baseline::tests::a_missing_reference_is_removed_beside_a_cycle_elsewhere ... ok
+test edit::incomplete_baseline::tests::a_missing_reference_is_removed_beside_a_reference_outside_the_scope_elsewhere ... ok
+test edit::incomplete_baseline::tests::an_add_elsewhere_is_incomplete_while_a_reference_is_missing ... ok
+test edit::incomplete_baseline::tests::a_root_that_receives_its_own_finding_is_not_shown_to_be_there_already ... ok
+test edit::tests::a_child_that_cannot_be_read_is_incomplete_with_its_cause ... ok
+test edit::incomplete_baseline::tests::an_add_to_a_child_with_a_missing_reference_is_incomplete ... ok
+test edit::incomplete_baseline::tests::an_add_that_only_the_plan_without_it_cannot_read_is_not_called_a_cycle ... ok
+test edit::incomplete_baseline::tests::an_add_that_closes_a_cycle_is_a_cycle_when_only_the_plan_without_it_is_incomplete ... ok
+test edit::tests::a_cycle_is_refused_when_the_roots_do_not_reach_the_child ... ok
+test edit::tests::a_cycle_the_edit_brings_into_the_plan_is_a_cycle ... ok
+test edit::tests::a_no_op_passes_unchanged ... ok
+test edit::tests::a_cycle_in_a_trusted_other_repository_is_refused_without_roots ... ok
+test edit::tests::a_lookup_the_plan_with_the_edit_needs_makes_the_edit_incomplete ... ok
+test edit::tests::a_cycle_downstream_of_an_existing_cycle_is_still_refused ... ok
+test edit::tests::a_violation_the_edit_brings_into_the_plan_is_refused ... ok
+test edit::tests::an_edit_that_leaves_an_existing_problem_unchanged_passes ... ok
+test edit::tests::remove_is_incomplete_while_the_plan_with_the_edit_still_is ... ok
+test edit::tests::scope_is_checked_for_the_child_and_for_an_added_parent_only ... ok
+test edit::tests::an_edit_that_closes_a_cycle_is_refused ... ok
+test edit::tests::an_unknown_prerequisite_the_edit_adds_is_refused ... ok
+test edit::tests::remove_repairs_a_reference_outside_the_scope ... ok
+test edit::tests::remove_repairs_a_reference_that_makes_the_plan_without_the_edit_incomplete ... ok
+test edit::tests::the_child_must_be_an_admitted_issue_with_a_task_document ... ok
+test edit::tests::the_proposed_forge_answers_the_childs_body_and_lists_it ... ok
+test edit::tests::the_writer_is_judged_under_the_same_policy ... ok
+test edit::tests::the_final_reread_refuses_a_changed_body ... ok
+test finding::tests::f5_wording_and_severity_are_not_part_of_a_findings_identity ... ok
+test finding::tests::findings_come_out_in_code_text_order ... ok
+test finding::tests::profile_rules_are_errors_with_profile_codes ... ok
+test forge::tests::a_body_not_recorded_is_missing_never_empty ... ok
+test edit::tests::the_final_reread_passes_an_unchanged_child ... ok
+test forge::tests::a_slot_not_recorded_is_missing_never_empty ... ok
+test forge::tests::an_unavailable_slot_answers_unavailable ... ok
+test forge::tests::no_local_repository_answers_empty_lists_and_no_divergence ... ok
+test edit::tests::the_final_reread_refuses_a_moved_child_and_reports_a_failed_read ... ok
+test forge::tests::the_body_is_its_own_read ... ok
+test label::tests::labels_has_one_entry_per_variant ... ok
+test edit::tests::the_final_reread_refuses_a_newly_untrusted_editor ... ok
+test label::tests::labels_order_as_their_text ... ok
+test label::tests::texts_are_the_variant_names ... ok
+test finding::tests::every_rule_has_a_distinct_code_ending_in_its_label ... ok
+test plan::tests::a_node_carries_its_type_and_size ... ok
+test plan::tests::an_opaque_node_carries_the_documents_that_name_it_in_the_order_read ... ok
+test plan::tests::an_opaque_node_has_no_type_and_no_size ... ok
+test plan::tests::a_complete_node_carries_its_normalised_close_reason ... ok
+test plan::tests::c15_the_body_of_an_untrusted_issue_is_never_read ... ok
+test plan::tests::d5_a_transferred_listing_seed_that_no_document_names_has_no_finding ... ok
+test plan::tests::d2_the_order_of_the_roots_does_not_change_the_result ... ok
+test plan::tests::d7_a_root_without_frontmatter_is_an_opaque_node ... ok
+test plan::tests::each_admitted_body_is_parsed_once ... ok
+test plan::tests::i5_the_draft_flag_of_a_pull_request_closing_no_node_is_not_read ... ok
+test plan::tests::g5_descendant_sets_are_built_only_when_a_node_has_two_children ... ok
+test plan::tests::ob5_a_missing_prerequisite_is_not_hidden_by_an_unavailable_one ... ok
+test plan::tests::ob14_a_body_the_run_never_reads_need_not_be_recorded ... ok
+test plan::tests::ob5_a_missing_root_is_not_hidden_by_an_unavailable_one ... ok
+test plan::tests::ob5_a_slot_that_was_not_recorded_gives_no_outcome ... ok
+test plan::tests::ob5_a_missing_root_is_not_hidden_by_an_unavailable_pull_request_admission ... ok
+test plan::tests::perf_a_chain_of_5000_tasks_plans_within_the_bound ... ignored, wall-clock bound; run with --release --ignored
+test plan::tests::perf_a_wide_graph_of_5000_tasks_plans_within_the_bound ... ignored, wall-clock bound; run with --release --ignored
+test plan::tests::perf_g4_a_long_cycle_is_reported_within_the_bound ... ignored, wall-clock bound; run with --release --ignored
+test plan::tests::s2_a_node_carries_the_admitted_pull_requests_that_close_it ... ok
+test plan::tests::the_graph_keeps_the_order_the_closure_read_references_in ... ok
+test plan::tests::version_three_requires_the_draft_flag_of_a_pull_request_linked_to_a_deferred_task ... ok
+test rank::tests::complete_nodes_are_not_ranked ... ok
+test rank::tests::g4_a_cycle_has_no_ranking ... ok
+test rank::tests::k4_in_flight_and_parked_statuses_add_their_weights ... ok
+test plan::tests::v3_holds_deferred_tasks_even_with_linked_prs_and_removes_declared_ranking_bonuses ... ok
+test rank::tests::k5_the_score_counts_descendants_depth_and_reduced_out_degree ... ok
+test rank::tests::k6_higher_scores_rank_first ... ok
+test rank::tests::k5_the_terms_of_each_score_are_exposed_and_sum_to_it ... ok
+test rank::tests::k6_equal_scores_are_ordered_by_identifier_as_text ... ok
+test rank::tests::k8_no_open_node_gives_no_critical_path ... ok
+test rank::tests::k7_waves_hold_the_nodes_of_each_level_in_rank_order ... ok
+test rank::tests::k8_the_critical_path_follows_the_greatest_level_and_identifier ... ok
+test rank::tests::k8_the_critical_path_uses_the_reduced_graph ... ok
+test rank::tests::k8_ties_on_level_take_the_greater_identifier_as_text ... ok
+test rank::tests::waves_do_not_forecast_tasks_held_by_an_unsatisfied_closed_prerequisite ... ok
+test rewrite::tests::a_body_without_frontmatter_is_refused ... ok
+test rank::tests::weighted_path_keeps_the_hop_path_and_uses_hours_for_score_depth ... ok
+test rewrite::tests::a_container_is_refused_as_not_a_task ... ok
+test rewrite::tests::a_document_naming_another_issue_is_refused ... ok
+test rank::tests::weighted_path_without_estimates_preserves_ranking_and_ties ... ok
+test rewrite::tests::a_parent_equal_to_the_child_is_refused ... ok
+test rewrite::tests::a_self_edge_on_an_invalid_document_is_refused_as_invalid ... ok
+test rewrite::tests::a_task_without_a_blocked_by_line_is_refused_as_invalid ... ok
+test rewrite::tests::add_appends_the_parent_in_canonical_form_and_changes_only_that_line ... ok
+test rewrite::tests::add_of_an_existing_reference_keeps_the_list ... ok
+test rewrite::tests::add_of_an_existing_reference_still_canonicalises_the_line ... ok
+test rewrite::tests::add_to_an_empty_list ... ok
+test rewrite::tests::an_invalid_document_is_refused ... ok
+test rewrite::tests::crlf_line_ends_are_preserved ... ok
+test rewrite::tests::remove_of_an_absent_reference_is_a_no_op ... ok
+test rewrite::tests::remove_of_the_last_reference_writes_an_empty_list ... ok
+test rewrite::tests::remove_takes_out_every_occurrence ... ok
+test rewrite::tests::two_blocked_by_lines_are_refused_as_invalid ... ok
+test validate::tests::a_repeated_dag_leaves_the_version_unknown_so_c7_is_the_only_violation ... ok
+test validate::tests::a_repeated_key_counts_as_present ... ok
+test validate::tests::a_single_unterminated_line_leaves_its_key_absent ... ok
+test validate::tests::another_repeated_key_is_judged_per_key ... ok
+test validate::tests::an_invalid_document_has_no_warnings ... ok
+test validate::tests::c4_is_still_the_only_violation ... ok
+test validate::tests::the_base_task_is_valid ... ok
+test validate::tests::a_repeated_key_is_judged_by_no_other_rule ... ok
+test validate::tests::two_dag_lines_are_c7_alone ... ok
+test validate::tests::version_three_accepts_an_optional_deferral_and_preserves_version_two ... ok
+test validate::tests::version_three_rejects_a_blank_or_non_string_deferral ... ok
+test batch::scale::a_chain_of_5000_nodes_ranks_and_selects ... ok
+test batch::scale::a_fan_of_5000_nodes_ranks ... ok
+test batch::scale::a_wide_frontier_of_5000_nodes_ranks_and_selects ... ok
+test plan::tests::g4_a_long_cycle_and_what_is_downstream_of_it_are_reported ... ok
+test plan::tests::a_chain_of_5000_tasks_plans ... ok
+test plan::tests::a_wide_graph_of_5000_tasks_plans ... ok
+test edit::removal_sweep::a_finding_called_already_there_is_in_the_plan_without_the_removal ... ok
+
+test result: ok. 138 passed; 0 failed; 6 ignored; 0 measured; 0 filtered out; finished in 0.93s
+
+     Running tests/body_warnings.rs (target/debug/build/issue-dag-core/d061962570573b81/out/body_warnings-d061962570573b81)
+
+running 36 tests
+test a_container_with_a_symbol_joined_title_draws_nothing ... ok
+test a_level_one_heading_ends_the_outcome_section ... ok
+test a_heading_inside_a_block_quote_or_list_is_no_section ... ok
+test a_level_one_heading_names_no_section ... ok
+test a_comment_opener_inside_a_code_span_opens_no_comment ... ok
+test a_code_span_across_a_line_break_hides_no_comment ... ok
+test a_backtick_run_with_a_backtick_after_it_opens_no_fence ... ok
+test a_lower_heading_inside_the_outcome_does_not_end_it ... ok
+test a_code_span_closes_only_on_a_backtick_run_of_its_own_length ... ok
+test a_fenced_block_between_prose_lines_separates_two_paragraphs ... ok
+test a_missing_section_message_names_the_exact_heading ... ok
+test codes_are_stable_strings_in_text_order ... ok
+test both_outcome_signs_can_fire_together ... ok
+test a_second_paragraph_is_a_second_sentence ... ok
+test a_numbered_list_counts_its_items ... ok
+test code_block_text_adds_no_sentences ... ok
+test crlf_bodies_are_read_the_same ... ok
+test a_title_joined_by_a_standalone_ampersand_or_plus_warns ... ok
+test every_finding_is_a_warning_filed_under_the_address ... ok
+test every_warning_has_a_fixture ... ok
+test headings_in_code_fences_and_comments_do_not_count ... ok
+test nested_list_items_count_as_items ... ok
+test findings_of_several_documents_sort_by_subject_then_code ... ok
+test a_title_joined_by_a_semicolon_or_an_and_in_any_case_warns ... ok
+test one_item_of_two_sentences_is_two_sentences ... ok
+test only_valid_task_documents_are_checked ... ok
+test only_the_first_outcome_section_is_judged ... ok
+test a_symbol_in_a_word_at_an_end_in_code_or_among_symbols_does_not_join ... ok
+test the_join_names_each_joiner_and_where_it_starts ... ok
+test a_body_from_each_container_template_has_no_findings ... ok
+test the_title_joins_message_names_every_joiner ... ok
+test without_a_title_the_title_check_is_skipped ... ok
+test two_runs_give_the_same_report ... ok
+test no_message_carries_body_or_title_text ... ok
+test every_code_has_a_fixture_that_produces_it_and_one_that_does_not ... ok
+test a_body_from_each_canonical_template_has_no_warnings ... ok
+
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/codes.rs (target/debug/build/issue-dag-core/0d86f5b994aacdb9/out/codes-0d86f5b994aacdb9)
+
+running 5 tests
+test every_code_is_a_catalogue_entry_with_its_severity ... ok
+test codes_order_by_their_text ... ok
+test a_code_displays_and_compares_as_its_text ... ok
+test rules_and_body_warnings_name_catalogued_codes ... ok
+test every_emitted_finding_has_a_catalogued_code_and_its_severity ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/corpus.rs (target/debug/build/issue-dag-core/8072c781b3c608a9/out/corpus-8072c781b3c608a9)
+
+running 5 tests
+test a_version_four_reader_still_accepts_backticks_in_earlier_formats ... ok
+test every_version_three_document_case_matches_the_upstream_result ... ok
+test every_version_four_document_case_matches_the_upstream_result ... ok
+test relabelling_valid_version_two_cases_preserves_their_decoded_records ... ok
+test every_document_case_of_the_corpus ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/cross_document.rs (target/debug/build/issue-dag-core/a8863d472461e978/out/cross_document-a8863d472461e978)
+
+running 12 tests
+test x2_a_task_waiting_on_a_container_is_a_violation_and_makes_no_edge ... ok
+test g4_a_chain_of_three_has_no_finding ... ok
+test x1_a_document_at_its_own_address_has_no_finding ... ok
+test d13_an_invalid_run_with_its_graph_reports_the_same_discovery ... ok
+test d13_a_planned_run_and_its_discovery_agree ... ok
+test d13_a_cyclic_run_reports_its_discovery ... ok
+test x1_a_document_copied_from_another_issue_is_a_violation ... ok
+test x3_a_task_waiting_on_a_node_has_no_finding ... ok
+test x2_a_task_waiting_on_a_task_has_no_finding ... ok
+test x3_a_task_waiting_on_a_pull_request_names_an_unknown_prerequisite ... ok
+test g4_a_three_issue_cycle_names_every_issue_on_it ... ok
+test d13_a_run_with_an_unknown_prerequisite_reports_its_discovery ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/finding_reference.rs (target/debug/build/issue-dag-core/88abf17659b0ef3a/out/finding_reference-88abf17659b0ef3a)
+
+running 8 tests
+test a_heading_s_anchor_is_github_s ... ok
+test a_code_without_an_entry_is_reported ... ok
+test an_entry_for_no_code_is_reported ... ok
+test every_code_has_one_entry_in_catalogue_order ... ok
+test every_entry_states_its_code_s_severity_and_cites_its_rule ... ok
+test p3_advises_a_retired_and_an_unknown_version_separately ... ok
+test a_broken_link_or_anchor_is_reported ... ok
+test every_link_and_anchor_in_the_reference_resolves ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/findings.rs (target/debug/build/issue-dag-core/a3c974de4a3f073c/out/findings-a3c974de4a3f073c)
+
+running 13 tests
+test codes_are_stable_strings_one_per_label ... ok
+test codes_catalogue_registers_every_finding_family ... ok
+test a_valid_document_without_warnings_and_no_document_have_no_findings ... ok
+test the_public_unknown_key_finding_matches_the_declared_format ... ok
+test a_violation_is_an_error_and_the_advisory_a_warning ... ok
+test findings_of_several_documents_sort_by_subject_then_code ... ok
+test the_subject_is_always_the_address ... ok
+test two_violations_give_two_findings_ordered_by_code ... ok
+test every_label_has_a_fixture ... ok
+test the_documented_table_matches_the_codes ... ok
+test every_code_has_a_fixture_that_produces_it_and_one_that_does_not ... ok
+test two_runs_give_the_same_report ... ok
+test no_message_carries_body_text ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/lifecycle_audit.rs (target/debug/build/issue-dag-core/1d9690882a73db40/out/lifecycle_audit-1d9690882a73db40)
+
+running 4 tests
+test cleanup_requires_an_accounted_for_tip_and_a_clean_linked_checkout ... ok
+test branch_visibility_distinguishes_absent_and_unavailable_prs ... ok
+test completion_evidence_tracks_delivery_and_record_types ... ok
+test abnormal_worktrees_always_need_attention ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/outcome_empty.rs (target/debug/build/issue-dag-core/d4cb8abe1ae2a3bf/out/outcome_empty-d4cb8abe1ae2a3bf)
+
+running 11 tests
+test a_one_sentence_outcome_draws_nothing ... ok
+test a_missing_outcome_heading_draws_only_outcome_missing ... ok
+test an_empty_outcome_as_the_last_section_warns ... ok
+test an_outcome_holding_only_punctuation_warns ... ok
+test an_outcome_holding_only_an_empty_list_item_warns ... ok
+test an_outcome_heading_followed_directly_by_the_next_heading_warns ... ok
+test a_single_digit_outcome_draws_nothing ... ok
+test an_outcome_holding_only_a_code_span_warns ... ok
+test an_outcome_holding_only_an_html_comment_warns ... ok
+test an_outcome_holding_only_a_code_block_warns ... ok
+test an_outcome_holding_only_whitespace_warns ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/plan_warnings.rs (target/debug/build/issue-dag-core/4b6e69c25b4ee3bf/out/plan_warnings-4b6e69c25b4ee3bf)
+
+running 11 tests
+test every_plan_warning_is_a_catalogued_warning ... ok
+test one_open_node_has_no_density ... ok
+test a_plan_of_two_open_tasks_is_judged ... ok
+test a_plan_inside_the_band_gives_no_warning ... ok
+test a_plan_above_the_band_gives_one_warning_with_its_density ... ok
+test a_closed_prerequisite_is_not_an_open_node ... ok
+test a_plan_of_one_open_task_gives_no_warning ... ok
+test density_counts_reduced_edges_and_the_band_includes_its_ends ... ok
+test a_plan_below_the_band_gives_one_warning_with_its_density ... ok
+test the_band_includes_its_lower_end ... ok
+test density_rounds_a_tie_to_even_as_python_does ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/repository_aliases.rs (target/debug/build/issue-dag-core/ee6ffe5c9fbe215d/out/repository_aliases-ee6ffe5c9fbe215d)
+
+running 13 tests
+test alias_free_home_outside_scope_is_refused_without_inventory_observations ... ok
+test a_forge_bound_to_the_wrong_home_or_identity_is_refused_before_inventory_reads ... ok
+test enrolled_ordering_refuses_incomplete_or_conflicting_evidence_before_forge_reads ... ok
+test a_recycled_name_refuses_a_matching_issue_number_before_reading_either_repository ... ok
+test verifies_both_names_baseline_scope_and_direct_mapping_before_issue_reads ... ok
+test an_enrolled_ordering_name_is_used_before_any_alias_is_needed ... ok
+test pull_attribution_uses_the_verified_current_repository ... ok
+test an_editor_with_write_access_only_at_the_historical_name_is_untrusted ... ok
+test a_definitive_absence_is_usable_with_direct_destination_and_historical_identity ... ok
+test canonical_destination_still_rejects_an_individually_transferred_issue_or_pr ... ok
+test moving_the_home_does_not_authorize_another_repository_at_the_destination_owner ... ok
+test verified_move_keeps_graph_rank_and_ordered_batch_with_mixed_spelling ... ok
+test cycle_findings_and_aliased_self_references_keep_their_semantics ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/shape_warnings.rs (target/debug/build/issue-dag-core/1832df13dcf10594/out/shape_warnings-1832df13dcf10594)
+
+running 21 tests
+test a_plan_of_a_single_task_gives_no_isolated_task_warning ... ok
+test a_child_named_twice_counts_once ... ok
+test a_closed_prerequisite_neither_joins_nor_counts ... ok
+test a_redundant_edge_gives_one_warning_naming_it_and_its_implied_via ... ok
+test a_closed_container_gives_no_warning ... ok
+test every_shape_warning_is_a_catalogued_warning ... ok
+test an_opaque_node_gives_no_estimate_warning ... ok
+test an_isolated_open_task_gives_one_warning_naming_it ... ok
+test perf_redundant_edge_warnings_of_a_chain_with_a_hub_take_under_a_second ... ignored, wall-clock bound; run with --release --ignored
+test a_container_with_fewer_than_two_children_gives_one_warning ... ok
+test a_container_s_reference_to_itself_is_not_a_child ... ok
+test an_opaque_node_only_a_container_names_is_isolated ... ok
+test a_closed_task_and_a_container_give_no_estimate_warning ... ok
+test two_unconnected_open_tasks_give_two_warnings ... ok
+test an_open_task_without_an_estimate_gives_one_warning ... ok
+test the_reduced_plan_gives_no_redundant_edge_warning ... ok
+test implied_via_is_the_first_child_that_reaches_the_dependent ... ok
+test implied_via_takes_children_in_reference_text_order ... ok
+test the_same_task_with_one_edge_gives_no_isolated_task_warning ... ok
+test redundant_edge_warnings_sort_by_subject_not_by_edge ... ok
+test a_chain_with_a_hub_gives_one_warning_per_redundant_edge ... ok
+
+test result: ok. 20 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+     Running tests/templates.rs (target/debug/build/issue-dag-core/4ba1c41d1c2c3e0e/out/templates-4ba1c41d1c2c3e0e)
+
+running 5 tests
+test an_unfilled_template_is_rejected ... ok
+test create_refuses_a_container_draft ... ok
+test an_unfilled_container_template_is_rejected ... ok
+test filed_container_templates_are_valid_containers_without_a_type ... ok
+test filed_templates_are_valid_tasks_of_the_expected_type ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/title_join.rs (target/debug/build/issue-dag-core/109691040f60644d/out/title_join-109691040f60644d)
+
+running 3 tests
+test an_escaped_joiner_is_reported_at_its_backslash ... ok
+test a_symbol_spaced_from_inline_markup_joins ... ok
+test a_symbol_glued_to_inline_markup_does_not_join ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/trust_findings.rs (target/debug/build/issue-dag-core/216dad93cd5d858d/out/trust_findings-216dad93cd5d858d)
+
+running 12 tests
+test ad8_a_deleted_author_is_reported_with_step_1_and_no_login ... ok
+test ad8_an_admitted_issue_has_no_reason_and_no_finding ... ok
+test ad8_an_author_with_an_outside_association_is_reported_with_step_6 ... ok
+test ad8_every_untrusted_editor_is_reported_once_in_the_order_edited ... ok
+test ad9_a_pull_request_whose_number_is_no_issue_number_is_still_reported ... ok
+test ad9_a_fork_pull_request_is_reported_without_judging_its_author ... ok
+test ad8_a_bot_author_is_reported_with_step_3 ... ok
+test ad9_a_stranger_s_same_repository_pull_request_is_reported_with_the_author_s_step ... ok
+test an_invalid_run_still_reports_its_trust_findings ... ok
+test ad8_an_author_below_write_or_no_collaborator_is_reported_with_step_7 ... ok
+test no_title_or_body_text_enters_a_trust_finding ... ok
+test trust_findings_are_catalogued_warnings ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/unreadable_references.rs (target/debug/build/issue-dag-core/64fcd0b32def3431/out/unreadable_references-64fcd0b32def3431)
+
+running 18 tests
+test a_cause_is_one_of_three_values ... ok
+test a_reference_not_found_named_by_two_documents_is_one_cause_and_no_finding ... ok
+test a_reference_outside_the_scope_written_by_two_documents_gives_each_a_d3_finding ... ok
+test a_reference_not_found_with_no_cause_reports_none_whatever_the_reason_says ... ok
+test a_slot_with_no_cause_comes_before_one_with_a_cause ... ok
+test a_pull_request_written_by_two_documents_gives_each_an_x3_finding ... ok
+test a_transferred_issue_gives_one_d5_finding_naming_the_reference_and_its_writer ... ok
+test a_pull_request_gives_one_d4_finding_and_its_writer_an_x3_finding ... ok
+test a_reference_not_found_reports_its_cause_with_its_code ... ok
+test outside_the_read_scope_gives_one_d3_finding_naming_the_reference_and_its_writer ... ok
+test the_three_codes_are_catalogued ... ok
+test a_transferred_reference_written_by_two_documents_gives_each_a_d5_finding ... ok
+test of_two_causes_with_one_reason_the_least_is_reported ... ok
+test an_unknown_prerequisite_named_twice_gives_one_x3_finding ... ok
+test a_cause_names_the_reference_whose_lookup_recorded_it ... ok
+test the_cause_is_the_recorded_one_not_the_one_the_reason_names ... ok
+test the_cause_reported_is_that_of_the_least_reason ... ok
+test of_two_references_with_one_reason_and_cause_the_least_is_named ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/issue-dag-gh/5b6b1d20cca0ee5f/out/issue_dag_gh-5b6b1d20cca0ee5f)
+
+running 13 tests
+test review_audit::tests::only_github_utc_times_are_times ... ok
+test error::tests::a_url_loses_its_credential_and_its_secret_parameters ... ok
+test error::tests::a_url_with_non_ascii_query_text_is_scrubbed_without_a_panic ... ok
+test error::tests::a_token_inside_a_longer_token_leaves_no_fragment ... ok
+test error::tests::a_token_value_is_redacted_and_the_text_is_one_line ... ok
+test run::tests::runner_effective_path_prefers_last_runner_env_over_process_env ... ok
+test review_audit::tests::a_merged_pull_request_without_a_merge_time_is_refused ... ok
+test error::tests::a_long_reason_is_cut ... ok
+test run::tests::resolve_program_falls_back_when_path_is_empty_or_unset ... ok
+test run::tests::resolve_program_falls_back_when_gh_missing_from_path ... ok
+test run::tests::resolve_program_does_not_fall_back_for_explicit_program_override ... ok
+test run::tests::resolve_program_prefers_path_over_fallback ... ok
+test run::tests::resolve_program_skips_non_executable_fallback ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/forge.rs (target/debug/build/issue-dag-gh/260e1c7ba3e3147e/out/forge-260e1c7ba3e3147e)
+
+running 52 tests
+test a_gh_that_cannot_be_run_is_a_failure ... ok
+test a_codeowners_fetch_that_fails_other_than_404_is_unavailable_not_none ... ok
+test a_failed_listing_is_unavailable_never_empty ... ok
+test a_failed_follow_up_leaves_the_slot_unavailable_for_the_404 ... ok
+test a_home_repository_gh_cannot_resolve_is_an_error ... ok
+test a_draft_flag_that_is_not_a_boolean_is_unavailable_not_a_failure ... ok
+test a_failure_ends_the_run_incomplete_which_exits_2 ... ok
+test a_login_that_is_not_a_github_login_is_never_put_in_a_path ... ok
+test a_listing_of_the_wrong_shape_is_unavailable ... ok
+test a_listing_below_its_limit_is_complete ... ok
+test a_failed_followup_batch_keeps_completed_history_observations ... ok
+test a_permission_lookup_that_fails_other_than_404_is_unavailable_not_none ... ok
+test a_listing_that_fills_its_limit_is_unavailable_never_a_short_list ... ok
+test a_follow_up_lookup_that_fails_records_no_cause_and_a_failure ... ok
+test a_graphql_history_alias_error_preserves_the_successful_sibling_page ... ok
+test a_token_in_gh_output_never_reaches_a_reason ... ok
+test a_body_change_during_history_pagination_is_unavailable ... ok
+test an_empty_permission_is_unavailable_never_none ... ok
+test a_has_next_page_that_is_missing_or_not_a_boolean_is_refused ... ok
+test a_metadata_field_error_preserves_a_valid_sibling_and_its_body ... ok
+test an_issue_of_the_wrong_shape_is_unavailable ... ok
+test a_pull_request_list_of_the_wrong_shape_is_unavailable ... ok
+test an_edit_history_past_its_page_bound_is_refused ... ok
+test an_owner_that_is_not_a_github_login_is_never_looked_up ... ok
+test a_failed_edit_history_leaves_the_body_unavailable ... ok
+test c15_a_run_over_a_strangers_issue_makes_no_edit_history_query ... ok
+test an_issue_that_does_not_exist_is_unavailable_and_no_failure ... ok
+test c15_a_run_over_strangers_listed_issues_makes_no_query_beyond_the_lists ... ok
+test an_issue_that_is_found_costs_no_follow_up_lookup ... ok
+test c15_a_run_over_a_trusted_issue_reads_its_edit_history ... ok
+test a_run_over_a_reference_not_found_reports_the_cause_and_the_reference ... ok
+test c15_an_issue_read_costs_no_edit_history_query ... ok
+test gh_runs_without_a_terminal_colour_debug_or_prompts ... ok
+test batch_history_followups_read_only_issues_with_more_edit_pages ... ok
+test ob6_a_listing_reads_every_page_gh_paginates ... ok
+test each_slot_is_one_lookup_whatever_the_number_of_reads ... ok
+test the_default_limits_are_the_python_compilers ... ok
+test the_fake_gh_is_a_symlink_to_the_checked_in_fake_never_a_written_file ... ok
+test ob6_a_listing_that_prints_nothing_is_unavailable_never_empty ... ok
+test ob6_an_issue_listed_on_two_pages_makes_the_listing_unavailable ... ok
+test edit_history_reads_101_editors_in_two_pages_without_a_fake_override ... ok
+test the_in_memory_forge_answers_the_fixture ... ok
+test server_text_never_reaches_a_reason ... ok
+test the_home_repository_is_the_one_gh_resolves_from_a_directory ... ok
+test d12_a_private_repository_the_token_cannot_see_is_recorded_as_not_found ... ok
+test d11_to_d13_a_reference_gh_cannot_find_records_the_part_not_found ... ok
+test a_missing_or_wrong_batch_alias_cannot_produce_a_partial_plan ... ok
+test each_owner_and_repository_is_looked_up_once_per_run ... ok
+test a_pull_request_url_is_shown_only_never_observed ... ok
+test the_gh_invocations_are_argument_vectors_with_the_python_limits ... ok
+test the_gh_forge_answers_the_fixture_through_the_same_port ... ok
+test the_titles_and_urls_read_are_kept_to_be_shown_without_another_query ... ok
+
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.37s
+
+     Running tests/lifecycle_history.rs (target/debug/build/issue-dag-gh/e31c5fb6aed7a20a/out/lifecycle_history-e31c5fb6aed7a20a)
+
+running 3 tests
+test incomplete_refs_and_wrong_repository_fail_instead_of_becoming_missing_links ... ok
+test history_reports_absent_closing_relationship_and_preserves_foreign_issue_identity ... ok
+test issue_history_preserves_the_commit_that_closed_the_current_issue ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/live.rs (target/debug/build/issue-dag-gh/fa51dc573a816f25/out/live-fa51dc573a816f25)
+
+running 4 tests
+test a_reference_github_cannot_find_records_the_part_not_found ... ignored, needs the network and an authenticated gh
+test every_open_issue_reads_with_its_body ... ignored, needs the network and an authenticated gh
+test the_open_issues_are_the_ones_gh_lists ... ignored, needs the network and an authenticated gh
+test the_open_pull_requests_are_the_ones_gh_lists ... ignored, needs the network and an authenticated gh
+
+test result: ok. 0 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/live_repository_aliases.rs (target/debug/build/issue-dag-gh/2b0b3820d2701143/out/live_repository_aliases-2b0b3820d2701143)
+
+running 22 tests
+test an_unapproved_metadata_address_stops_the_entire_plan_before_a_request ... ok
+test a_bound_home_rejects_mixed_repository_issue_pages ... ok
+test a_move_during_pr_listing_discards_the_observation_and_publishes_no_plan ... ok
+test a_cross_repository_pr_without_head_identity_refuses_live_alias_planning ... ok
+test a_pull_request_display_url_cannot_prove_its_base_repository ... ok
+test an_unknown_cross_repository_flag_never_changes_task_status ... ok
+test changed_and_unavailable_bindings_never_use_the_planned_values ... ok
+test an_unenrolled_home_cannot_pass_recheck_after_a_same_name_identity_change ... ok
+test a_binding_unavailable_after_planning_fails_the_live_recheck ... ok
+test live_alias_metadata_and_inventory_stay_on_github_dot_com ... ok
+test live_recheck_does_not_read_after_approval_or_scope_is_revoked ... ok
+test live_recheck_detects_identity_changes_after_a_successful_plan ... ok
+test linked_pr_detail_must_match_the_listed_node_and_verified_head ... ok
+test a_binding_change_after_the_final_issue_read_refuses_the_effect ... ok
+test verified_live_planning_reads_only_canonical_inventories_and_links_the_current_pr ... ok
+test partial_pr_inventory_cannot_contribute_to_a_live_alias_plan ... ok
+test an_undecidable_writer_admission_refuses_the_effect ... ok
+test dispatch_requires_contents_access_at_one_main_revision ... ok
+test dispatch_recheck_rejects_a_replacement_plan_with_the_same_settings ... ok
+test live_write_authority_refuses_a_downgraded_or_changed_actor ... ok
+test dispatch_refuses_changed_or_incomplete_active_main_rules ... ok
+test alias_edge_write_preserves_authored_identity_and_uses_one_bound_mutation ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.96s
+
+     Running tests/second_source.rs (target/debug/build/issue-dag-gh/2ed47529adbfd574/out/second_source-2ed47529adbfd574)
+
+running 6 tests
+test a_duplicate_authority_or_unverified_review_link_is_refused_before_planning ... ok
+test a_missing_review_observation_is_not_an_observed_empty_list ... ok
+test the_projected_file_plan_replays_offline ... ok
+test a_required_history_observation_can_be_unavailable_in_both_sources ... ok
+test both_sources_report_the_same_cycle ... ok
+test file_source_and_github_produce_the_same_precedence_and_rank ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running tests/write.rs (target/debug/build/issue-dag-gh/38e77ad69afb799a/out/write-38e77ad69afb799a)
+
+running 6 tests
+test a_patch_whose_answer_is_lost_is_a_failure_even_though_it_applied ... ok
+test a_failed_patch_is_a_write_failure_made_once ... ok
+test the_body_is_replaced_with_one_patch_whose_input_is_the_json_body ... ok
+test the_writer_is_the_authenticated_account ... ok
+test a_writer_that_cannot_be_identified_is_unavailable_and_kept_as_a_failure ... ok
+test a_writer_answer_without_a_login_is_invalid ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running unittests src/lib.rs (target/debug/build/issue-dag-git/98a5b71914caec0c/out/issue_dag_git-98a5b71914caec0c)
+
+running 7 tests
+test tests::an_empty_listing_is_refused_never_empty ... ok
+test state_ref::tests::names_are_one_component_and_oids_full_hex ... ok
+test state_ref::tests::accepts_plain_heads_and_refuses_the_rest ... ok
+test tests::parses_porcelain_records_with_spaces_and_reasons ... ok
+test tests::every_inherited_git_variable_is_removed ... ok
+test tests::refuses_truncated_or_malformed_output ... ok
+test state_ref::tests::a_remote_listing_is_matched_by_exact_name_and_refused_when_malformed ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/git_repository.rs (target/debug/build/issue-dag-git/b51601d2d8f58094/out/git_repository-b51601d2d8f58094)
+
+running 27 tests
+test a_path_that_is_not_a_repository_fails ... ok
+test a_linked_worktree_of_a_separate_git_dir_repository_does_not_know_the_main_one ... ok
+test a_linked_worktree_whose_git_names_the_common_dir_is_misplaced ... ok
+test a_revision_that_looks_like_an_option_writes_nothing ... ok
+test a_missing_worktree_directory_is_reported_not_dropped ... ok
+test a_locked_worktree_with_an_empty_directory_is_not_read ... ok
+test a_linked_worktree_opens_at_its_top_level ... ok
+test a_repository_that_breaks_after_open_answers_unavailable_never_empty ... ok
+test a_configured_fsmonitor_is_never_run ... ok
+test a_separate_git_dir_repository_reports_its_dirty_state ... ok
+test a_detached_locked_worktree ... ok
+test a_nested_repository_whose_git_dir_is_removed_never_reads_the_outer_one ... ok
+test a_subdirectory_or_git_dir_of_a_repository_is_refused ... ok
+test a_subject_that_is_not_utf8_is_read_leniently ... ok
+test an_empty_or_ranged_revision_is_unavailable ... ok
+test a_worktree_without_its_git_file_is_prunable_and_not_read ... ok
+test a_shallow_clone_counts_only_the_local_commits ... ok
+test an_unknown_revision_is_unavailable ... ok
+test a_worktree_directory_replaced_by_another_repository_is_never_read ... ok
+test an_untracked_file_makes_a_worktree_dirty ... ok
+test without_a_remote_every_local_branch_is_unpushed ... ok
+test reads_branches_worktrees_and_divergence ... ok
+test a_submodule_reports_its_dirty_state ... ok
+test swapped_worktree_directories_are_never_read_under_each_others_record ... ok
+test reports_local_branches_with_commits_on_no_remote ... ok
+test reads_never_write_the_index ... ok
+test a_stale_untracked_cache_never_hides_a_new_file ... ok
+
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.65s
+
+     Running tests/state_ref.rs (target/debug/build/issue-dag-git/71181a749c0446f2/out/state_ref-71181a749c0446f2)
+
+running 18 tests
+test a_malformed_remote_branch_name_is_refused_before_git_sees_it ... ok
+test a_dangling_symbolic_ref_is_refused_not_absent ... ok
+test a_configured_remote_whose_name_is_an_option_is_never_passed_to_git ... ok
+test a_missing_ref_reads_as_none_and_an_exact_ref_as_its_commit ... ok
+test a_create_over_an_existing_ref_is_refused ... ok
+test a_symbolic_ref_is_refused_and_its_target_never_moves ... ok
+test a_remote_that_is_not_configured_or_cannot_be_read_is_never_a_missing_branch ... ok
+test a_listed_remote_without_a_url_is_never_read_as_a_url ... ok
+test a_competing_update_is_refused_and_leaves_the_ref ... ok
+test a_non_fast_forward_update_is_refused_even_from_the_current_value ... ok
+test a_remote_ref_that_ls_remote_matches_by_its_tail_is_never_the_branch ... ok
+test a_remote_whose_url_git_does_not_use_is_never_read_as_a_url ... ok
+test names_and_revisions_that_are_not_plain_are_refused ... ok
+test a_remote_branch_is_read_exactly_and_without_fetching ... ok
+test ancestry_is_read_between_full_commit_ids ... ok
+test reading_a_remote_runs_the_transport_command_the_users_configuration_names ... ok
+test creates_and_fast_forwards_the_ref ... ok
+test commits_files_without_touching_head_index_or_work_tree ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+
+     Running unittests src/lib.rs (target/debug/build/taskalisk/bd50e6c810ff8b0b/out/taskalisk-bd50e6c810ff8b0b)
+
+running 162 tests
+test artifacts::viewer::tests::a_value_is_never_read_as_a_template ... ok
+test artifacts::viewer::tests::base64_is_rfc_4648 ... ok
+test audit::closures::tests::a_completed_decision_with_a_record_and_no_merge_emits_no_l3 ... ok
+test audit::closures::tests::a_completed_feature_without_a_merge_is_an_l3_violation ... ok
+test audit::local::tests::a_closed_task_branch_tip_on_main_is_removable_and_a_dirty_worktree_needs_attention ... ok
+test audit::tests::a_closing_reference_to_an_inventoried_task_suppresses_the_missing_link ... ok
+test artifacts::viewer::tests::the_legend_has_the_status_diagrams_colours ... ok
+test audit::tests::a_merged_pull_without_a_task_link_is_l1h_and_an_open_one_is_l1 ... ok
+test audit::local::tests::open_task_branch_without_a_pull_is_held_and_an_admitted_draft_clears_it ... ok
+test claim_watch::tests::a_git_locks_acquisition_can_be_watched_from_the_poll_thread ... ok
+test cli::tests::a_branch_names_an_issue_by_its_whole_number ... ok
+test cli::tests::a_capacity_is_a_name_and_a_positive_integer ... ok
+test cli::tests::a_path_is_shown_relative_to_the_working_directory ... ok
+test cli::tests::the_command_is_named_found_or_inferred_as_in_1x ... ok
+test cli::tests::a_run_writes_build_artifacts_only_when_its_receipt_declares_them ... ok
+test cli::tests::classify_repo_arg_takes_owner_name_when_no_checkout_directory_exists ... ok
+test cli::tests::teams_are_listed_once_in_order ... ok
+test doctor::tests::prose_escapes_github_text_in_every_field ... ok
+test doctor::tests::the_arguments_are_checked ... ok
+test edit::tests::an_edge_is_one_parent_and_one_child ... ok
+test gate::receipt::tests::a_1_1_0_receipt_declares_its_scope_and_open_findings ... ok
+test gate::receipt::tests::a_1_1_0_receipt_must_hold_exactly_its_members ... ok
+test gate::receipt::tests::a_crlf_body_is_read_like_lf ... ok
+test gate::receipt::tests::a_marker_anywhere_but_as_a_readable_receipt_is_malformed ... ok
+test gate::receipt::tests::a_receipt_for_this_pull_request_is_read ... ok
+test doctor::tests::the_schema_lists_the_catalogue_codes_in_order ... ok
+test gate::receipt::tests::a_receipt_with_a_duplicate_key_is_malformed ... ok
+test gate::receipt::tests::an_extra_key_another_version_or_an_unclosed_fence_is_malformed ... ok
+test cli::tests::classify_repo_arg_prefers_an_existing_checkout_directory ... ok
+test git_locks_reservations::barrier::tests::the_scratch_store_fixture_removes_its_directory ... ok
+test git_locks_reservations::clock::tests::a_wait_that_reaches_the_safety_stop_fails_the_test - should panic ... ok
+test git_locks_reservations::process::renewal::tests::a_correlated_refusal_with_exit_1_is_definitive ... ok
+test git_locks_reservations::process::renewal::tests::a_ttl_whose_expiry_does_not_fit_a_lease_is_refused ... ok
+test git_locks_reservations::process::renewal::tests::an_extended_line_for_this_job_confirms_the_new_expiry ... ok
+test git_locks_reservations::process::renewal::tests::an_extension_that_does_not_name_this_job_exactly_is_unconfirmed ... ok
+test artifacts::viewer::tests::the_recorded_digest_is_the_vendored_files ... ok
+test git_locks_reservations::process::renewal::tests::the_conservative_expiry_floors_the_start_to_whole_seconds ... ok
+test git_locks_reservations::process::renewal::tests::any_other_answer_is_unconfirmed ... ok
+test git_locks_reservations::process::tests::a_complete_receipt_remains_available_when_readiness_fails ... ok
+test git_locks_reservations::process::tests::a_contradicted_late_refusal_stays_unconfirmed ... ok
+test git_locks_reservations::process::tests::a_late_refusal_after_readiness_stays_unconfirmed ... ok
+test git_locks_reservations::process::tests::a_late_refusal_before_stdout_closes_stays_unconfirmed ... ok
+test git_locks_reservations::clock::tests::a_manual_deadline_passes_only_when_the_clock_advances ... ok
+test git_locks_reservations::process::tests::a_late_refusal_with_exit_2_stays_unconfirmed ... ok
+test git_locks_reservations::process::tests::a_refusal_received_after_reserve_returned_settles_cleanup ... ok
+test git_locks_reservations::process::tests::a_terminal_process_waits_for_late_receipts_before_confirming_cleanup ... ok
+test git_locks_reservations::process::tests::an_oversized_receipt_does_not_close_the_lifecycle_pipe ... ok
+test git_locks_reservations::process::tests::buffered_success_is_not_admitted_after_the_deadline ... ok
+test git_locks_reservations::process::tests::readiness_after_lifecycle_eof_keeps_a_late_refusal_unconfirmed ... ok
+test git_locks_reservations::snapshot::tests::a_weighted_slot_rejects_a_sign_in_the_count ... ok
+test human::bidi_marks::hs_escapes_the_arabic_letter_mark ... ok
+test git_locks_reservations::snapshot::tests::a_job_requires_valid_claimed_and_family_fields ... ok
+test human::bidi_marks::hs_escapes_the_left_to_right_mark ... ok
+test human::bidi_marks::hs_escapes_the_right_to_left_mark ... ok
+test human::bidi_marks::hs_keeps_escaping_the_overrides_and_isolates ... ok
+test human::bidi_marks::hs_leaves_ordinary_text_alone ... ok
+test artifacts::files::tests::an_unwritable_run_directory_is_exit_4_with_a_parley_error ... ok
+test human::tests::a_finding_names_its_subject_once ... ok
+test human::tests::github_text_cannot_move_the_cursor_or_reorder_the_line ... ok
+test git_locks_reservations::barrier::tests::complete_json_without_the_terminator_cannot_prove_an_intent ... ok
+test mission::manifest::tests::digests_are_lower_case_sha256 ... ok
+test human::tests::hold_comparison_escapes_directional_controls_in_keys ... ok
+test mission::manifest::tests::logins_follow_github_rules ... ok
+test mission::manifest::tests::mission_ids_name_a_safe_ref_component ... ok
+test parked::tests::an_untrusted_or_opaque_node_is_never_held ... ok
+test parked::tests::a_held_task_prints_each_text_made_safe ... ok
+test git_locks_reservations::barrier::tests::a_process_holding_the_released_guard_cannot_block_the_successor ... ok
+test parley::tests::a_delivered_startup_diagnostic_exits_3 ... ok
+test parley::tests::a_negation_reaches_receipts_as_the_python_writer_decides ... ok
+test parley::tests::a_run_id_is_judged_by_the_whole_receipt_path_it_composes ... ok
+test parley::tests::a_run_id_that_always_carries_a_secret_refuses_the_run ... ok
+test git_locks_reservations::barrier::tests::the_guard_remains_owned_until_the_deleted_intent_is_synced ... ok
+test git_locks_reservations::barrier::tests::stale_cleanup_cannot_remove_the_successor_intent ... ok
+test cli::tests::a_plan_made_while_a_read_failed_is_an_error_not_a_plan ... ok
+test parley::tests::a_secret_is_replaced_and_its_pointer_kept ... ok
+test parley::archive::tests::a_partial_move_is_undone ... ok
+test parley::tests::a_secret_that_contains_another_is_replaced_whole ... ok
+test parley::tests::a_secret_spanning_the_receipt_path_refuses_before_anything_is_written ... ok
+test parley::tests::a_declared_secret_in_an_input_path_reaches_no_receipt_line ... ok
+test parley::tests::a_startup_diagnostic_judges_its_run_id_alone ... ok
+test parley::tests::a_startup_diagnostic_keeps_the_first_clean_candidate ... ok
+test parley::archive::tests::a_receipt_without_a_run_directory_moves_alone ... ok
+test parley::tests::a_startup_diagnostic_run_id_never_carries_a_declared_secret ... ok
+test parley::archive::tests::an_existing_archive_entry_is_never_overwritten ... ok
+test parley::tests::a_startup_diagnostic_whose_flush_fails_exits_4 ... ok
+test parley::tests::a_startup_diagnostic_whose_write_fails_exits_4 ... ok
+test parley::tests::a_startup_diagnostic_with_no_clean_id_names_no_secret ... ok
+test parley::tests::a_ulid_is_26_crockford_characters_led_by_the_time ... ok
+test parley::tests::a_startup_diagnostic_whose_secrets_cover_every_printable_character_is_redacted ... ok
+test parley::tests::inv_is_the_python_writers_derivation ... ok
+test parley::tests::a_run_with_no_declared_secret_writes_the_receipt_it_wrote_before ... ok
+test parley::archive::tests::a_move_across_volumes_copies_then_removes ... ok
+test parley::tests::a_scrubbed_effect_of_the_head_gets_its_redaction_record ... ok
+test preflight::tests::reads_available_kibibytes_from_a_posix_df_report ... ok
+test render::tests::canonical_text_is_what_python_writes ... ok
+test review_audit::tests::a_disposition_must_be_exactly_its_object ... ok
+test parley::tests::a_writer_built_record_keeps_its_digests_and_protocol_tokens ... ok
+test preflight::tests::reports_missing_directories_and_branches_in_path_order ... ok
+test review_audit::tests::a_well_formed_disposition_is_read ... ok
+test rfc::draft::tests::the_template_sections_survive ... ok
+test rfc::drift::tests::a_malformed_hash_is_drifted ... ok
+test rfc::draft::tests::the_title_is_only_the_opening_strong_span ... ok
+test rfc::drift::tests::a_marker_must_name_this_rfc_exactly ... ok
+test rfc::drift::tests::two_issues_for_one_row_are_each_reported ... ok
+test runner::containment::tests::a_descendant_that_left_the_group_remains_a_member ... ok
+test runner::containment::tests::process_rows_parse_both_platforms_formats ... ok
+test parley::tests::the_head_names_each_input_it_scrubbed ... ok
+test runner::containment::tests::the_observer_and_its_group_never_become_members ... ok
+test runner::github_egress::tests::a_tunnel_refuses_cleartext_and_a_different_tls_server_name ... ok
+test parley::tests::a_user_gitignore_is_judged_as_the_python_writer_judges_it ... ok
+test runner::github_issuer::clock_tests::the_system_clock_caps_a_request_at_the_http_timeout ... ok
+test parley::tests::the_inputs_line_keeps_the_digest_and_derives_inv_from_what_it_shows ... ok
+test runner::github_issuer::deadline_tests::an_expired_post_never_starts_the_http_client ... ok
+test runner::github_egress::tests::proxy_tunnels_only_an_authenticated_github_https_destination ... ok
+test parley::tests::a_run_may_end_with_its_own_status_but_never_3_or_0_after_an_error ... ok
+test runner::containment::tests::teardown_freezes_the_whole_tree_before_killing_it ... ok
+test parley::tests::archiving_retention_keeps_a_protected_input_receipt ... ok
+test runner::github_writer::tests::a_request_past_its_deadline_never_starts ... ok
+test parley::tests::concurrent_first_runs_never_read_the_gitignore_empty ... ok
+test rfc::draft::tests::random_tables_keep_their_edges_and_never_gain_a_cycle ... ok
+test runner::invocation::tests::a_successful_cleanup_returns_the_run_result_unchanged ... ok
+test runner::invocation::tests::an_argument_render_error_keeps_the_cleanup_failure ... ok
+test runner::invocation::tests::an_unconfirmed_teardown_beside_a_cleanup_failure_is_still_recognised ... ok
+test cli::tests::an_incomplete_run_with_a_cause_reports_issue_not_found_with_its_rule ... ok
+test runner::containment::tests::a_member_that_survives_teardown_is_reported_unconfirmed ... ok
+test runner::model_relay_tests::ending_the_session_cancels_the_provider_stream ... ok
+test runner::model_relay_tests::native_codex_completes_a_turn_through_the_host_relay ... ignored, requires native Seatbelt and TASKALISK_TEST_CODEX pointing to the installed CLI
+test runner::model_relay_tests::the_model_relay_admits_one_route_and_streams_without_disclosing_the_host_key ... ok
+test runner::invocation::tests::an_unconfirmed_teardown_beside_a_cleanup_failure_keeps_the_slot_held ... ok
+test runner::model_relay_tests::the_relay_does_not_pass_provider_error_text_to_the_agent ... ok
+test runner::invocation::tests::an_unconfirmed_teardown_keeps_the_slot_held ... ok
+test runner::process::tests::a_run_cancelled_before_launch_spawns_no_process ... ok
+test runner::process::tests::a_normal_exit_preserves_the_status ... ok
+test runner::process::tests::launch_fixture ... ignored, subprocess fixture for exact arguments and environment
+test runner::process::tests::parent_exit_fixture ... ignored, subprocess fixture for parent exit
+test runner::process::tests::killing_the_runner_stops_its_supervised_group ... ok
+test runner::process::tests::a_normal_exit_stops_remaining_process_group_members ... ok
+test runner::process::tests::sandbox_supervision_preserves_exact_environment_and_arguments ... ok
+test runner::unix_broker::tests::reads_a_buffered_reply_after_the_peer_closes ... ok
+test sha256::tests::the_fips_180_examples_in_lower_case_hexadecimal ... ok
+test view_comments::tests::a_board_of_more_than_twenty_items_is_folded_in_details ... ok
+test runner::github_writer::tests::a_confirmed_progress_write_succeeds_after_one_attempt ... ok
+test view_comments::tests::a_comment_that_cannot_fit_is_refused ... ok
+test view_comments::tests::a_graph_over_its_section_budget_is_dropped_whole ... ok
+test view_comments::tests::an_untrusted_member_never_shows_its_title ... ok
+test views::tests::a_cell_escapes_a_backtick ... ok
+test views::tests::a_cell_is_what_python_writes ... ok
+test views::tests::a_code_span_is_what_python_writes ... ok
+test views::tests::a_label_is_one_safe_line ... ok
+test views::tests::node_keys_never_collide ... ok
+test view_comments::tests::a_board_over_budget_goes_after_the_graph ... ok
+test runner::github_issuer::deadline_tests::rules_request_stops_at_the_shared_deadline ... ok
+test runner::prompt::tests::the_supervision_pipe_holds_the_runtime_after_the_owner_closes ... ok
+test views_ledger::tests::a_later_recorded_tip_is_kept ... ok
+test runner::github_writer::tests::a_progress_write_sent_before_its_deadline_passes_is_unconfirmed ... ok
+test views_ledger::tests::a_recorded_tip_that_moves_during_the_update_is_retried ... ok
+test runner::github_writer::tests::a_progress_write_that_never_sends_is_refused ... ok
+test views_ledger::tests::a_writer_that_moves_the_branch_first_makes_the_update_contended ... ok
+test runner::github_writer::tests::a_progress_write_whose_result_is_lost_is_unconfirmed ... ok
+test runner::github_writer::tests::a_writer_failure_before_the_post_is_reported_with_its_cause ... ok
+test runner::github_writer::tests::writer_posts_are_interrupted_at_credential_expiry ... ok
+test runner::process::tests::timeout_stops_the_group_including_a_spawned_child ... ok
+
+test result: ok. 159 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 1.34s
+
+     Running unittests src/main.rs (target/debug/build/taskalisk/cd00c52385c33f92/out/taskalisk-cd00c52385c33f92)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/admit.rs (target/debug/build/taskalisk/c9dc1b37ae98e116/out/admit-c9dc1b37ae98e116)
+
+running 16 tests
+test a_missing_or_short_head_is_a_usage_error ... ok
+test a_required_reviewer_with_no_receipt_is_pending ... ok
+test help_declares_the_admission_result_and_the_receipt_schemas ... ok
+test a_receipt_that_declares_no_scope_is_refused ... ok
+test a_complete_review_of_the_exact_head_is_admitted ... ok
+test a_head_that_changes_after_evidence_collection_is_refused ... ok
+test evidence_for_a_head_other_than_the_expected_one_is_refused ... ok
+test a_roster_member_without_write_permission_never_satisfies_the_roster ... ok
+test a_delta_ready_after_a_full_ready_is_refused ... ok
+test pr_161_chronology_green_ci_and_no_request_with_a_pending_required_review_is_refused ... ok
+test the_human_rendering_names_the_refusals ... ok
+test a_delta_only_ready_at_the_same_head_is_refused ... ok
+test findings_must_be_adjudicated_before_readback_shows_eligibility ... ok
+test the_admission_check_does_not_gate_itself ... ok
+test each_short_gate_input_has_its_refusal ... ok
+test skill_claim_admit_lines ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.08s
+
+     Running tests/artifacts.rs (target/debug/build/taskalisk/0322a8317ea33756/out/artifacts-0322a8317ea33756)
+
+running 15 tests
+test a_single_node_is_the_frontier_and_the_critical_path ... ok
+test an_opaque_node_is_blocked_in_every_file ... ok
+test a_title_cannot_start_a_graphviz_escape ... ok
+test an_empty_graph_draws_no_node ... ok
+test a_done_prerequisite_is_a_done_node_with_a_dotted_edge_in_every_file ... ok
+test no_untrusted_title_reaches_an_artifact ... ok
+test dag_json_is_the_graph_as_indented_json_with_a_final_line_feed ... ok
+test hostile_titles_are_escaped_in_every_file ... ok
+test titles_with_backslashes_write_their_golden_files ... ok
+test the_golden_fixtures_write_their_golden_files ... ok
+test a_plan_has_artifacts_exactly_when_it_is_ok ... ok
+test the_three_files_draw_the_same_nodes_edges_and_states_for_every_fixture ... ok
+test every_graph_validates_against_its_schema ... ok
+test the_markdown_is_the_emit_mermaid_text_and_its_legend_for_every_fixture ... ok
+test the_graph_is_the_compilers_result_for_every_fixture ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.25s
+
+     Running tests/budget_plan.rs (target/debug/build/taskalisk/fe60db5dd805062e/out/budget_plan-fe60db5dd805062e)
+
+running 15 tests
+test a_selected_path_with_a_declared_secret_is_refused_before_receipt_creation ... ok
+test an_unsafe_prefix_is_flagged_even_when_the_batch_net_fits ... ok
+test budget_uses_the_version_three_batch_order ... ok
+test human_output_discloses_budget_basis_batch_members_and_trust_exclusions ... ok
+test a_declaration_for_an_unknown_budget_gets_a_typed_error ... ok
+test a_freeing_task_enables_a_consumer_and_the_budget_flags_a_bad_order_and_batch ... ok
+test skill_claim_budget_plan_lines ... ok
+test declared_secrets_cannot_be_written_as_report_object_keys ... ok
+test untrusted_and_quoted_budget_declarations_are_ignored ... ok
+test the_receipt_identifies_each_file_by_its_own_digest ... ok
+test an_unreadable_input_does_not_erase_the_other_inputs_evidence ... ok
+test noncanonical_spellings_of_declared_amounts_are_rejected ... ok
+test repeated_json_members_and_impossible_dates_are_errors ... ok
+test retention_protects_both_budget_input_paths ... ok
+test the_output_and_receipt_use_the_published_schemas ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/claim_authority.rs (target/debug/build/taskalisk/643d403c49e4f7c9/out/claim_authority-643d403c49e4f7c9)
+
+running 19 tests
+test a_live_lease_requires_a_known_predecessor_before_mutation ... ok
+test a_late_reconciled_grant_describes_the_original_transition ... ok
+test an_acquire_without_a_lease_cannot_be_confirmed_as_superseded_or_expired ... ok
+test a_cross_scope_or_cross_store_observation_refuses_before_mutation ... ok
+test a_lookup_that_still_reports_unknown_preserves_the_lost_reply_record ... ok
+test a_coordinated_lease_is_not_renewed_after_its_canonical_address_changed ... ok
+test a_local_lease_under_the_historical_key_is_not_renewed_under_the_canonical_key ... ok
+test canonical_address_drift_and_different_coordinated_identity_are_distinct_refusals ... ok
+test eligibility_and_observation_outcomes_prevent_unadmitted_acquisition ... ok
+test an_uncorrelated_grant_leaves_acquisition_unconfirmed ... ok
+test a_lost_acquire_reply_is_unconfirmed_in_live_and_replayed_evidence ... ok
+test claim_evidence_retains_only_the_public_acquisition_fingerprint ... ok
+test stale_renew_and_release_refuse_before_mutation ... ok
+test a_confirmed_acquisition_records_authority_time_and_exact_identity ... ok
+test recovery_clears_only_the_current_acquisition_after_its_deadline ... ok
+test reconciliation_queries_only_the_exact_original_transition ... ok
+test replay_rejects_surplus_fields_and_unredacted_foreign_observations ... ok
+test replay_requires_explicit_nullable_evidence ... ok
+test produced_records_match_the_published_evidence_schema ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+     Running tests/claim_journal.rs (target/debug/build/taskalisk/ed8cf80422e482eb/out/claim_journal-ed8cf80422e482eb)
+
+running 24 tests
+test a_record_under_another_task_ref_is_refused ... ok
+test a_moved_issue_is_refused_until_its_alias_is_reconciled ... ok
+test a_merge_commit_is_unexpected_ancestry ... ok
+test a_same_host_or_foreign_store_subject_is_refused ... ok
+test a_push_whose_reply_is_lost_converges_without_a_second_claim ... ok
+test a_delayed_push_excluded_by_a_successor_is_definitely_contended ... ok
+test a_recovery_recorded_before_the_deadline_is_an_illegal_transition ... ok
+test a_claim_watch_confirms_a_journal_acquisition_until_it_is_released ... ok
+test a_timed_out_push_stays_unresolved_until_it_lands_once ... ok
+test a_commit_without_a_trusted_signature_is_refused ... ok
+test an_expired_lease_is_not_renewed ... ok
+test opening_refuses_relative_paths_and_option_like_remotes ... ok
+test a_rewound_or_deleted_claim_ref_is_unexpected_ancestry ... ok
+test concurrent_coordinators_admit_exactly_one_acquisition ... ok
+test the_record_names_the_provider_stable_id_full_key_and_display_address ... ok
+test a_malformed_record_is_refused ... ok
+test independent_clones_racing_first_creation_admit_one_owner ... ok
+test an_illegal_transition_that_overrides_a_live_owner_is_refused ... ok
+test an_expired_lease_is_recovered_only_after_its_deadline ... ok
+test the_lease_rules_refuse_stale_and_expired_transitions ... ok
+test renewal_and_release_append_signed_transitions ... ok
+test independent_clones_racing_an_existing_tip_admit_one_owner ... ok
+test a_fetch_from_a_remote_that_never_answers_ends_by_its_deadline_as_unavailable ... ok
+test a_push_to_a_remote_that_never_answers_ends_by_its_deadline_as_unconfirmed ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.35s
+
+     Running tests/claim_watch.rs (target/debug/build/taskalisk/ea9d14d9541e2630/out/claim_watch-ea9d14d9541e2630)
+
+running 30 tests
+test a_closed_issue_is_ineligible_in_start_and_resume ... ok
+test a_forge_write_admitted_before_closure_is_kept_for_reconciliation ... ok
+test a_body_saved_with_other_line_endings_still_matches_its_approved_digest ... ok
+test a_resume_phase_refuses_a_draft_that_is_no_longer_the_trusted_open_one ... ok
+test a_paused_setup_is_refused_when_it_resumes_after_losing_the_claim ... ok
+test a_transferred_issue_is_ineligible_in_start_and_resume ... ok
+test a_valid_resume_phase_is_eligible ... ok
+test a_valid_start_phase_is_eligible ... ok
+test an_approval_mismatch_is_ineligible_in_start_and_resume ... ok
+test a_launch_after_loss_starts_no_agent_process ... ok
+test an_authority_acquisition_is_current_only_for_the_exact_live_lease ... ok
+test an_authority_lease_without_a_revision_is_unavailable ... ok
+test an_unreadable_issue_or_draft_is_unavailable ... ok
+test no_worktree_launch_or_forge_write_starts_after_the_claim_is_lost ... ok
+test the_adr_0015_policy_polls_every_15_seconds_with_a_5_second_read_deadline ... ok
+test once_its_draft_exists_the_start_phase_requires_that_draft ... ok
+test the_local_deadline_counts_from_the_grant_request_less_the_stop_margin ... ok
+test a_supervised_run_is_cancelled_within_the_poll_interval_after_closure ... ok
+test the_worker_group_stops_when_the_acquisition_is_lost ... ok
+test a_run_that_keeps_its_claim_is_polled_and_finishes_normally ... ok
+test a_read_that_finishes_after_its_deadline_is_unavailable ... ok
+test the_worker_group_stops_when_the_approval_digest_changes ... ok
+test a_renewal_never_moves_the_deadline_earlier ... ok
+test the_worker_group_stops_when_the_issue_closes ... ok
+test the_worker_group_stops_when_the_issue_is_transferred ... ok
+test a_check_that_outlasts_the_local_deadline_admits_nothing ... ok
+test effects_stop_at_the_local_deadline_unless_a_renewal_is_confirmed ... ok
+test the_worker_group_stops_when_renewal_is_missed ... ok
+test no_worktree_launch_or_forge_write_starts_when_evidence_is_unavailable ... ok
+test the_worker_group_stops_when_a_running_read_hangs ... ok
+
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.11s
+
+     Running tests/cli.rs (target/debug/build/taskalisk/d23ffefaa7369298/out/cli-d23ffefaa7369298)
+
+running 116 tests
+test a_failed_gh_read_exits_2_with_an_error_and_no_plan ... ok
+test a_backlog_with_no_stranger_gives_lines_that_all_validate ... ok
+test a_live_plan_keeps_a_home_opaque_issue_out_of_remote_review ... ok
+test a_closed_output_ends_the_run_with_4 ... ok
+test a_batch_member_marks_an_unrepresentable_hold ... ok
+test a_graph_that_cannot_be_ranked_is_a_reported_error ... ok
+test a_failed_completion_names_the_created_issue_and_preserves_the_draft ... ok
+test a_gitignore_is_judged_as_the_python_writer_judges_it ... ok
+test a_parley_directory_git_would_stage_refuses_the_run ... ok
+test a_batch_member_projects_complete_lock_arguments ... ok
+test a_batch_member_projects_only_representable_slot_totals ... ok
+test a_live_plan_rejects_remote_forks_and_uses_the_pull_requests_repository_for_trust ... ok
+test a_live_plan_writes_lines_that_validate_and_a_receipt ... ok
+test a_plan_names_a_symbol_title_join_and_its_offset ... ok
+test a_repository_git_cannot_read_exits_2 ... ok
+test a_token_in_the_working_directory_refuses_the_run ... ok
+test a_plan_warns_about_an_empty_outcome ... ok
+test a_plan_warns_about_bundled_task_bodies ... ok
+test a_root_outside_the_scope_is_a_command_error_with_a_receipt ... ok
+test a_token_inside_a_root_is_redacted_from_the_question_and_the_error ... ok
+test a_secret_in_a_title_is_redacted_from_every_artifact ... ok
+test changed_approval_does_not_contact_github ... ok
+test a_token_given_as_a_trusted_login_is_redacted_from_the_question ... ok
+test create_help_describes_the_actual_result_and_error_schemas ... ok
+test create_human_preview_distinguishes_control_characters_from_literal_escapes ... ok
+test create_previews_the_exact_task_before_making_any_github_request ... ok
+test a_writer_without_repository_access_cannot_apply_the_approval ... ok
+test a_token_inside_the_repository_path_is_redacted_from_the_question ... ok
+test create_refuses_a_secret_in_the_canonical_draft_path_before_writing_a_receipt ... ok
+test different_create_titles_produce_distinct_receipt_invocations ... ok
+test a_usage_error_exits_3_with_one_startup_line_and_no_receipt ... ok
+test a_version_four_hold_with_backticks_cannot_reach_the_roadmap ... ok
+test doctor_exits_2_if_gh_cannot_start ... ok
+test approved_creation_uses_githubs_assigned_issue_even_when_another_issue_arrives ... ok
+test creation_does_not_overwrite_an_intervening_edit_on_the_new_issue ... ok
+test doctor_exits_2_if_an_observation_fails ... ok
+test doctor_explains_how_to_diagnose_a_root_from_another_owner ... ok
+test doctor_declares_its_live_github_read_effects ... ok
+test a_reference_gh_cannot_find_is_issue_not_found_with_the_reference ... ok
+test doctor_keeps_the_missing_reference_when_another_live_read_also_fails ... ok
+test doctor_leaves_relationship_requests_off_by_default ... ok
+test create_receipts_do_not_retain_draft_text_echoed_by_a_failed_request ... ok
+test a_live_plan_links_remote_draft_and_ready_prs_with_repository_identity ... ok
+test doctor_repository_moves_refuses_an_invalid_baseline_without_github_reads ... ok
+test doctor_relationships_names_the_side_of_each_dependency_and_membership_difference ... ok
+test doctor_repository_moves_does_not_follow_a_moved_home_into_issue_reads ... ok
+test doctor_relationships_rejects_partial_native_lists_without_drift_claims ... ok
+test doctor_relationships_preserves_cross_repository_targets_and_strict_warning_status ... ok
+test a_live_plan_refuses_an_incomplete_remote_pr_inventory ... ok
+test doctor_repository_moves_refuses_a_rejected_capture_before_metadata_reads ... ok
+test doctor_uses_an_explicit_repository_and_root_seeds ... ok
+test doctor_without_a_bundle_reports_the_live_home ... ok
+test emit_mermaid_writes_the_status_coloured_diagram_and_its_legend ... ok
+test doctor_relationships_rejects_malformed_repository_urls ... ok
+test emit_roadmap_matches_the_recorded_roadmap ... ok
+test every_plan_records_its_evaluation_in_the_receipt ... ok
+test equal_inputs_give_identical_output_but_for_the_run ... ok
+test doctor_repository_moves_preserves_identity_and_read_scope ... ok
+test doctor_repository_moves_keeps_trusted_locations_when_capture_is_partial ... ok
+test executor_dry_run_changes_no_ref_worktree_or_file ... ok
+test each_gh_token_is_redacted_from_streams_and_receipts ... ok
+test executor_dry_run_does_not_bind_an_approval_to_unseen_body_text ... ok
+test executor_dry_run_human_output_names_rejected_pull_requests_and_ignored_settings ... ok
+test executor_dry_run_distinguishes_missing_and_changed_approvals ... ok
+test executor_dry_run_hashes_the_approved_body_with_lf_line_endings ... ok
+test executor_dry_run_refuses_settings_from_the_checkout_root_even_when_run_in_a_subdirectory ... ok
+test executor_dry_run_never_adopts_a_fork_draft ... ok
+test executor_dry_run_refuses_main_with_a_failed_commit_status ... ok
+test executor_dry_run_never_takes_the_sandbox_from_repository_settings ... ok
+test executor_dry_run_distinguishes_leased_drafts_from_stalled_drafts ... ok
+test executor_dry_run_excludes_an_untrusted_author_or_editor ... ok
+test executor_distinguishes_an_absent_store_from_inventory_errors ... ok
+test executor_dry_run_refuses_below_the_disk_floor ... ok
+test executor_dry_run_reports_the_plan_agent_and_approval_without_writes ... ok
+test executor_dry_run_measures_build_output_on_its_own_volume ... ok
+test executor_dry_run_uses_the_operator_trust_allowlist ... ok
+test executor_dry_run_refuses_when_free_space_cannot_be_measured ... ok
+test executor_refuses_execution_and_any_operator_sandbox_override ... ok
+test executor_dry_run_reports_unpushed_branches_and_stale_worktrees ... ok
+test executor_dry_run_without_a_disk_floor_measures_nothing ... ok
+test executor_dry_run_reports_free_space_and_build_output_per_worktree ... ok
+test executor_dry_run_uses_the_trust_flag ... ok
+test explain_declares_and_writes_no_build_artifact ... ok
+test executor_refuses_dispatch_when_the_store_is_missing_after_a_lease ... ok
+test executor_dry_run_refuses_settings_without_the_production_sandbox ... ok
+test executor_reads_required_commit_status_contexts_on_later_pages ... ok
+test explain_names_the_batch_member_and_hierarchical_hold_that_prevented_selection ... ok
+test explain_names_the_explicit_status_that_holds_a_ready_task_from_dispatch ... ok
+test explain_records_a_transferred_lookup_without_assigning_its_state_to_the_old_id ... ok
+test help_describes_the_plan_command_and_its_schemas ... ok
+test explain_reports_semaphore_capacity_and_the_selected_claimant ... ok
+test explain_sees_a_closed_issue_outside_the_graph_without_disclosing_its_body ... ok
+test explain_that_falls_back_to_the_plan_writes_no_build_artifact ... ok
+test explain_classifies_other_issue_kinds_and_an_unknown_reference ... ok
+test explain_traces_open_blockers_and_their_frontmatter_evidence ... ok
+test no_declared_effect_holds_a_string_the_writer_keeps_unscrubbed ... ok
+test human_prints_prose_and_keeps_the_receipt ... ok
+test executor_dry_run_refuses_bad_plans_and_main_without_green_checks ... ok
+test human_prints_the_diagram_and_the_legend ... ok
+test no_artifact_holds_the_title_of_an_untrusted_issue ... ok
+test executor_requires_the_configured_check_and_its_publisher_on_main ... ok
+test qualified_review_links_select_versioned_node_schemas ... ok
+test the_dry_run_read_allow_list_rejects_every_write_form ... ok
+test skill_claim_create_lines ... ok
+test rooted_issue_discovery_fetches_trusted_bodies_in_waves ... ok
+test live_pr_inventory_profile_changes_the_receipt_invocation ... ok
+test the_skill_names_every_schema_the_binary_declares ... ok
+test executor_refuses_dispatch_over_a_lease_under_a_non_canonical_spelling ... ok
+test skill_claim_doctor_lines ... ok
+test the_plan_matches_the_recorded_python_results ... ok
+test the_1x_mode_flag_and_an_equals_sign_select_the_same_plan ... ok
+test the_skill_recipe_outputs_only_a_complete_successful_frontier ... ok
+test no_view_shows_the_title_of_an_untrusted_issue ... ok
+test without_emit_a_plan_writes_no_rendering ... ok
+test executor_verifies_a_classic_branch_check_publisher ... ok
+test skill_claim_execute_dry_run_lines ... ok
+
+test result: ok. 116 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 21.72s
+
+     Running tests/coordinator.rs (target/debug/build/taskalisk/af71d3360e59042d/out/coordinator-af71d3360e59042d)
+
+running 18 tests
+test a_second_coordinator_for_the_same_state_is_refused ... ok
+test a_foreign_scope_is_refused ... ok
+test a_tampered_history_refuses_to_start ... ok
+test a_lost_acquisition_reply_holds_the_task_until_it_is_reconciled ... ok
+test a_renewal_failure_pauses_admission_and_hands_off_to_nobody ... ok
+test a_restart_with_an_unrecorded_reply_reconciles_before_admission ... ok
+test an_acquisition_the_authority_no_longer_confirms_is_stale ... ok
+test a_torn_final_record_is_not_a_transition ... ok
+test an_effect_inside_the_stop_margin_is_refused ... ok
+test an_unregistered_or_misauthenticated_host_cannot_request_anything ... ok
+test a_stale_or_borrowed_acquisition_cannot_request_an_effect ... ok
+test clock_skew_never_makes_two_hosts_authoritative ... ok
+test roles_separate_worker_requests_inspection_and_operator_recovery ... ok
+test grants_carry_the_pilot_timing_in_coordinator_time ... ok
+test a_partitioned_holder_is_replaced_only_after_isolation_and_resolved_effects ... ok
+test a_handoff_needs_shutdown_evidence_and_resolved_effects ... ok
+test transitions_are_attributable_and_versioned ... ok
+test a_restart_keeps_every_barrier ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.68s
+
+     Running tests/dense.rs (target/debug/build/taskalisk/9be8f4c3189fc8c6/out/dense-9be8f4c3189fc8c6)
+
+running 4 tests
+test perf_a_dense_graph_of_400_nodes_renders_within_the_bound ... ignored, wall-clock bound; run with --release --ignored
+test perf_a_dense_graph_of_400_nodes_writes_its_artifacts_within_the_bound ... ignored, wall-clock bound; run with --release --ignored
+test a_dense_graph_renders_every_redundant_edge_with_the_node_it_is_implied_through ... ok
+test a_dense_graph_declares_every_edge_and_draws_the_reduced_ones ... ok
+
+test result: ok. 2 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/doctor.rs (target/debug/build/taskalisk/80cc9fb98d20cdb1/out/doctor-80cc9fb98d20cdb1)
+
+running 19 tests
+test a_group_is_one_issue_and_carries_each_findings_severity_and_detail ... ok
+test a_transferred_slots_body_is_not_judged ... ok
+test a_cause_two_slots_record_is_not_blamed_on_an_unvisited_reference ... ok
+test a_closed_issues_body_is_not_judged ... ok
+test an_empty_outcome_is_a_body_warning_at_doctor_issue_1_4_0 ... ok
+test a_repository_not_found_says_a_private_one_looks_the_same ... ok
+test a_slot_transferred_outside_the_read_scope_is_not_judged ... ok
+test a_body_reached_by_its_old_and_new_reference_is_judged_once ... ok
+test a_pull_request_slots_body_is_not_judged ... ok
+test human_output_of_a_repository_not_found_says_a_private_one_looks_the_same ... ok
+test the_receipt_declares_the_bundle_as_input_and_no_network ... ok
+test the_json_output_is_identical_across_runs_and_json_is_the_default ... ok
+test doctor_refuses_arguments_it_cannot_honour ... ok
+test doctor_help_describes_the_command_and_its_schemas ... ok
+test human_output_is_grouped_by_issue_and_escapes_github_text ... ok
+test an_error_exits_1_and_a_warning_only_under_strict ... ok
+test help_with_no_command_lists_the_supported_commands ... ok
+test a_bundle_that_cannot_be_read_exits_2_and_prints_no_finding ... ok
+test every_finding_family_is_printed_grouped_by_issue ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.39s
+
+     Running tests/edit.rs (target/debug/build/taskalisk/18bc7f80dec7cbd7/out/edit-18bc7f80dec7cbd7)
+
+running 52 tests
+test a_body_changed_before_the_final_reread_is_refused ... ok
+test a_failed_patch_is_reported_once_and_never_restored ... ok
+test a_bot_writer_needs_an_explicit_allowlist_entry ... ok
+test a_child_that_answers_404_on_the_final_reread_is_refused_as_a_conflict ... ok
+test a_cycle_is_refused_when_the_roots_do_not_reach_the_child ... ok
+test a_cycle_the_edit_brings_into_the_plan_is_refused_as_a_cycle ... ok
+test a_child_that_became_a_pull_request_before_the_final_reread_is_refused ... ok
+test a_cycle_in_a_trusted_other_repository_is_refused_without_roots ... ok
+test a_failed_read_on_the_final_reread_reports_the_gh_failure ... ok
+test a_historical_issue_address_is_refused_by_the_destination_check ... ok
+test a_missing_reference_is_removed_beside_a_cycle_elsewhere ... ok
+test a_missing_reference_is_removed_beside_a_reference_outside_the_scope_elsewhere ... ok
+test a_missing_reference_is_removed_beside_another_problem_of_the_same_child ... ok
+test a_newly_untrusted_editor_before_the_final_reread_is_refused ... ok
+test a_refusal_without_an_alias_outside_the_scope_keeps_its_remedy ... ok
+test a_missing_reference_is_removed_beside_invalid_frontmatter_elsewhere ... ok
+test a_parent_that_resolves_to_nothing_is_reported_before_any_write ... ok
+test a_destination_identity_change_after_planning_refuses_the_destination_check ... ok
+test a_no_op_edit_does_not_patch_or_ask_for_the_writer ... ok
+test a_patch_whose_answer_is_lost_is_not_followed_by_a_restore ... ok
+test a_destination_identity_change_after_planning_refuses_the_alias_edit_without_a_write ... ok
+test a_version_four_edit_refuses_an_invalid_hold_before_the_write ... ok
+test a_required_lookup_failure_is_reported_before_any_write ... ok
+test a_removal_that_cannot_be_compared_says_so_and_writes_nothing ... ok
+test a_successful_write_patches_once_and_records_its_editor ... ok
+test a_version_three_edit_requires_a_compatible_profile_before_the_write ... ok
+test a_version_three_edit_applies_once_and_returns_a_valid_plan ... ok
+test a_writer_that_cannot_be_identified_is_refused_before_the_patch ... ok
+test edit_arguments_are_checked_before_the_run_starts ... ok
+test edit_help_describes_the_edge_edit_result ... ok
+test an_add_beside_a_missing_reference_is_refused_without_a_patch ... ok
+test an_alias_to_an_untrusted_destination_refuses_and_names_the_alias_and_the_option ... ok
+test an_added_edge_that_closes_a_cycle_is_refused_without_a_patch ... ok
+test an_add_whose_parents_repository_the_token_cannot_see_says_a_private_one_looks_the_same ... ok
+test an_applied_edit_exits_2_when_the_plan_already_had_an_error ... ok
+test an_applied_edit_whose_output_is_lost_exits_4_with_no_line ... ok
+test an_untrusted_writer_is_refused_before_the_patch ... ok
+test repeated_edge_flags_are_named_and_do_not_read_or_write_github ... ok
+test sha256::tests::the_fips_180_examples_in_lower_case_hexadecimal ... ok
+test human_output_of_that_refusal_says_a_private_repository_looks_the_same ... ok
+test granting_the_named_repository_or_owner_compiles_the_alias_plan ... ok
+test live_alias_settings_survive_receipt_retention ... ok
+test the_removed_reason_option_is_refused_before_reading_github ... ok
+test remove_edge_repairs_a_reference_outside_the_scope ... ok
+test an_edit_refused_by_a_rule_names_the_issue_and_writes_nothing ... ok
+test two_aliases_to_one_untrusted_destination_are_both_named ... ok
+test skill_claim_edit_lines ... ok
+test remove_edge_repairs_a_reference_to_an_issue_that_does_not_exist ... ok
+test skill_claim_plan_alias_destination ... ok
+test live_alias_cli_plans_and_applies_one_edit_using_separate_operator_scope ... ok
+test alias_cli_refuses_late_scope_revocation_and_reports_confirmed_edit_even_if_refresh_fails ... ok
+test live_alias_destination_check_is_read_only_and_refuses_ineligible_targets ... ok
+
+test result: ok. 52 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.48s
+
+     Running tests/gate.rs (target/debug/build/taskalisk/4382d453c27c2d5f/out/gate-4382d453c27c2d5f)
+
+running 62 tests
+test a_base_branch_that_cannot_be_put_in_a_path_is_refused ... ok
+test a_conflicting_pull_request_with_no_run_reports_ci_not_started_not_pending ... ok
+test a_comment_total_over_the_cap_is_refused_on_the_page_that_reports_it ... ok
+test a_closed_pull_request_reports_its_state ... ok
+test a_branch_protected_only_by_a_ruleset_still_reports ... ok
+test a_bot_receipt_counts_when_the_bot_is_named_with_trust ... ok
+test a_1_1_0_receipt_is_a_decision_and_help_declares_both_versions ... ok
+test a_current_ready_receipt_and_green_required_checks_report_every_input ... ok
+test a_comment_count_that_changes_or_does_not_match_is_refused ... ok
+test a_failed_optional_check_does_not_fail_ci ... ok
+test a_failed_required_check_fails_ci ... ok
+test a_head_that_moves_during_the_read_reports_no_gate ... ok
+test a_branch_whose_protection_cannot_be_read_fails_closed ... ok
+test a_hidden_receipt_is_not_a_decision ... ok
+test a_malformed_receipt_or_one_for_another_pull_request_is_ignored ... ok
+test a_merged_pull_request_reports_its_state ... ok
+test a_pull_request_that_does_not_exist_is_an_error ... ok
+test a_reference_that_is_not_a_pull_request_is_a_usage_error ... ok
+test a_pull_request_without_a_receipt_has_no_review_decision ... ok
+test a_queued_rerun_after_a_failure_is_pending ... ok
+test a_receipt_from_an_account_without_write_permission_is_not_a_decision ... ok
+test a_receipt_from_the_pull_request_author_is_flagged ... ok
+test a_permission_that_cannot_be_read_fails_the_run ... ok
+test a_required_check_that_has_not_reported_is_missing_and_pending ... ok
+test a_completed_run_without_a_start_time_is_neither_chosen_nor_dropped ... ok
+test a_later_unreadable_receipt_from_a_trusted_reviewer_unsettles_the_review ... ok
+test a_review_receipt_for_an_older_head_reports_the_review_as_stale ... ok
+test a_running_required_check_is_pending ... ok
+test a_repeated_comment_cursor_is_refused_where_it_repeats ... ok
+test a_stale_check_run_fails_ci ... ok
+test a_required_check_pinned_to_an_app_needs_that_app ... ok
+test an_action_required_check_is_pending ... ok
+test an_edited_receipt_is_not_a_decision ... ok
+test an_empty_check_rollup_is_not_started ... ok
+test checks_are_read_for_the_head_by_its_sha ... ok
+test checks_read_for_another_commit_are_refused ... ok
+test help_declares_the_result_and_the_receipt_schema ... ok
+test a_truncated_list_fails_closed ... ok
+test ci_of_a_fork_head_is_not_trusted ... ok
+test graphql_errors_beside_data_are_refused ... ok
+test classic_checks_hidden_from_graphql_are_read_from_the_branch ... ok
+test the_execute_skill_merge_gate_cites_the_result_line ... ok
+test comments_are_read_past_the_first_page ... ok
+test more_comments_than_the_cap_fail_closed ... ok
+test the_merge_gate_docs_give_a_next_step_for_each_stop ... ok
+test the_merge_gate_docs_state_who_posts_the_review_receipt ... ok
+test the_receipt_schema_names_the_marker_and_the_decisions ... ok
+test mergeability_not_yet_computed_is_unknown ... ok
+test a_near_miss_marker_from_a_trusted_reviewer_unsettles_the_review ... ok
+test no_required_check_reported_is_not_started_despite_another_status ... ok
+test a_failed_run_superseded_by_a_passing_run_passes ... ok
+test the_review_names_a_receipt_exactly_when_current_or_stale ... ok
+test the_human_rendering_says_the_report_is_evidence_not_authorization ... ok
+test the_latest_receipt_for_the_current_head_is_the_decision ... ok
+test the_required_checks_are_the_base_branchs ... ok
+test unresolved_threads_and_open_review_requests_are_counted ... ok
+test with_nothing_required_statuses_alone_are_not_started ... ok
+test an_unreadable_receipt_unsettles_only_when_trusted_and_later ... ok
+test trust_app_name_names_the_bot ... ok
+test with_nothing_required_the_check_runs_gate_ci ... ok
+test runs_tied_on_start_time_report_the_worse_state ... ok
+test skill_claim_gate_lines ... ok
+
+test result: ok. 62 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.88s
+
+     Running tests/git_locks_contention.rs (target/debug/build/taskalisk/35d4a51435f68f48/out/git_locks_contention-35d4a51435f68f48)
+
+running 9 tests
+test a_contended_meter_grants_nothing_and_leaves_no_task_lease ... ignored, requires the pinned Git Locks 0.9.0 executable and access to process state
+test a_watched_store_read_that_runs_out_of_time_is_unavailable_not_lost ... ignored, requires the pinned Git Locks 0.9.0 executable and access to process state
+test an_undefined_meter_is_refused_without_a_grant ... ignored, requires the pinned Git Locks 0.9.0 executable and access to process state
+test competing_processes_admit_one_task_owner_and_independent_siblings ... ignored, requires the pinned Git Locks 0.9.0 executable and access to process state
+test verification_follows_a_moved_ref_that_still_holds_the_grant ... ignored, requires the pinned Git Locks 0.9.0 executable and access to process state
+test verification_gives_up_when_the_ref_moves_on_every_read ... ignored, requires the pinned Git Locks 0.9.0 executable and access to process state
+test verification_refuses_a_moved_ref_without_the_grant ... ignored, requires the pinned Git Locks 0.9.0 executable and access to process state
+test competing_reservation_worker ... ok
+test the_contention_store_fixture_removes_its_scratch_directory ... ok
+
+test result: ok. 2 passed; 0 failed; 7 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+     Running tests/git_locks_renewal.rs (target/debug/build/taskalisk/6fa0b7a65ffccc0b/out/git_locks_renewal-6fa0b7a65ffccc0b)
+
+running 10 tests
+test a_committed_but_unconfirmed_renewal_keeps_a_conservative_deadline ... ignored, requires the pinned Git Locks 0.9.0 executable
+test a_lease_expired_by_the_local_clock_is_not_submitted ... ignored, requires the pinned Git Locks 0.9.0 executable
+test a_metered_reservation_is_refused_renewal_with_a_stated_reason ... ignored, requires the pinned Git Locks 0.9.0 executable
+test a_renewal_that_loses_the_race_with_release_is_missing ... ignored, requires the pinned Git Locks 0.9.0 executable
+test a_renewal_under_a_different_acquisition_is_refused_and_leaves_the_holder_intact ... ignored, requires the pinned Git Locks 0.9.0 executable
+test a_ttl_that_cannot_be_represented_is_refused_before_submission ... ignored, requires the pinned Git Locks 0.9.0 executable
+test renewal_after_release_fails ... ignored, requires the pinned Git Locks 0.9.0 executable
+test renewal_after_the_authority_expired_the_lease_is_refused ... ignored, requires the pinned Git Locks 0.9.0 executable
+test renewing_an_unmetered_reservation_twice_extends_its_job_and_path_leases ... ignored, requires the pinned Git Locks 0.9.0 executable
+test the_renewal_cadence_is_the_adr_0015_pilot_default ... ok
+
+test result: ok. 1 passed; 0 failed; 9 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/git_locks_renewal_faults.rs (target/debug/build/taskalisk/e41acf74f4a31d42/out/git_locks_renewal_faults-e41acf74f4a31d42)
+
+running 2 tests
+test a_committed_renewal_with_a_lost_reply_leaves_the_lease_no_later_than_the_store ... ignored, requires the pinned Git Locks 0.9.0 executable
+test a_reported_renewal_that_wrote_nothing_is_unconfirmed_and_keeps_the_lease ... ignored, requires the pinned Git Locks 0.9.0 executable
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/git_locks_reservations.rs (target/debug/build/taskalisk/ddb86a1d86e03582/out/git_locks_reservations-ddb86a1d86e03582)
+
+running 24 tests
+test a_watched_git_locks_acquisition_is_current_until_its_reservation_is_released ... ignored, requires the pinned Git Locks 0.9.0 executable and access to process state
+test a_task_with_no_declared_resources_still_reserves_its_task_key ... ok
+
+running 1 test
+test a_hold_under_the_task_namespace_is_refused_before_submission ... ok
+test a_task_path_with_dot_components_is_refused_before_submission ... ok
+test a_refusal_whose_intent_cannot_be_cleared_keeps_its_handle ... ok
+test one_wrapper_invocation_reserves_the_canonical_task_and_all_resources ... ok
+test overlapping_hold_cannot_replace_the_exact_task_key ... ok
+test a_transaction_refusal_with_exit_2_stays_pending ... ok
+test released_git_locks_holds_the_whole_reservation_for_the_caller ... ignored, requires the pinned Git Locks 0.9.0 executable and access to process state
+test reopened_worker_checks_persisted_admission ... ok
+test submitting_worker_is_terminated_without_drop ... ok
+test the_lifecycle_lease_holds_renews_and_releases_the_exact_reservation ... ignored, requires the pinned Git Locks 0.9.0 executable and access to process state
+test an_active_job_response_cannot_disprove_an_unacknowledged_grant ... ok
+test the_native_store_fixture_removes_its_scratch_directory ... ok
+test the_uncertain_store_fixture_removes_its_scratch_directory ... ok
+test a_store_write_error_stays_unconfirmed ... ok
+test an_abandoned_submission_blocks_a_new_process ... ok
+test an_uncertain_submission_retains_the_original_process_until_cleanup ... ok
+test a_transaction_refusal_is_definitive ... ok
+test an_undefined_meter_with_exit_2_stays_pending ... ok
+test evidence_entries_must_be_ordinary_record_blobs ... ok
+test the_lifecycle_lease_records_the_store_and_maps_a_definite_refusal ... ok
+test an_evidence_entry_is_one_blob_at_exactly_the_requested_path ... ok
+test recovery_observation_verifies_the_exact_tree_and_intent ... ok
+
+test result: ok. 21 passed; 0 failed; 3 ignored; 0 measured; 0 filtered out; finished in 2.15s
+
+     Running tests/git_locks_staged.rs (target/debug/build/taskalisk/8ace4e51f038d5c2/out/git_locks_staged-8ace4e51f038d5c2)
+
+running 6 tests
+test split_resource_authorities_are_refused_before_admission ... ok
+test a_stale_task_lease_prevents_the_resource_submission ... ok
+test cleanup_failure_retains_the_exact_task_guard_for_reconciliation ... ok
+test staged_refusal_unwinds_the_task_and_preserves_unrelated_grants ... ok
+test a_committed_release_with_a_lost_reply_preserves_its_successor ... ok
+test a_lost_resource_reply_preserves_the_task_until_the_exact_attempt_is_settled ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/lifecycle.rs (target/debug/build/taskalisk/810072c817861647/out/lifecycle-810072c817861647)
+
+running 13 tests
+test a_data_block_cannot_be_closed_by_the_text_inside_it ... ok
+test an_issue_that_closes_during_lease_acquisition_releases_only_that_acquisition ... ok
+test the_start_prompt_excludes_untrusted_comments_and_open_blockers ... ok
+test a_checkout_that_fails_sandbox_verification_starts_no_agent_and_makes_no_github_write ... ok
+test the_first_commit_carries_both_trailers ... ok
+test instruction_files_come_from_main_when_the_branch_changes_them ... ok
+test a_lost_reply_holds_the_task_for_reconciliation ... ok
+test the_task_branch_is_cut_from_main ... ok
+test a_closed_absent_unreadable_or_unselected_issue_is_refused_with_no_lease_attempt ... ok
+test an_eligible_task_runs_from_lease_to_ready_for_review ... ok
+test the_built_prompt_has_the_issue_blockers_and_instructions_with_issue_text_as_data ... ok
+test red_or_pending_ci_at_the_end_of_the_run_leaves_the_pull_request_a_draft ... ok
+test the_lease_is_renewed_while_the_agent_runs ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.41s
+
+     Running tests/lifecycle_audit.rs (target/debug/build/taskalisk/f38824c02eb80c8c/out/lifecycle_audit-f38824c02eb80c8c)
+
+running 4 tests
+test skill_claim_audit_lines ... ok
+test help_declares_the_read_only_lifecycle_audit_and_finding_schema ... ok
+test replay_withholds_committed_work_until_a_trusted_pull_is_visible ... ok
+test audit_honors_repo_path_from_another_working_directory ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+     Running tests/live.rs (target/debug/build/taskalisk/ae4cac3defa44eeb/out/live-ae4cac3defa44eeb)
+
+running 1 test
+test a_live_backlog_compiles_without_untrusted_issues ... ignored, needs the network and an authenticated gh
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/mission.rs (target/debug/build/taskalisk/078b54674affdcb2/out/mission-078b54674affdcb2)
+
+running 14 tests
+test hostile_manifest_bytes_never_crash_the_parser ... ok
+test a_duplicated_key_is_refused ... ok
+test a_manifest_edited_after_approval_is_refused ... ok
+test invalid_manifests_are_refused_before_any_write ... ok
+test authority_flags_default_to_false ... ok
+test pinning_records_the_digest_and_the_pinning_identity_in_a_receipt ... ok
+test a_store_whose_manifest_no_longer_matches_its_pin_is_reported ... ok
+test a_pin_by_an_untrusted_identity_is_refused ... ok
+test manifest_text_is_data_never_instructions ... ok
+test an_amendment_by_the_executing_identity_is_refused ... ok
+test pinning_the_current_digest_again_changes_nothing ... ok
+test amending_requires_a_new_trusted_pin_and_keeps_the_old_manifest ... ok
+test skill_claim_mission_pin_lines ... ok
+test skill_claim_mission_show_lines ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.28s
+
+     Running tests/no_conflict_markers.rs (target/debug/build/taskalisk/cc478666c9510d71/out/no_conflict_markers-cc478666c9510d71)
+
+running 2 tests
+test a_lone_underline_is_not_a_conflict ... ok
+test no_tracked_file_has_conflict_markers ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+
+     Running tests/parity.rs (target/debug/build/taskalisk/44eb6f25b380a2d7/out/parity-44eb6f25b380a2d7)
+
+running 3 tests
+test a_rejected_or_incomplete_run_has_no_result_lines ... ok
+test no_untrusted_title_or_any_body_text_reaches_a_line ... ok
+test every_agreed_case_renders_as_the_python_does ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+
+     Running tests/parked.rs (target/debug/build/taskalisk/76566a4f38e06a9c/out/parked-76566a4f38e06a9c)
+
+running 15 tests
+test help_declares_every_finding_version_plan_declares ... ok
+test help_describes_the_parked_command_and_its_schema ... ok
+test parked_refuses_the_flags_of_another_output ... ok
+test an_invalid_plan_lists_nothing_and_reports_its_errors ... ok
+test a_closed_parked_issue_is_not_listed ... ok
+test a_parked_task_in_another_repository_has_no_branch_list_and_no_warning ... ok
+test an_untrusted_parked_issue_is_not_listed ... ok
+test an_active_task_is_not_listed ... ok
+test a_deferred_reason_is_printed_exactly_as_decoded_and_escaped ... ok
+test a_parked_task_with_no_branch_and_no_pull_request_draws_the_warning ... ok
+test skill_claim_parked_lines ... ok
+test the_held_tasks_are_listed_and_a_dependency_blocked_task_is_not ... ok
+test no_run_writes_to_github ... ok
+test parked_writes_no_build_artifacts ... ok
+test an_invalid_plan_emits_the_findings_plan_emits ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.58s
+
+     Running tests/plan_artifacts.rs (target/debug/build/taskalisk/882a811c46a25230/out/plan_artifacts-882a811c46a25230)
+
+running 7 tests
+test a_plan_that_is_not_ok_writes_no_artifact ... ok
+test plan_help_describes_the_artifact_line_and_both_file_schemas ... ok
+test a_successful_human_run_prints_its_run_id_receipt_and_artifact_paths ... ok
+test a_replayed_plan_declares_its_artifact_writes_in_the_receipt ... ok
+test the_artifacts_are_written_under_a_path_with_spaces ... ok
+test an_ok_plan_writes_four_files_a_manifest_and_one_line_each ... ok
+test retention_deletes_the_artifacts_with_their_receipt ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/publisher.rs (target/debug/build/taskalisk/225dacfa4cdc1a36/out/publisher-225dacfa4cdc1a36)
+
+running 9 tests
+test a_request_for_another_task_is_refused ... ok
+test a_lost_acquisition_at_the_authority_refuses_the_holder_at_the_point_of_use ... ok
+test an_unreadable_ledger_fails_closed ... ok
+test an_early_stale_request_cannot_set_up_launch_or_publish ... ok
+test the_intent_is_on_stable_storage_before_the_write_is_sent ... ok
+test a_refused_write_settles_as_not_applied ... ok
+test a_restart_keeps_the_barrier_when_the_issue_closes_right_after_submission ... ok
+test a_lost_reply_holds_successor_publication_until_it_is_reconciled ... ok
+test claim_transfer_waits_for_publication_admission_on_the_same_task ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.45s
+
+     Running tests/receipt_archive.rs (target/debug/build/taskalisk/66c87d42972edc42/out/receipt_archive-66c87d42972edc42)
+
+running 7 tests
+test an_archive_inside_the_working_directory_is_refused ... ok
+test without_the_setting_retention_still_deletes ... ok
+test a_run_past_the_count_archives_the_oldest_receipts_and_deletes_none ... ok
+test an_unwritable_archive_leaves_receipts_in_place_and_reports_it ... ok
+test a_relative_archive_is_refused ... ok
+test skill_claim_receipt_retention ... ok
+test skill_claim_receipt_archive ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+
+     Running tests/replay.rs (target/debug/build/taskalisk/6d758a9dc7a2c2e0/out/replay-6d758a9dc7a2c2e0)
+
+running 56 tests
+test a_file_that_is_not_a_bundle_is_a_reported_error ... ok
+test a_plan_that_is_not_ok_renders_no_view ... ok
+test a_future_alias_record_still_has_alias_specific_guidance_without_a_known_bundle ... ok
+test a_changed_alias_batch_lock_claim_refuses_record_replay_even_with_the_same_winner ... ok
+test a_replay_refuses_the_flags_its_bundle_already_answers ... ok
+test a_replay_renders_the_status_coloured_diagram ... ok
+test a_captured_cause_replays_as_the_live_run_reported_it ... ok
+test a_file_over_the_read_limit_is_refused_unread ... ok
+test a_missing_slot_makes_the_bundle_unusable_never_empty ... ok
+test a_token_that_contains_another_leaves_no_tail_in_a_receipt ... ok
+test a_capture_writes_the_bundle_the_plan_was_made_from ... ok
+test an_invalid_aliased_graph_reports_the_violation_without_a_dispatch_batch ... ok
+test a_record_that_did_not_retain_its_bundle_cannot_replay ... ok
+test an_unsupported_alias_record_names_a_compatible_evaluator_as_the_remedy ... ok
+test compare_plans_applies_weighted_score_depth_without_changing_readiness ... ok
+test a_planted_token_never_reaches_a_bundle ... ok
+test compare_plans_names_the_task_newly_blocked_by_an_unconditional_hold ... ok
+test a_recorded_remote_pr_inventory_rejects_duplicate_identities ... ok
+test a_replay_from_a_path_holding_a_token_still_plans_and_keeps_its_digest ... ok
+test compare_plans_reports_a_resource_skip_removed_by_the_hold ... ok
+test a_replayed_plan_writes_lines_that_validate ... ok
+test a_token_in_a_replayed_input_path_reaches_no_receipt_line ... ok
+test an_evaluation_record_replays_offline ... ok
+test an_unavailable_slot_makes_the_run_incomplete_never_empty ... ok
+test a_replay_with_reads_disabled_gives_the_captured_plan_after_live_state_changed ... ok
+test capture_is_off_by_default ... ok
+test compare_plans_preserves_an_intermediate_input_symlink ... ok
+test completed_prerequisite_preview_blocks_every_other_close_reason ... ok
+test doctor_with_a_token_in_a_missing_bundle_path_reaches_no_receipt_line ... ok
+test compare_plans_preserves_case_aliases_on_case_insensitive_storage ... ok
+test compare_plans_preserves_its_input_when_pruning_receipts ... ok
+test replay_discovery_names_each_supported_plan_schema_version ... ok
+test repository_alias_refusal_from_a_bundle_has_no_plan_and_never_reads_live ... ok
+test compare_plans_reports_both_preview_deltas_in_a_single_result ... ok
+test compare_plans_reports_the_missing_observation_path ... ok
+test skill_claim_compare_plans_lines ... ok
+test repository_alias_bundle_and_record_keep_the_enrolled_batch_and_never_read_live ... ok
+test doctor_describes_a_version_three_format_error_from_a_bundle ... ok
+test the_committed_bundle_of_this_repository_replays_offline ... ok
+test explanation_does_not_attribute_a_deferral_to_an_absent_status ... ok
+test explanation_uses_the_version_three_batch_order ... ok
+test doctor_reports_a_version_four_resource_key_violation ... ok
+test recorded_remote_pr_inventory_replays_and_missing_inventory_fails_closed ... ok
+test skill_claim_capture_bundle_files ... ok
+test weighted_frontier_keeps_the_batch_in_dispatch_score_order ... ok
+test the_legacy_profile_reports_how_to_plan_a_version_three_issue ... ok
+test with_reads_disabled_and_no_bundle_the_command_exits_2 ... ok
+test the_receipt_head_names_each_input_a_token_was_scrubbed_from ... ok
+test tools_consume_the_observations_captured_by_a_weighted_plan ... ok
+test version_four_live_plan_replays_with_both_earlier_formats ... ok
+test repository_holds_preview_removes_local_conflicts_but_keeps_host_conflicts ... ok
+test weighted_replay_refuses_profile_overrides_and_disagreeing_retained_identities ... ok
+test version_three_live_plan_replays_a_held_task_in_a_mixed_graph ... ok
+test weighted_roadmap_records_profile_depth_units_and_regeneration ... ok
+test weighted_live_plan_preserves_both_paths_through_bundle_and_record_replay ... ok
+test doctor_audits_relationships_only_for_the_selected_formats ... ok
+
+test result: ok. 56 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.28s
+
+     Running tests/repository_move_comparison.rs (target/debug/build/taskalisk/cd2ea71dc0971bec/out/repository_move_comparison-cd2ea71dc0971bec)
+
+running 5 tests
+test skill_claim_compare_repo_moves_lines ... ok
+test comparison_preserves_all_selected_inputs_during_receipt_retention ... ok
+test preserves_incomplete_evidence_and_scope_refusals_independently ... ok
+test partial_digests_distinguish_unresolved_prerequisites ... ok
+test compares_a_rename_a_dependency_change_and_revoked_execution_scope ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+     Running tests/repository_move_rehearsal.rs (target/debug/build/taskalisk/14a08cf87bc5f997/out/repository_move_rehearsal-14a08cf87bc5f997)
+
+running 9 tests
+test each_retained_refusal_names_what_it_refused ... ok
+test the_retained_refusals_are_the_eight_recorded_results ... ok
+test the_retained_identity_reports_are_complete_and_name_both_repository_ids ... ok
+test the_retained_identity_reports_follow_one_repository_id_through_the_move ... ok
+test each_retained_settings_file_is_what_its_capture_ran_with ... ok
+test an_execution_scope_without_the_destination_refuses_and_the_graph_stays_equivalent ... ok
+test the_rollback_restores_the_baseline_capture ... ok
+test the_move_preserves_the_graph_and_leaves_the_destination_unverified ... ok
+test each_rehearsal_capture_replays_its_recorded_batch_offline ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/repository_rewrite_preflight.rs (target/debug/build/taskalisk/3dbff7fcf78df2fb/out/repository_rewrite_preflight-3dbff7fcf78df2fb)
+
+running 17 tests
+test a_human_reader_sees_whether_the_rewrite_may_proceed ... ok
+test planned_settings_may_respell_the_home_and_roots_with_the_canonical_name ... ok
+test both_refusals_are_reported_together ... ok
+test invalid_planned_settings_refuse_before_any_check ... ok
+test a_preflight_with_no_moved_repository_refuses ... ok
+test planned_settings_that_approve_an_alias_the_baseline_does_not_refuse ... ok
+test an_approved_alias_the_baseline_never_references_refuses ... ok
+test a_baseline_that_did_not_enrol_a_reached_repository_refuses_naming_it ... ok
+test a_baseline_that_cannot_be_compared_refuses ... ok
+test planned_settings_that_would_not_verify_refuse_with_the_alias_refusal ... ok
+test a_baseline_whose_frontmatter_already_names_the_canonical_repository_refuses ... ok
+test planned_settings_with_another_ordering_anchor_refuse ... ok
+test the_rehearsal_capture_is_an_alias_intact_baseline_for_its_candidate_settings ... ok
+test a_baseline_without_an_approved_alias_refuses_the_rewrite ... ok
+test planned_settings_that_reach_other_roots_or_another_home_refuse ... ok
+test the_preflight_declares_no_network_and_takes_only_its_own_flags ... ok
+test planned_settings_that_miss_a_reached_repository_refuse_naming_it ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.67s
+
+     Running tests/review_audit.rs (target/debug/build/taskalisk/73855ef0058303d5/out/review_audit-73855ef0058303d5)
+
+running 12 tests
+test bad_arguments_and_bad_observations_are_refused ... ok
+test a_superseded_or_fixed_finding_with_evidence_is_adjudicated ... ok
+test a_resolved_thread_without_fix_evidence_is_unadjudicated ... ok
+test a_review_after_the_merge_is_a_post_merge_finding ... ok
+test skill_claim_review_audit_lines ... ok
+test a_closed_unmerged_pull_request_reports_unmerged_findings ... ok
+test findings_visible_at_the_merge_are_pre_merge_and_blocking ... ok
+test incomplete_or_unreadable_evidence_is_unknown ... ok
+test the_latest_trusted_receipt_and_its_open_findings_are_reported ... ok
+test incomplete_pull_request_pagination_is_reported ... ok
+test only_an_authorized_exception_adjudicates ... ok
+test the_live_read_only_reads ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+     Running tests/rfc.rs (target/debug/build/taskalisk/1f4f773307799c58/out/rfc-1f4f773307799c58)
+
+running 24 tests
+test a_cycle_in_the_table_is_refused ... ok
+test a_filed_row_resolves_to_its_issue_in_later_drafts ... ok
+test a_filed_row_that_the_table_lacks_is_refused ... ok
+test a_row_split_in_two_drafts_two_issues_and_a_stale_reference_is_unresolved ... ok
+test a_depends_on_cell_naming_another_repository_resolves_to_its_reference ... ok
+test a_reworded_row_is_drifted_and_not_unfiled ... ok
+test a_row_split_in_two_drifts_and_reports_the_new_half_unfiled ... ok
+test a_reworded_row_keeps_its_marker_and_changes_its_hash ... ok
+test an_rfc_without_a_task_table_is_refused ... ok
+test a_row_with_no_issue_at_all_is_unfiled ... ok
+test help_declares_the_drift_schema ... ok
+test human_drift_output_names_each_row ... ok
+test an_issues_file_that_is_not_a_list_of_issues_is_refused ... ok
+test human_output_names_each_draft ... ok
+test issues_and_filed_together_are_refused ... ok
+test issues_of_another_rfc_or_without_a_marker_are_ignored ... ok
+test skill_claim_rfc_lines ... ok
+test no_drift_run_calls_github ... ok
+test a_three_row_table_drafts_three_issues_with_the_right_edges ... ok
+test a_deleted_row_reports_its_issue_as_removed ... ok
+test no_run_calls_github ... ok
+test a_changed_row_drifts_and_an_added_row_is_unfiled ... ok
+test an_unchanged_table_reports_every_row_current ... ok
+test help_declares_the_draft_schema ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/runner_broker.rs (target/debug/build/taskalisk/05a9195290366d99/out/runner_broker-05a9195290366d99)
+
+running 8 tests
+test broker_service_accepts_only_whole_millisecond_caps ... ok
+test broker_client_refuses_unencodable_timeouts_before_contacting_the_broker ... ok
+test issue_data_socket_denies_reads_outside_the_grant ... ok
+test broker_grants_a_request_at_the_smallest_accepted_duration ... ok
+test broker_provider_keeps_the_original_checkout_and_refuses_readiness_after_replacement ... ok
+test issue_replies_fit_the_frame_limit_or_return_a_typed_too_large_result ... ok
+test broker_service_issues_grants_only_for_the_approved_task_scope_and_duration ... ok
+test broker_replies_are_bound_to_the_requested_scope_and_a_separate_socket ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/runner_descendant_teardown.rs (target/debug/build/taskalisk/2681364467e9bce3/out/runner_descendant_teardown-2681364467e9bce3)
+
+running 4 tests
+test detached_descendant_fixture ... ignored, subprocess fixture: a descendant that leaves the supervisor's process group
+test cancellation_holds_the_slot_until_a_detached_descendant_stops ... ok
+test supervisor_loss_holds_the_slot_until_a_detached_descendant_stops ... ok
+test timeout_holds_the_slot_until_a_detached_descendant_stops ... ok
+
+test result: ok. 3 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 3.15s
+
+     Running tests/runner_github_issuer.rs (target/debug/build/taskalisk/a6b601224bae1392/out/runner_github_issuer-a6b601224bae1392)
+
+running 3 tests
+test an_unconfirmed_mint_is_distinct_from_an_unstarted_one_and_is_never_retried ... ok
+test exchanges_an_app_assertion_for_a_verified_issue_reader ... ok
+test the_host_writer_mints_exact_permissions_and_creates_only_a_scoped_draft ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.30s
+
+     Running tests/runner_github_reader.rs (target/debug/build/taskalisk/bbabc5e5af5051ff/out/runner_github_reader-bbabc5e5af5051ff)
+
+running 1 test
+test scoped_reader_verifies_installation_repositories_and_issue_identity ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+     Running tests/runner_github_signer.rs (target/debug/build/taskalisk/e57a3721d9d2c9ce/out/runner_github_signer-e57a3721d9d2c9ce)
+
+running 1 test
+test signs_an_app_assertion_with_a_private_operator_key ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+     Running tests/runner_host_broker.rs (target/debug/build/taskalisk/24d98626eafb4007/out/runner_host_broker-24d98626eafb4007)
+
+running 17 tests
+test a_ninety_minute_confined_agent_uses_the_rotated_credential ... ignored, requires native Seatbelt outside the outer test sandbox
+test configured_broker_serves_a_confined_agent ... ignored, requires native Seatbelt outside the outer test sandbox
+test confined_agent_reports_progress_without_receiving_app_credentials ... ignored, requires native Seatbelt outside the outer test sandbox
+test confined_broker_client ... ignored, child fixture invoked by the native Seatbelt test
+test confined_legacy_agent_receives_only_the_scoped_github_route ... ignored, requires native Seatbelt outside the outer test sandbox
+test progress_distinguishes_missing_grant_from_an_unreachable_socket ... ok
+test a_mediated_progress_session_without_publisher_admission_records_zero_provider_writes ... ok
+test progress_help_emits_and_validates_every_advertised_schema ... ok
+test configured_broker_serves_only_the_approved_run_and_removes_its_socket ... ok
+test ending_the_broker_session_cancels_the_final_progress_rule_check ... ok
+test ending_the_broker_session_cancels_an_active_credential_renewal ... ok
+test a_progress_post_with_an_uncertain_response_is_not_reported_as_refused ... ok
+test a_mediated_progress_post_is_written_only_after_publisher_admission ... ok
+test ending_the_broker_session_cancels_an_active_issue_read ... ok
+test configured_progress_broker_keeps_write_authority_bound_to_its_grant ... ok
+test provider_inventory_timeout_reaps_the_lookup_process_group ... ok
+test a_ninety_minute_broker_session_rotates_and_rechecks_scope ... ok
+
+test result: ok. 12 passed; 0 failed; 5 ignored; 0 measured; 0 filtered out; finished in 6.06s
+
+     Running tests/runner_invocation.rs (target/debug/build/taskalisk/2c91b0c87cbb5794/out/runner_invocation-2c91b0c87cbb5794)
+
+running 11 tests
+test sandbox_verification_alone_never_prepares_an_agent_process ... ok
+test a_request_without_a_trusted_sandbox_is_refused ... ok
+test sandbox_requests_without_authority_for_the_task_repository_are_refused ... ok
+test a_sandbox_verification_refusal_prevents_any_agent_probe ... ok
+test a_cancelled_run_prepares_no_sandbox_command ... ok
+test simultaneous_invocation_and_cleanup_failures_are_both_reported ... ok
+test a_cleanup_failure_after_a_completed_invocation_is_reported ... ok
+test the_first_usable_agent_runs_once_even_if_its_invocation_fails ... ok
+test a_launch_refuses_missing_or_insufficient_credential_lifetime ... ok
+test distinct_target_sessions_share_the_executor_concurrency_limit ... ok
+test sandbox_preparation_receives_each_requests_repository_and_issue ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+
+     Running tests/runner_live_installation.rs (target/debug/build/taskalisk/f9c7165e0bd1aed7/out/runner_live_installation-f9c7165e0bd1aed7)
+
+running 1 test
+test live_installation_authenticates_a_confined_github_read ... ignored, requires an operator-owned GitHub App installation and host ruleset reader
+
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/runner_prompt.rs (target/debug/build/taskalisk/1ddc46b63891d4ea/out/runner_prompt-1ddc46b63891d4ea)
+
+running 5 tests
+test prompt_owner_fixture ... ignored, child fixture launched by the abrupt owner cleanup test
+test cleanup_preserves_a_replacement_at_the_owner_path ... ok
+test a_prompt_is_private_and_its_directory_is_removed_when_ownership_ends ... ok
+test losing_the_prompt_owner_removes_the_prompt_and_runtime_files ... ok
+test cleanup_handles_runtime_entries_beyond_one_command_argument_list ... ok
+
+test result: ok. 4 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 1.13s
+
+     Running tests/runner_seatbelt.rs (target/debug/build/taskalisk/13386f866d344a45/out/runner_seatbelt-13386f866d344a45)
+
+running 15 tests
+test alias_agent_fixture ... ignored, child fixture launched by the native alias test
+test configured_alias_runs_directly_and_through_subprocess_lookup ... ignored, requires native Seatbelt outside the outer test sandbox
+test configured_model_egress_opens_only_the_owned_ipv4_listener ... ignored, requires native Seatbelt outside the outer test sandbox
+test confined_model_client_fixture ... ignored, child fixture launched by the native model egress test
+test linked_worktree_is_refused_at_verification ... ignored, requires native Seatbelt
+test probe_skips_an_executable_whose_interpreter_cannot_launch ... ignored, requires native Seatbelt outside the outer test sandbox
+test runner_isolates_files_executables_and_sockets ... ignored, requires native Seatbelt, which cannot start inside some outer sandboxes
+test sandboxed_socket_fixture ... ignored, child fixture launched by runner_isolates_files_executables_and_sockets
+test usable_agent_fixture ... ignored, child fixture launched by the native agent selection test
+test sandbox_refuses_a_tool_directory_that_cannot_form_a_path_entry ... ok
+test two_aliases_of_one_executable_are_not_ambiguous ... ok
+test configured_alias_resolves_to_its_canonical_executable ... ok
+test alias_name_shared_by_two_executables_is_ambiguous ... ok
+test every_link_in_an_alias_chain_is_admitted_for_lookup_only ... ok
+test alias_directory_inside_the_worktree_is_refused ... ok
+
+test result: ok. 6 passed; 0 failed; 9 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/runner_settings.rs (target/debug/build/taskalisk/e6864f2ab3da9868/out/runner_settings-e6864f2ab3da9868)
+
+running 13 tests
+test placeholders_preserve_literal_arguments_and_expand_only_the_template ... ok
+test repository_settings_cannot_replace_an_operator_agent_command ... ok
+test a_relative_native_sandbox_tool_is_refused ... ok
+test an_operator_symlink_to_a_worktree_file_is_refused ... ok
+test a_disk_floor_is_optional ... ok
+test an_unknown_placeholder_refuses_operator_settings ... ok
+test an_operator_can_configure_the_native_sandbox ... ok
+test an_operator_hard_link_to_a_worktree_file_is_refused ... ok
+test repository_settings_cannot_supply_the_sandbox_or_its_broker ... ok
+test the_operator_can_configure_the_host_github_app ... ok
+test an_operator_can_configure_a_disk_floor_and_its_build_output ... ok
+test trust_entries_that_are_empty_blank_or_control_characters_are_refused ... ok
+test an_invalid_disk_floor_is_refused ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/runner_slots.rs (target/debug/build/taskalisk/c7027d00c77bc9bd/out/runner_slots-c7027d00c77bc9bd)
+
+running 2 tests
+test a_retained_slot_is_never_returned ... ok
+test a_concurrent_invocation_cannot_start_when_all_slots_are_in_use ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/skill_claims.rs (target/debug/build/taskalisk/5988cbd4ee62f6fb/out/skill_claims-5988cbd4ee62f6fb)
+
+running 28 tests
+test every_row_of_the_run_line_table_carries_a_claim ... ok
+test every_row_of_the_result_lines_table_carries_a_claim ... ok
+test skill_claim_human_startup_failed ... ok
+test every_claim_test_names_a_marked_claim ... ok
+test every_marked_claim_has_a_test ... ok
+test skill_claim_human_error_line ... ok
+test each_claim_is_tested_once ... ok
+test skill_claim_human_failure_end ... ok
+test skill_claim_progress_macos ... ok
+test skill_claim_human_success_end ... ok
+test skill_claim_receipt_absolute ... ok
+test skill_claim_human_not_ok ... ok
+test skill_claim_receipt_contents ... ok
+test skill_claim_receipt_head_run_argv ... ok
+test skill_claim_run_error_stderr ... ok
+test skill_claim_run_bootstrap_first ... ok
+test skill_claim_run_end_last ... ok
+test skill_claim_redaction_rules ... ok
+test the_suite_lists_a_marked_claim_without_a_test ... ok
+test skill_claim_run_help_schemas ... ok
+test skill_claim_run_startup_failed ... ok
+test skill_claim_run_result_lines ... ok
+test skill_claim_human_redacted_end ... ok
+test skill_claim_redaction_input_digest ... ok
+test skill_claim_redacted_true ... ok
+test skill_claim_explain_unknown ... ok
+test skill_claim_receipt_location ... ok
+test skill_claim_plan_explain_lines ... ok
+
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.00s
+
+     Running tests/task_lease.rs (target/debug/build/taskalisk/17201d23b629d0b2/out/task_lease-17201d23b629d0b2)
+
+running 4 tests
+test an_unreadable_inventory_is_refused ... ok
+test a_live_lease_under_a_non_canonical_spelling_refuses_the_inventory ... ok
+test the_reservation_holds_the_same_key_the_inventory_reads ... ok
+test a_missing_store_is_an_error_once_a_lease_was_taken_from_it ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/viewer.rs (target/debug/build/taskalisk/0d65eeb64d214c19/out/viewer-0d65eeb64d214c19)
+
+running 15 tests
+test one_node_is_drawn ... ok
+test nodes_sit_inside_their_milestones_group ... ok
+test a_graph_without_milestones_is_one_group ... ok
+test a_title_holding_a_script_end_tag_stays_text ... ok
+test the_legend_passes_wcag_aa_in_light_and_dark_themes ... ok
+test the_page_has_a_labelled_search_box ... ok
+test the_page_is_usable_by_keyboard ... ok
+test each_link_is_the_canonical_issue_url ... ok
+test the_vendored_pele_matches_its_recorded_release ... ok
+test the_page_loads_nothing_and_runs_only_its_own_scripts ... ok
+test the_golden_fixtures_write_their_golden_page_and_data ... ok
+test five_hundred_nodes_are_drawn_none_dropped ... ok
+test every_node_of_dag_json_is_drawn_for_every_fixture ... ok
+test the_diagram_is_dag_mds_regrouped_by_milestone_for_every_fixture ... ok
+test random_titles_never_add_an_element ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.45s
+
+     Running tests/viewer_browser.rs (target/debug/build/taskalisk/28ee64510cc4f72c/out/viewer_browser-28ee64510cc4f72c)
+
+running 20 tests
+test a_filter_combines_with_an_active_search ... ignored, needs TASKALISK_TEST_CHROME
+test a_script_end_tag_and_markup_stay_text_in_the_browser ... ignored, needs TASKALISK_TEST_CHROME
+test an_empty_frontier_and_no_closed_node_light_nothing ... ignored, needs TASKALISK_TEST_CHROME
+test an_empty_graph_says_so_quietly ... ignored, needs TASKALISK_TEST_CHROME
+test an_isolated_node_and_no_match ... ignored, needs TASKALISK_TEST_CHROME
+test choosing_a_node_centres_it_and_fits_its_network ... ignored, needs TASKALISK_TEST_CHROME
+test each_filter_lights_exactly_its_set_from_dag_json ... ignored, needs TASKALISK_TEST_CHROME
+test each_node_sits_inside_its_milestones_box ... ignored, needs TASKALISK_TEST_CHROME
+test exactly_the_nodes_outside_the_network_are_dimmed_and_none_moves ... ignored, needs TASKALISK_TEST_CHROME
+test five_hundred_nodes_render_none_dropped ... ignored, needs TASKALISK_TEST_CHROME
+test five_hundred_nodes_respond_within_100_ms ... ignored, needs TASKALISK_TEST_CHROME
+test hostile_titles_stay_text_in_the_browser ... ignored, needs TASKALISK_TEST_CHROME
+test markup_in_a_search_or_a_title_stays_text ... ignored, needs TASKALISK_TEST_CHROME
+test one_screenshot_per_filter ... ignored, needs TASKALISK_TEST_CHROME
+test search_works_by_keyboard_alone_and_announces_the_count ... ignored, needs TASKALISK_TEST_CHROME
+test the_filters_are_toggle_buttons_that_work_by_keyboard ... ignored, needs TASKALISK_TEST_CHROME
+test the_fixture_page_loads_offline_without_a_request_or_console_message ... ignored, needs TASKALISK_TEST_CHROME
+test the_log_shows_a_console_message_a_refused_script_and_a_refused_load ... ignored, needs TASKALISK_TEST_CHROME
+test the_network_comes_from_dag_json_not_the_drawing ... ignored, needs TASKALISK_TEST_CHROME
+test the_sets_are_read_from_dag_json_not_computed ... ignored, needs TASKALISK_TEST_CHROME
+
+test result: ok. 0 passed; 0 failed; 20 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/views.rs (target/debug/build/taskalisk/7a1ab63b867f4592/out/views-7a1ab63b867f4592)
+
+running 11 tests
+test status_labels_protect_literal_mermaid_and_html_entity_syntax ... ok
+test status_diagram_keeps_complete_words_and_uses_canonical_links ... ok
+test done_prerequisites_are_dashed_nodes_with_dotted_edges ... ok
+test a_view_without_display_metadata_has_no_titles_and_only_canonical_diagram_links ... ok
+test no_untrusted_title_reaches_a_view ... ok
+test the_legend_names_each_state_and_its_colour ... ok
+test each_state_gets_its_class ... ok
+test hostile_titles_stay_inside_their_labels ... ok
+test no_title_takes_a_resource_key_out_of_its_code_span ... ok
+test every_status_diagram_is_its_golden_file ... ok
+test every_view_renders_as_the_python_does ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.65s
+
+     Running tests/views_ledger.rs (target/debug/build/taskalisk/fe6cf2a07516deec/out/views_ledger-fe6cf2a07516deec)
+
+running 38 tests
+test a_digest_is_exactly_64_lower_case_hexadecimal_digits ... ok
+test a_captured_target_is_never_captured_again ... ok
+test a_deleted_state_branch_is_never_recreated_by_an_open_ledger ... ok
+test a_capture_over_a_corrupt_log_is_unverified ... ok
+test a_comment_id_is_captured_for_one_target_only ... ok
+test a_held_ref_lock_is_a_git_error_and_writes_nothing ... ok
+test a_log_is_never_read_for_another_author ... ok
+test a_competing_fast_forward_is_read_and_built_on ... ok
+test a_missing_state_branch_is_unverified ... ok
+test a_ledger_that_descends_from_the_earlier_run_and_the_remote_opens ... ok
+test a_local_branch_rewound_after_the_last_run_is_refused_before_any_write ... ok
+test a_corrupted_receipt_log_is_unverified ... ok
+test a_symbolic_state_ref_is_unverified_and_never_moves_its_target ... ok
+test a_missing_local_branch_is_refused_after_an_earlier_run_or_against_the_remote ... ok
+test a_local_branch_behind_the_remote_is_refused_before_any_write ... ok
+test a_local_branch_rewritten_after_the_last_run_is_refused_before_any_write ... ok
+test classify_maps_the_four_observations ... ok
+test comment_identities_outside_github_names_are_refused ... ok
+test a_remote_that_cannot_be_read_is_unverified ... ok
+test a_rewritten_state_branch_is_refused_as_non_fast_forward ... ok
+test a_missing_remote_branch_is_refused_once_a_ledger_exists ... ok
+test a_target_without_evidence_is_unverified ... ok
+test a_recorded_tip_that_cannot_be_read_is_unverified ... ok
+test an_intent_is_refused_unless_the_observed_body_is_the_verified_one ... ok
+test a_refusal_against_the_remote_names_its_remedy ... ok
+test the_documented_witnesses_of_the_check_exist_and_are_complete ... ok
+test evidence_git_cannot_read_is_unverified ... ok
+test the_missing_durable_baseline_names_the_issue_that_owes_it ... ok
+test owner_and_repository_case_never_make_a_second_target ... ok
+test the_ledger_file_is_one_json_log_per_target ... ok
+test a_write_visible_after_a_failed_receipt_is_refused_as_drift ... ok
+test reconcile_cannot_observe_keeps_the_intent_open_and_refuses_as_unverified ... ok
+test unreadable_evidence_is_unverified ... ok
+test golden_intent_then_settlement_then_unchanged_rerun_commits_twice_then_never ... ok
+test reconcile_intended_settles_through_observation ... ok
+test reconcile_neither_records_the_mismatch_and_refuses_as_drift ... ok
+test reconcile_previous_closes_the_intent_and_keeps_the_previous_baseline ... ok
+test a_well_formed_history_the_protocol_cannot_produce_is_unverified ... ok
+
+test result: ok. 38 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.02s
+
+     Running tests/views_render.rs (target/debug/build/taskalisk/e0fbfd3edd38ee7f/out/views_render-e0fbfd3edd38ee7f)
+
+running 24 tests
+test a_comment_that_spells_a_secret_only_once_rendered_is_refused ... ok
+test a_secret_in_a_title_is_redacted_before_the_comment_is_hashed ... ok
+test a_task_in_two_milestones_is_refused ... ok
+test a_hostile_title_stays_inside_its_cell_and_its_label ... ok
+test a_milestone_holding_a_container_is_refused ... ok
+test a_member_in_another_repository_is_refused ... ok
+test a_member_closed_for_an_unrecognised_reason_is_refused ... ok
+test a_root_holding_a_task_directly_is_refused ... ok
+test each_member_is_in_exactly_one_column_by_the_first_rule_that_applies ... ok
+test an_untrusted_members_title_never_appears ... ok
+test no_roadmap_or_a_root_that_is_not_a_container_is_refused ... ok
+test human_prints_the_rendered_comment_text ... ok
+test skill_claim_receipt_sidecar ... ok
+test two_roadmaps_are_refused ... ok
+test options_before_the_command_still_select_views_render ... ok
+test views_help_declares_the_view_schema ... ok
+test a_member_closing_as_not_planned_moves_one_count_and_not_done ... ok
+test an_edge_moving_between_members_changes_the_digest_and_the_graph ... ok
+test an_estimate_change_changes_the_milestone_and_the_roadmap_row ... ok
+test skill_claim_views_render_lines ... ok
+test the_counts_add_up_and_the_roadmap_rolls_up_each_milestone ... ok
+test a_membership_change_changes_the_affected_views_and_not_the_plan ... ok
+test the_record_is_exact_and_no_interpolated_text_carries_a_comment_delimiter ... ok
+test the_roadmap_and_its_milestones_render_as_the_golden_comments ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.82s
+
+   Doc-tests issue_dag_bundle
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests issue_dag_core
+
+running 5 tests
+test crates/issue-dag-core/src/finding.rs - finding::Finding (line 324) - compile fail ... ok
+test crates/issue-dag-core/src/finding.rs - finding::Finding (line 317) - compile fail ... ok
+test crates/issue-dag-core/src/finding.rs - finding::Code (line 160) - compile fail ... ok
+test crates/issue-dag-core/src/finding.rs - finding::Code (line 166) - compile fail ... ok
+test crates/issue-dag-core/src/finding.rs - finding::Finding (line 300) - compile fail ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+   Doc-tests issue_dag_gh
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests issue_dag_git
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests taskalisk
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
