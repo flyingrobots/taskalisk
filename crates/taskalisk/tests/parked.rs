@@ -779,3 +779,38 @@ fn parked_refuses_the_flags_of_another_output() {
     let log = fs::read_to_string(fixture.dir.join("log")).expect("the log");
     assert!(log.is_empty(), "a refused run read GitHub: {log}");
 }
+
+/// The skill's result lines for `parked`: one `taskalisk.parked` listing
+/// each deliberately held task (`declared_status`, `reason`, `held_by`,
+/// `open_prerequisites`, `recoverable_branches`, `linked_pull_requests`) and
+/// the `warnings`; it writes nothing to GitHub.
+#[test]
+fn skill_claim_parked_lines() {
+    let fixture = Fixture::new(&backlog());
+    let run = fixture.parked(&PROFILE_V3);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let results: Vec<String> = run
+        .stdout()
+        .iter()
+        .filter_map(|l| l["_schema"]["id"].as_str().map(str::to_owned))
+        .filter(|id| id.starts_with("taskalisk."))
+        .collect();
+    assert_eq!(results, ["taskalisk.parked"], "{}", run.explain());
+    let result = run.result();
+    assert!(result["warnings"].is_array(), "{result}");
+    assert!(!ids(&result).is_empty(), "{result}");
+    for id in ids(&result) {
+        let held = entry(&result, &id);
+        for field in [
+            "declared_status",
+            "reason",
+            "held_by",
+            "open_prerequisites",
+            "recoverable_branches",
+            "linked_pull_requests",
+        ] {
+            assert!(held.get(field).is_some(), "no {field}: {held}");
+        }
+    }
+    fixture.assert_only_github_reads();
+}

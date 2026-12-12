@@ -4,10 +4,10 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::{
     fs::{MetadataExt, PermissionsExt},
-    net::UnixListener,
+    net::{UnixListener, UnixStream},
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -17,8 +17,9 @@ use std::time::{Duration, Instant};
 use issue_dag_core::{IssueRef, Repo};
 use serde_json::{Value, json};
 use taskalisk::runner::{
-    AgentTarget, SeatbeltBroker, SeatbeltGrant, UnixBrokerIssueService, UnixBrokerTarget,
-    UnixSeatbeltBroker, UnixSeatbeltBrokerProvider, UnixSeatbeltBrokerService, read_broker_issue,
+    AgentTarget, BROKER_FRAME_LIMIT, SeatbeltBroker, SeatbeltGrant, UnixBrokerIssueService,
+    UnixBrokerTarget, UnixSeatbeltBroker, UnixSeatbeltBrokerProvider, UnixSeatbeltBrokerService,
+    read_broker_issue,
 };
 
 #[test]
@@ -187,6 +188,107 @@ fn issue_data_socket_denies_reads_outside_the_grant() {
         ..grant
     };
     assert!(UnixBrokerIssueService::new(&target, &expired, &reader).is_err());
+}
+
+/// The issue body that makes a `read` reply frame exactly `frame` bytes long,
+/// newline included. Key order does not change the encoded length.
+fn issue_with_reply_frame_length(reference: &IssueRef, frame: usize) -> Value {
+    let reply = |body: &str| json!({"status":"read","issue":reference.to_string(),"data":{"title":"Large issue","body":body}});
+    let empty = serde_json::to_vec(&reply("")).expect("encode reply").len() + 1;
+    let body = "x".repeat(frame - empty);
+    assert_eq!(
+        serde_json::to_vec(&reply(&body))
+            .expect("encode reply")
+            .len()
+            + 1,
+        frame
+    );
+    json!({"title":"Large issue","body":body})
+}
+
+#[test]
+fn issue_replies_fit_the_frame_limit_or_return_a_typed_too_large_result() {
+    let fixture = tempfile::tempdir_in("/tmp").expect("short private fixture path");
+    fs::set_permissions(fixture.path(), fs::Permissions::from_mode(0o700))
+        .expect("private broker directory");
+    let socket = fixture.path().join("issue.sock");
+    let listener = UnixListener::bind(&socket).expect("data socket");
+    listener
+        .set_nonblocking(true)
+        .expect("bounded fixture accept");
+    let worktree = fixture.path().join("worktree");
+    fs::create_dir(&worktree).expect("worktree");
+    let at_limit = IssueRef::parse("flyingrobots/taskalisk#1").expect("issue at the limit");
+    let over_limit = IssueRef::parse("flyingrobots/taskalisk#2").expect("issue over the limit");
+    let repos = BTreeSet::from([Repo::of(&at_limit)]);
+    let target = AgentTarget {
+        worktree: &worktree,
+        issue: &at_limit,
+        repositories: &repos,
+    };
+    let grant = SeatbeltGrant {
+        socket,
+        credential_valid_until: Instant::now() + Duration::from_secs(20),
+    };
+    let fitting = issue_with_reply_frame_length(&at_limit, BROKER_FRAME_LIMIT);
+    let oversized = issue_with_reply_frame_length(&over_limit, BROKER_FRAME_LIMIT + 1);
+    let reader = |reference: &IssueRef| {
+        Ok(if reference == &at_limit {
+            fitting.clone()
+        } else {
+            oversized.clone()
+        })
+    };
+    let service =
+        UnixBrokerIssueService::new(&target, &grant, &reader).expect("bound issue service");
+
+    thread::scope(|thread| {
+        let serve = thread.spawn(|| {
+            let mut results = Vec::new();
+            for _ in 0..3 {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                results.push(loop {
+                    let result = service.serve_next(&listener);
+                    if !matches!(&result, Err(error) if error.kind() == ErrorKind::WouldBlock)
+                        || Instant::now() >= deadline
+                    {
+                        break result;
+                    }
+                    thread::sleep(Duration::from_millis(5));
+                });
+            }
+            results
+        });
+
+        assert_eq!(
+            read_broker_issue(&grant.socket, &at_limit).expect("reply at the frame limit"),
+            fitting
+        );
+
+        let mut raw = UnixStream::connect(&grant.socket).expect("raw data client");
+        writeln!(raw, "{}", json!({"issue": over_limit.to_string()})).expect("raw request");
+        raw.set_read_timeout(Some(Duration::from_secs(5)))
+            .expect("bounded raw read");
+        let mut wire = Vec::new();
+        raw.read_to_end(&mut wire).expect("raw reply");
+        assert_eq!(
+            String::from_utf8(wire).expect("UTF-8 reply"),
+            "{\"status\":\"too_large\"}\n",
+            "an oversized reply is one typed frame with no issue text"
+        );
+
+        let error = read_broker_issue(&grant.socket, &over_limit).expect_err("oversized reply");
+        assert_eq!(error.kind(), ErrorKind::FileTooLarge, "{error}");
+
+        let results = serve.join().expect("serve fixture data requests");
+        assert!(results[0].is_ok(), "{:?}", results[0]);
+        for result in &results[1..] {
+            assert!(
+                matches!(result, Err(error) if error.kind() == ErrorKind::FileTooLarge),
+                "{result:?}"
+            );
+        }
+    });
 }
 
 struct FixtureGrantProvider {

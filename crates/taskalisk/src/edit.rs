@@ -22,7 +22,7 @@ use issue_dag_core::{
     Observed, Parameters, Proposed, Refusal, check_edit_with_profile, plan_with_profile, recheck,
     writer_admitted,
 };
-use issue_dag_gh::{GhForge, WriteFailure, repository_of};
+use issue_dag_gh::{GhForge, WriteFailure};
 use serde_json::{Value, json};
 
 use crate::cli::{self, Arguments, Failure, one_sentence};
@@ -189,23 +189,20 @@ pub fn edit_live(
     run: &mut Run<'_>,
     arguments: &Arguments,
     request: &Request,
-    repo_dir: &std::path::Path,
+    cwd: &std::path::Path,
 ) {
-    let home = match repository_of("gh", &[], repo_dir) {
-        Ok(home) => home,
+    let resolved = match cli::live_home(cwd, arguments.repo.as_deref()) {
+        Ok(resolved) => resolved,
         Err(error) => return Failure::gh(&error).report_in(run, PHASE),
     };
-    run.step(
-        &format!("the home repository is {home}"),
-        "gh resolves it from --repo; references compare in this lowercase spelling",
-        None,
-    );
-    let branches = match cli::branch_names(repo_dir) {
+    cli::report_live_home(run, &resolved);
+    let branches = match cli::branch_names(&resolved.dir) {
         Ok(branches) => branches,
         Err(error) => return Failure::git(&error).report(run),
     };
+    let home = resolved.home.clone();
     let parameters = cli::parameters(arguments, home.clone());
-    let forge = GhForge::new(home.clone()).current_dir(repo_dir);
+    let forge = GhForge::new(home.clone()).current_dir(&resolved.dir);
     let profile = arguments.profile;
     let checked = check_edit_with_profile(
         &parameters,
@@ -228,7 +225,7 @@ pub fn edit_live(
             "the plan with the edit, compiled in memory with the child among the seeds, has no cycle, violation, out-of-scope reference or unknown prerequisite that the plan without it lacks (E6)",
             None,
         );
-        let fresh = GhForge::new(home).current_dir(repo_dir);
+        let fresh = GhForge::new(home).current_dir(&resolved.dir);
         if !write(run, &parameters, &forge, &fresh, request, &checked) {
             return;
         }

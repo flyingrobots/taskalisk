@@ -401,21 +401,43 @@ pub(super) fn request_by_until(
     deadline: Instant,
     cancelled: &dyn Fn() -> bool,
 ) -> io::Result<GitHubReply> {
+    request_attempt_by_until(clock, curl, endpoint, bearer, payload, deadline, cancelled)
+        .map_err(|failure| failure.error)
+}
+
+/// [`request_by_until`], reporting whether a failure came after the HTTP
+/// client launched. A failure with `started: false` sent nothing, so GitHub
+/// cannot have acted on the request; any other failure may have reached it.
+pub(super) fn request_attempt_by_until(
+    clock: &dyn Clock,
+    curl: &Path,
+    endpoint: &str,
+    bearer: &str,
+    payload: Option<&Value>,
+    deadline: Instant,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<GitHubReply, CaptureFailure> {
     let remaining = deadline.saturating_duration_since(clock.now());
     let timed_out = || io::Error::new(io::ErrorKind::TimedOut, "GitHub request deadline expired");
     if remaining.is_zero() {
-        return Err(timed_out());
+        return Err(CaptureFailure {
+            started: false,
+            error: timed_out(),
+        });
     }
-    let reply = request_until(
+    let reply = request_attempt(
         curl,
         endpoint,
         bearer,
-        payload,
+        payload.map_or(Method::Get, Method::Post),
         &|| cancelled() || clock.now() >= deadline,
         clock.request_limit(remaining),
     );
     if clock.now() >= deadline {
-        return Err(timed_out());
+        return Err(CaptureFailure {
+            started: reply.as_ref().err().is_none_or(|failure| failure.started),
+            error: timed_out(),
+        });
     }
     reply
 }

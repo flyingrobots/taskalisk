@@ -393,3 +393,60 @@ fn comparison_preserves_all_selected_inputs_during_receipt_retention() {
         "retention still removes non-input receipts"
     );
 }
+
+/// The skill's result lines for `compare-repo-moves`: one
+/// `taskalisk.repository_move_comparison` with the `baseline`, the
+/// `candidate`, the `graph` and the `destination_preflight`.
+#[test]
+fn skill_claim_compare_repo_moves_lines() {
+    let f = Fixture::new();
+    let mut moved: Value = serde_json::from_str(CAPTURE).expect("capture fixture");
+    let evidence = &mut moved["alias_evidence"];
+    evidence["enrolled_repositories"]["middle/work"] = json!(123);
+    evidence["historical_ids"]["middle/work"] = json!(123);
+    evidence["ordering"]["123"] = json!("middle/work");
+    evidence["bindings"]["middle/work"] = json!({"bound":{"canonical":"middle/work","id":123}});
+    let old = f.write("old.json", &before_rename(moved.clone()));
+    let new = f.write("new.json", &moved);
+    let output = Command::new(env!("CARGO_BIN_EXE_taskalisk"))
+        .current_dir(&f.0)
+        .arg("compare-repo-moves")
+        .arg("--baseline")
+        .arg(&old)
+        .arg("--candidate")
+        .arg(&new)
+        .stdin(Stdio::null())
+        .output()
+        .expect("Taskalisk runs");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let lines: Vec<Value> = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a JSON line"))
+        .collect();
+    let results: Vec<&Value> = lines
+        .iter()
+        .filter(|l| {
+            l["_schema"]["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("taskalisk."))
+        })
+        .collect();
+    assert_eq!(results.len(), 1, "{lines:?}");
+    let report = results[0];
+    assert_eq!(
+        report["_schema"]["id"],
+        "taskalisk.repository_move_comparison"
+    );
+    for part in ["baseline", "candidate", "graph", "destination_preflight"] {
+        assert!(report[part].is_object(), "no {part}: {report}");
+    }
+    assert!(report["graph"]["verdict"].is_string(), "{report}");
+    assert!(
+        report["destination_preflight"]["verdict"].is_string(),
+        "{report}"
+    );
+}

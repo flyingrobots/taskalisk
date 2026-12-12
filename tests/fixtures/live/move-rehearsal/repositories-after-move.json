@@ -1,0 +1,109 @@
+{
+  "_schema": {
+    "id": "taskalisk.doctor.repositories",
+    "version": "1.0.0"
+  },
+  "discovery": "captured",
+  "discovery_complete": true,
+  "event": "doctor.repositories",
+  "home": "flyingrobots/taskalisk-move-rehearsal",
+  "provider": "github",
+  "repositories": [
+    {
+      "canonical": "taskalisk/taskalisk-move-rehearsal",
+      "expected_id": 1490877466,
+      "locations": [
+        {
+          "field": ".children",
+          "issue": "flyingrobots/taskalisk-move-rehearsal#1",
+          "reference": "flyingrobots/taskalisk-move-rehearsal#2"
+        },
+        {
+          "field": ".children",
+          "issue": "flyingrobots/taskalisk-move-rehearsal#1",
+          "reference": "flyingrobots/taskalisk-move-rehearsal#3"
+        },
+        {
+          "field": ".children",
+          "issue": "flyingrobots/taskalisk-move-rehearsal#1",
+          "reference": "flyingrobots/taskalisk-move-rehearsal#4"
+        },
+        {
+          "field": ".id",
+          "issue": "flyingrobots/taskalisk-move-rehearsal#1",
+          "reference": "flyingrobots/taskalisk-move-rehearsal#1"
+        },
+        {
+          "field": ".id",
+          "issue": "flyingrobots/taskalisk-move-rehearsal#2",
+          "reference": "flyingrobots/taskalisk-move-rehearsal#2"
+        },
+        {
+          "field": ".blocked_by",
+          "issue": "flyingrobots/taskalisk-move-rehearsal#3",
+          "reference": "flyingrobots/taskalisk-move-rehearsal#2"
+        },
+        {
+          "field": ".id",
+          "issue": "flyingrobots/taskalisk-move-rehearsal#3",
+          "reference": "flyingrobots/taskalisk-move-rehearsal#3"
+        },
+        {
+          "field": ".blocked_by",
+          "issue": "flyingrobots/taskalisk-move-rehearsal#4",
+          "reference": "flyingrobots/taskalisk-move-rehearsal#3"
+        },
+        {
+          "field": ".id",
+          "issue": "flyingrobots/taskalisk-move-rehearsal#4",
+          "reference": "flyingrobots/taskalisk-move-rehearsal#4"
+        },
+        {
+          "field": ".id",
+          "issue": "flyingrobots/taskalisk-move-rehearsal#5",
+          "reference": "flyingrobots/taskalisk-move-rehearsal#5"
+        },
+        {
+          "field": ".blocked_by",
+          "issue": "flyingrobots/taskalisk-move-rehearsal-peer#2",
+          "reference": "flyingrobots/taskalisk-move-rehearsal#5"
+        }
+      ],
+      "observed_id": 1490877466,
+      "requested": "flyingrobots/taskalisk-move-rehearsal",
+      "status": "verified_move"
+    },
+    {
+      "canonical": "flyingrobots/taskalisk-move-rehearsal-peer",
+      "expected_id": 1490877545,
+      "locations": [
+        {
+          "field": ".children",
+          "issue": "flyingrobots/taskalisk-move-rehearsal#1",
+          "reference": "flyingrobots/taskalisk-move-rehearsal-peer#2"
+        },
+        {
+          "field": ".blocked_by",
+          "issue": "flyingrobots/taskalisk-move-rehearsal#3",
+          "reference": "flyingrobots/taskalisk-move-rehearsal-peer#1"
+        },
+        {
+          "field": ".id",
+          "issue": "flyingrobots/taskalisk-move-rehearsal-peer#1",
+          "reference": "flyingrobots/taskalisk-move-rehearsal-peer#1"
+        },
+        {
+          "field": ".id",
+          "issue": "flyingrobots/taskalisk-move-rehearsal-peer#2",
+          "reference": "flyingrobots/taskalisk-move-rehearsal-peer#2"
+        }
+      ],
+      "observed_id": 1490877545,
+      "requested": "flyingrobots/taskalisk-move-rehearsal-peer",
+      "status": "unchanged"
+    }
+  ],
+  "run": "01M9F91H4PAMDW2TCTQEGETBKW",
+  "seq": 3,
+  "t": 1796882876799
+}
