@@ -1,0 +1,73 @@
+{
+  "trailing": {
+    "status": 1,
+    "refusals": [
+      "manifest_invalid"
+    ],
+    "problems": [
+      "the manifest is not valid: trailing characters at line 2 column 1"
+    ]
+  },
+  "trailing_ws": {
+    "status": 0,
+    "pinned": true,
+    "refusals": []
+  },
+  "bom": {
+    "status": 1,
+    "refusals": [
+      "manifest_invalid"
+    ],
+    "problems": [
+      "the manifest is not valid: expected value at line 1 column 1"
+    ]
+  },
+  "clock_rollback_show": {
+    "parent": "e1a42610259f0760a59b375add53510319144d89",
+    "child": "f0d087d299be87e35eab0c7131401baf72ebd799",
+    "parent_date": "1797047195",
+    "child_date": "1797043595",
+    "listed": "f0d087d299be87e35eab0c7131401baf72ebd799 e1a42610259f0760a59b375add53510319144d89\ne1a42610259f0760a59b375add53510319144d89\n",
+    "dates": "f0d087d299be87e35eab0c7131401baf72ebd799 1797043595\ne1a42610259f0760a59b375add53510319144d89 1797047195\n",
+    "status": 0,
+    "codes": [],
+    "stderr": "",
+    "shown_digest": "sha256:ede162a3cc66959d49e775fb2fef8a99e849dbd8495a4ca87e35b37f597abbdd",
+    "pins": 2
+  },
+  "clock_rollback_pin": {
+    "status": 0,
+    "codes": [],
+    "stderr": ""
+  },
+  "clock_topo": "f0d087d299be87e35eab0c7131401baf72ebd799 e1a42610259f0760a59b375add53510319144d89\ne1a42610259f0760a59b375add53510319144d89\n",
+  "identity_unavailable": {
+    "status": 2,
+    "codes": [
+      "mission.identity_unavailable"
+    ],
+    "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"mission.identity_unavailable\",\"event\":\"error\",\"problem\":\"the pinning identity could not be read: gh api user: the account has no login\",\"remedy\":\"authenticate gh as the trusted owner who pins; an app token cannot pin\",\"retryable\":true,\"run\":\"01M9M5R64ARSQ1KYAB3VJY6B9H\",\"seq\":5,\"t\":1797047195816}\n"
+  },
+  "missing_file": {
+    "status": 2,
+    "codes": [
+      "mission.manifest_unreadable"
+    ]
+  },
+  "missing_store": {
+    "status": 2,
+    "codes": [
+      "mission.store_unavailable"
+    ],
+    "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"mission.store_unavailable\",\"event\":\"error\",\"problem\":\"git rev-parse --git-dir failed: fatal: not a git repository: '~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-clock/no-such'\",\"remedy\":\"check the pin store; nothing was pinned from an unread or inconsistent history\",\"retryable\":true,"
+  },
+  "pin_human": {
+    "status": 0,
+    "stdout": "Pinned mission W1 at sha256:6bf95da28e7d8b8f9d61f50cf4d0c734dc74491e6a8dfe6e4c491b456a4c185d by owner-alice.\nrun 01M9M5R65WY3BYWDH6W1797NPG; receipt at ~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-clock/cwd/.parley/receipts/01M9M5R65WY3BYWDH6W1797NPG.jsonl\n"
+  },
+  "pin_human_refuse": {
+    "status": 1,
+    "stdout": "Refused to pin mission null (digest_mismatch): the file's digest is sha256:6bf95da28e7d8b8f9d61f50cf4d0c734dc74491e6a8dfe6e4c491b456a4c185d, not the approved sha256:0000000000000000000000000000000000000000000000000000000000000000\nend: status 1; receipt at ~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-clock/cwd/.parley/receipts/01M9M5R67FPTVX573WC9VJRJ1W.jsonl\n",
+    "stderr": ""
+  }
+}

@@ -1,0 +1,61 @@
+[
+  [
+    "dup_top",
+    1,
+    [
+      "manifest_invalid"
+    ],
+    [
+      "the manifest is not valid: duplicate field `mission` at line 1 column 89"
+    ],
+    null,
+    false
+  ],
+  [
+    "dup_nested_authority",
+    1,
+    [
+      "manifest_invalid"
+    ],
+    [
+      "the manifest is not valid: duplicate field `waive_merge_gates` at line 1 column 419"
+    ],
+    null,
+    false
+  ],
+  [
+    "dup_nested_schema",
+    1,
+    [
+      "manifest_invalid"
+    ],
+    [
+      "the manifest is not valid: duplicate field `id` at line 1 column 50"
+    ],
+    false
+  ],
+  [
+    "dup_escaped",
+    1,
+    [
+      "manifest_invalid"
+    ],
+    [
+      "the manifest is not valid: duplicate field `mission` at line 1 column 94"
+    ],
+    null,
+    false
+  ],
+  [
+    "dup_pretty",
+    1,
+    [
+      "manifest_invalid"
+    ],
+    [
+      "the manifest is not valid: duplicate field `mission` at line 7 column 11"
+    ],
+    null,
+    false
+  ]
+]

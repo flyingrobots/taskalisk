@@ -1,0 +1,181 @@
+{
+  "help": {
+    "status": 0,
+    "stdout_head": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"inv\":\"4a99e3806bdf6b32baf31679833d8bc6d0ddeb854029a27cc498abbe832f009e\",\"paths\":{\"receipt\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-probes/cwd/.parley/receipts/01M9M5PREWTQWD3T28QQXHTT5D.jsonl\"},\"run\":\"01M9M5PREWTQWD3T28QQXHTT5D\",\"seq\":0,\"t\":1797047149020,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"parley.command\",\"version\":\"1.0.0\"},\"effects\":{\"bookkeeping\":[{\"op\":\"create\",\"scope\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-probes/cwd/.parley/receipts/\"},{\"op\":\"create\",\"scope\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-probes/cwd/.parley/.gitignore\"},{\"op\":\"delete\",\"scope\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-probes/cwd/.parley/receipts/\"}],\"idempotent\":true,\"network\":true,\"reads\":[\"GitHub\",\"filesystem\",\"git\"],\"writes\":[\"git\"]},\"emits\":[{\"id\":\"taskalisk.mission_pin\",\"version\":\"1.0.0\"},{\"id\":\"taskalisk.mission\",\"version\":\"1.0.0\"},{\"id\":\"parley.error\",\"version\":\"2.0.0\"},{\"id\":\"parley.startup.failed\",\"version\":\"1.0.0\"}],\"event\":\"command\",\"intent\":\"Pin a mission manifest at the digest a trusted owner approved, on refs/taskalisk/missions/<mission> in a store outside the executing agent's write scope; the executing identity can never pin or amend it. show reads",
+    "stderr_head": "",
+    "commands": [
+      "mission"
+    ],
+    "intent": "Pin a mission manifest at the digest a trusted owner approved, on refs/taskalisk/missions/<mission> in a store outside the executing agent's write scope; the executing identity can never pin or amend it. show reads the current pin, or an earlier one by digest. Writes only the store"
+  },
+  "top_help_has_mission": true,
+  "golden": {
+    "status": 0,
+    "pinned": true,
+    "changed": true,
+    "identity": "owner-alice",
+    "digest": "sha256:44a653bb8cc40037855ca6f18b051344dbcff588c5efa1184cae4983cadc1b31",
+    "commit": "51d90eab6a5222e9d234a590508d4dd80ae01570"
+  },
+  "show_human": {
+    "status": 0,
+    "stdout": "Mission W1 at sha256:44a653bb8cc40037855ca6f18b051344dbcff588c5efa1184cae4983cadc1b31 (current), pinned by owner-alice; executor bot-executor; outcome: The coordinator dispatches only authorized tasks.\nrun 01M9M5PRS608V8YHT4FJR6XBPC; receipt at ~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-probes/cwd/.parley/receipts/01M9M5PRS608V8YHT4FJR6XBPC.jsonl\n"
+  },
+  "repin": {
+    "status": 0,
+    "changed": false,
+    "pinned": true
+  },
+  "amend": {
+    "status": 0,
+    "changed": true,
+    "previous": "sha256:44a653bb8cc40037855ca6f18b051344dbcff588c5efa1184cae4983cadc1b31",
+    "pinned": true
+  },
+  "show_after_amend": {
+    "status": 0,
+    "pins": 2,
+    "current": true,
+    "stderr": "",
+    "codes": []
+  },
+  "rev_list": {
+    "tip": "81575ab8a9a6d899058a5db76e1440f512fbf812",
+    "listed": "81575ab8a9a6d899058a5db76e1440f512fbf812 51d90eab6a5222e9d234a590508d4dd80ae01570\n51d90eab6a5222e9d234a590508d4dd80ae01570\n",
+    "dates": "81575ab8a9a6d899058a5db76e1440f512fbf812 1797047149 2026-12-11T19:45:49-08:00\n51d90eab6a5222e9d234a590508d4dd80ae01570 1797047149 2026-12-11T19:45:49-08:00\n"
+  },
+  "rapid_amends": {
+    "ok": true,
+    "errs": [],
+    "show_status": 0,
+    "pins": 8,
+    "codes": [],
+    "stderr": ""
+  },
+  "rapid_dates": "887bdd370452367230f6fe23ccede461d3943b1c 1797047150\nb3557dfd57ceb795af59ae9b7560e156570cfc5b 1797047150\n533f49fce2ac48c6c893e753910357f3668bca19 1797047150\n2e16f665cd4ff3809419a8696e91b8fdc1079a20 1797047150\n36a30b67aea15ade727613c188b4594659df492c 1797047149\neaaae57681f7a501044a0e00ff3be4efce4c43c4 1797047149\n299763d48e7b00fb4679a44d3705049a902607ae 1797047149\n016b4216d5f4b4d17d4bac0ead13873069493e75 1797047149\n",
+  "rapid_list": "887bdd370452367230f6fe23ccede461d3943b1c b3557dfd57ceb795af59ae9b7560e156570cfc5b\nb3557dfd57ceb795af59ae9b7560e156570cfc5b 533f49fce2ac48c6c893e753910357f3668bca19\n533f49fce2ac48c6c893e753910357f3668bca19 2e16f665cd4ff3809419a8696e91b8fdc1079a20\n2e16f665cd4ff3809419a8696e91b8fdc1079a20 36a30b67aea15ade727613c188b4594659df492c\n36a30b67aea15ade727613c188b4594659df492c eaaae57681f7a501044a0e00ff3be4efce4c43c4\neaaae57681f7a501044a0e00ff3be4efce4c43c4 299763d48e7b00fb4679a44d3705049a902607ae\n299763d48e7b00fb4679a44d3705049a902607ae 016b4216d5f4b4d17d4bac0ead13873069493e75\n016b4216d5f4b4d17d4bac0ead13873069493e75\n",
+  "executor_case": {
+    "first": {
+      "status": 0,
+      "pinned": true,
+      "executor": "bot-executor"
+    },
+    "amend": {
+      "status": 1,
+      "refusals": [
+        "pinner_is_executor"
+      ],
+      "identity": "bot-executor"
+    }
+  },
+  "previous_executor_blocked": {
+    "status": 1,
+    "refusals": [
+      "pinner_is_executor"
+    ]
+  },
+  "current_executor_blocked": {
+    "status": 1,
+    "refusals": [
+      "pinner_is_executor"
+    ]
+  },
+  "untrusted_executor": {
+    "status": 1,
+    "refusals": [
+      "pinner_untrusted",
+      "pinner_is_executor"
+    ]
+  },
+  "show_missing": {
+    "status": 2,
+    "codes": [
+      "mission.not_found"
+    ],
+    "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"mission.not_found\",\"event\":\"error\",\"problem\":\"refs/taskalisk/missions/NOPE holds no pin\",\"remedy\":\"check the mission ID and the digest\",\"retryable\":false,\"run\":\"01M9M5PV02TRWY5306JB5K3RGS\",\"seq\":3,\"t\":1797047151626}\n"
+  },
+  "show_unknown_digest": {
+    "status": 2,
+    "codes": [
+      "mission.not_found"
+    ]
+  },
+  "oversized": {
+    "status": 1,
+    "refusals": [
+      "digest_mismatch"
+    ],
+    "problems": [
+      "the file's digest is sha256:fa2782d7d84e1c21354e9e25c4ab46cecd2faac4acbdd83982acbab03be1d8cf, not the approved sha256:efff60b576741ad20c9bc6fe5fee9c75d773ebf0cf1c3dbe01c40e25fa7da3e2"
+    ],
+    "codes": []
+  },
+  "scope_case": {
+    "status": 0,
+    "pinned": true,
+    "refusals": []
+  },
+  "owner_case": {
+    "status": 0,
+    "pinned": true,
+    "identity": "owner-alice",
+    "refusals": []
+  },
+  "checkout_store": {
+    "status": 0,
+    "pinned": true,
+    "stderr": "",
+    "codes": []
+  },
+  "worktree_store": {
+    "status": 2,
+    "pinned": null,
+    "codes": [
+      "mission.store_unavailable"
+    ],
+    "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"mission.store_unavailable\",\"event\":\"error\",\"problem\":\"git rev-parse --git-dir failed: fatal: not a git repository: '~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-probes/worktree'\",\"remedy\":\"check the pin store; nothing was pinned from an unread or inconsistent history\",\"retryable\":true,\"run\":\"01M9M5PVB3K3NGK29MNJJHKMJS\",\"seq\":4,\"t\":1797047151976}\n",
+    "refusals": null
+  },
+  "concurrent": {
+    "runs": [
+      {
+        "i": 0,
+        "status": 0,
+        "pinned": true,
+        "changed": true,
+        "codes": [],
+        "stderr": ""
+      },
+      {
+        "i": 1,
+        "status": 2,
+        "pinned": null,
+        "changed": null,
+        "codes": [
+          "mission.store_contended"
+        ],
+        "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"mission.store_contended\",\"event\":\"error\",\"problem\":\"refs/taskalisk/missions/W1 moved while it was pinned: fatal: update_ref failed for ref 'refs/taskalisk/missions/W1': cannot lock ref 'refs/taskalisk/missions/W1': reference already exists\","
+      }
+    ],
+    "show_status": 0,
+    "pins": 1,
+    "codes": []
+  },
+  "symlink_file": {
+    "status": 0,
+    "pinned": true,
+    "codes": []
+  },
+  "pin_missing_flags": {
+    "status": 3,
+    "stderr": "{\"_schema\":{\"id\":\"parley.startup.failed\",\"version\":\"1.0.0\"},\"code\":\"startup.arguments_invalid\",\"event\":\"startup.failed\",\"problem\":\"give the pin store with --store DIR\",\"remedy\":\"use taskalisk mission pin --file FILE --approve sha256:DIGEST --store DIR --scope OWNER/REPO... --trust-owner LOGIN..., or taskalisk mission show --store DIR --mission ID [--digest sha256:DIGEST]\",\"run\":\"01M9M5PVGMCV0G2Z03DYK0V2QJ\",\"seq\":0,\"t\":1797047152148,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n",
+    "codes": [
+      "startup.arguments_invalid"
+    ]
+  },
+  "json_and_human": {
+    "status": 3,
+    "codes": [],
+    "stderr": "startup failed startup.arguments_invalid: --json and --human contradict each other (use taskalisk mission pin --file FILE --approve sha256:DIGEST --store DIR --scope OWNER/REPO... --trust-owner LOGIN..., or taskalisk mission show --store DIR --mission ID [--digest sha256:DIGEST])\n"
+  }
+}

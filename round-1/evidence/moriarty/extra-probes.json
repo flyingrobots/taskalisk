@@ -1,0 +1,299 @@
+{
+  "first_pin_by_executor": {
+    "status": 1,
+    "codes": [],
+    "refusals": [
+      "pinner_is_executor"
+    ],
+    "problems": [
+      "bot-executor executes the mission and cannot pin its authority"
+    ],
+    "pinned": false,
+    "changed": false,
+    "identity": "bot-executor",
+    "digest": "sha256:44a653bb8cc40037855ca6f18b051344dbcff588c5efa1184cae4983cadc1b31",
+    "pins": null,
+    "current": null,
+    "previous_digest": null,
+    "stdout_head": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"paths\":{\"receipt\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-extra/first-executor/cwd/.parley/receipts/01M9M5WP7DD1RPKJY8VBV0P0CJ.jsonl\"},\"run\":\"01M9M5WP7DD1RPKJY8VBV0P0CJ\",\"seq\":0,\"t\":1797047343342,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"taskalisk.mission",
+    "stderr_head": "",
+    "tip": null
+  },
+  "app_executor_pin": {
+    "status": 0,
+    "codes": [],
+    "refusals": [],
+    "problems": [],
+    "pinned": true,
+    "changed": true,
+    "identity": "owner-alice",
+    "digest": "sha256:0682b806b02acf1dc96b6147c26bb95ea32c2105328f14f7a7061e5ef82ac0cb",
+    "pins": null,
+    "current": null,
+    "previous_digest": null,
+    "stdout_head": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"paths\":{\"receipt\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-extra/app-executor/cwd/.parley/receipts/01M9M5WPFW71SHPX8EXJY2YP02.jsonl\"},\"run\":\"01M9M5WPFW71SHPX8EXJY2YP02\",\"seq\":0,\"t\":1797047343613,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"taskalisk.mission_p",
+    "stderr_head": ""
+  },
+  "app_executor_amend": {
+    "status": 1,
+    "codes": [],
+    "refusals": [
+      "pinner_is_executor"
+    ],
+    "problems": [
+      "taskalisk-runner[bot] executes the mission and cannot pin its authority"
+    ],
+    "pinned": false,
+    "changed": false,
+    "identity": "taskalisk-runner[bot]",
+    "digest": "sha256:d1cf7bacfb076fd736054ddb35d5128d9518ed5f853805dbb8b303eb9f51637b",
+    "pins": null,
+    "current": null,
+    "previous_digest": null,
+    "stdout_head": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"paths\":{\"receipt\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-extra/app-executor/cwd/.parley/receipts/01M9M5WPR29CNMRWKV1Y07VS6D.jsonl\"},\"run\":\"01M9M5WPR29CNMRWKV1Y07VS6D\",\"seq\":0,\"t\":1797047343874,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"taskalisk.mission_p",
+    "stderr_head": ""
+  },
+  "repin_other_first": {
+    "status": 0,
+    "codes": [],
+    "refusals": [],
+    "problems": [],
+    "pinned": true,
+    "changed": true,
+    "identity": "owner-alice",
+    "digest": "sha256:44a653bb8cc40037855ca6f18b051344dbcff588c5efa1184cae4983cadc1b31",
+    "pins": null,
+    "current": null,
+    "previous_digest": null,
+    "stdout_head": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"paths\":{\"receipt\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-extra/repin-other/cwd/.parley/receipts/01M9M5WPSZ0SZDH847W2S3FP9F.jsonl\"},\"run\":\"01M9M5WPSZ0SZDH847W2S3FP9F\",\"seq\":0,\"t\":1797047343936,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"taskalisk.mission_pi",
+    "stderr_head": ""
+  },
+  "repin_other": {
+    "status": 0,
+    "codes": [],
+    "refusals": [],
+    "problems": [],
+    "pinned": true,
+    "changed": false,
+    "identity": "owner-carol",
+    "digest": "sha256:44a653bb8cc40037855ca6f18b051344dbcff588c5efa1184cae4983cadc1b31",
+    "pins": null,
+    "current": null,
+    "previous_digest": null,
+    "stdout_head": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"paths\":{\"receipt\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-extra/repin-other/cwd/.parley/receipts/01M9M5WQ2WV80N0NMG0XPWEV3F.jsonl\"},\"run\":\"01M9M5WQ2WV80N0NMG0XPWEV3F\",\"seq\":0,\"t\":1797047344220,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"taskalisk.mission_pi",
+    "stderr_head": "",
+    "tip_unchanged": true,
+    "pinned_by": "owner-alice"
+  },
+  "concurrent_amend": {
+    "runs": [
+      {
+        "status": 0,
+        "codes": [],
+        "pinned": true,
+        "changed": true
+      },
+      {
+        "status": 2,
+        "codes": [
+          "mission.store_contended"
+        ],
+        "pinned": null,
+        "changed": null
+      }
+    ],
+    "tip_before": "7861e518a70719e295dca06ce05f9a104fc109e3",
+    "tip_after": "9f9e717eed9ebaa6c464bb0079ee7d8b0608ceb6",
+    "show": {
+      "status": 0,
+      "codes": [],
+      "refusals": null,
+      "problems": null,
+      "pinned": null,
+      "changed": null,
+      "identity": null,
+      "digest": "sha256:5b795dc8a396f5bd245b64d215772727bf37900b966f9948962c4b4b5b760c9e",
+      "pins": 2,
+      "current": true,
+      "previous_digest": "sha256:44a653bb8cc40037855ca6f18b051344dbcff588c5efa1184cae4983cadc1b31",
+      "stdout_head": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"inv\":\"cd76507f2c5c6c59720c497f2a8e3bb1142c5489ccae9c07aec8f02ecc9d0dec\",\"paths\":{\"receipt\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-extra/concurrent-amend/cwd/.parley/receipts/01M9M5WQFXDSS6XNR3QMQ457X8.jsonl\"},\"run\":\"01M9M5WQFXDSS6XNR3QMQ457X8\",\"seq\":0,\"t\":179704",
+      "stderr_head": ""
+    }
+  },
+  "oversized_truncated_approve": {
+    "status": 1,
+    "codes": [],
+    "refusals": [
+      "manifest_invalid"
+    ],
+    "problems": [
+      "the manifest is larger than 65536 bytes"
+    ],
+    "pinned": false,
+    "changed": false,
+    "identity": null,
+    "digest": "sha256:ff41799622e94ff2346bbf252f817825f53a93ce2bba214c20d9368baa7f5702",
+    "pins": null,
+    "current": null,
+    "previous_digest": null,
+    "stdout_head": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"paths\":{\"receipt\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-extra/oversized-truncated/cwd/.parley/receipts/01M9M5WQHGKMGNRKQPZFR7W5AN.jsonl\"},\"run\":\"01M9M5WQHGKMGNRKQPZFR7W5AN\",\"seq\":0,\"t\":1797047344688,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"taskalisk.mi",
+    "stderr_head": "",
+    "tip": null,
+    "size": 65547
+  },
+  "exact_bytes": {
+    "status": 0,
+    "stored_equals_input": true,
+    "stored_sha": "sha256:dab9e7bad81d427baf2550ef7c29842a40c065c79056279358bf6ccdece6e7ef",
+    "input_sha": "sha256:dab9e7bad81d427baf2550ef7c29842a40c065c79056279358bf6ccdece6e7ef",
+    "blob_len": 511,
+    "input_len": 511
+  },
+  "replace_ref": {
+    "status": 2,
+    "codes": [
+      "mission.store_corrupt"
+    ],
+    "digest": null,
+    "waive": null,
+    "stderr_head": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"mission.store_corrupt\",\"event\":\"error\",\"problem\":\"pin dbb37817b5362d3a1c57579ad353ce763862c619 does not match its record\",\"remedy\":\"check the pin store; nothing was pinned from an unread or inconsistent history\",\"retryable\":false,\"run\":\"01M9M5WR47R2YCXK7PKJ3AG073\",\"seq\":3,\"t\":1797047345309}\n"
+  },
+  "missing_blob": {
+    "status": 2,
+    "codes": [
+      "mission.store_corrupt"
+    ],
+    "refusals": null,
+    "problems": null,
+    "pinned": null,
+    "changed": null,
+    "identity": null,
+    "digest": null,
+    "pins": null,
+    "current": null,
+    "previous_digest": null,
+    "stdout_head": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"inv\":\"83bf6baf23a18332bd0100a1fa5c6ca86a85e7fb1dafe35a9834c97087c5d49f\",\"paths\":{\"receipt\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-extra/missing-blob/cwd/.parley/receipts/01M9M5WRDQCH9SHV6QX9Q536QQ.jsonl\"},\"run\":\"01M9M5WRDQCH9SHV6QX9Q536QQ\",\"seq\":0,\"t\":1797047345",
+    "stderr_head": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"mission.store_corrupt\",\"event\":\"error\",\"problem\":\"pin ee79f0f1be45b0e755986ace90cd968f29d55965 has no manifest.json\",\"remedy\":\"check the pin store; nothing was pinned from an unread or inconsistent history\",\"retryable\":false,\"run\":\"01M9M5WRDQCH9SHV6QX9Q536QQ\",\"seq\":3,\"t\":1797047345611}\n",
+    "object_removed": true
+  },
+  "help": {
+    "status": 0,
+    "has_command": true,
+    "schemas": [
+      "taskalisk.mission_pin",
+      "taskalisk.mission",
+      "taskalisk.mission_manifest",
+      "parley.error",
+      "parley.startup.failed"
+    ]
+  },
+  "task_leading_blank": {
+    "status": 1,
+    "codes": [],
+    "refusals": [
+      "manifest_invalid"
+    ],
+    "problems": [
+      "authorized_tasks[0] is not an OWNER/REPO#N task"
+    ],
+    "pinned": false,
+    "changed": false,
+    "identity": null,
+    "digest": "sha256:949d3a9c561165d7fa2a7fff31f02a2e0d2772588757e6e66fd8d3134b8685fd",
+    "pins": null,
+    "current": null,
+    "previous_digest": null,
+    "stdout_head": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"paths\":{\"receipt\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-extra/task-blank/cwd/.parley/receipts/01M9M5WRFGE1253TKVJXK8CJVH.jsonl\"},\"run\":\"01M9M5WRFGE1253TKVJXK8CJVH\",\"seq\":0,\"t\":1797047345649,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"taskalisk.mission_pin",
+    "stderr_head": ""
+  },
+  "authority_true": {
+    "pin": {
+      "status": 0,
+      "codes": [],
+      "refusals": [],
+      "problems": [],
+      "pinned": true,
+      "changed": true,
+      "identity": "owner-alice",
+      "digest": "sha256:d55bcd062c2647ceea0203bf147d820c54b46bc1bba4a1ef4d0efc5d5e6e3795",
+      "pins": null,
+      "current": null,
+      "previous_digest": null,
+      "stdout_head": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"paths\":{\"receipt\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-extra/authority-true/cwd/.parley/receipts/01M9M5WRFV6MRZYYF3EGPV91Z1.jsonl\"},\"run\":\"01M9M5WRFV6MRZYYF3EGPV91Z1\",\"seq\":0,\"t\":1797047345659,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"taskalisk.mission",
+      "stderr_head": ""
+    },
+    "shown_authority": {
+      "admit_plan_delta": true,
+      "waive_merge_gates": true
+    }
+  },
+  "amend_back": {
+    "pin": {
+      "status": 0,
+      "codes": [],
+      "refusals": [],
+      "problems": [],
+      "pinned": true,
+      "changed": true,
+      "identity": "owner-alice",
+      "digest": "sha256:44a653bb8cc40037855ca6f18b051344dbcff588c5efa1184cae4983cadc1b31",
+      "pins": null,
+      "current": null,
+      "previous_digest": "sha256:4b09f8873570ed1fd25d552263b664b404ff69736cb545288407c2f718d233cd",
+      "stdout_head": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"paths\":{\"receipt\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-extra/amend-back/cwd/.parley/receipts/01M9M5WS3APECG1B8V8SYCQ2R0.jsonl\"},\"run\":\"01M9M5WS3APECG1B8V8SYCQ2R0\",\"seq\":0,\"t\":1797047346282,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"taskalisk.mission_pin",
+      "stderr_head": ""
+    },
+    "old": {
+      "status": 0,
+      "codes": [],
+      "refusals": null,
+      "problems": null,
+      "pinned": null,
+      "changed": null,
+      "identity": null,
+      "digest": "sha256:44a653bb8cc40037855ca6f18b051344dbcff588c5efa1184cae4983cadc1b31",
+      "pins": 3,
+      "current": true,
+      "previous_digest": "sha256:4b09f8873570ed1fd25d552263b664b404ff69736cb545288407c2f718d233cd",
+      "stdout_head": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"inv\":\"6f0e50e5a146da6c3b8bfd10dfab0ec6fb74d6c41e1456605ae04b2f0b52a9fe\",\"paths\":{\"receipt\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-extra/amend-back/cwd/.parley/receipts/01M9M5WS5PH26CMYJH1K63GAPV.jsonl\"},\"run\":\"01M9M5WS5PH26CMYJH1K63GAPV\",\"seq\":0,\"t\":179704734635",
+      "stderr_head": ""
+    },
+    "now": {
+      "status": 0,
+      "codes": [],
+      "refusals": null,
+      "problems": null,
+      "pinned": null,
+      "changed": null,
+      "identity": null,
+      "digest": "sha256:44a653bb8cc40037855ca6f18b051344dbcff588c5efa1184cae4983cadc1b31",
+      "pins": 3,
+      "current": true,
+      "previous_digest": "sha256:4b09f8873570ed1fd25d552263b664b404ff69736cb545288407c2f718d233cd",
+      "stdout_head": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"inv\":\"3569287e7b1e2f3b0f65d3143e34745dd3924765a38f0eaef204249c8291c770\",\"paths\":{\"receipt\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-extra/amend-back/cwd/.parley/receipts/01M9M5WS72D8SM5DMAP9G953VM.jsonl\"},\"run\":\"01M9M5WS72D8SM5DMAP9G953VM\",\"seq\":0,\"t\":179704734640",
+      "stderr_head": ""
+    },
+    "old_current": true,
+    "now_digest": "sha256:44a653bb8cc40037855ca6f18b051344dbcff588c5efa1184cae4983cadc1b31",
+    "first_digest": "sha256:44a653bb8cc40037855ca6f18b051344dbcff588c5efa1184cae4983cadc1b31"
+  },
+  "git_dir_env": {
+    "pin": {
+      "status": 0,
+      "codes": [],
+      "refusals": [],
+      "problems": [],
+      "pinned": true,
+      "changed": true,
+      "identity": "owner-alice",
+      "digest": "sha256:44a653bb8cc40037855ca6f18b051344dbcff588c5efa1184cae4983cadc1b31",
+      "pins": null,
+      "current": null,
+      "previous_digest": null,
+      "stdout_head": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"paths\":{\"receipt\":\"~/.grok/agent-host/projects/Users-james-git-taskalisk/baker-street/pr-431-e232e2f0/scratch-extra/git-dir-env/cwd/.parley/receipts/01M9M5WS8W6CS43376HMRRY13T.jsonl\"},\"run\":\"01M9M5WS8W6CS43376HMRRY13T\",\"seq\":0,\"t\":1797047346460,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"taskalisk.mission_pi",
+      "stderr_head": ""
+    },
+    "store_tip": "21e600afc0c4171737a12f4265c0a5328d78957c",
+    "other_has_ref": false
+  }
+}
