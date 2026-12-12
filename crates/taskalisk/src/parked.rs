@@ -104,16 +104,16 @@ pub fn describe(run: &mut Run<'_>, reads: &[&str], include_errors: bool) {
 /// Reads the backlog as `plan` does, plans it, and writes the held tasks of
 /// a compiled plan, or the errors of a run that has none.
 pub fn live(run: &mut Run<'_>, arguments: &Arguments, cwd: &Path) {
-    let live = match cli::live_home(cwd, arguments.repo.as_deref()) {
-        Ok(live) => live,
+    let resolved = match cli::live_home(cwd, arguments.repo.as_deref()) {
+        Ok(resolved) => resolved,
         Err(error) => return Failure::gh(&error).report(run),
     };
-    cli::report_live_home(run, &live);
-    let Some(branches) = cli::listed_branches(run, &live.dir) else {
+    cli::report_live_home(run, &resolved);
+    let Some(branches) = cli::listed_branches(run, &resolved.dir) else {
         return;
     };
-    let parameters = cli::parameters(arguments, live.home.clone());
-    let forge = GhForge::new(live.home).current_dir(&live.dir);
+    let parameters = cli::parameters(arguments, resolved.home.clone());
+    let forge = GhForge::new(resolved.home).current_dir(&resolved.dir);
     let profile = arguments.profile;
     let outcome = plan_with_profile(&parameters, &forge, profile);
     let failures = forge.failures();

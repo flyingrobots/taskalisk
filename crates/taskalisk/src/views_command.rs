@@ -144,17 +144,17 @@ pub fn live(run: &mut Run<'_>, arguments: &Arguments, cwd: &Path) {
     let Some(roadmap) = named_roadmap(run, arguments) else {
         return;
     };
-    let live = match cli::live_home(cwd, arguments.repo.as_deref()) {
-        Ok(live) => live,
+    let resolved = match cli::live_home(cwd, arguments.repo.as_deref()) {
+        Ok(resolved) => resolved,
         Err(error) => return Failure::gh(&error).report(run),
     };
-    cli::report_live_home(run, &live);
-    let Some(branches) = cli::listed_branches(run, &live.dir) else {
+    cli::report_live_home(run, &resolved);
+    let Some(branches) = cli::listed_branches(run, &resolved.dir) else {
         return;
     };
-    let home = live.home.clone();
+    let home = resolved.home.clone();
     let parameters = cli::parameters(arguments, home.clone());
-    let forge = GhForge::new(home.clone()).current_dir(&live.dir);
+    let forge = GhForge::new(home.clone()).current_dir(&resolved.dir);
     let profile = arguments.profile;
     let outcome = plan_with_profile(&parameters, &forge, profile);
     let failures = forge.failures();

@@ -1638,19 +1638,19 @@ pub(crate) fn listed_branches(run: &mut Run<'_>, repo_dir: &Path) -> Option<Vec<
 
 /// Reads the backlog, plans it, and writes the result lines and errors.
 fn plan_live(run: &mut Run<'_>, arguments: &Arguments, cwd: &Path) -> u8 {
-    let live = match live_home(cwd, arguments.repo.as_deref()) {
-        Ok(live) => live,
+    let resolved = match live_home(cwd, arguments.repo.as_deref()) {
+        Ok(resolved) => resolved,
         Err(error) => {
             Failure::gh(&error).report(run);
             return 0;
         }
     };
-    report_live_home(run, &live);
-    let Some(branches) = listed_branches(run, &live.dir) else {
+    report_live_home(run, &resolved);
+    let Some(branches) = listed_branches(run, &resolved.dir) else {
         return 0;
     };
-    let parameters = parameters(arguments, live.home.clone());
-    let forge = GhForge::new(live.home).current_dir(&live.dir);
+    let parameters = parameters(arguments, resolved.home.clone());
+    let forge = GhForge::new(resolved.home).current_dir(&resolved.dir);
     let profile = arguments.profile;
     let outcome = plan_with_profile(&parameters, &forge, profile);
     let target = match (&outcome, &arguments.explain) {
@@ -2242,10 +2242,10 @@ mod tests {
             RepoArg::Checkout(path) => assert_eq!(path, dir.join("not-a-repo")),
             RepoArg::Named(_) => panic!("a bare name is not OWNER/NAME"),
         }
-        let live = live_home(&dir, Some("flyingrobots/wesley-ui")).expect("named home");
-        assert!(live.named);
-        assert_eq!(live.home.to_string(), "flyingrobots/wesley-ui");
-        assert_eq!(live.dir, dir);
+        let resolved = live_home(&dir, Some("flyingrobots/wesley-ui")).expect("named home");
+        assert!(resolved.named);
+        assert_eq!(resolved.home.to_string(), "flyingrobots/wesley-ui");
+        assert_eq!(resolved.dir, dir);
         let err = live_home(&dir, Some("not-a-repo")).expect_err("neither form");
         assert_eq!(err.code(), "gh.command_failed");
         assert!(

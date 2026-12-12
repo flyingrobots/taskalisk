@@ -191,18 +191,18 @@ pub fn edit_live(
     request: &Request,
     cwd: &std::path::Path,
 ) {
-    let live = match cli::live_home(cwd, arguments.repo.as_deref()) {
-        Ok(live) => live,
+    let resolved = match cli::live_home(cwd, arguments.repo.as_deref()) {
+        Ok(resolved) => resolved,
         Err(error) => return Failure::gh(&error).report_in(run, PHASE),
     };
-    cli::report_live_home(run, &live);
-    let branches = match cli::branch_names(&live.dir) {
+    cli::report_live_home(run, &resolved);
+    let branches = match cli::branch_names(&resolved.dir) {
         Ok(branches) => branches,
         Err(error) => return Failure::git(&error).report(run),
     };
-    let home = live.home.clone();
+    let home = resolved.home.clone();
     let parameters = cli::parameters(arguments, home.clone());
-    let forge = GhForge::new(home.clone()).current_dir(&live.dir);
+    let forge = GhForge::new(home.clone()).current_dir(&resolved.dir);
     let profile = arguments.profile;
     let checked = check_edit_with_profile(
         &parameters,
@@ -225,7 +225,7 @@ pub fn edit_live(
             "the plan with the edit, compiled in memory with the child among the seeds, has no cycle, violation, out-of-scope reference or unknown prerequisite that the plan without it lacks (E6)",
             None,
         );
-        let fresh = GhForge::new(home).current_dir(&live.dir);
+        let fresh = GhForge::new(home).current_dir(&resolved.dir);
         if !write(run, &parameters, &forge, &fresh, request, &checked) {
             return;
         }
