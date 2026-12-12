@@ -17,22 +17,22 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 /// What one git call produced.
-pub(crate) struct Output {
-    pub(crate) success: bool,
-    pub(crate) stdout: Vec<u8>,
-    pub(crate) stderr: Vec<u8>,
+pub struct Output {
+    pub success: bool,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
 }
 
 impl Output {
     /// The standard output as text, without its final line break.
-    pub(crate) fn text(&self) -> Result<String, String> {
+    pub fn text(&self) -> Result<String, String> {
         String::from_utf8(self.stdout.clone())
             .map(|text| text.trim_end_matches('\n').to_owned())
             .map_err(|_| "git printed text that is not UTF-8".to_owned())
     }
 
     /// The standard error as text, for a diagnostic.
-    pub(crate) fn diagnostic(&self) -> String {
+    pub fn diagnostic(&self) -> String {
         String::from_utf8_lossy(&self.stderr).trim_end().to_owned()
     }
 }
@@ -63,7 +63,7 @@ fn command(git_dir: &Path, config: &[String], args: &[&str], env: &[(&str, Strin
 /// One call against `git_dir`, with `config` as `-c` settings, `input` on
 /// standard input and `env` set after the inherited `GIT_*` variables are
 /// removed.
-pub(crate) fn run(
+pub fn run(
     git_dir: &Path,
     config: &[String],
     args: &[&str],
@@ -184,7 +184,7 @@ fn stop(child: &mut Child) {
 }
 
 /// One call that must succeed; returns its standard output as text.
-pub(crate) fn text(
+pub fn text(
     git_dir: &Path,
     config: &[String],
     args: &[&str],
