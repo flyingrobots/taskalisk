@@ -321,6 +321,16 @@ fn refusals(result: &Value) -> Vec<String> {
         .collect()
 }
 
+#[test]
+fn skill_claim_mission_pin_lines() {
+    pinning_records_the_digest_and_the_pinning_identity_in_a_receipt();
+}
+
+#[test]
+fn skill_claim_mission_show_lines() {
+    pinning_records_the_digest_and_the_pinning_identity_in_a_receipt();
+}
+
 /// Golden: a trusted owner pins a manifest. The result and the run's
 /// receipt carry the manifest digest and the pinning identity, and the
 /// store's mission ref names a commit holding the exact bytes.
