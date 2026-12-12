@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use issue_dag_core::{IssueRef, Outcome, plan_with_profile};
-use issue_dag_gh::{GhForge, repository_of};
+use issue_dag_gh::GhForge;
 use serde_json::{Value, json};
 
 use crate::cli::{self, Arguments, Failure, SECRETS};
@@ -140,24 +140,21 @@ fn named_roadmap(run: &mut Run<'_>, arguments: &Arguments) -> Option<IssueRef> {
 
 /// Reads the backlog as `plan` does, plans it, and writes the views of a
 /// compiled plan, or the errors of a run that has none.
-pub fn live(run: &mut Run<'_>, arguments: &Arguments, repo_dir: &Path) {
+pub fn live(run: &mut Run<'_>, arguments: &Arguments, cwd: &Path) {
     let Some(roadmap) = named_roadmap(run, arguments) else {
         return;
     };
-    let home = match repository_of("gh", &[], repo_dir) {
-        Ok(home) => home,
+    let resolved = match cli::live_home(cwd, arguments.repo.as_deref()) {
+        Ok(resolved) => resolved,
         Err(error) => return Failure::gh(&error).report(run),
     };
-    run.step(
-        &format!("the home repository is {home}"),
-        "gh resolves it from --repo; references compare in this lowercase spelling",
-        None,
-    );
-    let Some(branches) = cli::listed_branches(run, repo_dir) else {
+    cli::report_live_home(run, &resolved);
+    let Some(branches) = cli::listed_branches(run, &resolved.dir) else {
         return;
     };
+    let home = resolved.home.clone();
     let parameters = cli::parameters(arguments, home.clone());
-    let forge = GhForge::new(home.clone()).current_dir(repo_dir);
+    let forge = GhForge::new(home.clone()).current_dir(&resolved.dir);
     let profile = arguments.profile;
     let outcome = plan_with_profile(&parameters, &forge, profile);
     let failures = forge.failures();

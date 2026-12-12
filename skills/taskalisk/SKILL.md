@@ -563,9 +563,12 @@ or a tracked file (doctrine 7).
 
 1. **Frontmatter DAG (read-only):**
    ```bash
-   taskalisk plan [--root "flyingrobots/geordi#149"] [--sem-capacity gpu=2] [--emit-mermaid] \
-     [--trust <login>] [--trust-owner <owner>] [--trust-repo <owner/repo>] [--trust-codeowners]
+   taskalisk plan [--repo .|OWNER/NAME] [--root "flyingrobots/geordi#149"] [--sem-capacity gpu=2] \
+     [--emit-mermaid] [--trust <login>] [--trust-owner <owner>] [--trust-repo <owner/repo>] \
+     [--trust-codeowners]
    ```
+   `--repo` is a local checkout directory (default `.`) or `OWNER/NAME` like
+   `doctor`. An existing directory wins when both readings are possible.
    Discovers the closure inside the trusted scope, validates every
    frontmatter, applies the trust gate (doctrine 9), compiles the reduced
    DAG, ranks the frontier, and proposes a batch. An issue whose `.status` is
