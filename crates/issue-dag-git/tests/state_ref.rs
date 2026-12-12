@@ -368,3 +368,357 @@ fn a_dangling_symbolic_ref_is_refused_not_absent() {
         "the symbolic ref is left as it was"
     );
 }
+
+/// A bare repository at `scratch/remote.git`, configured in `repo` as
+/// `origin`.
+fn with_remote(scratch: &Scratch, repo: &Path) -> PathBuf {
+    let remote = scratch.0.join("remote.git");
+    fs::create_dir(&remote).expect("create remote dir");
+    git(&remote, &["init", "-q", "--bare"]);
+    let url = remote.to_str().expect("utf-8 path");
+    git(repo, &["remote", "add", "origin", url]);
+    remote
+}
+
+#[test]
+fn a_remote_branch_is_read_exactly_and_without_fetching() {
+    let scratch = Scratch::new("remote-ref");
+    let (repo, opened) = fixture(&scratch);
+    let remote = with_remote(&scratch, &repo);
+    assert_eq!(opened.read_remote_ref("origin", STATE), Ok(None));
+
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    git(
+        &repo,
+        &[
+            "push",
+            "-q",
+            "origin",
+            &format!("{head}:refs/heads/x/taskalisk/views-state"),
+        ],
+    );
+    assert_eq!(
+        opened.read_remote_ref("origin", STATE),
+        Ok(None),
+        "a ref that only ends with the name is another ref"
+    );
+
+    // A commit only the remote holds: reading its branch fetches nothing.
+    let tree = git(&remote, &["rev-parse", &format!("{head}^{{tree}}")]);
+    let theirs = git(
+        &remote,
+        &["commit-tree", &tree, "-p", &head, "-m", "theirs"],
+    );
+    git(&remote, &["update-ref", STATE, &theirs]);
+    let refs = || {
+        git(
+            &repo,
+            &["for-each-ref", "--format=%(refname) %(objectname)"],
+        )
+    };
+    let before = refs();
+    assert_eq!(
+        opened.read_remote_ref("origin", STATE),
+        Ok(Some(theirs.clone()))
+    );
+    assert_eq!(opened.read_ref(STATE), Ok(None), "no local branch is made");
+    assert_eq!(
+        opened.is_ancestor(&theirs, &head),
+        Ok(false),
+        "the remote's commit was never fetched"
+    );
+    assert_eq!(refs(), before, "no ref, remote-tracking or local, moves");
+}
+
+#[test]
+fn a_remote_ref_that_ls_remote_matches_by_its_tail_is_never_the_branch() {
+    let scratch = Scratch::new("remote-tail");
+    let (repo, opened) = fixture(&scratch);
+    let remote = with_remote(&scratch, &repo);
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+
+    // `git ls-remote origin refs/heads/taskalisk/views-state` also returns
+    // this ref, because its name ends with the pattern's path components,
+    // and it sorts before the real branch.
+    let decoy = format!("refs/heads/a/{STATE}");
+    git(&repo, &["push", "-q", "origin", &format!("{head}:{decoy}")]);
+    let listed = git(&repo, &["ls-remote", "--refs", "origin", STATE]);
+    assert!(
+        listed.contains(&decoy),
+        "the decoy must reach the exact-name check: {listed:?}"
+    );
+    assert_eq!(
+        opened.read_remote_ref("origin", STATE),
+        Ok(None),
+        "a ref ls-remote matches only by its tail is not the branch"
+    );
+
+    let tree = git(&remote, &["rev-parse", &format!("{head}^{{tree}}")]);
+    let tip = git(&remote, &["commit-tree", &tree, "-p", &head, "-m", "tip"]);
+    git(&remote, &["update-ref", STATE, &tip]);
+    assert_eq!(
+        opened.read_remote_ref("origin", STATE),
+        Ok(Some(tip)),
+        "the real branch's tip, never the older decoy's"
+    );
+}
+
+#[test]
+fn a_remote_that_is_not_configured_or_cannot_be_read_is_never_a_missing_branch() {
+    let scratch = Scratch::new("remote-bad");
+    let (repo, opened) = fixture(&scratch);
+    let remote = with_remote(&scratch, &repo);
+    let url = remote.to_str().expect("utf-8 path");
+    for name in ["upstream", url, "--upload-pack=touch x", "-x", ""] {
+        assert!(
+            matches!(
+                opened.read_remote_ref(name, STATE),
+                Err(GitError::InvalidName { .. })
+            ),
+            "{name:?}"
+        );
+    }
+    for reference in ["refs/taskalisk/views-state-tip", "refs/tags/x", "HEAD"] {
+        assert!(
+            matches!(
+                opened.read_remote_ref("origin", reference),
+                Err(GitError::InvalidName { .. })
+            ),
+            "{reference}"
+        );
+    }
+    git(
+        &repo,
+        &["remote", "set-url", "origin", &format!("{url}-missing")],
+    );
+    let unreachable = opened.read_remote_ref("origin", STATE);
+    assert!(
+        matches!(unreachable, Err(GitError::Failed { .. })),
+        "{unreachable:?}"
+    );
+}
+
+#[test]
+fn a_configured_remote_whose_name_is_an_option_is_never_passed_to_git() {
+    let scratch = Scratch::new("remote-dash");
+    let (repo, opened) = fixture(&scratch);
+    let remote = with_remote(&scratch, &repo);
+    let url = remote.to_str().expect("utf-8 path");
+    let marker = scratch.0.join("pwned");
+    let name = format!(
+        "--upload-pack=touch {}",
+        marker.to_str().expect("utf-8 path")
+    );
+    git(&repo, &["config", &format!("remote.{name}.url"), url]);
+    let listed = git(&repo, &["remote"]);
+    assert!(
+        listed.lines().any(|line| line == name),
+        "the dash-led name must pass the configured-name check: {listed:?}"
+    );
+    let read = opened.read_remote_ref(&name, STATE);
+    assert!(
+        matches!(read, Err(GitError::InvalidName { .. })),
+        "{read:?}"
+    );
+    assert!(
+        !marker.exists(),
+        "the remote's name ran as an upload-pack command"
+    );
+}
+
+/// A remote section with no `url` is listed by `git remote`, yet git reads
+/// such a name as the URL itself. It is refused, so a name is
+/// never read as a URL.
+#[test]
+fn a_listed_remote_without_a_url_is_never_read_as_a_url() {
+    let scratch = Scratch::new("remote-no-url");
+    let (repo, opened) = fixture(&scratch);
+    let remote = with_remote(&scratch, &repo);
+    // git ignores a remote section whose name starts with `/`, so the
+    // name is the repository's `file://` URL.
+    let url = &format!("file://{}", remote.to_str().expect("utf-8 path"));
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["push", "-q", "origin", &format!("{head}:{STATE}")]);
+
+    // A section named for the URL, with a refspec and no `url`.
+    git(
+        &repo,
+        &[
+            "config",
+            &format!("remote.{url}.fetch"),
+            "+refs/heads/*:refs/remotes/by-path/*",
+        ],
+    );
+    let listed = git(&repo, &["remote"]);
+    assert!(
+        listed.lines().any(|line| line == url),
+        "the name must pass the listed-name check: {listed:?}"
+    );
+    let as_url = git(&repo, &["ls-remote", "--refs", url, STATE]);
+    assert!(
+        as_url.starts_with(&head),
+        "git reads the name as a URL: {as_url:?}"
+    );
+    let read = opened.read_remote_ref(url, STATE);
+    assert!(
+        matches!(read, Err(GitError::InvalidName { .. })),
+        "{read:?}"
+    );
+    assert_eq!(
+        opened.read_remote_ref("origin", STATE),
+        Ok(Some(head)),
+        "a remote with a configured URL is still read"
+    );
+}
+
+/// Two more names git reads as a URL or a path while a `url` key exists:
+/// a section whose URLs a later empty value cleared, and a section whose
+/// name starts with `/`, which git ignores. Both are refused.
+#[test]
+fn a_remote_whose_url_git_does_not_use_is_never_read_as_a_url() {
+    let scratch = Scratch::new("remote-unused-url");
+    let (repo, opened) = fixture(&scratch);
+    let remote = with_remote(&scratch, &repo);
+    let path = remote.to_str().expect("utf-8 path");
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["push", "-q", "origin", &format!("{head}:{STATE}")]);
+
+    // Cleared: git 2.46 and later drop the first URL and read the name;
+    // an earlier git keeps the first URL, which names no repository.
+    let cleared = format!("file://{path}");
+    let key = format!("remote.{cleared}.url");
+    git(
+        &repo,
+        &["config", "--add", &key, &format!("{path}-missing")],
+    );
+    git(&repo, &["config", "--add", &key, ""]);
+    let listed = git(&repo, &["remote"]);
+    assert!(listed.lines().any(|line| line == cleared), "{listed:?}");
+    let read = opened.read_remote_ref(&cleared, STATE);
+    assert!(
+        matches!(read, Err(GitError::InvalidName { .. })),
+        "cleared: {read:?}"
+    );
+
+    // Slash-led: the section has a URL, git ignores it, and the name is
+    // a path to the repository.
+    git(
+        &repo,
+        &[
+            "config",
+            &format!("remote.{path}.url"),
+            &format!("{path}-missing"),
+        ],
+    );
+    let listed = git(&repo, &["remote"]);
+    assert!(
+        !listed.lines().any(|line| line == path),
+        "git must ignore the slash-led section: {listed:?}"
+    );
+    let as_path = git(&repo, &["ls-remote", "--refs", path, STATE]);
+    assert!(
+        as_path.starts_with(&head),
+        "git reads the name as a path: {as_path:?}"
+    );
+    let read = opened.read_remote_ref(path, STATE);
+    assert!(
+        matches!(read, Err(GitError::InvalidName { .. })),
+        "slash-led: {read:?}"
+    );
+}
+
+/// A branch name `git check-ref-format` would refuse never reaches
+/// `ls-remote`, which would read it as a pattern.
+#[test]
+fn a_malformed_remote_branch_name_is_refused_before_git_sees_it() {
+    let scratch = Scratch::new("remote-bad-ref");
+    let (repo, opened) = fixture(&scratch);
+    with_remote(&scratch, &repo);
+    for reference in [
+        "refs/heads/*",
+        "refs/heads/a..b",
+        "refs/heads/a b",
+        "refs/heads/",
+        "refs/heads/a.lock",
+    ] {
+        let read = opened.read_remote_ref("origin", reference);
+        assert!(
+            matches!(read, Err(GitError::InvalidName { .. })),
+            "{reference}: {read:?}"
+        );
+    }
+}
+
+/// The module comment's accepted risk, shown: `ls-remote` runs the
+/// transport command the user's own configuration names for the remote.
+/// If this stops holding, the comment in `src/lib.rs` must change with it.
+#[test]
+fn reading_a_remote_runs_the_transport_command_the_users_configuration_names() {
+    let scratch = Scratch::new("remote-transport");
+    let (repo, opened) = fixture(&scratch);
+    with_remote(&scratch, &repo);
+    let marker = scratch.0.join("ran");
+    git(
+        &repo,
+        &[
+            "config",
+            "remote.origin.uploadpack",
+            &format!(
+                "touch '{}'; git-upload-pack",
+                marker.to_str().expect("utf-8 path")
+            ),
+        ],
+    );
+    assert_eq!(opened.read_remote_ref("origin", STATE), Ok(None));
+    assert!(
+        marker.exists(),
+        "remote.origin.uploadpack did not run: the module comment is out of date"
+    );
+    let comment = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs"))
+        .expect("read src/lib.rs");
+    for named in ["`remote.<name>.uploadpack`", "`core.sshCommand`"] {
+        assert!(
+            comment.contains(named),
+            "the module comment must name {named} among the commands ls-remote runs"
+        );
+    }
+}
+
+#[test]
+fn ancestry_is_read_between_full_commit_ids() {
+    let scratch = Scratch::new("ancestry");
+    let (repo, opened) = fixture(&scratch);
+    let first = git(&repo, &["rev-parse", "HEAD"]);
+    let child = opened
+        .commit_files(Some(&first), &[("a.json", b"1".as_slice())], "child")
+        .expect("commit");
+    let unrelated = opened
+        .commit_files(None, &[("a.json", b"1".as_slice())], "unrelated")
+        .expect("commit");
+    assert_eq!(opened.is_ancestor(&first, &child), Ok(true));
+    assert_eq!(opened.is_ancestor(&child, &child), Ok(true));
+    assert_eq!(opened.is_ancestor(&child, &first), Ok(false));
+    assert_eq!(opened.is_ancestor(&unrelated, &child), Ok(false));
+    assert_eq!(
+        opened.is_ancestor(&"0".repeat(40), &child),
+        Ok(false),
+        "a commit the store does not hold is no ancestor"
+    );
+    assert!(opened.is_ancestor(&child, &"0".repeat(40)).is_err());
+    for revision in ["HEAD", "main", "--all", ""] {
+        assert!(
+            matches!(
+                opened.is_ancestor(revision, &child),
+                Err(GitError::InvalidRevision { .. })
+            ),
+            "{revision}"
+        );
+        assert!(
+            matches!(
+                opened.is_ancestor(&child, revision),
+                Err(GitError::InvalidRevision { .. })
+            ),
+            "{revision}"
+        );
+    }
+}
