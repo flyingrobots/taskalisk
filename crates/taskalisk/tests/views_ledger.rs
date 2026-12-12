@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use issue_dag_git::GitRepository;
 use taskalisk::views_ledger::{
-    CommentIdentity, Digest, IntentDecision, Ledger, LedgerEntry, LedgerError, Observation,
-    ProfileIdentity, Publication, PublicationOutcome, RendererIdentity, RunIdentity, STATE_REF,
-    Settlement, classify,
+    Baseline, CommentIdentity, Digest, IntentDecision, Ledger, LedgerEntry, LedgerError,
+    Observation, ProfileIdentity, Publication, PublicationOutcome, RendererIdentity, RunIdentity,
+    STATE_REF, Settlement, TIP_REF, classify,
 };
 
 /// A directory that is removed when the test ends.
@@ -148,7 +148,7 @@ fn bodies() -> (Digest, Digest, Digest) {
 /// `intended` recorded and not settled.
 fn interrupted(repo: &GitRepository) -> (Digest, Digest, Digest) {
     let (previous, intended, other) = bodies();
-    let mut ledger = Ledger::open(repo).expect("open");
+    let mut ledger = Ledger::open_unchecked(repo).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
@@ -171,7 +171,7 @@ fn golden_intent_then_settlement_then_unchanged_rerun_commits_twice_then_never()
     let (previous, intended, _) = bodies();
     let head = git(&repo, &["rev-parse", "HEAD"]);
 
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("initial capture");
@@ -196,7 +196,7 @@ fn golden_intent_then_settlement_then_unchanged_rerun_commits_twice_then_never()
 
     // Run 2, a fresh process: nothing changed, so nothing is committed.
     let tip = state_tip(&repo);
-    let mut again = Ledger::open(&opened).expect("reopen");
+    let mut again = Ledger::open_unchecked(&opened).expect("reopen");
     let second = publication(target(1), "run-2");
     assert_eq!(
         again
@@ -241,7 +241,7 @@ fn the_ledger_file_is_one_json_log_per_target() {
     let scratch = Scratch::new("layout");
     let (repo, opened) = fixture(&scratch);
     let (previous, _, _) = bodies();
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1234), "run-0"), &previous)
         .expect("capture");
@@ -265,7 +265,7 @@ fn a_captured_target_is_never_captured_again() {
     let scratch = Scratch::new("recapture");
     let (repo, opened) = fixture(&scratch);
     let (previous, _, other) = bodies();
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
@@ -305,7 +305,7 @@ fn reconcile_previous_closes_the_intent_and_keeps_the_previous_baseline() {
     let (repo, opened) = fixture(&scratch);
     let (previous, intended, _) = interrupted(&opened);
     let before = ledger_commits(&repo);
-    let mut next_run = Ledger::open(&opened).expect("open");
+    let mut next_run = Ledger::open_unchecked(&opened).expect("open");
     assert_eq!(
         next_run
             .settle(&target(1), Some(&previous))
@@ -336,7 +336,7 @@ fn reconcile_intended_settles_through_observation() {
     let (repo, opened) = fixture(&scratch);
     let (_, intended, _) = interrupted(&opened);
     let before = ledger_commits(&repo);
-    let mut next_run = Ledger::open(&opened).expect("open");
+    let mut next_run = Ledger::open_unchecked(&opened).expect("open");
     assert_eq!(
         next_run
             .settle(&target(1), Some(&intended))
@@ -360,7 +360,7 @@ fn reconcile_neither_records_the_mismatch_and_refuses_as_drift() {
     let (repo, opened) = fixture(&scratch);
     let (previous, intended, other) = interrupted(&opened);
     let before = ledger_commits(&repo);
-    let mut next_run = Ledger::open(&opened).expect("open");
+    let mut next_run = Ledger::open_unchecked(&opened).expect("open");
     let refused = next_run.settle(&target(1), Some(&other));
     assert!(
         matches!(&refused, Err(LedgerError::Drifted { observed, .. }) if *observed == other),
@@ -404,7 +404,7 @@ fn reconcile_cannot_observe_keeps_the_intent_open_and_refuses_as_unverified() {
     let (repo, opened) = fixture(&scratch);
     let (previous, intended, _) = interrupted(&opened);
     let tip = state_tip(&repo);
-    let mut next_run = Ledger::open(&opened).expect("open");
+    let mut next_run = Ledger::open_unchecked(&opened).expect("open");
     let refused = next_run.settle(&target(1), None);
     assert!(
         matches!(&refused, Err(LedgerError::Unverified { .. })),
@@ -430,7 +430,7 @@ fn an_intent_is_refused_unless_the_observed_body_is_the_verified_one() {
     let scratch = Scratch::new("preflight");
     let (repo, opened) = fixture(&scratch);
     let (previous, intended, other) = bodies();
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
@@ -454,7 +454,7 @@ fn a_missing_state_branch_is_unverified() {
     let scratch = Scratch::new("missing-branch");
     let (repo, opened) = fixture(&scratch);
     let (previous, intended, _) = bodies();
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     for refused in [
         ledger
             .record_intent(&publication(target(1), "run-1"), Some(&previous), &intended)
@@ -474,7 +474,7 @@ fn a_target_without_evidence_is_unverified() {
     let scratch = Scratch::new("missing-target");
     let (_repo, opened) = fixture(&scratch);
     let (previous, intended, _) = bodies();
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
@@ -502,7 +502,7 @@ fn a_corrupted_receipt_log_is_unverified() {
     let scratch = Scratch::new("corrupt");
     let (repo, opened) = fixture(&scratch);
     let (previous, intended, _) = bodies();
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
@@ -546,7 +546,7 @@ fn a_rewritten_state_branch_is_refused_as_non_fast_forward() {
     let scratch = Scratch::new("rewritten");
     let (repo, opened) = fixture(&scratch);
     let (previous, intended, _) = bodies();
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
@@ -577,12 +577,12 @@ fn a_competing_fast_forward_is_read_and_built_on() {
     let scratch = Scratch::new("competing");
     let (repo, opened) = fixture(&scratch);
     let (previous, intended, _) = bodies();
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
-    let mut theirs = Ledger::open(&opened).expect("open a second writer");
-    let mut ours = Ledger::open(&opened).expect("open a third writer");
+    let mut theirs = Ledger::open_unchecked(&opened).expect("open a second writer");
+    let mut ours = Ledger::open_unchecked(&opened).expect("open a third writer");
     theirs
         .capture(&publication(target(2), "run-a"), &previous)
         .expect("their capture");
@@ -848,7 +848,7 @@ fn a_well_formed_history_the_protocol_cannot_produce_is_unverified() {
     let scratch = Scratch::new("forged");
     let (repo, opened) = fixture(&scratch);
     let (previous, intended, _) = bodies();
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
@@ -904,7 +904,7 @@ fn a_log_is_never_read_for_another_author() {
     let scratch = Scratch::new("author");
     let (repo, opened) = fixture(&scratch);
     let (previous, intended, _) = bodies();
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
@@ -973,7 +973,7 @@ fn a_deleted_state_branch_is_never_recreated_by_an_open_ledger() {
     let scratch = Scratch::new("deleted");
     let (repo, opened) = fixture(&scratch);
     let (previous, intended, _) = bodies();
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
@@ -1011,7 +1011,7 @@ fn owner_and_repository_case_never_make_a_second_target() {
     let scratch = Scratch::new("case");
     let (repo, opened) = fixture(&scratch);
     let (previous, _, other) = bodies();
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
@@ -1031,7 +1031,7 @@ fn a_comment_id_is_captured_for_one_target_only() {
     let scratch = Scratch::new("comment-id");
     let (repo, opened) = fixture(&scratch);
     let (previous, _, other) = bodies();
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
@@ -1061,7 +1061,7 @@ fn a_symbolic_state_ref_is_unverified_and_never_moves_its_target() {
     let (previous, _, _) = bodies();
     let main = git(&repo, &["rev-parse", "main"]);
     git(&repo, &["symbolic-ref", STATE_REF, "refs/heads/main"]);
-    let error = Ledger::open(&opened)
+    let error = Ledger::open_unchecked(&opened)
         .and_then(|mut ledger| ledger.capture(&publication(target(1), "run-0"), &previous))
         .expect_err("refused");
     assert!(matches!(error, LedgerError::Unverified { .. }), "{error:?}");
@@ -1083,7 +1083,7 @@ fn unreadable_evidence_is_unverified() {
     let scratch = Scratch::new("unreadable");
     let (repo, opened) = fixture(&scratch);
     let (previous, intended, _) = bodies();
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
@@ -1122,7 +1122,7 @@ fn unreadable_evidence_is_unverified() {
     let loose = Path::new(&git_dir).join(STATE_REF);
     fs::create_dir_all(loose.parent().expect("parent")).expect("ref directory");
     fs::write(&loose, format!("{blob}\n")).expect("write the loose ref");
-    let Err(error) = Ledger::open(&opened) else {
+    let Err(error) = Ledger::open_unchecked(&opened) else {
         panic!("a blob is not a ledger");
     };
     assert_eq!(error.finding(), Some("view.unverified"), "{error:?}");
@@ -1137,7 +1137,7 @@ fn a_write_visible_after_a_failed_receipt_is_refused_as_drift() {
     let scratch = Scratch::new("late-write");
     let (repo, opened) = fixture(&scratch);
     let (previous, intended, _) = interrupted(&opened);
-    let mut next_run = Ledger::open(&opened).expect("open");
+    let mut next_run = Ledger::open_unchecked(&opened).expect("open");
     assert_eq!(
         next_run
             .settle(&target(1), Some(&previous))
@@ -1165,14 +1165,14 @@ fn evidence_git_cannot_read_is_unverified() {
 
     // A dangling symbolic state ref is not an absent branch.
     git(&repo, &["symbolic-ref", STATE_REF, "refs/heads/nothere"]);
-    let Err(error) = Ledger::open(&opened) else {
+    let Err(error) = Ledger::open_unchecked(&opened) else {
         panic!("a dangling symbolic ref is not a ledger");
     };
     assert_eq!(error.finding(), Some("view.unverified"), "{error:?}");
     git(&repo, &["update-ref", "-d", "--no-deref", STATE_REF]);
 
     // A log whose blob is missing from the object store.
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
@@ -1192,7 +1192,7 @@ fn evidence_git_cannot_read_is_unverified() {
     git(&repo, &["update-ref", "-d", STATE_REF]);
     fs::create_dir_all(loose.parent().expect("parent")).expect("ref directory");
     fs::write(&loose, format!("{}\n", "2".repeat(40))).expect("write the loose ref");
-    let Err(error) = Ledger::open(&opened) else {
+    let Err(error) = Ledger::open_unchecked(&opened) else {
         panic!("a missing object is not a ledger");
     };
     assert_eq!(error.finding(), Some("view.unverified"), "{error:?}");
@@ -1212,7 +1212,7 @@ fn a_capture_over_a_corrupt_log_is_unverified() {
     let scratch = Scratch::new("capture-corrupt");
     let (repo, opened) = fixture(&scratch);
     let (previous, _, other) = bodies();
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
@@ -1233,7 +1233,7 @@ fn a_held_ref_lock_is_a_git_error_and_writes_nothing() {
     let scratch = Scratch::new("ref-lock");
     let (repo, opened) = fixture(&scratch);
     let (previous, intended, _) = bodies();
-    let mut ledger = Ledger::open(&opened).expect("open");
+    let mut ledger = Ledger::open_unchecked(&opened).expect("open");
     ledger
         .capture(&publication(target(1), "run-0"), &previous)
         .expect("capture");
@@ -1245,4 +1245,447 @@ fn a_held_ref_lock_is_a_git_error_and_writes_nothing() {
     assert!(matches!(&refused, Err(LedgerError::Git(_))), "{refused:?}");
     assert_eq!(refused.unwrap_err().finding(), None);
     assert_eq!(state_tip(&repo), tip);
+}
+
+// A new ledger checks the local state branch against the tip an earlier run
+// left and the remote's before it opens (flyingrobots/taskalisk#456).
+
+/// A bare repository at `scratch/remote.git`, configured in `repo` as
+/// `origin`.
+fn with_remote(scratch: &Scratch, repo: &Path) -> PathBuf {
+    let remote = scratch.0.join("remote.git");
+    fs::create_dir(&remote).expect("create remote dir");
+    git(&remote, &["init", "-q", "--bare"]);
+    let url = remote.to_str().expect("utf-8 path");
+    git(repo, &["remote", "add", "origin", url]);
+    remote
+}
+
+/// Pushes the local state branch to `origin` as it is.
+fn push_state(repo: &Path) {
+    git(
+        repo,
+        &["push", "-q", "origin", &format!("{STATE_REF}:{STATE_REF}")],
+    );
+}
+
+fn recorded_tip(repo: &Path) -> String {
+    git(repo, &["for-each-ref", "--format=%(objectname)", TIP_REF])
+}
+
+/// The state branch, the recorded tip and the commit count, to show a
+/// refusal wrote nothing.
+fn ledger_state(repo: &Path) -> (String, String, usize) {
+    (
+        git(repo, &["for-each-ref", "--format=%(objectname)", STATE_REF]),
+        recorded_tip(repo),
+        ledger_commits(repo),
+    )
+}
+
+/// Golden: a branch that descends from the earlier run's tip and the
+/// remote's opens as before, and every commit records the tip it leaves.
+#[test]
+fn a_ledger_that_descends_from_the_earlier_run_and_the_remote_opens() {
+    let scratch = Scratch::new("tip-golden");
+    let (repo, opened) = fixture(&scratch);
+    with_remote(&scratch, &repo);
+    let (previous, intended, _) = bodies();
+
+    let mut first = Ledger::open(&opened, "origin")
+        .expect("the first run opens: no branch, no recorded tip, no remote branch");
+    first
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    assert_eq!(
+        recorded_tip(&repo),
+        state_tip(&repo),
+        "the tip the run leaves is recorded"
+    );
+    push_state(&repo);
+
+    let mut second = Ledger::open(&opened, "origin").expect("descends from both");
+    assert_eq!(
+        second
+            .record_intent(&publication(target(1), "run-1"), Some(&previous), &intended)
+            .expect("intent"),
+        IntentDecision::Recorded
+    );
+    assert_eq!(recorded_tip(&repo), state_tip(&repo), "recorded again");
+    Ledger::open(&opened, "origin").expect("a local branch ahead of the remote opens");
+}
+
+/// A local branch behind the remote is refused before any write, whether
+/// or not the remote's commit was fetched; fast-forwarding it opens.
+#[test]
+fn a_local_branch_behind_the_remote_is_refused_before_any_write() {
+    let scratch = Scratch::new("tip-behind");
+    let (repo, opened) = fixture(&scratch);
+    let remote = with_remote(&scratch, &repo);
+    let (previous, _, _) = bodies();
+    Ledger::open(&opened, "origin")
+        .expect("open")
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    push_state(&repo);
+    let ours = state_tip(&repo);
+
+    // Another writer advances the remote with a commit this clone lacks.
+    let tree = git(&remote, &["rev-parse", &format!("{ours}^{{tree}}")]);
+    let theirs = git(
+        &remote,
+        &["commit-tree", &tree, "-p", &ours, "-m", "theirs"],
+    );
+    git(&remote, &["update-ref", STATE_REF, &theirs, &ours]);
+
+    let before = ledger_state(&repo);
+    for fetched in [false, true] {
+        if fetched {
+            git(&repo, &["fetch", "-q", "origin", STATE_REF]);
+        }
+        let refused = Ledger::open(&opened, "origin").err();
+        assert_eq!(
+            refused,
+            Some(LedgerError::Diverged {
+                against: Baseline::Remote {
+                    remote: "origin".to_owned(),
+                    tip: Some(theirs.clone()),
+                },
+                local: Some(ours.clone()),
+            }),
+            "fetched: {fetched}"
+        );
+        let refused = refused.expect("refused");
+        assert_eq!(refused.finding(), Some("view.unverified"));
+        assert!(refused.to_string().contains("fast-forward"), "{refused}");
+        assert_eq!(ledger_state(&repo), before, "nothing is written");
+    }
+
+    git(&repo, &["update-ref", STATE_REF, &theirs, &ours]);
+    Ledger::open(&opened, "origin").expect("the fast-forwarded branch opens");
+}
+
+/// A local branch rewritten after the last run no longer descends from the
+/// tip that run recorded, and is refused before any write even when the
+/// remote holds the rewrite. Recording the repaired tip by hand opens it.
+#[test]
+fn a_local_branch_rewritten_after_the_last_run_is_refused_before_any_write() {
+    let scratch = Scratch::new("tip-rewritten");
+    let (repo, opened) = fixture(&scratch);
+    with_remote(&scratch, &repo);
+    let (previous, _, _) = bodies();
+    Ledger::open(&opened, "origin")
+        .expect("open")
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    let left = state_tip(&repo);
+
+    let tree = git(&repo, &["rev-parse", &format!("{left}^{{tree}}")]);
+    let rewritten = git(&repo, &["commit-tree", &tree, "-m", "rewritten"]);
+    git(&repo, &["update-ref", STATE_REF, &rewritten, &left]);
+    push_state(&repo);
+
+    let before = ledger_state(&repo);
+    let refused = Ledger::open(&opened, "origin").err();
+    assert_eq!(
+        refused,
+        Some(LedgerError::Diverged {
+            against: Baseline::EarlierRun(left.clone()),
+            local: Some(rewritten.clone()),
+        })
+    );
+    let refused = refused.expect("refused");
+    assert_eq!(refused.finding(), Some("view.unverified"));
+    assert!(
+        refused
+            .to_string()
+            .contains(&format!("git update-ref {TIP_REF} <commit>")),
+        "the remedy names the step: {refused}"
+    );
+    assert_eq!(ledger_state(&repo), before, "nothing is written");
+
+    git(&repo, &["update-ref", TIP_REF, &rewritten, &left]);
+    Ledger::open(&opened, "origin").expect("the recorded repair opens");
+}
+
+/// Fail-closed: a missing remote branch is agreement only on the first
+/// run, before any local branch or recorded tip exists.
+#[test]
+fn a_missing_remote_branch_is_refused_once_a_ledger_exists() {
+    let scratch = Scratch::new("tip-no-remote");
+    let (repo, opened) = fixture(&scratch);
+    with_remote(&scratch, &repo);
+    let (previous, _, _) = bodies();
+    Ledger::open(&opened, "origin")
+        .expect("open")
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    let local = state_tip(&repo);
+    let missing = LedgerError::Diverged {
+        against: Baseline::Remote {
+            remote: "origin".to_owned(),
+            tip: None,
+        },
+        local: Some(local),
+    };
+
+    let before = ledger_state(&repo);
+    assert_eq!(Ledger::open(&opened, "origin").err(), Some(missing.clone()));
+    assert_eq!(ledger_state(&repo), before, "nothing is written");
+
+    // A local branch with no recorded tip is no first run either.
+    git(&repo, &["update-ref", "-d", TIP_REF]);
+    assert_eq!(Ledger::open(&opened, "origin").err(), Some(missing));
+}
+
+/// A missing local branch descends from nothing: it is refused after an
+/// earlier run, and while the remote has a branch.
+#[test]
+fn a_missing_local_branch_is_refused_after_an_earlier_run_or_against_the_remote() {
+    let scratch = Scratch::new("tip-no-local");
+    let (repo, opened) = fixture(&scratch);
+    with_remote(&scratch, &repo);
+    let (previous, _, _) = bodies();
+    Ledger::open(&opened, "origin")
+        .expect("open")
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    push_state(&repo);
+    let left = state_tip(&repo);
+    git(&repo, &["update-ref", "-d", STATE_REF]);
+
+    assert_eq!(
+        Ledger::open(&opened, "origin").err(),
+        Some(LedgerError::Diverged {
+            against: Baseline::EarlierRun(left.clone()),
+            local: None,
+        })
+    );
+    git(&repo, &["update-ref", "-d", TIP_REF]);
+    assert_eq!(
+        Ledger::open(&opened, "origin").err(),
+        Some(LedgerError::Diverged {
+            against: Baseline::Remote {
+                remote: "origin".to_owned(),
+                tip: Some(left),
+            },
+            local: None,
+        })
+    );
+    assert_eq!(ledger_state(&repo), (String::new(), String::new(), 0));
+}
+
+/// A remote that is not configured or cannot be read is unverified,
+/// never a missing remote branch.
+#[test]
+fn a_remote_that_cannot_be_read_is_unverified() {
+    let scratch = Scratch::new("tip-unreadable");
+    let (repo, opened) = fixture(&scratch);
+    let refused = Ledger::open(&opened, "origin").err();
+    assert!(
+        matches!(&refused, Some(LedgerError::Unverified { .. })),
+        "an unconfigured remote: {refused:?}"
+    );
+
+    let remote = with_remote(&scratch, &repo);
+    let url = format!("{}-missing", remote.to_str().expect("utf-8 path"));
+    git(&repo, &["remote", "set-url", "origin", &url]);
+    let refused = Ledger::open(&opened, "origin").err();
+    assert!(
+        matches!(&refused, Some(LedgerError::Unverified { .. })),
+        "an unreachable remote: {refused:?}"
+    );
+    assert_eq!(
+        refused.and_then(|error| error.finding()),
+        Some("view.unverified")
+    );
+}
+
+/// Where `docs/views.md` and the module comment say a baseline must survive
+/// the checkout before automatic publication, each names the issue that owes
+/// it, flyingrobots/taskalisk#495, so the gap is owned, not prose only.
+#[test]
+fn the_missing_durable_baseline_names_the_issue_that_owes_it() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for relative in ["../../docs/views.md", "src/views_ledger.rs"] {
+        let path = root.join(relative);
+        let text = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+            .replace("//! ", "")
+            .replace("//!", "")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            text.contains("baseline that survives the checkout (flyingrobots/taskalisk#495)"),
+            "{relative} must cite flyingrobots/taskalisk#495 where it names the baseline that survives the checkout"
+        );
+    }
+}
+
+/// A recorded tip that cannot be read as a commit is unverified, never
+/// read as no earlier run: here it is symbolic, and everything else agrees.
+#[test]
+fn a_recorded_tip_that_cannot_be_read_is_unverified() {
+    let scratch = Scratch::new("tip-symbolic");
+    let (repo, opened) = fixture(&scratch);
+    with_remote(&scratch, &repo);
+    let (previous, _, _) = bodies();
+    Ledger::open(&opened, "origin")
+        .expect("open")
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    push_state(&repo);
+    Ledger::open(&opened, "origin").expect("the branch, the tip and the remote agree");
+
+    git(&repo, &["update-ref", "-d", TIP_REF]);
+    git(&repo, &["symbolic-ref", TIP_REF, STATE_REF]);
+    let commits = ledger_commits(&repo);
+    let refused = Ledger::open(&opened, "origin").err();
+    assert!(
+        matches!(&refused, Some(LedgerError::Unverified { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(
+        refused.and_then(|error| error.finding()),
+        Some("view.unverified")
+    );
+    assert_eq!(ledger_commits(&repo), commits, "nothing is written");
+}
+
+/// A local branch rewound after the last run is an ancestor of the
+/// recorded tip, not a descendant, and is refused before any write even
+/// though it shares history with the remote.
+#[test]
+fn a_local_branch_rewound_after_the_last_run_is_refused_before_any_write() {
+    let scratch = Scratch::new("tip-rewound");
+    let (repo, opened) = fixture(&scratch);
+    with_remote(&scratch, &repo);
+    let (previous, intended, _) = bodies();
+    let mut ledger = Ledger::open(&opened, "origin").expect("open");
+    ledger
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+    let earlier = state_tip(&repo);
+    ledger
+        .record_intent(&publication(target(1), "run-1"), Some(&previous), &intended)
+        .expect("intent");
+    let left = state_tip(&repo);
+    assert_ne!(earlier, left);
+    push_state(&repo);
+
+    git(&repo, &["update-ref", STATE_REF, &earlier, &left]);
+    let before = ledger_state(&repo);
+    assert_eq!(
+        Ledger::open(&opened, "origin").err(),
+        Some(LedgerError::Diverged {
+            against: Baseline::EarlierRun(left),
+            local: Some(earlier),
+        })
+    );
+    assert_eq!(ledger_state(&repo), before, "nothing is written");
+}
+
+/// Each refusal's message names its remedy: pushing or restoring a branch
+/// the remote lacks, and that a missing local branch is missing.
+#[test]
+fn a_refusal_against_the_remote_names_its_remedy() {
+    let scratch = Scratch::new("tip-remedy");
+    let (repo, opened) = fixture(&scratch);
+    with_remote(&scratch, &repo);
+    let (previous, _, _) = bodies();
+    Ledger::open(&opened, "origin")
+        .expect("open")
+        .capture(&publication(target(1), "run-0"), &previous)
+        .expect("capture");
+
+    let lacks = Ledger::open(&opened, "origin")
+        .err()
+        .expect("the remote has no branch")
+        .to_string();
+    assert!(
+        lacks.contains(&format!("origin has no {STATE_REF}"))
+            && lacks.contains("push the branch to origin or restore it there"),
+        "{lacks}"
+    );
+
+    push_state(&repo);
+    git(&repo, &["update-ref", "-d", STATE_REF]);
+    git(&repo, &["update-ref", "-d", TIP_REF]);
+    let missing = Ledger::open(&opened, "origin")
+        .err()
+        .expect("the local branch is missing")
+        .to_string();
+    assert!(
+        missing.contains(&format!("{STATE_REF} (missing) does not descend from"))
+            && missing.contains("fetch it and fast-forward the local branch"),
+        "{missing}"
+    );
+}
+
+/// The witness list of the check in `docs/views.md` stays true: every
+/// test it names exists in one of the three files it cites, and it names
+/// every test of the check in this file (those after
+/// `with_remote`, less the two that guard documents).
+#[test]
+fn the_documented_witnesses_of_the_check_exist_and_are_complete() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read = |relative: &str| {
+        let path = root.join(relative);
+        fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    };
+    let docs = read("../../docs/views.md");
+    let bullet = docs
+        .lines()
+        .find(|line| {
+            line.starts_with("- **Checked against the earlier run and the remote before opening**")
+        })
+        .expect("the check's bullet");
+    let (_, witnesses) = bullet
+        .split_once("Witnesses: ")
+        .expect("the bullet lists its witnesses");
+    let named: Vec<&str> = witnesses
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|name| !name.contains('/'))
+        .collect();
+    assert!(!named.is_empty(), "the bullet names no witness");
+
+    let this_file = read("tests/views_ledger.rs");
+    let sources = [
+        this_file.clone(),
+        read("src/views_ledger.rs"),
+        read("../issue-dag-git/tests/state_ref.rs"),
+        read("../issue-dag-git/src/state_ref.rs"),
+    ];
+    for name in &named {
+        let definition = format!("fn {name}()");
+        assert!(
+            sources.iter().any(|source| source.contains(&definition)),
+            "docs/views.md names {name}, which no cited file defines"
+        );
+    }
+
+    let (_, section) = this_file
+        .split_once("\nfn with_remote(")
+        .expect("the check's tests start at with_remote");
+    let guards = [
+        "the_missing_durable_baseline_names_the_issue_that_owes_it",
+        "the_documented_witnesses_of_the_check_exist_and_are_complete",
+    ];
+    let mut tests = 0;
+    for (attribute, _) in section.match_indices("#[test]\nfn ") {
+        let rest = &section[attribute + "#[test]\nfn ".len()..];
+        let name = rest.split('(').next().expect("a name");
+        if guards.contains(&name) {
+            continue;
+        }
+        tests += 1;
+        assert!(
+            named.contains(&name),
+            "docs/views.md does not list {name} among the check's witnesses"
+        );
+    }
+    assert!(tests > 0, "found no test of the check in this file");
 }
