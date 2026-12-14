@@ -90,9 +90,8 @@ fn witnesses<'a>(
     visited: &Visits<'a>,
     bundle: &Bundle,
     discovered: &Discovered,
-    profile: PlanningProfile,
+    pulls: &BTreeSet<(Repo, u64)>,
 ) -> Transfers<'a> {
-    let pulls = pull_addresses(visited, bundle, discovered, profile);
     let mut destinations = BTreeSet::new();
     let mut shared = BTreeSet::new();
     let mut redirects = Vec::new();
@@ -244,10 +243,12 @@ pub(super) fn preview(
         Outcome::Planned { .. } => {}
         Outcome::Invalid { discovered, .. } => {
             let visited = visits(bundle, discovered);
-            let transfers = witnesses(&visited, bundle, discovered, profile);
+            let pulls = pull_addresses(&visited, bundle, discovered, profile);
+            let transfers = witnesses(&visited, bundle, discovered, &pulls);
             let latest = profile.latest_format();
             for (subject, issue) in visited {
                 if issue.address != *subject
+                    || pulls.contains(&(Repo::of(subject), u64::from(subject.number())))
                     || issue.pull_request
                     || issue.state != IssueState::Open
                     || discovered.untrusted_issue_reasons.contains_key(subject)
