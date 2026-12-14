@@ -1944,6 +1944,12 @@ fn executor_dry_run_refuses_settings_from_the_checkout_root_even_when_run_in_a_s
     );
 }
 
+// The skill claim index scans the top-level integration test files.
+#[test]
+fn skill_claim_execute_preview_body_lines() {
+    body_preview::one_observation_yields_the_exact_reviewed_text_and_approval_argument();
+}
+
 #[cfg(target_os = "macos")]
 #[test]
 fn executor_dry_run_does_not_bind_an_approval_to_unseen_body_text() {

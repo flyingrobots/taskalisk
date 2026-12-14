@@ -16,8 +16,7 @@ fn preview(fixture: &Fixture) -> Run {
     run
 }
 
-#[test]
-fn one_observation_yields_the_exact_reviewed_text_and_approval_argument() {
+pub fn one_observation_yields_the_exact_reviewed_text_and_approval_argument() {
     let mut expected = String::new();
     let fixture = executor_fixture(
         |state| {
@@ -49,8 +48,14 @@ fn one_observation_yields_the_exact_reviewed_text_and_approval_argument() {
         result["approved_body"],
         format!("{EXECUTOR_ISSUE}={digest}")
     );
-    assert!(of(&lines, "taskalisk.preflight").is_empty());
-    assert!(!json!(run.receipt()).to_string().contains("review-only"));
+    assert!(
+        of(&lines, "taskalisk.preflight").is_empty(),
+        "{}",
+        run.explain()
+    );
+    let receipt = run.receipt();
+    assert_valid(&receipt);
+    assert!(!json!(receipt).to_string().contains("review-only"));
     let log = fs::read_to_string(fixture.dir.join("log")).expect("GitHub log");
     assert_eq!(log.matches("userContentEdits").count(), 1, "{log}");
 }
@@ -90,6 +95,8 @@ fn incomplete_or_untrusted_observations_yield_no_preview() {
         json!({"history_batch_fault": "wrong-identity"}),
         json!({"history_batch_fault": "omit"}),
         json!({"graphql_null_edits": true}),
+        json!({"edits_page_size": 1, "history_alias_error": EXECUTOR_ISSUE,
+            "issue": {"editors": ["owner", "owner"]}}),
         json!({"issue": {"graphql_body": null}}),
         json!({"issue": {"graphql_body": "```yaml\n.dag: issue-dag/2"}}),
         json!({"issue": {"editors": ["stranger"]}}),
@@ -98,16 +105,15 @@ fn incomplete_or_untrusted_observations_yield_no_preview() {
     ] {
         let fixture = executor_fixture(
             |state| {
-                if let Some(issue) = fault.get("issue") {
-                    state["issues"][EXECUTOR_ISSUE]
-                        .as_object_mut()
-                        .expect("task")
-                        .extend(issue.as_object().expect("fields").clone());
-                } else {
-                    state
-                        .as_object_mut()
-                        .expect("fixture")
-                        .extend(fault.as_object().expect("fault").clone());
+                for (key, value) in fault.as_object().expect("fixture fault") {
+                    if key == "issue" {
+                        state["issues"][EXECUTOR_ISSUE]
+                            .as_object_mut()
+                            .expect("task")
+                            .extend(value.as_object().expect("fields").clone());
+                    } else {
+                        state[key] = value.clone();
+                    }
                 }
             },
             None,
@@ -115,7 +121,11 @@ fn incomplete_or_untrusted_observations_yield_no_preview() {
         let run = preview(&fixture);
         assert_eq!(run.status(), 2, "{fault} {}", run.explain());
         assert_valid(&run.stderr());
-        assert!(of(&run.stdout(), PREVIEW).is_empty());
+        assert!(
+            of(&run.stdout(), PREVIEW).is_empty(),
+            "{fault} {}",
+            run.explain()
+        );
         assert!(!run.explain().contains("approved_body"));
     }
 }
@@ -129,7 +139,7 @@ fn preview_checks_scope_and_authorship_before_reading_a_body() {
     for issue in ["outside/repo#1", EXECUTOR_ISSUE] {
         let run = fixture.run_in("repo", &["execute", "--preview-body", issue]);
         assert_eq!(run.status(), 2, "{}", run.explain());
-        assert!(of(&run.stdout(), PREVIEW).is_empty());
+        assert!(of(&run.stdout(), PREVIEW).is_empty(), "{}", run.explain());
     }
     let log = fs::read_to_string(fixture.dir.join("log")).expect("GitHub log");
     assert!(
@@ -150,7 +160,7 @@ fn a_redacted_body_cannot_produce_an_approval_value() {
         .expect("preview runs");
     let run = Run { output, cwd };
     assert_eq!(run.status(), 2, "{}", run.explain());
-    assert!(of(&run.stdout(), PREVIEW).is_empty());
+    assert!(of(&run.stdout(), PREVIEW).is_empty(), "{}", run.explain());
     assert!(!run.explain().contains("Body text."));
     assert!(!run.explain().contains("approved_body"));
 }
@@ -186,30 +196,16 @@ fn human_preview_quotes_control_characters_before_the_copyable_flag() {
 #[test]
 fn preview_requires_one_full_reference_and_excludes_approval_flags() {
     let fixture = executor_fixture(|_| {}, None);
-    for args in [
-        vec!["execute", "--preview-body", "#5"],
-        vec![
-            "execute",
-            "--preview-body",
-            EXECUTOR_ISSUE,
-            "--preview-body",
-            EXECUTOR_ISSUE,
-        ],
-        vec![
-            "execute",
-            "--preview-body",
-            EXECUTOR_ISSUE,
-            "--approved-body",
-            EXECUTOR_APPROVED_BODY,
-        ],
-        vec![
-            "execute",
-            "--preview-body",
-            EXECUTOR_ISSUE,
-            "--approve",
-            EXECUTOR_ISSUE,
-        ],
-    ] {
+    let cases: &[&[&str]] = &[
+        &["#5"],
+        &[EXECUTOR_ISSUE, "--preview-body", EXECUTOR_ISSUE],
+        &[EXECUTOR_ISSUE, "--approved-body", EXECUTOR_APPROVED_BODY],
+        &[EXECUTOR_ISSUE, "--approve", EXECUTOR_ISSUE],
+        &[EXECUTOR_ISSUE, "--dry-run", "--config-dir", "../operator"],
+        &[EXECUTOR_ISSUE, "--ack-unmodeled", EXECUTOR_ISSUE],
+    ];
+    for case in cases {
+        let args = [&["execute", "--preview-body"][..], case].concat();
         let run = fixture.run_in("repo", &args);
         assert_eq!(run.status(), 3, "{}", run.explain());
         assert_valid(&run.stderr());
