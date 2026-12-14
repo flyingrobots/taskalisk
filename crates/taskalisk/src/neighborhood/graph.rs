@@ -211,6 +211,19 @@ impl<'a> Index<'a> {
                 index.successors.push(child);
             }
         }
+        // A removed edge can leave both lists consistent while the recorded
+        // level still witnesses an additional open prerequisite (K7).
+        for node in nodes.values().filter(|node| node.wave.is_some()) {
+            let expected = index
+                .parents(&node.id)
+                .iter()
+                .filter_map(|parent| parent.wave)
+                .max()
+                .map_or(0, |wave| wave + 1);
+            if node.wave != Some(expected) {
+                return Err(Invalid("node wave contradicts its open prerequisites"));
+            }
+        }
         Ok(index)
     }
 

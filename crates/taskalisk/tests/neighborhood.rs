@@ -360,3 +360,35 @@ fn help_declares_offline_effects_and_the_result_schema() {
     );
     validate(&out.stdout);
 }
+
+#[test]
+fn consistent_edge_lists_cannot_hide_a_contradictory_wave() {
+    let mut dag = capture(&[], 0);
+    for list in ["declared", "reduced"] {
+        dag["edges"][list]
+            .as_array_mut()
+            .expect("edges")
+            .retain(|edge| !(edge["from"] == "o/r#3" && edge["to"] == "o/r#9"));
+    }
+    let out = invoke(&dag, &["--from-dag", "dag.json", "--focus", FOCUS]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        lines(&out.stderr)
+            .iter()
+            .any(|line| line["code"] == "dag.invalid")
+    );
+}
+
+#[test]
+fn human_neighborhood_names_successors_and_coverage() {
+    let out = invoke(
+        &capture(&[], 0),
+        &["--from-dag", "dag.json", "--focus", FOCUS, "--human"],
+    );
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).expect("prose");
+    assert!(
+        text.contains("successors (complete)") && text.contains("o/r#9  blocked"),
+        "{text}"
+    );
+}
