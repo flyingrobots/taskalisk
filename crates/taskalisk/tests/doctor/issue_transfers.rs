@@ -114,6 +114,23 @@ fn human_preview_shows_the_field_and_the_reason_for_an_unresolved_reference() {
 }
 
 #[test]
+fn incomplete_observations_withhold_the_transfer_preview() {
+    let fixture = Fixture::new();
+    let missing = json!({"not_found": "number", "unavailable": "HTTP 404"});
+    let observations = bundle(&["o/r#2"], vec![("o/r#2".to_owned(), missing)], &[]);
+    let file = fixture.bundle("missing.json", &observations);
+    let run = fixture.doctor(&file, &["--issue-transfers"]);
+    assert_eq!(run.status(), 1, "{}", run.explain());
+    assert_eq!(run.summary()["outcome"], "incomplete", "{}", run.explain());
+    assert!(
+        run.stdout().iter().all(|line| schema(line) != REPORT),
+        "{}",
+        run.explain()
+    );
+    run.validate();
+}
+
+#[test]
 fn an_empty_preview_says_so_and_preserves_success() {
     let fixture = Fixture::new();
     let file = fixture.bundle("clean.json", &clean());
