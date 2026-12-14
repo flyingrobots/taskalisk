@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Map, Value, json};
 
+#[path = "cli/body_preview.rs"]
+mod body_preview;
 mod fixture_executable;
 mod github_reads;
 use github_reads::is_github_read;
