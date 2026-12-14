@@ -29,6 +29,7 @@
 | [decisions/0015-task-claiming.md](decisions/0015-task-claiming.md) | Decision: task lease eligibility, same-host coordination, and the multi-host pilot |
 | [ADR 0016](adr/0016-transparent-repository-moves.md) | Decision: preserve Taskalisk graphs across verified repository moves |
 | [ADR 0016 COOL IDEAS](adr/0016-transparent-repository-moves-cool-ideas.md) | Follow-on repository move experiments |
+| [ADR 0018](adr/0018-external-milestone-members.md) | Accepted policy for future read-only external task membership. The current renderer still refuses external children. |
 | [decisions/decision-rulings.md](decisions/decision-rulings.md) | The adopted contract behind ADRs 0008 to 0013: failure matrix, board predicates, clarifications to 0004 to 0007 |
 | [decisions/council/README.md](decisions/council/README.md) | The council packet for rounds 2 and 3: raw counsel, evidence, records and provisional records for other repositories |
 | [decisions/decisions-ledger.md](decisions/decisions-ledger.md) | The ledger of decisions about the views: conclusions, actions required, and each round of counsel |

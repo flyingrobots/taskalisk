@@ -101,7 +101,7 @@ class TitleJoinDetail(unittest.TestCase):
 
 
 class OutcomeEmpty(unittest.TestCase):
-    """flyingrobots/taskalisk#227: the new code is listed by finding 1.4.0 and doctor.issue 1.4.0 only."""
+    """flyingrobots/taskalisk#227: the code first appears in finding 1.4.0 and doctor.issue 1.4.0."""
 
     FINDING = {"event": "finding", "t": 0, "seq": 1, "run": "r", "code": "taskalisk.outcome-empty",
                "subject": "o/r#1", "severity": "warning", "message": "m"}

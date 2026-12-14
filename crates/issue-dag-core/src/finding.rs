@@ -32,7 +32,7 @@ pub const LABELS: [Label; label::VARIANTS] = label::ALL;
 /// ([`NotFound::code`], in [`NotFound::ALL`] order), then Taskalisk's body warnings in
 /// [`crate::BODY_WARNINGS`] order, then its shape warnings in [`crate::SHAPE_WARNINGS`] order,
 /// then its plan warnings in [`crate::PLAN_WARNINGS`] order, then its trust warnings in
-/// [`crate::TRUST_WARNINGS`] order, then the opt-in native relationship warning.
+/// [`crate::TRUST_WARNINGS`] order, then the native relationship, parked task and estimate limit warnings.
 /// Each code appears once.
 ///
 /// This is the one public source of the codes; the table on [`code`] and
@@ -48,6 +48,9 @@ pub const RELATIONSHIP_DRIFT: &str = "taskalisk.relationship-drift";
 /// branch and no linked pull request (`taskalisk parked`).
 pub const PARKED_WITHOUT_WORK: &str = "taskalisk.parked-without-work";
 
+/// An open task meets or exceeds the exclusive estimate limit supplied to `doctor`.
+pub const ESTIMATE_TOO_LARGE: &str = "taskalisk.estimate-too-large";
+
 /// Each family's codes with their severities, in catalogue order. A new
 /// family of findings is one more line here.
 const FAMILIES: &[&[(&str, Severity)]] = &[
@@ -60,6 +63,7 @@ const FAMILIES: &[&[(&str, Severity)]] = &[
     &TRUST_CODES,
     &[(RELATIONSHIP_DRIFT, Severity::Warning)],
     &[(PARKED_WITHOUT_WORK, Severity::Warning)],
+    &[(ESTIMATE_TOO_LARGE, Severity::Warning)],
 ];
 
 /// The document codes in [`LABELS`] order, with [`Rule::severity`].
@@ -625,6 +629,7 @@ impl fmt::Display for Rule {
 /// | `taskalisk.untrusted-pull-request` | a pull request closing an issue, not admitted (AD9) | warning |
 /// | `taskalisk.relationship-drift` | frontmatter and the visible native relationship list differ | warning |
 /// | `taskalisk.parked-without-work` | a parked task with no recoverable branch and no linked pull request | warning |
+/// | `taskalisk.estimate-too-large` | an open task at or above the exclusive hour limit in `doctor` | warning |
 #[must_use]
 pub const fn code(label: Label) -> &'static str {
     match label {

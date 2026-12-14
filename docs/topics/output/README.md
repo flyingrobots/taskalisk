@@ -47,7 +47,9 @@ remain available for readers of old receipts.
 
 ### Executor preflight
 
-`taskalisk execute --dry-run --config-dir DIR` reports which tasks from the live plan pass its planning checks and which agent is configured. `--repo DIR` points at a local checkout and `--config-dir DIR` points at an operator directory outside that checkout. The command checks the GitHub main tip, its check runs and its combined commit status, reads the lease inventory, and writes a receipt.
+From the local checkout, run `taskalisk execute --dry-run --repo . --config-dir DIR`. The `--repo .` option selects the current checkout. Replace `DIR` with the path to the operator directory outside the checkout that contains `settings.toml`.
+
+The dry run reports which tasks from the live plan pass its planning checks and which agent is configured. It starts no workers. The command checks the GitHub main tip, its check runs and its combined commit status, reads the lease inventory, and writes a receipt.
 
 `git locks list --no-init` uses the store selected for acquisition by the
 checkout's lock configuration and the operator's environment. Preflight
@@ -294,7 +296,7 @@ A `taskalisk.plan` result for this profile uses schema 1.2.0. It names the selec
 
 Use `--profile issue-dag-planning/4` to plan, edit, or run live diagnostics with version-four documents. The same capture and replay commands apply. Both mixed-format profiles use the home repository's pull request inventory. If the backlog has in-flight pull requests in other task repositories, capture with the current default `taskalisk plan --capture-bundle` before relabelling any issues. Compare that capture with `taskalisk compare-plans --from-bundle FILE --before taskalisk/cross-repository-pull-requests/1 --after issue-dag-planning/4`.
 
-A plan under the version-four profile uses schema 1.3.0 and lists all three admitted formats. A `doctor.issue` row containing `format.L5` uses schema 1.3.0. A row containing `taskalisk.outcome-empty` uses schema 1.4.0.
+A plan under the version-four profile uses schema 1.3.0 and lists all three admitted formats. A `doctor.issue` row containing `format.L5` uses schema 1.3.0 or later. A row containing `taskalisk.outcome-empty` uses schema 1.4.0 or later.
 
 ### Estimated critical path
 
@@ -532,7 +534,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 2.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
-| `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships), 1.2.0 (`format.V13`), 1.3.0 (`format.L5`), 1.4.0 (`taskalisk.outcome-empty`) | `doctor.issue` | Rust `doctor` subject, with its findings |
+| `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships), 1.2.0 (`format.V13`), 1.3.0 (`format.L5`), 1.4.0 (`taskalisk.outcome-empty`), 1.5.0 (`taskalisk.estimate-too-large`) | `doctor.issue` | Rust `doctor` subject, with its findings |
 | `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes, 1.2.0 with hold conflict changes | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
@@ -1137,7 +1139,7 @@ forge and uses its recorded planning profile. It accepts `issue-dag-observations
 Both modes accept `--strict`, `--json`, `--human`, and `--help`. JSON lines are the default and
 `--json` conflicts with `--human`.
 
-The summary uses schema 1.0.0. Subject lines use schema 1.0.0 by default and 1.1.0 with `--relationships`. A subject with `format.V13` uses schema 1.2.0. A subject with `format.L5` uses schema 1.3.0. The schemas live under `skills/taskalisk/schemas/`.
+The summary uses schema 1.0.0. The minimum schema for a subject line is 1.0.0 by default and 1.1.0 with `--relationships`. Each line uses the highest version its findings require. These include 1.2.0 for `format.V13`, 1.3.0 for `format.L5`, 1.4.0 for `taskalisk.outcome-empty` and 1.5.0 for `taskalisk.estimate-too-large`. The schemas live under `skills/taskalisk/schemas/`.
 
 | `_schema.id` | `event` | One line per |
 | --- | --- | --- |
@@ -1177,6 +1179,14 @@ then each subject and its findings indented under it, every GitHub-sourced strin
 A reference that resolves to nothing produces a `profile.D11`, `D12`, or
 `D13` finding with `doctor --bundle`, exit 1. Live `doctor` and `plan` report
 `issue.not_found`, exit 2.
+
+### Project estimate limits
+
+Run `taskalisk doctor --require-size-below 8` to check that each open task has an estimate of fewer than eight hours. The same option works with `--bundle FILE`. It checks the diagnosed graph, including blocked tasks, and skips containers, closed tasks and opaque nodes. The planning profile stays unchanged.
+
+By default, `.size_hours` is optional. A missing estimate already draws one [`taskalisk.estimate-missing`](../findings/README.md#taskaliskestimate-missing) warning. The format warns above eight hours (`format.V10`). With a limit of eight, seven hours passes and both eight and nine hours draw one [`taskalisk.estimate-too-large`](../findings/README.md#taskaliskestimate-too-large) warning each. This warning replaces `format.V10` only when both apply to the same task.
+
+Supply `--require-size-below HOURS` once with a whole number from 1 through 4294967295. Invalid limits and combinations with `--repository-moves` produce a usage error (exit 3). Add `--strict` to exit 1 on any warning, including those unrelated to sizing.
 
 ### Individual issue transfers
 
@@ -1229,8 +1239,9 @@ Both native lists must be read successfully. A failed read, malformed page
 or duplicate result across pages exits 2 before emitting a diagnosis.
 When a result appears twice while paginating, the error is retryable.
 The receipt identifies the comparison input separately from the ordinary
-issue observations. `doctor.issue` uses schema 1.1.0 for this mode. Ordinary
-diagnostics use 1.0.0 and make no relationship requests.
+issue observations. The minimum `doctor.issue` schema is 1.1.0 for this mode
+and 1.0.0 for ordinary diagnostics. Findings can require a later schema.
+Ordinary diagnostics make no relationship requests.
 
 ## Conformance
 
