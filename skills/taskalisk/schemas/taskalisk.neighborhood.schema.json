@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.neighborhood/1.0.0",
+  "title": "Taskalisk offline task neighborhood",
+  "description": "One hop of declared dependencies in a saved taskalisk.dag. The hypothetical completion changes no issue and makes no dispatch claim. Counts include all captured matches before truncation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event",
+    "t",
+    "seq",
+    "run",
+    "_schema",
+    "artifact_hash",
+    "source",
+    "focus",
+    "limit",
+    "predecessors",
+    "successors"
+  ],
+  "properties": {
+    "event": {
+      "const": "neighborhood"
+    },
+    "t": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "run": {
+      "type": "string",
+      "minLength": 1
+    },
+    "_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "const": "taskalisk.neighborhood"
+        },
+        "version": {
+          "const": "1.0.0"
+        }
+      }
+    },
+    "artifact_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "The captured plan's artifact_hash, copied from dag.json."
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "roots",
+        "roots_truncated"
+      ],
+      "properties": {
+        "repository": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "roots": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "description": "The first roots in capture order, an empty list for all open home issues, or null if root information is unavailable."
+        },
+        "roots_truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "focus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "status",
+        "hold_reasons"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+#[1-9][0-9]*$"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "blocked",
+            "parked",
+            "in-progress",
+            "wip",
+            "in-review"
+          ]
+        },
+        "hold_reasons": {
+          "type": "array",
+          "maxItems": 1,
+          "items": {
+            "enum": [
+              "blocked",
+              "parked",
+              "opaque",
+              "untrusted"
+            ]
+          }
+        }
+      }
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50,
+      "default": 20
+    },
+    "predecessors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coverage",
+        "observed",
+        "truncated",
+        "items"
+      ],
+      "properties": {
+        "coverage": {
+          "enum": [
+            "complete",
+            "unknown"
+          ],
+          "description": "The focus's declared prerequisites before applying the limit. Opaque nodes have unknown coverage."
+        },
+        "observed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "completed"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+#[1-9][0-9]*$"
+              },
+              "completed": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "successors": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "coverage",
+        "observed",
+        "truncated",
+        "items"
+      ],
+      "properties": {
+        "coverage": {
+          "enum": [
+            "complete",
+            "unknown"
+          ],
+          "description": "Coverage of admitted open home tasks before applying the limit. Rooted, foreign or unscoped queries have unknown coverage."
+        },
+        "observed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "status",
+              "hold_reasons",
+              "after_completion",
+              "remaining_blockers"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+#[1-9][0-9]*$"
+              },
+              "status": {
+                "enum": [
+                  "open",
+                  "blocked",
+                  "parked",
+                  "in-progress",
+                  "wip",
+                  "in-review"
+                ]
+              },
+              "hold_reasons": {
+                "type": "array",
+                "maxItems": 1,
+                "items": {
+                  "enum": [
+                    "blocked",
+                    "parked",
+                    "opaque",
+                    "untrusted"
+                  ]
+                }
+              },
+              "after_completion": {
+                "enum": [
+                  "unblocked",
+                  "blocked",
+                  "held"
+                ],
+                "description": "A captured hold takes precedence. Otherwise unblocked means no other open declared prerequisite remains."
+              },
+              "remaining_blockers": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "observed",
+                  "truncated",
+                  "items"
+                ],
+                "properties": {
+                  "observed": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "truncated": {
+                    "type": "boolean"
+                  },
+                  "items": {
+                    "type": "array",
+                    "maxItems": 50,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 256,
+                      "pattern": "^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+#[1-9][0-9]*$"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
