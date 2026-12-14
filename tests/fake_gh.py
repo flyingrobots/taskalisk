@@ -299,6 +299,8 @@ def graphql_merge_gate(state, query, variables):
         "isCrossRepository": gate.get("cross_repository", False),
         "headRefOid": gate["head"],
         "baseRefName": gate.get("base", "main"),
+        "baseRefOid": gate.get("base_sha"),
+        "mergeCommit": None if gate.get("integration_sha") is None else {"oid": gate["integration_sha"]},
         "mergeable": gate.get("mergeable", "MERGEABLE"),
         "reviewRequests": {"totalCount": gate.get("review_requests", 0)},
         "reviewThreads": {"totalCount": gate.get("threads_total", len(threads)),
