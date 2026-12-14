@@ -193,3 +193,44 @@ fn live_preview_makes_only_the_default_reads() {
     );
     run.validate();
 }
+
+#[test]
+fn stale_id_cannot_be_repaired_into_a_self_reference() {
+    for text in [
+        task("o/R#7", "o/s#70"),
+        document("o/R#7", ".kind: container\n.children: [o/s#70]\n", ""),
+    ] {
+        let mut data = transfers();
+        data["observations"]["issues"]["o/s#70"]["value"]["body"]["value"]["text"] = json!(text);
+        let fixture = Fixture::new();
+        let file = fixture.bundle("self.json", &data);
+        let preview = report(&fixture.doctor(&file, &["--issue-transfers"]));
+        assert!(
+            preview["unresolved"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["field"] == ".id"
+                    && row["issue"] == "o/s#70"
+                    && row["reason"] == "address_conflict"),
+            "{preview}"
+        );
+    }
+}
+
+#[test]
+fn a_pull_request_at_a_shared_destination_precludes_a_rewrite() {
+    let mut data = transfers();
+    data["observations"]["issues"]["o/r#9"]["value"]["pull_request"] = json!(true);
+    let fixture = Fixture::new();
+    let file = fixture.bundle("conflict.json", &data);
+    let preview = report(&fixture.doctor(&file, &["--issue-transfers"]));
+    assert!(
+        preview["unresolved"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["original"] == "o/r#8" && row["reason"] == "ambiguous_destination"),
+        "{preview}"
+    );
+}

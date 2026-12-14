@@ -46,10 +46,13 @@ fn witnesses<'a>(visited: &Visits<'a>, bundle: &Bundle, discovered: &Discovered)
     let mut shared = BTreeSet::new();
     let mut redirects = Vec::new();
     for (&source, &issue) in visited {
-        if issue.pull_request || *source == issue.address {
+        if *source == issue.address {
             continue;
         }
-        redirects.push((source, &issue.address));
+        // A PR cannot support a rewrite, but it can contradict one.
+        if !issue.pull_request {
+            redirects.push((source, &issue.address));
+        }
         if !destinations.insert(&issue.address) {
             shared.insert(&issue.address);
         }
@@ -106,7 +109,13 @@ impl Preview {
             && let Some(Field::String(original)) = block.value(".id")
         {
             let resolution = match transfers.get(&record.id) {
-                Some(Ok(destination)) if *destination != subject => {
+                Some(Ok(destination))
+                    if *destination != subject
+                        || [&record.children, &record.blocked_by]
+                            .into_iter()
+                            .flatten()
+                            .any(|refs| refs.contains(subject)) =>
+                {
                     Err(Unresolved::AddressConflict)
                 }
                 Some(&result) => result,
