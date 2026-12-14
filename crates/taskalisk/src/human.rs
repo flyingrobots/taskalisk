@@ -123,6 +123,7 @@ pub fn render(line: &Value) -> Option<String> {
             hs(&line["status"]),
             hs(&line["title"])
         )),
+        "neighborhood" => Some(neighborhood(line)),
         "batch" => Some(batch(line)),
         "node" | "wave" | "edge" => Some(String::new()),
         "artifact" => Some(artifact(line)),
@@ -527,4 +528,31 @@ mod tests {
         assert_eq!(render(&unnamed).as_deref(), Some("x.y o/r#1: odd"));
         assert_eq!(render(&json!({"event": "edge"})).as_deref(), Some(""));
     }
+}
+
+fn neighborhood(line: &Value) -> String {
+    let mut out = hs(&line["focus"]["id"]);
+    for name in ["predecessors", "successors"] {
+        let group = &line[name];
+        let _ = write!(
+            out,
+            "\n{name} ({})  {} observed",
+            hs(&group["coverage"]),
+            group["observed"]
+        );
+        if group["truncated"] == true {
+            out.push_str("  truncated");
+        }
+        for item in group["items"].as_array().into_iter().flatten() {
+            let state = if name == "successors" {
+                hs(&item["after_completion"])
+            } else if item["completed"] == true {
+                String::from("completed")
+            } else {
+                String::from("open")
+            };
+            let _ = write!(out, "\n  {}  {state}", hs(&item["id"]));
+        }
+    }
+    out
 }

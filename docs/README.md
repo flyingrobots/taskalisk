@@ -29,6 +29,7 @@
 | [decisions/0015-task-claiming.md](decisions/0015-task-claiming.md) | Decision: task lease eligibility, same-host coordination, and the multi-host pilot |
 | [ADR 0016](adr/0016-transparent-repository-moves.md) | Decision: preserve Taskalisk graphs across verified repository moves |
 | [ADR 0016 COOL IDEAS](adr/0016-transparent-repository-moves-cool-ideas.md) | Follow-on repository move experiments |
+| [ADR 0018](adr/0018-external-milestone-members.md) | Accepted policy for future read-only external task membership. The current renderer still refuses external children. |
 | [decisions/0018-release-availability.md](decisions/0018-release-availability.md) | Decision (proposed, awaiting final ratification): a cross-repository consumer needs verified delivery of each target it requires |
 | [ADR 0018 COOL IDEAS](decisions/0018-release-availability-cool-ideas.md) | Follow-on release reports: leverage, counterfactual planning and release pressure |
 | [decisions/decision-rulings.md](decisions/decision-rulings.md) | The adopted contract behind ADRs 0008 to 0013: failure matrix, board predicates, clarifications to 0004 to 0007 |

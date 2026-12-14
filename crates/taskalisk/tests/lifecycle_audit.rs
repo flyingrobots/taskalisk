@@ -22,20 +22,14 @@ fn skill_claim_audit_lines() {
 
 #[test]
 fn help_declares_the_read_only_lifecycle_audit_and_finding_schema() {
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "taskalisk-audit-help-{}-{}",
-        std::process::id(),
-        n
-    ));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    // The skill claim and the public test can run this helper concurrently.
+    let dir = tempfile::tempdir().expect("private audit help directory");
     let out = Command::new(env!("CARGO_BIN_EXE_taskalisk"))
         .args(["audit", "--help"])
-        .current_dir(&dir)
+        .current_dir(dir.path())
         .output()
         .unwrap();
-    let _ = fs::remove_dir_all(&dir);
+    dir.close().expect("remove audit help directory");
     assert!(
         out.status.success(),
         "{}",
@@ -57,13 +51,7 @@ fn help_declares_the_read_only_lifecycle_audit_and_finding_schema() {
 
 #[test]
 fn replay_withholds_committed_work_until_a_trusted_pull_is_visible() {
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "taskalisk-audit-replay-{}-{}",
-        std::process::id(),
-        n
-    ));
-    let _ = fs::remove_dir_all(&dir);
+    let dir = std::env::temp_dir().join(format!("taskalisk-audit-replay-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let mut bundle: Value = serde_json::from_str(include_str!(
         "../../../tests/fixtures/issue-dag/corpus/cases/graph/s2-ready-pull-request/bundle.json"
@@ -111,7 +99,7 @@ fn replay_withholds_committed_work_until_a_trusted_pull_is_visible() {
         );
         assert_eq!(lines.iter().any(|row| row["rule"] == "L2"), !selected);
     }
-    let _ = fs::remove_dir_all(&dir);
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 /// `--repo PATH` must audit that checkout, not the process working directory.

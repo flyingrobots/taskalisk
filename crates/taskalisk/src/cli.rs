@@ -877,6 +877,7 @@ fn direct_subcommand(name: &str) -> Option<DirectSubcommand> {
         "create" => crate::create::main,
         "doctor" => crate::doctor::main,
         "compare-plans" => crate::compare::main,
+        crate::neighborhood::COMMAND => crate::neighborhood::main,
         crate::repository_moves::COMMAND => crate::repository_moves::main,
         "budget-plan" => crate::budget_plan::main,
         crate::rfc::COMMAND => crate::rfc::main,
@@ -894,6 +895,7 @@ fn direct_subcommand(name: &str) -> Option<DirectSubcommand> {
 fn list_subcommands(run: &mut Run<'_>) {
     crate::doctor::list(run);
     crate::compare::describe(run, false);
+    crate::neighborhood::describe(run, false);
     crate::repository_moves::describe(run, false);
     crate::budget_plan::describe(run, false);
     crate::audit::describe(run, false);

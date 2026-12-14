@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
+use std::num::NonZeroU32;
 use std::path::Path;
 
 use issue_dag_core::{
@@ -20,18 +21,20 @@ use crate::cli::{self, SECRETS, TOOL, VERSION};
 use crate::parley::{self, Run, Start, StartupFailure, schemas};
 use crate::{human, not_found, replay};
 
+mod estimates;
+mod issue_transfers;
 mod relationships;
 mod repository_moves;
 
 /// How many receipts of this tool to keep, as `plan` keeps them.
 const RETENTION: usize = 50;
 
-const INTENT: &str = "Report findings grouped by issue from live GitHub or a recorded observation bundle (read-only). Use --profile for a published live planning profile or --relationships for live native-link drift. Use --repository-moves with --repo to capture or compare repository identities and an optional --bundle for issue locations.";
+const INTENT: &str = "Report findings grouped by issue from live GitHub or a recorded observation bundle (read-only). Use --require-size-below HOURS to warn on open tasks with missing estimates or estimates at or above a positive whole-hour limit. Use --strict to exit 1 on any warning. Use --issue-transfers to preview reference repairs from observed issue transfers. Use --profile for a published live planning profile or --relationships for live native-link drift. Use --repository-moves with --repo to capture or compare repository identities and an optional --bundle for issue locations.";
 const GITHUB_INPUT: &str = "github:issues";
 const RELATIONSHIPS_INPUT: &str = "github:relationships";
 
 /// The message schemas `doctor --help` describes.
-const DESCRIBED: [(&str, &str); 9] = [
+const DESCRIBED: [(&str, &str); 11] = [
     (
         "taskalisk.doctor",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.schema.json"),
@@ -57,6 +60,16 @@ const DESCRIBED: [(&str, &str); 9] = [
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.issue.v1.4.0.schema.json"),
     ),
     (
+        "taskalisk.doctor.issue",
+        include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.issue.v1.5.0.schema.json"),
+    ),
+    (
+        issue_transfers::RESULT.0,
+        include_str!(
+            "../../../skills/taskalisk/schemas/taskalisk.doctor.issue_transfers.schema.json"
+        ),
+    ),
+    (
         repository_moves::RESULT.0,
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.repositories.schema.json"),
     ),
@@ -79,6 +92,7 @@ const DEFERRAL_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.2.0");
 const RESOURCE_KEY_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.3.0");
 /// The first version that lists `taskalisk.outcome-empty` (#227).
 const OUTCOME_EMPTY_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.4.0");
+const ESTIMATE_ISSUE: (&str, &str) = ("taskalisk.doctor.issue", "1.5.0");
 
 /// The doctor's arguments, checked.
 #[derive(Debug, Default)]
@@ -86,6 +100,7 @@ struct Arguments {
     bundle: Option<String>,
     repo: Option<Repo>,
     profile: Option<PlanningProfile>,
+    require_size_below: Option<NonZeroU32>,
     roots: Vec<String>,
     repository_baseline: Option<String>,
     trusted_repositories: BTreeSet<Repo>,
@@ -99,6 +114,7 @@ struct Arguments {
 enum DiagnosticMode {
     #[default]
     Standard,
+    IssueTransfers,
     Relationships,
     RepositoryMoves,
 }
@@ -111,6 +127,28 @@ fn usage(problem: impl Into<String>) -> StartupFailure {
     }
 }
 
+fn diagnostic_mode(flag: &str) -> Option<DiagnosticMode> {
+    match flag {
+        "--relationships" => Some(DiagnosticMode::Relationships),
+        "--repository-moves" => Some(DiagnosticMode::RepositoryMoves),
+        "--issue-transfers" => Some(DiagnosticMode::IssueTransfers),
+        _ => None,
+    }
+}
+
+fn takes_value(flag: &str) -> bool {
+    matches!(
+        flag,
+        "--bundle"
+            | "--repo"
+            | "--root"
+            | "--profile"
+            | estimates::FLAG
+            | "--trust-repo"
+            | repository_moves::BASELINE_FLAG
+    )
+}
+
 fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
     let mut parsed = Arguments::default();
     let mut json = false;
@@ -121,26 +159,26 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             _ => (args[i].as_str(), None),
         };
         i += 1;
-        if matches!(
-            flag,
-            "--bundle"
-                | "--repo"
-                | "--root"
-                | "--profile"
-                | "--trust-repo"
-                | repository_moves::BASELINE_FLAG
-        ) {
+        if takes_value(flag) {
             let value = if let Some(value) = inline {
                 value.to_owned()
             } else {
                 let value = args
                     .get(i)
-                    .filter(|v| !v.starts_with('-') || v.len() == 1)
+                    .filter(|v| flag == estimates::FLAG || !v.starts_with('-') || v.len() == 1)
                     .ok_or_else(|| usage(format!("{flag} expects a value")))?;
                 i += 1;
                 value.clone()
             };
             match flag {
+                estimates::FLAG if parsed.require_size_below.is_none() => {
+                    parsed.require_size_below = Some(value.parse().map_err(|_| {
+                        usage(format!(
+                            "{flag} expects a positive whole number of hours up to {}",
+                            u32::MAX
+                        ))
+                    })?);
+                }
                 "--bundle" if parsed.bundle.is_none() => parsed.bundle = Some(value),
                 "--repo" if parsed.repo.is_none() => {
                     parsed.repo = Some(
@@ -176,18 +214,13 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             }
             continue;
         }
-        if matches!(flag, "--relationships" | "--repository-moves") {
+        if let Some(mode) = diagnostic_mode(flag) {
             if inline.is_some() {
                 return Err(usage(format!("{flag} takes no value")));
             }
-            let mode = if flag == "--relationships" {
-                DiagnosticMode::Relationships
-            } else {
-                DiagnosticMode::RepositoryMoves
-            };
             if parsed.mode != DiagnosticMode::Standard && parsed.mode != mode {
                 return Err(usage(
-                    "--relationships and --repository-moves are separate live diagnostics",
+                    "--relationships, --issue-transfers and --repository-moves are separate diagnostics",
                 ));
             }
             parsed.mode = mode;
@@ -200,7 +233,7 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             "--help" | "-h" => &mut parsed.help,
             other if other.starts_with('-') => {
                 return Err(usage(format!(
-                    "unrecognized argument {other}. Doctor takes --bundle FILE, --repo OWNER/NAME, --root OWNER/REPO#N, --profile PROFILE, --relationships, --repository-moves, --repository-baseline FILE, --trust-repo OWNER/NAME, --strict, --json, --human and --help, each spelled in full"
+                    "unrecognized argument {other}. Doctor takes --bundle FILE, --repo OWNER/NAME, --root OWNER/REPO#N, --profile PROFILE, --require-size-below HOURS, --relationships, --issue-transfers, --repository-moves, --repository-baseline FILE, --trust-repo OWNER/NAME, --strict, --json, --human and --help, each spelled in full"
                 )));
             }
             other => return Err(usage(format!("unrecognized argument {other}"))),
@@ -233,11 +266,12 @@ fn validate_options(parsed: &Arguments, json: bool) -> Result<(), StartupFailure
     if parsed.mode == DiagnosticMode::RepositoryMoves {
         if (!parsed.help && parsed.repo.is_none())
             || parsed.strict
+            || parsed.require_size_below.is_some()
             || !parsed.roots.is_empty()
             || parsed.profile.is_some()
         {
             return Err(usage(
-                "--repository-moves requires --repo OWNER/NAME. It reads issue locations from an optional --bundle and cannot use --root, --profile or --strict",
+                "--repository-moves requires --repo OWNER/NAME. It reads issue locations from an optional --bundle and cannot use --root, --profile, --require-size-below or --strict",
             ));
         }
     } else if parsed.repository_baseline.is_some() || !parsed.trusted_repositories.is_empty() {
@@ -320,7 +354,7 @@ pub fn main(
                 baseline.as_deref(),
             )
         }
-        (_, _, Some(file)) => diagnose(&mut run, file, arguments.strict),
+        (_, _, Some(file)) => diagnose(&mut run, file, &arguments),
         (_, _, None) => diagnose_live(&mut run, cwd, &arguments),
     };
     run.end_with(status)
@@ -356,6 +390,9 @@ fn command_inputs(
             Vec::new(),
         ),
     };
+    if arguments.mode == DiagnosticMode::IssueTransfers && !arguments.help {
+        resolved["options"]["issue_transfers"] = json!(true);
+    }
     if arguments.mode == DiagnosticMode::Relationships && !arguments.help {
         resolved["options"]["relationships"] = json!(true);
         inputs.push(json!({"path": RELATIONSHIPS_INPUT, "role": "observations"}));
@@ -369,6 +406,9 @@ fn command_inputs(
     );
     if let Some(profile) = arguments.profile.filter(|_| !arguments.help) {
         resolved["options"]["planning_profile"] = json!(profile.id());
+    }
+    if let Some(limit) = arguments.require_size_below.filter(|_| !arguments.help) {
+        resolved["options"]["require_size_below"] = json!(limit);
     }
     (resolved, inputs, effects)
 }
@@ -442,7 +482,7 @@ fn help(run: &mut Run<'_>) {
 /// command and the schemas of its results. The errors' schemas are
 /// `plan`'s too, and that help has described them.
 pub fn list(run: &mut Run<'_>) {
-    describe(run, &DESCRIBED[..6]);
+    describe(run, &DESCRIBED[..8]);
 }
 
 /// The command, then each of `described`.
@@ -479,21 +519,14 @@ fn describe(run: &mut Run<'_>, described: &[(&str, &str)]) {
 /// Reads and plans the bundle at `file`, writes its findings, and returns
 /// the status the run asks to end with: 1 when it is not ok, else 0. A
 /// reported error ends the run with 2 whatever this returns.
-fn diagnose(run: &mut Run<'_>, file: &Path, strict: bool) -> u8 {
+fn diagnose(run: &mut Run<'_>, file: &Path, arguments: &Arguments) -> u8 {
     let Some(text) = replay::read(run, "--bundle", "bundle", file) else {
         return 0;
     };
     let Some((bundle, outcome, profile)) = replay::planned(run, "--bundle", &text) else {
         return 0;
     };
-    diagnose_outcome(
-        run,
-        &bundle,
-        &outcome,
-        profile.latest_format(),
-        strict,
-        None,
-    )
+    diagnose_outcome(run, &bundle, &outcome, profile, arguments, None)
 }
 
 fn live_home(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> Option<Repo> {
@@ -593,14 +626,7 @@ fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
     } else {
         None
     };
-    diagnose_outcome(
-        run,
-        &bundle,
-        &outcome,
-        profile.latest_format(),
-        arguments.strict,
-        audit,
-    )
+    diagnose_outcome(run, &bundle, &outcome, profile, arguments, audit)
 }
 
 fn record_observation_digest(run: &mut Run<'_>, bundle: &Bundle, profile: PlanningProfile) -> bool {
@@ -622,11 +648,13 @@ fn diagnose_outcome(
     run: &mut Run<'_>,
     bundle: &Bundle,
     outcome: &Outcome,
-    latest: FormatVersion,
-    strict: bool,
+    profile: PlanningProfile,
+    arguments: &Arguments,
     relationship_findings: Option<Vec<(Option<String>, Entry)>>,
 ) -> u8 {
-    let (name, mut found) = match outcome {
+    let latest = profile.latest_format();
+    let strict = arguments.strict;
+    let (name, mut found, graph) = match outcome {
         Outcome::Rejected(rejection) => {
             cli::reject(run, rejection);
             return 0;
@@ -641,10 +669,11 @@ fn diagnose_outcome(
         Outcome::Incomplete {
             unavailable,
             cause: Some(cause),
-        } => ("incomplete", vec![cause_entry(unavailable, cause)]),
+        } => ("incomplete", vec![cause_entry(unavailable, cause)], None),
         Outcome::Planned { findings, graph } => (
             "planned",
             entries(bundle, findings, Some(graph), &graph.discovered(), latest),
+            Some(graph),
         ),
         Outcome::Invalid {
             findings,
@@ -654,13 +683,14 @@ fn diagnose_outcome(
         } => (
             "invalid",
             entries(bundle, findings, graph.as_ref(), discovered, latest),
+            graph.as_ref(),
         ),
     };
     let issue_schema = relationship_findings.map_or(ISSUE, |extra| {
         found.extend(extra);
         AUDITED_ISSUE
     });
-    let groups = grouped(found);
+    let groups = grouped(found, graph.zip(arguments.require_size_below));
     let count = |severity: Severity| -> usize {
         groups
             .values()
@@ -683,6 +713,11 @@ fn diagnose_outcome(
     for (key, group) in &groups {
         let schema = if group
             .iter()
+            .any(|entry| entry.code == issue_dag_core::ESTIMATE_TOO_LARGE)
+        {
+            ESTIMATE_ISSUE
+        } else if group
+            .iter()
             .any(|entry| entry.code == BodyWarning::OutcomeEmpty.code())
         {
             OUTCOME_EMPTY_ISSUE
@@ -702,6 +737,11 @@ fn diagnose_outcome(
             "findings": group.iter().map(Entry::to_json).collect::<Vec<_>>(),
             "_schema": parley::schema_ref(schema),
         }));
+    }
+    if arguments.mode == DiagnosticMode::IssueTransfers
+        && let Some(report) = issue_transfers::preview(bundle, outcome, profile)
+    {
+        run.result(report);
     }
     run.step(
         &format!("diagnosed the observations: {errors} error(s), {warnings} warning(s)"),
@@ -780,10 +820,16 @@ impl Key {
 }
 
 /// The findings by subject, each group in [`Entry::order`].
-fn grouped(found: Vec<(Option<String>, Entry)>) -> BTreeMap<Key, Vec<Entry>> {
+fn grouped(
+    found: Vec<(Option<String>, Entry)>,
+    sizing: Option<(&Graph, NonZeroU32)>,
+) -> BTreeMap<Key, Vec<Entry>> {
     let mut groups: BTreeMap<Key, Vec<Entry>> = BTreeMap::new();
     for (subject, entry) in found {
         groups.entry(Key::of(subject)).or_default().push(entry);
+    }
+    if let Some((graph, limit)) = sizing {
+        estimates::apply(graph, limit, &mut groups);
     }
     for group in groups.values_mut() {
         group.sort_by(|a, b| a.order().cmp(&b.order()));
@@ -963,6 +1009,7 @@ fn prose(line: &Value) -> Option<String> {
             Some(out)
         }
         "doctor.repositories" => Some(repository_moves::prose(line)),
+        "doctor.issue_transfers" => Some(issue_transfers::prose(line)),
         "doctor.issue" => {
             let mut out = vec![
                 String::new(),

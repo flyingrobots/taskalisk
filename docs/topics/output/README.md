@@ -27,9 +27,11 @@ For the operator procedure and a worked name-reuse example, see [Validate retire
 | `doctor --bundle FILE` | a saved observation bundle | nothing |
 | `doctor --repository-moves --repo OWNER/NAME` | GitHub repository identities, an optional graph capture, and an optional baseline | nothing |
 | `compare-plans --from-bundle FILE --before PROFILE --after PROFILE` | one saved observation bundle | nothing |
+| [`neighborhood --from-dag FILE --focus OWNER/REPO#N [--limit N]`](#one-hop-from-a-saved-plan) | one saved `dag.json` | nothing |
 | [`compare-repo-moves --baseline FILE --candidate FILE`](repository-move-comparison.md) | two retained alias captures or evaluation records and optional execution scope | nothing |
 | [`compare-repo-moves --rewrite-preflight --baseline FILE --alias-settings FILE`](repository-move-comparison.md#before-a-frontmatter-rewrite) | one retained alias capture or evaluation record and one alias settings file | nothing |
 | `budget-plan --from-bundle FILE --catalog FILE [--order ISSUE,ISSUE]` | one saved observation bundle and one budget catalog | nothing |
+| [`execute --preview-body OWNER/REPO#N`](#executor-preflight) | one task and its edit history, the checkout's repository, permissions and optional operator settings | nothing |
 | `execute --dry-run --config-dir DIR` | a live plan, current main check runs, git-locks inventory and operator settings | nothing |
 | [`gate OWNER/REPO#N [--trust LOGIN]`](#merge-gate-report) | one pull request's head, threads, review requests, comments and head checks, its base branch's required checks, and the permission of each review receipt's author | nothing |
 | [`admit OWNER/REPO#N --head SHA [--require-reviewer LOGIN] [--check NAME] [--trust LOGIN]`](#merge-admission) | what `gate` reads, and the head once more | nothing |
@@ -47,7 +49,9 @@ remain available for readers of old receipts.
 
 ### Executor preflight
 
-`taskalisk execute --dry-run --config-dir DIR` reports which tasks from the live plan pass its planning checks and which agent is configured. `--repo DIR` points at a local checkout and `--config-dir DIR` points at an operator directory outside that checkout. The command checks the GitHub main tip, its check runs and its combined commit status, reads the lease inventory, and writes a receipt.
+From the local checkout, run `taskalisk execute --dry-run --repo . --config-dir DIR`. The `--repo .` option selects the current checkout. Replace `DIR` with the path to the operator directory outside the checkout that contains `settings.toml`.
+
+The dry run reports which tasks from the live plan pass its planning checks and which agent is configured. It starts no workers. The command checks the GitHub main tip, its check runs and its combined commit status, reads the lease inventory, and writes a receipt.
 
 `git locks list --no-init` uses the store selected for acquisition by the
 checkout's lock configuration and the operator's environment. Preflight
@@ -57,7 +61,11 @@ inventory prevents candidate selection.
 
 Put `settings.toml` in the operator directory. It must contain at least one `[[agent]]` table with a unique `name` and an `argv` array whose first item is the agent executable. An optional top-level `trust` array lists additional trusted GitHub identities; each `--trust LOGIN` on the command line adds one more for that run. The planner admits an issue or pull request by such an identity as it admits one by a collaborator. The file must also configure the production sandbox: a `[seatbelt]` table and a `[github_broker]` table for the GitHub App that issues the agent's scoped credentials. Without both, or on a platform with no production sandbox (anything other than macOS today), the command refuses with `preflight.sandbox` and reports no candidates. The error detail's `reason` is `sandbox-not-configured`, `broker-not-configured` or `platform-unsupported`. Settings inside the checkout never supply these tables. The dry run reports the first configured agent. The runtime probe can confirm availability only when the agent runner starts inside its sandbox.
 
-Read the exact issue body you intend to approve. Calculate the SHA-256 over that text after changing CRLF and CR line endings to LF. Pass `--approved-body OWNER/REPO#N=SHA256` to compare the reviewed body with GitHub: that digest is the approval, and a matching body selects the issue. `--approve OWNER/REPO#N` approves nothing by itself; without a digest it only changes the exclusion reason from `approval-required` to `approval-digest-required`. A mismatch is excluded as `needs-reapproval` and requires a new approval. Use `--ack-unmodeled OWNER/REPO#N` for an open home issue deliberately kept outside the graph.
+Run `taskalisk execute --preview-body OWNER/REPO#N` from the checkout to review one open task. Use `--repo DIR` for another checkout. The preview checks the repository scope, author, editors and task frontmatter. Supply the same `--config-dir DIR` and `--trust LOGIN` options as preflight if you rely on additional trusted identities. Preview runs separately from `--dry-run`, grants no approval, writes nothing to GitHub and starts no worker.
+
+Save the `taskalisk.body_preview` line from stdout if you need to reproduce the digest offline. The receipt omits it. The `issue` and `body` fields identify the task and the exact text to review. Taskalisk converts CRLF and lone CR to LF and preserves all other whitespace. To reproduce `body_sha256`, decode the JSON `body` string and hash its UTF-8 bytes with SHA-256, without adding a final newline. With `--human`, each body line is a quoted JSON string with control characters escaped. The copyable flag follows the body.
+
+Only after reviewing the body, pass the `approved_body` value to `execute --dry-run --config-dir DIR` as `--approved-body OWNER/REPO#N=SHA256`. Supplying that digest grants approval for that body. All other preflight checks still apply. A mismatch excludes the task as `needs-reapproval`. Review the new preview before approving again. `--approve OWNER/REPO#N` alone only changes the exclusion reason from `approval-required` to `approval-digest-required`. Use `--ack-unmodeled OWNER/REPO#N` for an open home issue deliberately kept outside the graph.
 
 The `taskalisk.preflight` result carries the normal plan's artifact hash, its planning profile, the observed main commit, the candidate tasks, and the reason for each exclusion. A trusted draft with a live task lease is in flight. A trusted draft whose lease has expired or is absent is stalled. `rejected_pull_requests` lists every linked pull request the planner did not admit: one whose head is not a branch of the home repository, such as a fork, and one whose author is not trusted. A rejected pull request never makes its issue in flight or stalled. `ignored_repository_settings` is true when the checkout contains `.taskalisk/settings.toml`; that file is never read. With `--human`, each rejected pull request prints as `Rejected pull request OWNER/REPO#N`, and an ignored settings file prints as `Ignored repository settings in .taskalisk/settings.toml`. The dry run performs no GitHub writes and launches no agents. Its `sandbox` field is `configured`: the operator settings name the sandbox and its broker. The dry run creates no task checkout, so the runner verifies the sandbox against each task's own checkout at launch.
 
@@ -70,6 +78,9 @@ Main is green only when every one of these holds for the commit at the tip of `m
 | Error code | When |
 | --- | --- |
 | `preflight.plan` | The checkout or its GitHub repository cannot be resolved, a GitHub read failed, or the live plan is not `ok` or has frontmatter violations. The detail carries the plan's `artifact_hash` and `error_codes` when a plan was rendered. |
+| `preflight.preview_incomplete` | The checkout, repository, task body, permissions or complete edit history could not be verified. No preview or approval value is emitted. |
+| `preflight.preview_refused` | The reference is outside scope or does not identify a trusted open task with valid frontmatter at that address. |
+| `preflight.preview_redacted` | A declared secret would prevent the preview from showing the exact text and digest. |
 | `preflight.unmodeled` | An open home issue has no frontmatter and was not acknowledged with `--ack-unmodeled`. The detail lists the `issues`. |
 | `preflight.main` | Main is not green as described above, or its checks cannot be read. |
 | `preflight.settings` | The operator `settings.toml` is missing or unreadable, is not a regular file, has more than one hard link, resolves inside the checkout (directly or through a symbolic link), is larger than the size limit, or is invalid. This includes unknown keys, no `[[agent]]`, duplicate agent names, a bad `trust` entry, relative sandbox or broker paths, and a `[disk]` table with no positive `min_free_mib` or a `build_output` that is empty or climbs out of the worktree. |
@@ -294,7 +305,7 @@ A `taskalisk.plan` result for this profile uses schema 1.2.0. It names the selec
 
 Use `--profile issue-dag-planning/4` to plan, edit, or run live diagnostics with version-four documents. The same capture and replay commands apply. Both mixed-format profiles use the home repository's pull request inventory. If the backlog has in-flight pull requests in other task repositories, capture with the current default `taskalisk plan --capture-bundle` before relabelling any issues. Compare that capture with `taskalisk compare-plans --from-bundle FILE --before taskalisk/cross-repository-pull-requests/1 --after issue-dag-planning/4`.
 
-A plan under the version-four profile uses schema 1.3.0 and lists all three admitted formats. A `doctor.issue` row containing `format.L5` uses schema 1.3.0. A row containing `taskalisk.outcome-empty` uses schema 1.4.0.
+A plan under the version-four profile uses schema 1.3.0 and lists all three admitted formats. A `doctor.issue` row containing `format.L5` uses schema 1.3.0 or later. A row containing `taskalisk.outcome-empty` uses schema 1.4.0 or later.
 
 ### Estimated critical path
 
@@ -532,11 +543,14 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.rendering` | 1.1.0 | `rendering` | `--emit-roadmap` or `--emit-mermaid`, text in `text`; at 1.1.0 `--emit-mermaid` is the status-coloured flowchart, with its legend in `legend` (see *Views*) |
 | `taskalisk.edge_edit` | 2.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
-| `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships), 1.2.0 (`format.V13`), 1.3.0 (`format.L5`), 1.4.0 (`taskalisk.outcome-empty`) | `doctor.issue` | Rust `doctor` subject, with its findings |
+| `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships), 1.2.0 (`format.V13`), 1.3.0 (`format.L5`), 1.4.0 (`taskalisk.outcome-empty`), 1.5.0 (`taskalisk.estimate-too-large`) | `doctor.issue` | Rust `doctor` subject, with its findings |
+| `taskalisk.doctor.issue_transfers` | 1.0.0 | `doctor.issue_transfers` | completed diagnosis with `--issue-transfers` (see *Individual issue transfers*) |
 | `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes, 1.2.0 with hold conflict changes | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
+| `taskalisk.neighborhood` | 1.0.0 | `neighborhood` | declared dependencies of one open issue and the effect of completing it in a saved graph |
 | `taskalisk.repository_alias_destination` | 1.0.0 | `repository_alias_destination` | live `plan --alias-settings FILE --check-alias-destination ISSUE` run, after the plan's results (see *Check live destination policy*) |
+| `taskalisk.body_preview` | 1.0.0 | `body_preview` | One normalized task body and its execution digest, on stdout only (see *Executor preflight*) |
 | `taskalisk.preflight` | 1.0.0 | `preflight` | `execute --dry-run` run: its candidates and exclusions (see *Executor preflight*) |
 | `taskalisk.parked` | 1.0.0 | `parked` | `parked` run: its held tasks and warnings (see *Deliberately held tasks*) |
 | `taskalisk.merge_gate` | 1.0.0 | `merge_gate` | `gate` run: one pull request's merge-gate inputs at its exact head (see *Merge gate report*) |
@@ -705,6 +719,18 @@ scope are never queried. An unknown issue returns an explanation and exits
 Use `--human` for prose. The `--explain` form takes live planning options and
 cannot be combined with offline replay or either view flag.
 
+### One hop from a saved plan
+
+Run `taskalisk neighborhood --from-dag dag.json --focus 'o/r#2'` to see which tasks would lose their last open prerequisite if issue 2 closed. Use the `graph` file from a successful plan’s [build artifacts](#build-artifacts). The command reads that file offline, writes the usual receipt and leaves the plan and issues unchanged.
+
+The [result](../../../skills/taskalisk/schemas/taskalisk.neighborhood.schema.json) identifies the plan by its recorded `artifact_hash`, home repository and roots. `predecessors.items` lists each prerequisite of the focus with its `completed` flag. `successors.items` follows direct declarations in `edges.declared`, including redundant edges. Each successor lists its captured `status`, `hold_reasons` and the open `remaining_blockers` after removing the focus. A parked or blocked status gives `after_completion: held` even when prerequisites remain. Otherwise the result is `blocked` if any remain and `unblocked` if none do. The graph retains resolved status only. It cannot supply deferral text or establish worker eligibility.
+
+Check `coverage` and `truncated` separately. Successor coverage is `complete` only for a home issue in a capture with an explicit empty roots list, and covers open tasks admitted from the home repository. A rooted capture, a foreign focus or missing scope evidence gives `unknown`. Missing repository or roots appear as `null`. An opaque focus also has `unknown` predecessor coverage.
+
+For example, the [offline fixture](../../../crates/taskalisk/tests/neighborhood.rs) gives `"coverage":"unknown","items":[],"observed":0,"truncated":false` for the successors of `o/r#2` when rooted at that issue. With all open home issues captured, the same query gives `"coverage":"complete"` and `"observed":4`. Issue 3 becomes unblocked, issue 4 still needs 7 and 8, issue 5 remains parked and issue 9 still needs 3. Issue 6 depends only on 3 and stays outside the result.
+
+`--limit N` accepts 1 through 50 and defaults to 20. It caps each list independently, including roots and each successor’s blockers. Neighbor and blocker lists use repository and numeric issue order. `observed` counts all captured matches before the cap. Check `truncated` on each list and `source.roots_truncated` for roots. A successful query exits 0 even when coverage is unknown or a list is truncated.
+
 ## Errors and exit status
 
 | Code | When | `retryable` |
@@ -725,6 +751,8 @@ cannot be combined with offline replay or either view flag.
 | `bundle.capture_failed` | `--capture-bundle` could not write the bundle or its record | false |
 | `artifact.unwritable` | an `ok` plan could not write one of its build artifacts beside its receipt; `detail.kind` and `detail.path` name it, and the run exits 4 (see *Build artifacts*) | false |
 | `bundle.unreadable`, `bundle.invalid` | the `--from-bundle` file cannot be read or is over 64 MiB, or is not a supported observation bundle (`detail.at`, `detail.problem`) | false |
+| `dag.unreadable`, `dag.invalid` | the graph cannot be read, exceeds 64 MiB, or has unsupported or inconsistent graph data. Use `taskalisk.dag` 1.0.0 with references of at most 256 bytes | false |
+| `neighborhood.focus_missing` | the focus is absent from the graph or appears only as a completed prerequisite | false |
 | `bundle.incomplete` | the bundle lacks a slot the run reads (bundle rule OB5); `detail.missing` is its path | false |
 | `observation.unavailable` | a replayed bundle records a slot the run needs as unavailable (OB4); `detail.unavailable` is the recorded reason | false |
 | `evaluation.unreadable`, `evaluation.invalid`, `evaluation.unavailable`, `evaluation.differs` | the `--from-record` file cannot be read, is not a supported Taskalisk evaluation record, does not retain a bundle this binary can plan, or plans to another result than it records | false |
@@ -1123,8 +1151,8 @@ The CLI integration tests cover these behaviors:
 
 ### `doctor`
 
-`taskalisk --help`, with no command, lists `doctor` after `plan`: its command line and the schemas
-of its two results. `taskalisk doctor --help` describes it alone.
+`taskalisk --help`, with no command, lists `doctor` after `plan`.
+`taskalisk doctor --help` describes its options and result schemas.
 
 `taskalisk doctor` reads from GitHub and prints findings for the open issues of the current
 repository. Use `--repo OWNER/NAME` to select another repository and repeat `--root OWNER/REPO#N`
@@ -1137,12 +1165,13 @@ forge and uses its recorded planning profile. It accepts `issue-dag-observations
 Both modes accept `--strict`, `--json`, `--human`, and `--help`. JSON lines are the default and
 `--json` conflicts with `--human`.
 
-The summary uses schema 1.0.0. Subject lines use schema 1.0.0 by default and 1.1.0 with `--relationships`. A subject with `format.V13` uses schema 1.2.0. A subject with `format.L5` uses schema 1.3.0. The schemas live under `skills/taskalisk/schemas/`.
+The summary uses schema 1.0.0. The minimum schema for a subject line is 1.0.0 by default and 1.1.0 with `--relationships`. Each line uses the highest version its findings require. These include 1.2.0 for `format.V13`, 1.3.0 for `format.L5`, 1.4.0 for `taskalisk.outcome-empty` and 1.5.0 for `taskalisk.estimate-too-large`. The schemas live under `skills/taskalisk/schemas/`.
 
 | `_schema.id` | `event` | One line per |
 | --- | --- | --- |
 | `taskalisk.doctor` | `doctor` | run (first): the home repository, the plan's `outcome` (`planned`, `invalid` or `incomplete`), the `errors` and `warnings` counted over every finding, `strict`, and `ok` |
 | `taskalisk.doctor.issue` | `doctor.issue` | subject: an issue or pull request, in the order of its reference, then (`subject` null) the plan as a whole; its `findings`, sorted by code, then the reference they concern |
+| `taskalisk.doctor.issue_transfers` | `doctor.issue_transfers` | completed diagnosis with `--issue-transfers`, after the subject lines |
 
 A finding carries its `code`, an entry of `issue-dag-core`'s catalogue `CODES`
 (`docs/topics/findings/README.md`, which the schema's enum equals), the catalogue's `severity`, its
@@ -1177,6 +1206,46 @@ A reference that resolves to nothing produces a `profile.D11`, `D12`, or
 `D13` finding with `doctor --bundle`, exit 1. Live `doctor` and `plan` report
 `issue.not_found`, exit 2.
 
+### Project estimate limits
+
+Run `taskalisk doctor --require-size-below 8` to check that each open task has an estimate of fewer than eight hours. The same option works with `--bundle FILE`. It checks the diagnosed graph, including blocked tasks, and skips containers, closed tasks and opaque nodes. The planning profile stays unchanged.
+
+By default, `.size_hours` is optional. A missing estimate already draws one [`taskalisk.estimate-missing`](../findings/README.md#taskaliskestimate-missing) warning. The format warns above eight hours (`format.V10`). With a limit of eight, seven hours passes and both eight and nine hours draw one [`taskalisk.estimate-too-large`](../findings/README.md#taskaliskestimate-too-large) warning each. This warning replaces `format.V10` only when both apply to the same task.
+
+Supply `--require-size-below HOURS` once with a whole number from 1 through 4294967295. Invalid limits and combinations with `--repository-moves` produce a usage error (exit 3). Add `--strict` to exit 1 on any warning, including those unrelated to sizing.
+
+### Individual issue transfers
+
+Use `taskalisk doctor --issue-transfers --repo OWNER/NAME` to preview
+frontmatter repairs after an issue moves. Use `--bundle FILE` instead of
+`--repo OWNER/NAME` for a saved run. Both forms reuse ordinary doctor
+observations. They make no additional requests, grant no trust and change
+no issues. Run `--relationships` and `--repository-moves` separately.
+
+The [preview result](../../../skills/taskalisk/schemas/taskalisk.doctor.issue_transfers.schema.json)
+groups `transfers` by the requested `source` and observed `destination`.
+Each entry in `changes` gives the document's `issue`, the `field`, the
+`original` spelling and the `proposed` reference. For example, when the
+lookup of `o/r#7` returns `o/s#70`, a container's `.children` entry
+`O/R#7` and a task's `.blocked_by` entry `o/r#7` both propose `o/s#70`.
+The destination's own `.id` qualifies only if the lookup points to that
+document. A mismatched `.id` alone cannot establish a transfer.
+
+Review `unresolved` for locations without a proposal. The `reason` identifies
+a missing witness (`unwitnessed`), a chain, shared destination or conflicting
+pull request (`ambiguous_destination`), an `out_of_scope` or
+`untrusted_destination` result, or a change that would name the wrong
+document, create a self-reference or duplicate, or name a known container
+as a prerequisite (`address_conflict`).
+
+Coverage is limited to visited, trusted open documents whose frontmatter
+passes the selected format checks apart from a mismatched self ID. An
+incomplete run has no preview. Findings and exit status stay the same.
+A transfer can yield a proposed repair without `profile.D5`. For example,
+a lookup seeded only by the home listing can establish a new address while
+the destination's stale self ID produces `profile.X1`. For a
+whole repository move, use [repository move diagnostics](#repository-move-diagnostics).
+
 ### Native GitHub relationships
 
 `taskalisk doctor --relationships` compares validated `.blocked_by` and
@@ -1196,8 +1265,9 @@ Both native lists must be read successfully. A failed read, malformed page
 or duplicate result across pages exits 2 before emitting a diagnosis.
 When a result appears twice while paginating, the error is retryable.
 The receipt identifies the comparison input separately from the ordinary
-issue observations. `doctor.issue` uses schema 1.1.0 for this mode. Ordinary
-diagnostics use 1.0.0 and make no relationship requests.
+issue observations. The minimum `doctor.issue` schema is 1.1.0 for this mode
+and 1.0.0 for ordinary diagnostics. Findings can require a later schema.
+Ordinary diagnostics make no relationship requests.
 
 ## Conformance
 
