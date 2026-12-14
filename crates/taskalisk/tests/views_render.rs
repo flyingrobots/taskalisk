@@ -793,6 +793,29 @@ fn a_milestone_holding_a_container_is_refused() {
 }
 
 #[test]
+fn an_external_prerequisite_does_not_make_an_external_child_local() {
+    let size = |hours: u8| format!(".size_hours: {hours}\n");
+    let mut state = changed(|s| {
+        s["issues"]["o/r#30"]["body"] = json!(container("o/r#30", &["o/r#31"]));
+        s["issues"]["o/r#31"] = issue(31, &task("o/r#31", &["o/x#6"], &size(2)));
+        s["issues"]["o/x#6"] = issue(6, &task("o/x#6", &[], &size(7)));
+        s["collaborators"]["o/x"] = json!(["owner"]);
+    });
+    let args = ["--roadmap", "o/r#1"];
+    let fixture = Fixture::new(&state);
+    let run = fixture.render(&args);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let milestone = run.view("o/r#30");
+    assert_eq!(milestone["counts"]["members"], 1);
+    assert_eq!(milestone["estimate"]["hours"], 2);
+
+    // Keep the prerequisite and add a different, explicitly named member.
+    state["issues"]["o/r#30"]["body"] = json!(container("o/r#30", &["o/r#31", "o/x#5"]));
+    state["issues"]["o/x#5"] = issue(5, &task("o/x#5", &[], &size(3)));
+    refused(&state, &args, "view.cross_repo");
+}
+
+#[test]
 fn a_member_in_another_repository_is_refused() {
     refused(
         &changed(|s| {
