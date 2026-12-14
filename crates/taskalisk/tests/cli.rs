@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Map, Value, json};
 
+#[path = "cli/body_preview.rs"]
+mod body_preview;
 mod execute_help;
 mod fixture_executable;
 mod github_reads;
@@ -1941,6 +1943,12 @@ fn executor_dry_run_refuses_settings_from_the_checkout_root_even_when_run_in_a_s
         fs::read_to_string(fixture.dir.join("log")).expect("GitHub log"),
         ""
     );
+}
+
+// The skill claim index scans the top-level integration test files.
+#[test]
+fn skill_claim_execute_preview_body_lines() {
+    body_preview::one_observation_yields_the_exact_reviewed_text_and_approval_argument();
 }
 
 #[cfg(target_os = "macos")]

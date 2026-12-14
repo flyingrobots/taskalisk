@@ -15,7 +15,14 @@ use crate::sha256;
 /// CRLF and lone CR are turned into LF, so the editor that last saved the
 /// body does not change its approval.
 pub fn approval_digest(text: &str) -> String {
-    sha256::hex(text.replace("\r\n", "\n").replace('\r', "\n").as_bytes())
+    approval_preview(text).1
+}
+
+/// The exact UTF-8 text covered by C9 and its lowercase SHA-256.
+pub fn approval_preview(text: &str) -> (String, String) {
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let digest = sha256::hex(normalized.as_bytes());
+    (normalized, digest)
 }
 
 /// The finding schema of a task-writing warning.

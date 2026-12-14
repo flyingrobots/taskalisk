@@ -1,5 +1,7 @@
 //! Read-only executor preflight for a live plan.
 
+mod preview;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -17,7 +19,7 @@ use crate::cli::{self, SECRETS, TOOL, VERSION};
 use crate::parley::{self, Run, Start, StartupFailure, schema_ref, schemas};
 use crate::runner::{DEFAULT_BUILD_OUTPUT, DiskSettings, OperatorSettings, load_operator_settings};
 use crate::task_lease::{self, InventoryError};
-use crate::{human, render, task_body};
+use crate::{render, task_body};
 
 const COMMAND: &str = "execute";
 const RESULT: (&str, &str) = ("taskalisk.preflight", "1.0.0");
@@ -28,12 +30,14 @@ const STARTUP_SCHEMA: &str = include_str!("../schemas/parley.startup.failed.sche
 const INTENT: &str = "Run taskalisk execute --dry-run --repo . --config-dir DIR from the local checkout. \
     DIR must be outside the checkout and contain settings.toml. \
     The dry run checks the live plan and reports candidates without starting workers. \
-    Read the issue before approving its digest. Use --approve ISSUE with --approved-body ISSUE=SHA256 to check the reviewed body.";
+    Use execute --preview-body OWNER/REPO#N to review one task and its digest without approving it. Use --approve ISSUE with --approved-body ISSUE=SHA256 to check the reviewed body.";
+const PROFILE: PlanningProfile = PlanningProfile::CrossRepositoryPullRequests;
 
 #[derive(Default)]
 struct Options {
     repo: Option<PathBuf>,
     config: Option<PathBuf>,
+    preview: Option<IssueRef>,
     approvals: BTreeMap<IssueRef, String>,
     approval_requests: BTreeSet<IssueRef>,
     acknowledged: BTreeSet<IssueRef>,
@@ -58,7 +62,7 @@ fn parse(args: &[String]) -> Result<Option<Options>, StartupFailure> {
             }
             "--human" | "--humanize" | "--json" => continue,
             "--repo" | "--config-dir" | "--approve" | "--approved-body" | "--ack-unmodeled"
-            | "--trust" => {}
+            | "--trust" | "--preview-body" => {}
             _ => return Err(cli::usage(format!("unknown execute option {flag}"))),
         }
         let value = args
@@ -72,6 +76,11 @@ fn parse(args: &[String]) -> Result<Option<Options>, StartupFailure> {
         match flag.as_str() {
             "--repo" => options.repo = Some(value.into()),
             "--config-dir" => options.config = Some(value.into()),
+            "--preview-body" => {
+                if options.preview.replace(issue(value)?).is_some() {
+                    return Err(cli::usage("give exactly one --preview-body owner/repo#N"));
+                }
+            }
             "--ack-unmodeled" => {
                 options.acknowledged.insert(issue(value)?);
             }
@@ -102,7 +111,17 @@ fn parse(args: &[String]) -> Result<Option<Options>, StartupFailure> {
             _ => {}
         }
     }
-    if !dry_run || options.config.is_none() {
+    if options.preview.is_some() {
+        if dry_run
+            || !options.approvals.is_empty()
+            || !options.approval_requests.is_empty()
+            || !options.acknowledged.is_empty()
+        {
+            return Err(cli::usage(
+                "use --preview-body separately from dry-run, approval and acknowledgement options",
+            ));
+        }
+    } else if !dry_run || options.config.is_none() {
         return Err(cli::usage("give --dry-run and --config-dir DIR"));
     }
     Ok(Some(options))
@@ -116,7 +135,12 @@ fn effects() -> Value {
 pub fn describe(run: &mut Run<'_>, include_errors: bool) {
     let mut effect = effects();
     effect["bookkeeping"] = run.bookkeeping();
-    let emits = [RESULT, schemas::ERROR, schemas::STARTUP_FAILED];
+    let emits = [
+        RESULT,
+        preview::RESULT,
+        schemas::ERROR,
+        schemas::STARTUP_FAILED,
+    ];
     run.describe(
         json!({
             "event": "command", "name": COMMAND, "intent": INTENT, "effects": effect,
@@ -127,10 +151,11 @@ pub fn describe(run: &mut Run<'_>, include_errors: bool) {
     );
     let output = [
         (RESULT, SCHEMA),
+        (preview::RESULT, preview::SCHEMA),
         (schemas::ERROR, ERROR_SCHEMA),
         (schemas::STARTUP_FAILED, STARTUP_SCHEMA),
     ];
-    for ((id, version), text) in output.into_iter().take(if include_errors { 3 } else { 1 }) {
+    for ((id, version), text) in output.into_iter().take(if include_errors { 4 } else { 2 }) {
         let schema = serde_json::from_str::<Value>(text).unwrap_or_default();
         run.describe(
             json!({"event": "schema", "id": id, "version": version, "schema": schema}),
@@ -154,6 +179,9 @@ pub fn main(
         Ok(options) => options,
         Err(error) => return parley::startup_failed(TOOL, VERSION, &error, human, secrets, stderr),
     };
+    let target = options
+        .as_ref()
+        .and_then(|options| options.preview.as_ref());
     let start = Start {
         tool: TOOL,
         v: VERSION,
@@ -164,28 +192,36 @@ pub fn main(
             .map(str::to_owned)
             .chain(args.iter().cloned())
             .collect(),
-        resolved: json!({"command": COMMAND, "dry_run": options.is_some()}),
+        resolved: target.map_or_else(
+            || json!({"command": COMMAND, "dry_run": options.is_some()}),
+            |issue| json!({"command": COMMAND, "preview_body": issue.to_string()}),
+        ),
         inputs: Vec::new(),
-        effects: effects(),
+        effects: target.map_or_else(effects, |_| preview::effects()),
         secrets: secrets.to_vec(),
         secret_names,
-        human: human.then_some(human::render as parley::Human),
+        human: human.then_some(preview::prose as parley::Human),
         retention: 50,
     };
     let mut run = match Run::start(start, stdout, stderr) {
         Ok(run) => run,
         Err(error) => return parley::startup_failed(TOOL, VERSION, &error, human, secrets, stderr),
     };
-    if let Some(options) = options {
-        match preflight(&mut run, cwd, &options) {
-            Ok(result) => run.result(result),
-            Err(failure) => run.error(
+    if let Some(options) = &options {
+        let outcome = match target {
+            Some(issue) => {
+                preview::read(cwd, options, issue, secrets).map(|line| run.preview(line))
+            }
+            None => preflight(&mut run, cwd, options).map(|line| run.result(line)),
+        };
+        if let Err(failure) = outcome {
+            run.error(
                 failure.code,
                 failure.message,
                 None,
                 Some(false),
                 failure.context,
-            ),
+            );
         }
     } else {
         describe(&mut run, true);
@@ -255,7 +291,7 @@ fn preflight(run: &mut Run<'_>, cwd: &Path, options: &Options) -> Result<Value, 
     arguments.trust.extend(options.trust.iter().cloned());
     let parameters = cli::parameters(&arguments, home.clone());
     let forge = GhForge::new(home.clone()).current_dir(repo_dir);
-    let profile = PlanningProfile::CrossRepositoryPullRequests;
+    let profile = PROFILE;
     run.step(
         "compile the live backlog",
         "the normal planner admits issue bodies and linked pull requests",

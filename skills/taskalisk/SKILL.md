@@ -302,7 +302,7 @@ the shape breaks.
      prompt) in a delimited data block, must run agents only inside a sandbox
      with an explicit tool allowlist and scoped authority under C14, and must run a task
      only after an explicit approval bound to the SHA-256 of the body. The
-     approval is staged (decided 2026-11-08): Stage 1 is `--approve` at run
+     approval is staged (decided 2026-11-08): Stage 1 is `--approved-body OWNER/REPO#N=SHA256` at run
      time with `Issue:` and `Body-SHA256:` trailers on the executor's first
      commit; Stage 2, a signed approval ledger on `refs/heads/issue-dag/approvals`,
      is deferred until a repository has more than one approver or merges
@@ -363,8 +363,10 @@ Result lines by command (a schema with several versions is one id: match
 | `rfc` | `taskalisk.rfc_draft`: one task draft per row of an RFC's task table, in filing order (`row`, `marker`, `title`, `blocked_by`, `waits_on_rows`, `unresolved`, `ready`, `body`); it writes nothing to GitHub; with `--issues FILE`, `taskalisk.rfc_drift` instead: each row `rfc.row_current`, `rfc.row_drifted` or `rfc.row_unfiled` against its issues, then each issue whose row was removed (`rfc.row_removed`) <!-- claim: rfc-lines --> |
 | `doctor` | With `--issue-transfers`, the final `taskalisk.doctor.issue_transfers` record previews witnessed address changes without writing. Regular output includes `taskalisk.doctor` (`outcome`, `errors`, `warnings`, `strict`, `ok`), then one `taskalisk.doctor.issue` for each subject that has findings, with its `findings`; `taskalisk.doctor.repositories` reports repository identity, never approving an alias <!-- claim: doctor-lines --> |
 | `compare-plans` | `taskalisk.plan_comparison`: what two profiles' plans of one bundle change <!-- claim: compare-plans-lines --> |
+| `neighborhood` | One `taskalisk.neighborhood` reports declared predecessors, direct successors, remaining blockers, holds and coverage from a saved graph. <!-- claim: neighborhood-lines --> |
 | `compare-repo-moves` | `taskalisk.repository_move_comparison`: baseline, candidate, graph and destination preflight; <!-- claim: compare-repo-moves-lines --> with `--rewrite-preflight --baseline FILE --alias-settings FILE`, `taskalisk.repository_rewrite_preflight` instead (`verdict: ready`), printed only when the baseline is alias-intact and the planned settings enrol every reached repository, so a moved repository's frontmatter may be rewritten; it reads only the two files |
 | `budget-plan` | `taskalisk.budget_plan`: a cumulative merge budget plan (`recommended`, `requested_order`, `batch`) <!-- claim: budget-plan-lines --> |
+| `execute --preview-body OWNER/REPO#N` | `taskalisk.body_preview` pairs the LF-normalized `body` with its `body_sha256` and the `approved_body` value for `--approved-body`. Review the text before using that value. The preview grants no approval and stays out of the receipt. <!-- claim: execute-preview-body-lines --> |
 | `execute --dry-run` | `taskalisk.preflight`: the tasks it would start with the configured agent and the reason for each exclusion, plus local branches with commits on no remote and worktrees whose directory or branch is gone; it writes nothing to GitHub and refuses (`preflight.*` errors) unless the operator settings configure the sandbox and its broker <!-- claim: execute-dry-run-lines --> |
 | `gate OWNER/REPO#N` | `taskalisk.merge_gate`: the merge-gate inputs of one pull request at its exact `head` (`review` from an unedited, shown `taskalisk.review_receipt` comment for that head by a trusted author, with `self_receipt`; only `status: current` with `decision: READY` passes, and `unsettled` means a later receipt cannot be read; `unresolved_threads`, `open_review_requests`, the latest run of each check in `checks`, `required_missing`, `mergeable`, `ci`, and `ci_trusted`, false for a fork head); `authorizes_merge` is always `false`; it writes nothing to GitHub, and a head that moved during the read is the error `gate.head_moved` <!-- claim: gate-lines --> |
 | `admit OWNER/REPO#N --head SHA` | `taskalisk.merge_admission`: merge admission at the exact candidate head, for a trusted required check (flyingrobots/taskalisk#313). It reads what `gate` reads and refuses, exit 1, with every reason in `refusals`, unless the latest trusted receipt for the head is a `taskalisk.review_receipt` 1.1.0 `READY` with scope `full` and `open_findings: 0`, each `--require-reviewer` has such a receipt of their own, `ci` passed (without the checks named with `--check`) on a trusted head, no thread or review request is open, and the head is `--head` and did not move during the read; it writes nothing to GitHub <!-- claim: admit-lines --> |
@@ -477,7 +479,7 @@ the result. Report the receipt path, from your run's bootstrap line, with
 the machine-local prefix rewritten.
 
 - Never run a command again only to display it unless it is read-only:
-  `plan`, `doctor`, `compare-plans`, `compare-repo-moves`, `budget-plan` and `rfc`.
+  `plan`, `doctor`, `compare-plans`, `neighborhood`, `compare-repo-moves`, `budget-plan` and `rfc`.
   A second `create`, `edit` or `progress` repeats its GitHub write (a
   `create` approval is not single-use, and `progress` is not idempotent).
   For those, show the JSON lines you acted on.
@@ -498,6 +500,8 @@ the machine-local prefix rewritten.
   write, merge or dispatch.
 
 ### Reading a plan
+
+Use `taskalisk neighborhood --from-dag dag.json --focus OWNER/REPO#N` to inspect one hop offline. Check `successors.coverage` and `successors.truncated` before interpreting the list. A rooted capture can miss successors. An `unblocked` successor would have no remaining open prerequisite in the graph. Check a fresh plan for dispatch decisions.
 
 Use `taskalisk plan --explain OWNER/REPO#N --human` to see what keeps
 one issue from the frontier or the dispatch batch. Without `--human`, the

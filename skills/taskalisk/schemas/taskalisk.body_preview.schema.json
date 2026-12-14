@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://flyingrobots.dev/taskalisk/schemas/taskalisk.body_preview/1.0.0",
+  "title": "Taskalisk execution body preview",
+  "description": "One observed task body with LF line endings and its execution approval argument. Preview grants no approval.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["_schema", "event", "t", "seq", "run", "issue", "body", "body_sha256", "approved_body"],
+  "properties": {
+    "_schema": {
+      "type": "object",
+      "required": ["id", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"const": "taskalisk.body_preview"},
+        "version": {"const": "1.0.0"}
+      }
+    },
+    "event": {"const": "body_preview"},
+    "t": {"type": "integer", "minimum": 0},
+    "seq": {"type": "integer", "minimum": 1},
+    "run": {"type": "string", "minLength": 1},
+    "issue": {"type": "string", "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+#[1-9][0-9]*$"},
+    "body": {"type": "string", "minLength": 1, "pattern": "^[^\\r]+$"},
+    "body_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "approved_body": {"type": "string", "pattern": "^[a-z0-9_.-]+/[a-z0-9_.-]+#[1-9][0-9]*=[0-9a-f]{64}$"}
+  }
+}

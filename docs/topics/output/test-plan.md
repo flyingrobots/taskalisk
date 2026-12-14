@@ -6,6 +6,7 @@ The current compiler tests are in the Rust workspace. Run them with
 | Contract | Test target |
 | --- | --- |
 | Live discovery, ranked results, typed errors, receipt schemas and redaction | `crates/taskalisk/tests/cli.rs` |
+| Execution body preview, incomplete reads, terminal escaping and dry-run approval after a body edit | `crates/taskalisk/tests/cli/body_preview.rs` |
 | Edge edits, failure before write and concurrent changes | `crates/taskalisk/tests/edit.rs` |
 | Deliberately held tasks, the parked-without-work warning, escaped `.deferred` reasons and a read-only call log | `crates/taskalisk/tests/parked.rs` |
 | Merge gate report: every gate state at the exact head, a stale or unsettled review receipt, app-pinned and base-branch required checks, `ci: not_started` on a conflicting pull request, a head that moves during the read, untrusted and malformed receipts, truncated lists and a read-only call log | `crates/taskalisk/tests/gate.rs`, the `gate::receipt` unit tests |
@@ -15,6 +16,7 @@ The current compiler tests are in the Rust workspace. Run them with
 | RFC task-table drafts: edges, cross-repository references, filed rows, split and reworded rows, cycles and an unused `gh` call log | `crates/taskalisk/tests/rfc.rs`, the `rfc::draft` unit tests (random tables) |
 | RFC row drift: a changed and an added row, a reworded row that keeps its marker, a split and a deleted row, issues of another RFC, malformed issues files and an unused `gh` call log | `crates/taskalisk/tests/rfc.rs`, the `rfc::drift` unit tests |
 | Captures, replay, disabled network reads and planning profile comparisons | `crates/taskalisk/tests/replay.rs` |
+| One-hop declared dependencies, hypothetical completion, holds, incomplete scope, list limits, inconsistent captures and no git or GitHub calls | `crates/taskalisk/tests/neighborhood.rs` |
 | Repository rewrite preflight: the rehearsal capture accepted with its settings; refusals for a baseline with no approved alias, one already in the canonical spelling (whole or partial), an approved alias it never references, an invalid or incomplete baseline, a reached repository unenrolled in the baseline or missing its identity, `ordering` or `historical_ids` entry in the planned settings (moved and unmoved), settings that would not verify, and invalid settings; usage errors; and an unused `gh` call log | `crates/taskalisk/tests/repository_rewrite_preflight.rs` |
 | Recorded observations and batch diagnosis | `crates/taskalisk/tests/doctor.rs` |
 | Optional exclusive estimate limit, default advisories, warning counts and usage errors | `crates/taskalisk/tests/doctor/estimates.rs` |
