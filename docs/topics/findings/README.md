@@ -725,7 +725,7 @@ empty list item, and a section that holds only a code block, a code span or an
 HTML comment. A task with no `## Outcome` heading draws
 `taskalisk.outcome-missing` instead. In `plan` output the finding uses schema
 `taskalisk.finding` 1.4.0; in `doctor` output its issue's line uses
-`taskalisk.doctor.issue` 1.4.0.
+`taskalisk.doctor.issue` 1.4.0 or later.
 
 To fix: state the outcome as one sentence under the heading.
 
