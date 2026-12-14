@@ -27,7 +27,10 @@ const SCHEMA: &str =
     include_str!("../../../skills/taskalisk/schemas/taskalisk.preflight.schema.json");
 const ERROR_SCHEMA: &str = include_str!("../schemas/parley.error.schema.json");
 const STARTUP_SCHEMA: &str = include_str!("../schemas/parley.startup.failed.schema.json");
-const INTENT: &str = "Use execute --preview-body OWNER/REPO#N to review one task and its digest without approving it. Run execute --dry-run --config-dir DIR to check a live plan and report dispatch candidates. Pass --approved-body OWNER/REPO#N=SHA256 only after review.";
+const INTENT: &str = "Run taskalisk execute --dry-run --repo . --config-dir DIR from the local checkout. \
+    DIR must be outside the checkout and contain settings.toml. \
+    The dry run checks the live plan and reports candidates without starting workers. \
+    Use execute --preview-body OWNER/REPO#N to review one task and its digest without approving it. Use --approve ISSUE with --approved-body ISSUE=SHA256 to check the reviewed body.";
 const PROFILE: PlanningProfile = PlanningProfile::CrossRepositoryPullRequests;
 
 #[derive(Default)]
