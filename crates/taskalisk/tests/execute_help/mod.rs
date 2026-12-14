@@ -46,7 +46,7 @@ fn execute_rejects_the_plan_root_option() {
         ],
     );
     assert_eq!(run.status(), 3, "{}", run.explain());
-    assert!(run.stdout().is_empty());
+    assert_eq!(run.stdout(), [] as [serde_json::Value; 0]);
     let errors = run.stderr();
     assert_valid(&errors);
     assert_eq!(errors.len(), 1);

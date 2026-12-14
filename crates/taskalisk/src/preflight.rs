@@ -25,7 +25,10 @@ const SCHEMA: &str =
     include_str!("../../../skills/taskalisk/schemas/taskalisk.preflight.schema.json");
 const ERROR_SCHEMA: &str = include_str!("../schemas/parley.error.schema.json");
 const STARTUP_SCHEMA: &str = include_str!("../schemas/parley.startup.failed.schema.json");
-const INTENT: &str = "Run execute --dry-run --config-dir DIR to check a live plan and report dispatch candidates. Read the issue before approving its digest. Use --approve ISSUE with --approved-body ISSUE=SHA256 to check the reviewed body.";
+const INTENT: &str = "Run taskalisk execute --dry-run --repo . --config-dir DIR from the local checkout. \
+    DIR must be outside the checkout and contain settings.toml. \
+    The dry run checks the live plan and reports candidates without starting workers. \
+    Read the issue before approving its digest. Use --approve ISSUE with --approved-body ISSUE=SHA256 to check the reviewed body.";
 
 #[derive(Default)]
 struct Options {
