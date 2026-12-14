@@ -544,6 +544,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.edge_edit` | 2.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
 | `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships), 1.2.0 (`format.V13`), 1.3.0 (`format.L5`), 1.4.0 (`taskalisk.outcome-empty`), 1.5.0 (`taskalisk.estimate-too-large`) | `doctor.issue` | Rust `doctor` subject, with its findings |
+| `taskalisk.doctor.issue_transfers` | 1.0.0 | `doctor.issue_transfers` | completed diagnosis with `--issue-transfers` (see *Individual issue transfers*) |
 | `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes, 1.2.0 with hold conflict changes | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
