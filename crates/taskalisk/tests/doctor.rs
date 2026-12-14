@@ -21,6 +21,8 @@ use serde_json::{Map, Value, json};
 #[path = "doctor/estimates.rs"]
 mod estimates;
 mod fixture_executable;
+#[path = "doctor/issue_transfers.rs"]
+mod issue_transfers;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 

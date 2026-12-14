@@ -544,6 +544,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.edge_edit` | 2.0.0 | `edge_edit` | edit (first among an edit's results) |
 | `taskalisk.doctor` | 1.0.0 | `doctor` | Rust `doctor` run (first): its counts and `ok` |
 | `taskalisk.doctor.issue` | 1.0.0 (default), 1.1.0 (relationships), 1.2.0 (`format.V13`), 1.3.0 (`format.L5`), 1.4.0 (`taskalisk.outcome-empty`), 1.5.0 (`taskalisk.estimate-too-large`) | `doctor.issue` | Rust `doctor` subject, with its findings |
+| `taskalisk.doctor.issue_transfers` | 1.0.0 | `doctor.issue_transfers` | completed diagnosis with `--issue-transfers` (see *Individual issue transfers*) |
 | `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes, 1.2.0 with hold conflict changes | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
@@ -1150,8 +1151,8 @@ The CLI integration tests cover these behaviors:
 
 ### `doctor`
 
-`taskalisk --help`, with no command, lists `doctor` after `plan`: its command line and the schemas
-of its two results. `taskalisk doctor --help` describes it alone.
+`taskalisk --help`, with no command, lists `doctor` after `plan`.
+`taskalisk doctor --help` describes its options and result schemas.
 
 `taskalisk doctor` reads from GitHub and prints findings for the open issues of the current
 repository. Use `--repo OWNER/NAME` to select another repository and repeat `--root OWNER/REPO#N`
@@ -1170,6 +1171,7 @@ The summary uses schema 1.0.0. The minimum schema for a subject line is 1.0.0 by
 | --- | --- | --- |
 | `taskalisk.doctor` | `doctor` | run (first): the home repository, the plan's `outcome` (`planned`, `invalid` or `incomplete`), the `errors` and `warnings` counted over every finding, `strict`, and `ok` |
 | `taskalisk.doctor.issue` | `doctor.issue` | subject: an issue or pull request, in the order of its reference, then (`subject` null) the plan as a whole; its `findings`, sorted by code, then the reference they concern |
+| `taskalisk.doctor.issue_transfers` | `doctor.issue_transfers` | completed diagnosis with `--issue-transfers`, after the subject lines |
 
 A finding carries its `code`, an entry of `issue-dag-core`'s catalogue `CODES`
 (`docs/topics/findings/README.md`, which the schema's enum equals), the catalogue's `severity`, its
@@ -1211,6 +1213,38 @@ Run `taskalisk doctor --require-size-below 8` to check that each open task has a
 By default, `.size_hours` is optional. A missing estimate already draws one [`taskalisk.estimate-missing`](../findings/README.md#taskaliskestimate-missing) warning. The format warns above eight hours (`format.V10`). With a limit of eight, seven hours passes and both eight and nine hours draw one [`taskalisk.estimate-too-large`](../findings/README.md#taskaliskestimate-too-large) warning each. This warning replaces `format.V10` only when both apply to the same task.
 
 Supply `--require-size-below HOURS` once with a whole number from 1 through 4294967295. Invalid limits and combinations with `--repository-moves` produce a usage error (exit 3). Add `--strict` to exit 1 on any warning, including those unrelated to sizing.
+
+### Individual issue transfers
+
+Use `taskalisk doctor --issue-transfers --repo OWNER/NAME` to preview
+frontmatter repairs after an issue moves. Use `--bundle FILE` instead of
+`--repo OWNER/NAME` for a saved run. Both forms reuse ordinary doctor
+observations. They make no additional requests, grant no trust and change
+no issues. Run `--relationships` and `--repository-moves` separately.
+
+The [preview result](../../../skills/taskalisk/schemas/taskalisk.doctor.issue_transfers.schema.json)
+groups `transfers` by the requested `source` and observed `destination`.
+Each entry in `changes` gives the document's `issue`, the `field`, the
+`original` spelling and the `proposed` reference. For example, when the
+lookup of `o/r#7` returns `o/s#70`, a container's `.children` entry
+`O/R#7` and a task's `.blocked_by` entry `o/r#7` both propose `o/s#70`.
+The destination's own `.id` qualifies only if the lookup points to that
+document. A mismatched `.id` alone cannot establish a transfer.
+
+Review `unresolved` for locations without a proposal. The `reason` identifies
+a missing witness (`unwitnessed`), a chain, shared destination or conflicting
+pull request (`ambiguous_destination`), an `out_of_scope` or
+`untrusted_destination` result, or a change that would name the wrong
+document, create a self-reference or duplicate, or name a known container
+as a prerequisite (`address_conflict`).
+
+Coverage is limited to visited, trusted open documents whose frontmatter
+passes the selected format checks apart from a mismatched self ID. An
+incomplete run has no preview. Findings and exit status stay the same.
+A transfer can yield a proposed repair without `profile.D5`. For example,
+a lookup seeded only by the home listing can establish a new address while
+the destination's stale self ID produces `profile.X1`. For a
+whole repository move, use [repository move diagnostics](#repository-move-diagnostics).
 
 ### Native GitHub relationships
 
