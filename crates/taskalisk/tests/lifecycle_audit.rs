@@ -22,14 +22,14 @@ fn skill_claim_audit_lines() {
 
 #[test]
 fn help_declares_the_read_only_lifecycle_audit_and_finding_schema() {
-    let dir = std::env::temp_dir().join(format!("taskalisk-audit-help-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    // The skill claim and the public test can run this helper concurrently.
+    let dir = tempfile::tempdir().expect("private audit help directory");
     let out = Command::new(env!("CARGO_BIN_EXE_taskalisk"))
         .args(["audit", "--help"])
-        .current_dir(&dir)
+        .current_dir(dir.path())
         .output()
         .unwrap();
-    fs::remove_dir_all(&dir).unwrap();
+    dir.close().expect("remove audit help directory");
     assert!(
         out.status.success(),
         "{}",
