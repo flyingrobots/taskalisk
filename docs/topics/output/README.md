@@ -1204,8 +1204,10 @@ as a prerequisite (`address_conflict`).
 
 Coverage is limited to visited, trusted open documents whose frontmatter
 passes the selected format checks apart from a mismatched self ID. An
-incomplete run has no preview. Findings and exit status stay the same,
-so a witnessed transfer still produces `profile.D5` and exit 1. For a
+incomplete run has no preview. Findings and exit status stay the same.
+A transfer can yield a proposed repair without `profile.D5`. For example,
+a lookup seeded only by the home listing can establish a new address while
+the destination's stale self ID produces `profile.X1`. For a
 whole repository move, use [repository move diagnostics](#repository-move-diagnostics).
 
 ### Native GitHub relationships
