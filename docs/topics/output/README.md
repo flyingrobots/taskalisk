@@ -1199,7 +1199,8 @@ Review `unresolved` for locations without a proposal. The `reason` identifies
 a missing witness (`unwitnessed`), a chain, shared destination or conflicting
 pull request (`ambiguous_destination`), an `out_of_scope` or
 `untrusted_destination` result, or a change that would name the wrong
-document or create a self-reference (`address_conflict`).
+document, create a self-reference or duplicate, or name a known container
+as a prerequisite (`address_conflict`).
 
 Coverage is limited to visited, trusted open documents whose frontmatter
 passes the selected format checks apart from a mismatched self ID. An

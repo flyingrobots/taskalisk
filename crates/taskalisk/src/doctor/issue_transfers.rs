@@ -93,6 +93,7 @@ impl Preview {
         body: &str,
         latest: FormatVersion,
         transfers: &Transfers<'_>,
+        discovered: &Discovered,
     ) {
         let Parse::Block(block) = parse(body) else {
             return;
@@ -131,15 +132,22 @@ impl Preview {
             else {
                 continue;
             };
-            for (original, source) in originals.iter().zip(references) {
-                let resolution = match transfers.get(&source) {
-                    Some(Ok(destination)) if *destination == subject => {
+            let existing: BTreeSet<_> = references.iter().collect();
+            for (original, source) in originals.iter().zip(&references) {
+                let resolution = match transfers.get(source) {
+                    Some(Ok(destination))
+                        if *destination == subject
+                            || **destination == record.id
+                            || (field == ".blocked_by"
+                                && discovered.containers.contains_key(*destination))
+                            || existing.contains(*destination) =>
+                    {
                         Err(Unresolved::AddressConflict)
                     }
                     Some(&result) => result,
                     None => continue,
                 };
-                self.location(subject, field, original, &source, resolution);
+                self.location(subject, field, original, source, resolution);
             }
         }
     }
@@ -188,7 +196,7 @@ pub(super) fn preview(bundle: &Bundle, outcome: &Outcome, latest: FormatVersion)
                     continue;
                 }
                 if let Some(Observed::Value(body)) = bundle.observations.bodies.get(subject) {
-                    preview.document(subject, &body.text, latest, &transfers);
+                    preview.document(subject, &body.text, latest, &transfers, discovered);
                 }
             }
         }

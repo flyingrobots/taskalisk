@@ -234,3 +234,71 @@ fn a_pull_request_at_a_shared_destination_precludes_a_rewrite() {
         "{preview}"
     );
 }
+
+#[test]
+fn a_reference_must_not_be_rewritten_to_a_copied_id() {
+    for text in [
+        task("o/s#70", "o/r#7"),
+        document("o/s#70", ".kind: container\n.children: [o/r#7]\n", ""),
+    ] {
+        let mut data = transfers();
+        data["observations"]["issues"]["o/r#3"]["value"]["body"]["value"]["text"] = json!(text);
+        let fixture = Fixture::new();
+        let file = fixture.bundle("copied.json", &data);
+        let preview = report(&fixture.doctor(&file, &["--issue-transfers"]));
+        assert!(
+            preview["unresolved"]
+                .as_array()
+                .expect("unresolved")
+                .iter()
+                .any(|row| row["issue"] == "o/r#3"
+                    && row["original"] == "o/r#7"
+                    && row["reason"] == "address_conflict"),
+            "{preview}"
+        );
+    }
+}
+
+#[test]
+fn a_known_container_may_be_a_child_but_never_a_prerequisite() {
+    let mut data = transfers();
+    data["observations"]["issues"]["o/s#70"]["value"]["body"]["value"]["text"] =
+        json!(document("o/s#70", ".kind: container\n.children: []\n", ""));
+    let fixture = Fixture::new();
+    let file = fixture.bundle("container.json", &data);
+    let preview = report(&fixture.doctor(&file, &["--issue-transfers"]));
+    assert_eq!(
+        preview["transfers"][0]["changes"],
+        json!([{
+            "issue": "o/r#1", "field": ".children", "original":"O/R#7", "proposed":"o/s#70"
+        }])
+    );
+    assert!(
+        preview["unresolved"]
+            .as_array()
+            .expect("unresolved")
+            .iter()
+            .any(|row| row["field"] == ".blocked_by"
+                && row["original"] == "o/r#7"
+                && row["reason"] == "address_conflict")
+    );
+}
+
+#[test]
+fn a_transfer_cannot_duplicate_an_existing_prerequisite() {
+    let mut data = transfers();
+    data["observations"]["issues"]["o/r#2"]["value"]["body"]["value"]["text"] =
+        json!(task("o/r#2", "o/r#7, o/s#70"));
+    let fixture = Fixture::new();
+    let file = fixture.bundle("duplicate.json", &data);
+    let preview = report(&fixture.doctor(&file, &["--issue-transfers"]));
+    assert!(
+        preview["unresolved"]
+            .as_array()
+            .expect("unresolved")
+            .iter()
+            .any(|row| row["issue"] == "o/r#2"
+                && row["original"] == "o/r#7"
+                && row["reason"] == "address_conflict")
+    );
+}
