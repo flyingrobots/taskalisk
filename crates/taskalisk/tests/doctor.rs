@@ -1112,8 +1112,19 @@ fn doctor_refuses_arguments_it_cannot_honour() {
         &["doctor", "--root", "1"],
         &["doctor", "--bundle", "a.json", "--strict=yes"],
         &["doctor", "--require-size-below", "-1"],
-        &["doctor", "--require-size-below", "8", "--require-size-below=4"],
-        &["doctor", "--repository-moves", "--repo", "o/r", "--require-size-below=8"],
+        &[
+            "doctor",
+            "--require-size-below",
+            "8",
+            "--require-size-below=4",
+        ],
+        &[
+            "doctor",
+            "--repository-moves",
+            "--repo",
+            "o/r",
+            "--require-size-below=8",
+        ],
         &["doctor", "--bundle", "a.json", "extra"],
     ] {
         let run = fixture.run("work", args);
@@ -1143,7 +1154,12 @@ fn doctor_help_describes_the_command_and_its_schemas() {
         .find(|l| l["event"] == "command")
         .expect("a command line");
     assert_eq!(command["name"], "doctor");
-    assert!(command["intent"].as_str().unwrap_or_default().contains("--require-size-below"));
+    assert!(
+        command["intent"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("--require-size-below")
+    );
     assert_eq!(command["effects"]["network"], true);
     let described: BTreeSet<&str> = lines
         .iter()

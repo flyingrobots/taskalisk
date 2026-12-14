@@ -65,9 +65,24 @@ fn only_the_opt_in_limit_warns_at_eight_and_each_open_task_counts_once() {
         json!({"size_hours": 8, "exclusive_limit_hours": 8})
     );
     assert_eq!(groups[2]["findings"][0]["detail"]["size_hours"], 9);
-    assert_eq!(limited.receipt()[0]["resolved"]["options"]["require_size_below"], 8);
+    assert_eq!(
+        limited.receipt()[0]["resolved"]["options"]["require_size_below"],
+        8
+    );
     limited.validate();
     assert_eq!(fixture.reads(), "");
+}
+
+#[test]
+fn a_limit_above_nine_keeps_the_independent_format_advisory() {
+    let fixture = Fixture::new();
+    let file = fixture.bundle("estimates.json", &estimates());
+    let run = fixture.doctor(&file, &["--require-size-below", "10"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert_eq!(
+        run.findings(),
+        ["o/r#1 taskalisk.estimate-missing", "o/r#4 format.V10"]
+    );
 }
 
 #[test]
@@ -85,12 +100,18 @@ fn rejects_limit(args: &[&str]) {
     let fixture = Fixture::new();
     let run = fixture.run("work", args);
     assert_eq!(run.status(), 3, "{}", run.explain());
-    assert!(run.stdout().is_empty());
+    assert_eq!(run.text(), "");
     let errors = run.stderr();
     assert_eq!(errors.len(), 1);
     assert_eq!(schema(&errors[0]), "parley.startup.failed");
     assert_eq!(errors[0]["code"], "startup.arguments_invalid");
-    assert!(errors[0]["problem"].as_str().unwrap_or_default().contains("positive"), "{errors:?}");
+    assert!(
+        errors[0]["problem"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("positive"),
+        "{errors:?}"
+    );
     validate(&errors);
     assert_eq!(fixture.reads(), "");
 }

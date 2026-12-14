@@ -998,3 +998,11 @@ and reports `taskalisk.parked-without-work` with subject `o/r#2`.
 To fix: if the work was never started, propose removing `.status: parked`
 or replacing it with a version-three `.deferred` reason. If it was started,
 push or restore its branch, or link its draft pull request.
+
+### `taskalisk.estimate-too-large`
+
+**Severity:** warning. **Rule:** [Size](../../../skills/taskalisk/WRITING-TASKS.md#size) with a [project estimate limit](../output/README.md#project-estimate-limits).
+
+An open task's `.size_hours` meets or exceeds the exclusive limit supplied to `doctor --require-size-below HOURS`. For example, eight hours triggers this warning at a limit of eight. The `taskalisk.doctor.issue` line uses schema 1.5.0 and reports the estimate in `detail.size_hours` and the limit in `detail.exclusive_limit_hours`.
+
+Check the estimate and scope. If the estimate is accurate, split the work into independently deliverable tasks that each fit below the limit.
