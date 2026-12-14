@@ -1137,7 +1137,7 @@ forge and uses its recorded planning profile. It accepts `issue-dag-observations
 Both modes accept `--strict`, `--json`, `--human`, and `--help`. JSON lines are the default and
 `--json` conflicts with `--human`.
 
-The summary uses schema 1.0.0. Subject lines use schema 1.0.0 by default and 1.1.0 with `--relationships`. Each line uses the highest version its findings require. These include 1.2.0 for `format.V13`, 1.3.0 for `format.L5`, 1.4.0 for `taskalisk.outcome-empty` and 1.5.0 for `taskalisk.estimate-too-large`. The schemas live under `skills/taskalisk/schemas/`.
+The summary uses schema 1.0.0. The minimum schema for a subject line is 1.0.0 by default and 1.1.0 with `--relationships`. Each line uses the highest version its findings require. These include 1.2.0 for `format.V13`, 1.3.0 for `format.L5`, 1.4.0 for `taskalisk.outcome-empty` and 1.5.0 for `taskalisk.estimate-too-large`. The schemas live under `skills/taskalisk/schemas/`.
 
 | `_schema.id` | `event` | One line per |
 | --- | --- | --- |
@@ -1204,8 +1204,9 @@ Both native lists must be read successfully. A failed read, malformed page
 or duplicate result across pages exits 2 before emitting a diagnosis.
 When a result appears twice while paginating, the error is retryable.
 The receipt identifies the comparison input separately from the ordinary
-issue observations. `doctor.issue` uses schema 1.1.0 for this mode. Ordinary
-diagnostics use 1.0.0 and make no relationship requests.
+issue observations. The minimum `doctor.issue` schema is 1.1.0 for this mode
+and 1.0.0 for ordinary diagnostics. Findings can require a later schema.
+Ordinary diagnostics make no relationship requests.
 
 ## Conformance
 
