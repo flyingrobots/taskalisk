@@ -127,6 +127,15 @@ fn usage(problem: impl Into<String>) -> StartupFailure {
     }
 }
 
+fn diagnostic_mode(flag: &str) -> Option<DiagnosticMode> {
+    match flag {
+        "--relationships" => Some(DiagnosticMode::Relationships),
+        "--repository-moves" => Some(DiagnosticMode::RepositoryMoves),
+        "--issue-transfers" => Some(DiagnosticMode::IssueTransfers),
+        _ => None,
+    }
+}
+
 fn takes_value(flag: &str) -> bool {
     matches!(
         flag,
@@ -205,13 +214,7 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             }
             continue;
         }
-        let mode = match flag {
-            "--relationships" => Some(DiagnosticMode::Relationships),
-            "--repository-moves" => Some(DiagnosticMode::RepositoryMoves),
-            "--issue-transfers" => Some(DiagnosticMode::IssueTransfers),
-            _ => None,
-        };
-        if let Some(mode) = mode {
+        if let Some(mode) = diagnostic_mode(flag) {
             if inline.is_some() {
                 return Err(usage(format!("{flag} takes no value")));
             }
