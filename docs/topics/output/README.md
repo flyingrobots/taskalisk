@@ -47,7 +47,9 @@ remain available for readers of old receipts.
 
 ### Executor preflight
 
-`taskalisk execute --dry-run --config-dir DIR` reports which tasks from the live plan pass its planning checks and which agent is configured. `--repo DIR` points at a local checkout and `--config-dir DIR` points at an operator directory outside that checkout. The command checks the GitHub main tip, its check runs and its combined commit status, reads the lease inventory, and writes a receipt.
+From the local checkout, run `taskalisk execute --dry-run --repo . --config-dir DIR`. The `--repo .` option selects the current checkout. Replace `DIR` with the path to the operator directory outside the checkout that contains `settings.toml`.
+
+The dry run reports which tasks from the live plan pass its planning checks and which agent is configured. It starts no workers. The command checks the GitHub main tip, its check runs and its combined commit status, reads the lease inventory, and writes a receipt.
 
 `git locks list --no-init` uses the store selected for acquisition by the
 checkout's lock configuration and the operator's environment. Preflight

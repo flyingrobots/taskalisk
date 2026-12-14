@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Map, Value, json};
 
+mod execute_help;
 mod fixture_executable;
 mod github_reads;
 use github_reads::is_github_read;
