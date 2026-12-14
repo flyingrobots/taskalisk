@@ -19,6 +19,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use serde_json::{Map, Value, json};
 
 mod fixture_executable;
+#[path = "doctor/issue_transfers.rs"]
+mod issue_transfers;
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
