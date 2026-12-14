@@ -502,14 +502,7 @@ fn diagnose(run: &mut Run<'_>, file: &Path, arguments: &Arguments) -> u8 {
     let Some((bundle, outcome, profile)) = replay::planned(run, "--bundle", &text) else {
         return 0;
     };
-    diagnose_outcome(
-        run,
-        &bundle,
-        &outcome,
-        profile.latest_format(),
-        arguments,
-        None,
-    )
+    diagnose_outcome(run, &bundle, &outcome, profile, arguments, None)
 }
 
 fn live_home(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> Option<Repo> {
@@ -609,14 +602,7 @@ fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
     } else {
         None
     };
-    diagnose_outcome(
-        run,
-        &bundle,
-        &outcome,
-        profile.latest_format(),
-        arguments,
-        audit,
-    )
+    diagnose_outcome(run, &bundle, &outcome, profile, arguments, audit)
 }
 
 fn record_observation_digest(run: &mut Run<'_>, bundle: &Bundle, profile: PlanningProfile) -> bool {
@@ -638,10 +624,11 @@ fn diagnose_outcome(
     run: &mut Run<'_>,
     bundle: &Bundle,
     outcome: &Outcome,
-    latest: FormatVersion,
+    profile: PlanningProfile,
     arguments: &Arguments,
     relationship_findings: Option<Vec<(Option<String>, Entry)>>,
 ) -> u8 {
+    let latest = profile.latest_format();
     let strict = arguments.strict;
     let (name, mut found) = match outcome {
         Outcome::Rejected(rejection) => {
@@ -721,7 +708,7 @@ fn diagnose_outcome(
         }));
     }
     if arguments.mode == DiagnosticMode::IssueTransfers
-        && let Some(report) = issue_transfers::preview(bundle, outcome, latest)
+        && let Some(report) = issue_transfers::preview(bundle, outcome, profile)
     {
         run.result(report);
     }

@@ -302,3 +302,18 @@ fn a_transfer_cannot_duplicate_an_existing_prerequisite() {
                 && row["reason"] == "address_conflict")
     );
 }
+
+#[test]
+fn a_destination_in_the_home_pull_inventory_is_ambiguous() {
+    let mut data = super::blocked("o/s#7", vec![slot("o/s#7", "o/r#70", "")]);
+    data["observations"]["home_open_pull_requests"]["value"] = json!([{
+        "number":70, "repository":"o/r", "head_repository":"o/r", "cross_repository":false,
+        "author":null, "draft":false, "closes":[]
+    }]);
+    let fixture = Fixture::new();
+    let file = fixture.bundle("inventory.json", &data);
+    let preview = report(&fixture.doctor(&file, &["--issue-transfers"]));
+    assert_eq!(preview["transfers"], json!([]));
+    assert_eq!(preview["unresolved"][0]["reason"], "ambiguous_destination");
+    assert_eq!(fixture.reads(), "");
+}

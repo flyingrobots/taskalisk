@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use issue_dag_core::{
-    Bundle, Discovered, FormatVersion, Issue, IssueRef, IssueState, Observed, Outcome, Parse, Repo,
-    Value as Field, decode, parse,
+    Bundle, Discovered, FormatVersion, Issue, IssueRef, IssueState, Observed, Outcome, Parse,
+    PlanningProfile, Repo, Slot, Value as Field, decode, parse,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -39,9 +39,60 @@ fn visits<'a>(bundle: &'a Bundle, discovered: &'a Discovered) -> Visits<'a> {
         .collect()
 }
 
+/// Mirror the planner's inventory selection. Extra slots in a replay
+/// bundle must not change a preview for a profile that never read them.
+fn pull_addresses(
+    visited: &Visits<'_>,
+    bundle: &Bundle,
+    discovered: &Discovered,
+    profile: PlanningProfile,
+) -> BTreeSet<(Repo, u64)> {
+    let home = &bundle.parameters.home;
+    let observations = &bundle.observations;
+    let mut repositories = BTreeSet::from([home.clone()]);
+    if profile.reads_repository_pulls() {
+        for (&source, &issue) in visited {
+            if issue.address != *source
+                || issue.pull_request
+                || issue.state != IssueState::Open
+                || discovered.untrusted_issue_reasons.contains_key(source)
+            {
+                continue;
+            }
+            if let Some(Observed::Value(body)) = observations.bodies.get(source)
+                && let Parse::Block(block) = parse(&body.text)
+                && let Slot::One(Field::String(kind)) = block.slot(".kind")
+                && kind == "task"
+            {
+                repositories.insert(Repo::of(source));
+            }
+        }
+    }
+    let mut addresses = BTreeSet::new();
+    for repo in repositories {
+        let inventory = if &repo == home {
+            observations.home_open_pull_requests.as_ref()
+        } else {
+            observations.repository_open_pull_requests.get(&repo)
+        };
+        if let Some(Observed::Value(pulls)) = inventory {
+            for pull in pulls {
+                addresses.insert((repo.clone(), pull.number));
+            }
+        }
+    }
+    addresses
+}
+
 /// Only a non-PR lookup returning another address witnesses a transfer (D5).
 /// Reject both legs of chains and every source of a shared destination.
-fn witnesses<'a>(visited: &Visits<'a>, bundle: &Bundle, discovered: &Discovered) -> Transfers<'a> {
+fn witnesses<'a>(
+    visited: &Visits<'a>,
+    bundle: &Bundle,
+    discovered: &Discovered,
+    profile: PlanningProfile,
+) -> Transfers<'a> {
+    let pulls = pull_addresses(visited, bundle, discovered, profile);
     let mut destinations = BTreeSet::new();
     let mut shared = BTreeSet::new();
     let mut redirects = Vec::new();
@@ -64,6 +115,9 @@ fn witnesses<'a>(visited: &Visits<'a>, bundle: &Bundle, discovered: &Discovered)
             let resolution = if !scope.contains(&Repo::of(destination)) {
                 Err(Unresolved::OutOfScope)
             } else if shared.contains(destination)
+                || [source, destination]
+                    .iter()
+                    .any(|id| pulls.contains(&(Repo::of(id), u64::from(id.number()))))
                 || destinations.contains(source)
                 || visited
                     .get(destination)
@@ -178,7 +232,11 @@ impl Preview {
     }
 }
 
-pub(super) fn preview(bundle: &Bundle, outcome: &Outcome, latest: FormatVersion) -> Option<Value> {
+pub(super) fn preview(
+    bundle: &Bundle,
+    outcome: &Outcome,
+    profile: PlanningProfile,
+) -> Option<Value> {
     let mut preview = Preview::default();
     match outcome {
         Outcome::Rejected(_) | Outcome::Incomplete { .. } => return None,
@@ -186,7 +244,8 @@ pub(super) fn preview(bundle: &Bundle, outcome: &Outcome, latest: FormatVersion)
         Outcome::Planned { .. } => {}
         Outcome::Invalid { discovered, .. } => {
             let visited = visits(bundle, discovered);
-            let transfers = witnesses(&visited, bundle, discovered);
+            let transfers = witnesses(&visited, bundle, discovered, profile);
+            let latest = profile.latest_format();
             for (subject, issue) in visited {
                 if issue.address != *subject
                     || issue.pull_request
