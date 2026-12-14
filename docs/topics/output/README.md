@@ -27,6 +27,7 @@ For the operator procedure and a worked name-reuse example, see [Validate retire
 | `doctor --bundle FILE` | a saved observation bundle | nothing |
 | `doctor --repository-moves --repo OWNER/NAME` | GitHub repository identities, an optional graph capture, and an optional baseline | nothing |
 | `compare-plans --from-bundle FILE --before PROFILE --after PROFILE` | one saved observation bundle | nothing |
+| [`neighborhood --from-dag FILE --focus OWNER/REPO#N [--limit N]`](#one-hop-from-a-saved-plan) | one saved `dag.json` | nothing |
 | [`compare-repo-moves --baseline FILE --candidate FILE`](repository-move-comparison.md) | two retained alias captures or evaluation records and optional execution scope | nothing |
 | [`compare-repo-moves --rewrite-preflight --baseline FILE --alias-settings FILE`](repository-move-comparison.md#before-a-frontmatter-rewrite) | one retained alias capture or evaluation record and one alias settings file | nothing |
 | `budget-plan --from-bundle FILE --catalog FILE [--order ISSUE,ISSUE]` | one saved observation bundle and one budget catalog | nothing |
@@ -546,6 +547,7 @@ The table gives each one's version. A version is a draft until a release names i
 | `taskalisk.plan_comparison` | 1.0.0, 1.1.0 with closed prerequisite changes, 1.2.0 with hold conflict changes | `plan_comparison` | comparison of two profiles on one bundle |
 | `taskalisk.budget_plan` | 1.0.0 | `budget_plan` | budget evaluation on one observation bundle |
 | `taskalisk.explanation` | 1.0.0 | `explanation` | one issue in a live `plan --explain` run |
+| `taskalisk.neighborhood` | 1.0.0 | `neighborhood` | declared dependencies of one open issue and the effect of completing it in a saved graph |
 | `taskalisk.repository_alias_destination` | 1.0.0 | `repository_alias_destination` | live `plan --alias-settings FILE --check-alias-destination ISSUE` run, after the plan's results (see *Check live destination policy*) |
 | `taskalisk.body_preview` | 1.0.0 | `body_preview` | One normalized task body and its execution digest, on stdout only (see *Executor preflight*) |
 | `taskalisk.preflight` | 1.0.0 | `preflight` | `execute --dry-run` run: its candidates and exclusions (see *Executor preflight*) |
@@ -716,6 +718,18 @@ scope are never queried. An unknown issue returns an explanation and exits
 Use `--human` for prose. The `--explain` form takes live planning options and
 cannot be combined with offline replay or either view flag.
 
+### One hop from a saved plan
+
+Run `taskalisk neighborhood --from-dag dag.json --focus 'o/r#2'` to see which tasks would lose their last open prerequisite if issue 2 closed. Use the `graph` file from a successful plan’s [build artifacts](#build-artifacts). The command reads that file offline, writes the usual receipt and leaves the plan and issues unchanged.
+
+The [result](../../../skills/taskalisk/schemas/taskalisk.neighborhood.schema.json) identifies the plan by its recorded `artifact_hash`, home repository and roots. `predecessors.items` lists each prerequisite of the focus with its `completed` flag. `successors.items` follows direct declarations in `edges.declared`, including redundant edges. Each successor lists its captured `status`, `hold_reasons` and the open `remaining_blockers` after removing the focus. A parked or blocked status gives `after_completion: held` even when prerequisites remain. Otherwise the result is `blocked` if any remain and `unblocked` if none do. The graph retains resolved status only. It cannot supply deferral text or establish worker eligibility.
+
+Check `coverage` and `truncated` separately. Successor coverage is `complete` only for a home issue in a capture with an explicit empty roots list, and covers open tasks admitted from the home repository. A rooted capture, a foreign focus or missing scope evidence gives `unknown`. Missing repository or roots appear as `null`. An opaque focus also has `unknown` predecessor coverage.
+
+For example, the [offline fixture](../../../crates/taskalisk/tests/neighborhood.rs) gives `"coverage":"unknown","items":[],"observed":0,"truncated":false` for the successors of `o/r#2` when rooted at that issue. With all open home issues captured, the same query gives `"coverage":"complete"` and `"observed":4`. Issue 3 becomes unblocked, issue 4 still needs 7 and 8, issue 5 remains parked and issue 9 still needs 3. Issue 6 depends only on 3 and stays outside the result.
+
+`--limit N` accepts 1 through 50 and defaults to 20. It caps each list independently, including roots and each successor’s blockers. Neighbor and blocker lists use repository and numeric issue order. `observed` counts all captured matches before the cap. Check `truncated` on each list and `source.roots_truncated` for roots. A successful query exits 0 even when coverage is unknown or a list is truncated.
+
 ## Errors and exit status
 
 | Code | When | `retryable` |
@@ -736,6 +750,8 @@ cannot be combined with offline replay or either view flag.
 | `bundle.capture_failed` | `--capture-bundle` could not write the bundle or its record | false |
 | `artifact.unwritable` | an `ok` plan could not write one of its build artifacts beside its receipt; `detail.kind` and `detail.path` name it, and the run exits 4 (see *Build artifacts*) | false |
 | `bundle.unreadable`, `bundle.invalid` | the `--from-bundle` file cannot be read or is over 64 MiB, or is not a supported observation bundle (`detail.at`, `detail.problem`) | false |
+| `dag.unreadable`, `dag.invalid` | the graph cannot be read, exceeds 64 MiB, or has unsupported or inconsistent graph data. Use `taskalisk.dag` 1.0.0 with references of at most 256 bytes | false |
+| `neighborhood.focus_missing` | the focus is absent from the graph or appears only as a completed prerequisite | false |
 | `bundle.incomplete` | the bundle lacks a slot the run reads (bundle rule OB5); `detail.missing` is its path | false |
 | `observation.unavailable` | a replayed bundle records a slot the run needs as unavailable (OB4); `detail.unavailable` is the recorded reason | false |
 | `evaluation.unreadable`, `evaluation.invalid`, `evaluation.unavailable`, `evaluation.differs` | the `--from-record` file cannot be read, is not a supported Taskalisk evaluation record, does not retain a bundle this binary can plan, or plans to another result than it records | false |

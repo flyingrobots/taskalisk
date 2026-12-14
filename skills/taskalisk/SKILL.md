@@ -363,6 +363,7 @@ Result lines by command (a schema with several versions is one id: match
 | `rfc` | `taskalisk.rfc_draft`: one task draft per row of an RFC's task table, in filing order (`row`, `marker`, `title`, `blocked_by`, `waits_on_rows`, `unresolved`, `ready`, `body`); it writes nothing to GitHub; with `--issues FILE`, `taskalisk.rfc_drift` instead: each row `rfc.row_current`, `rfc.row_drifted` or `rfc.row_unfiled` against its issues, then each issue whose row was removed (`rfc.row_removed`) <!-- claim: rfc-lines --> |
 | `doctor` | `taskalisk.doctor` (`outcome`, `errors`, `warnings`, `strict`, `ok`), then one `taskalisk.doctor.issue` for each subject that has findings, with its `findings`; `taskalisk.doctor.repositories` reports repository identity, never approving an alias <!-- claim: doctor-lines --> |
 | `compare-plans` | `taskalisk.plan_comparison`: what two profiles' plans of one bundle change <!-- claim: compare-plans-lines --> |
+| `neighborhood` | One `taskalisk.neighborhood` reports declared predecessors, direct successors, remaining blockers, holds and coverage from a saved graph. <!-- claim: neighborhood-lines --> |
 | `compare-repo-moves` | `taskalisk.repository_move_comparison`: baseline, candidate, graph and destination preflight; <!-- claim: compare-repo-moves-lines --> with `--rewrite-preflight --baseline FILE --alias-settings FILE`, `taskalisk.repository_rewrite_preflight` instead (`verdict: ready`), printed only when the baseline is alias-intact and the planned settings enrol every reached repository, so a moved repository's frontmatter may be rewritten; it reads only the two files |
 | `budget-plan` | `taskalisk.budget_plan`: a cumulative merge budget plan (`recommended`, `requested_order`, `batch`) <!-- claim: budget-plan-lines --> |
 | `execute --preview-body OWNER/REPO#N` | `taskalisk.body_preview` pairs the LF-normalized `body` with its `body_sha256` and the `approved_body` value for `--approved-body`. Review the text before using that value. The preview grants no approval and stays out of the receipt. <!-- claim: execute-preview-body-lines --> |
@@ -478,7 +479,7 @@ the result. Report the receipt path, from your run's bootstrap line, with
 the machine-local prefix rewritten.
 
 - Never run a command again only to display it unless it is read-only:
-  `plan`, `doctor`, `compare-plans`, `compare-repo-moves`, `budget-plan` and `rfc`.
+  `plan`, `doctor`, `compare-plans`, `neighborhood`, `compare-repo-moves`, `budget-plan` and `rfc`.
   A second `create`, `edit` or `progress` repeats its GitHub write (a
   `create` approval is not single-use, and `progress` is not idempotent).
   For those, show the JSON lines you acted on.
@@ -499,6 +500,8 @@ the machine-local prefix rewritten.
   write, merge or dispatch.
 
 ### Reading a plan
+
+Use `taskalisk neighborhood --from-dag dag.json --focus OWNER/REPO#N` to inspect one hop offline. Check `successors.coverage` and `successors.truncated` before interpreting the list. A rooted capture can miss successors. An `unblocked` successor would have no remaining open prerequisite in the graph. Check a fresh plan for dispatch decisions.
 
 Use `taskalisk plan --explain OWNER/REPO#N --human` to see what keeps
 one issue from the frontier or the dispatch batch. Without `--human`, the
