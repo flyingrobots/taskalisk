@@ -1,6 +1,8 @@
 //! Public CLI contract for the read-only transfer preview.
 
-use super::{Fixture, Run, bundle, document, fixture_executable, issue, root, schema, slot, task};
+use super::{
+    Fixture, Run, bundle, clean, document, fixture_executable, issue, root, schema, slot, task,
+};
 use serde_json::{Value, json};
 use std::fs;
 
@@ -8,7 +10,11 @@ const REPORT: &str = "taskalisk.doctor.issue_transfers";
 
 fn report(run: &Run) -> Value {
     assert_eq!(run.status(), 1, "{}", run.explain());
-    let reports: Vec<_> = run.stdout().into_iter().filter(|line| schema(line) == REPORT).collect();
+    let reports: Vec<_> = run
+        .stdout()
+        .into_iter()
+        .filter(|line| schema(line) == REPORT)
+        .collect();
     assert_eq!(reports.len(), 1, "{}", run.explain());
     reports.into_iter().next().expect("one preview")
 }
@@ -43,22 +49,31 @@ fn a_witness_groups_original_spellings_and_proposals_by_address_pair() {
     let file = fixture.bundle("moves.json", &transfers());
     let run = fixture.doctor(&file, &["--issue-transfers"]);
     let preview = report(&run);
-    assert_eq!(preview["transfers"], json!([{
-        "source": "o/r#7", "destination": "o/s#70",
-        "changes": [
-            {"issue": "o/r#1", "field": ".children", "original": "O/R#7", "proposed": "o/s#70"},
-            {"issue": "o/r#2", "field": ".blocked_by", "original": "o/r#7", "proposed": "o/s#70"},
-            {"issue": "o/s#70", "field": ".id", "original": "o/R#7", "proposed": "o/s#70"}
-        ]
-    }]));
-    assert_eq!(preview["unresolved"], json!([
-        {"issue": "o/r#2", "field": ".blocked_by", "original": "o/r#8", "reason": "ambiguous_destination"},
-        {"issue": "o/r#2", "field": ".blocked_by", "original": "o/r#9", "reason": "ambiguous_destination"},
-        {"issue": "o/r#2", "field": ".blocked_by", "original": "o/r#10", "reason": "out_of_scope"},
-        {"issue": "o/r#3", "field": ".id", "original": "o/r#11", "reason": "unwitnessed"}
-    ]));
+    assert_eq!(
+        preview["transfers"],
+        json!([{
+            "source": "o/r#7", "destination": "o/s#70",
+            "changes": [
+                {"issue": "o/r#1", "field": ".children", "original": "O/R#7", "proposed": "o/s#70"},
+                {"issue": "o/r#2", "field": ".blocked_by", "original": "o/r#7", "proposed": "o/s#70"},
+                {"issue": "o/s#70", "field": ".id", "original": "o/R#7", "proposed": "o/s#70"}
+            ]
+        }])
+    );
+    assert_eq!(
+        preview["unresolved"],
+        json!([
+            {"issue": "o/r#2", "field": ".blocked_by", "original": "o/r#8", "reason": "ambiguous_destination"},
+            {"issue": "o/r#2", "field": ".blocked_by", "original": "o/r#9", "reason": "ambiguous_destination"},
+            {"issue": "o/r#2", "field": ".blocked_by", "original": "o/r#10", "reason": "out_of_scope"},
+            {"issue": "o/r#3", "field": ".id", "original": "o/r#11", "reason": "unwitnessed"}
+        ])
+    );
     assert_eq!(fixture.reads(), "", "no gh or git call, including writes");
-    assert_eq!(fs::read_to_string(file).expect("bundle"), serde_json::to_string_pretty(&transfers()).expect("JSON"));
+    assert_eq!(
+        fs::read_to_string(file).expect("bundle"),
+        serde_json::to_string_pretty(&transfers()).expect("JSON")
+    );
     run.validate();
 }
 
@@ -86,8 +101,29 @@ fn human_preview_shows_the_field_and_the_reason_for_an_unresolved_reference() {
     let file = fixture.bundle("moves.json", &transfers());
     let run = fixture.doctor(&file, &["--issue-transfers", "--human"]);
     assert_eq!(run.status(), 1, "{}", run.explain());
-    assert!(run.text().contains("o/r#1 .children O/R#7 -> o/s#70"), "{}", run.text());
-    assert!(run.text().contains("o/r#3 .id o/r#11 (unwitnessed)"), "{}", run.text());
+    assert!(
+        run.text().contains("o/r#1 .children O/R#7 -> o/s#70"),
+        "{}",
+        run.text()
+    );
+    assert!(
+        run.text().contains("o/r#3 .id o/r#11 (unwitnessed)"),
+        "{}",
+        run.text()
+    );
+}
+
+#[test]
+fn an_empty_preview_says_so_and_preserves_success() {
+    let fixture = Fixture::new();
+    let file = fixture.bundle("clean.json", &clean());
+    let run = fixture.doctor(&file, &["--issue-transfers", "--human"]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert!(
+        run.text().contains("No affected references found"),
+        "{}",
+        run.text()
+    );
 }
 
 #[test]
@@ -108,11 +144,14 @@ fn a_redirect_chain_and_an_untrusted_destination_stay_unresolved() {
     let run = fixture.doctor(&file, &["--issue-transfers"]);
     let preview = report(&run);
     assert_eq!(preview["transfers"], json!([]));
-    assert_eq!(preview["unresolved"], json!([
-        {"issue": "o/r#1", "field": ".blocked_by", "original": "o/r#2", "reason": "ambiguous_destination"},
-        {"issue": "o/r#1", "field": ".blocked_by", "original": "o/r#3", "reason": "ambiguous_destination"},
-        {"issue": "o/r#1", "field": ".blocked_by", "original": "o/r#5", "reason": "untrusted_destination"}
-    ]));
+    assert_eq!(
+        preview["unresolved"],
+        json!([
+            {"issue": "o/r#1", "field": ".blocked_by", "original": "o/r#2", "reason": "ambiguous_destination"},
+            {"issue": "o/r#1", "field": ".blocked_by", "original": "o/r#3", "reason": "ambiguous_destination"},
+            {"issue": "o/r#1", "field": ".blocked_by", "original": "o/r#5", "reason": "untrusted_destination"}
+        ])
+    );
     run.validate();
 }
 
@@ -131,8 +170,11 @@ fn live_preview_makes_only_the_default_reads() {
     let file = fixture.bundle("gh.json", &state);
     fixture_executable::write(
         &fixture.dir.join("bin/gh"),
-        format!("#!/bin/sh\nexport FAKE_GH_STATE='{file}' FAKE_GH_LOG='{}'\nexec python3 '{}' \"$@\"\n",
-            fixture.dir.join("reads.log").display(), root().join("tests/fake_gh.py").display()),
+        format!(
+            "#!/bin/sh\nexport FAKE_GH_STATE='{file}' FAKE_GH_LOG='{}'\nexec python3 '{}' \"$@\"\n",
+            fixture.dir.join("reads.log").display(),
+            root().join("tests/fake_gh.py").display()
+        ),
         0o755,
     );
     let default = fixture.run("work", &["doctor", "--repo", "o/r"]);
@@ -145,6 +187,9 @@ fn live_preview_makes_only_the_default_reads() {
     assert_eq!(preview["transfers"][0]["destination"], "o/s#70");
     assert_eq!(preview["unresolved"][0]["reason"], "out_of_scope");
     assert_eq!(fixture.reads(), reads.repeat(2));
-    assert_eq!(serde_json::from_str::<Value>(&fs::read_to_string(file).expect("state")).expect("JSON"), state);
+    assert_eq!(
+        serde_json::from_str::<Value>(&fs::read_to_string(file).expect("state")).expect("JSON"),
+        state
+    );
     run.validate();
 }

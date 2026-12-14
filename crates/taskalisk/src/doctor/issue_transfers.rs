@@ -1,0 +1,229 @@
+//! Preview individual address changes using only lookups visited by doctor.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use issue_dag_core::{
+    Bundle, Discovered, FormatVersion, Issue, IssueRef, IssueState, Observed, Outcome, Parse, Repo,
+    Value as Field, decode, parse,
+};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::{human::hs, parley};
+
+pub(super) const RESULT: (&str, &str) = ("taskalisk.doctor.issue_transfers", "1.0.0");
+
+type Visits<'a> = BTreeMap<&'a IssueRef, &'a Issue>;
+type Transfers<'a> = BTreeMap<&'a IssueRef, Result<&'a IssueRef, Unresolved>>;
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Unresolved {
+    OutOfScope,
+    AmbiguousDestination,
+    UntrustedDestination,
+    Unwitnessed,
+    AddressConflict,
+}
+
+/// D3 visits can have unused slots in a supplied bundle. Never consult them.
+fn visits<'a>(bundle: &'a Bundle, discovered: &'a Discovered) -> Visits<'a> {
+    discovered
+        .visit_order
+        .iter()
+        .filter(|source| bundle.parameters.read_scope.contains(&Repo::of(source)))
+        .filter_map(|source| match bundle.observations.issues.get(source)? {
+            Observed::Value(issue) => Some((source, issue)),
+            Observed::Unavailable(_) => None,
+        })
+        .collect()
+}
+
+/// Only a non-PR lookup returning another address witnesses a transfer (D5).
+/// Reject both legs of chains and every source of a shared destination.
+fn witnesses<'a>(visited: &Visits<'a>, bundle: &Bundle, discovered: &Discovered) -> Transfers<'a> {
+    let mut destinations = BTreeSet::new();
+    let mut shared = BTreeSet::new();
+    let mut redirects = Vec::new();
+    for (&source, &issue) in visited {
+        if issue.pull_request || *source == issue.address {
+            continue;
+        }
+        redirects.push((source, &issue.address));
+        if !destinations.insert(&issue.address) {
+            shared.insert(&issue.address);
+        }
+    }
+    let scope = &bundle.parameters.read_scope;
+    redirects
+        .into_iter()
+        .map(|(source, destination)| {
+            let resolution = if !scope.contains(&Repo::of(destination)) {
+                Err(Unresolved::OutOfScope)
+            } else if shared.contains(destination)
+                || destinations.contains(source)
+                || visited
+                    .get(destination)
+                    .is_some_and(|target| target.pull_request || target.address != *destination)
+            {
+                Err(Unresolved::AmbiguousDestination)
+            } else if discovered.untrusted_issue_reasons.contains_key(destination) {
+                Err(Unresolved::UntrustedDestination)
+            } else {
+                Ok(destination)
+            };
+            (source, resolution)
+        })
+        .collect()
+}
+
+#[derive(Default)]
+struct Preview {
+    groups: BTreeMap<(IssueRef, IssueRef), Vec<Value>>,
+    unresolved: Vec<Value>,
+}
+
+impl Preview {
+    fn document(
+        &mut self,
+        subject: &IssueRef,
+        body: &str,
+        latest: FormatVersion,
+        transfers: &Transfers<'_>,
+    ) {
+        let Parse::Block(block) = parse(body) else {
+            return;
+        };
+        // Check the declared format independently of X1, so a stale self ID
+        // can be compared to a witnessed destination. Keep the written case.
+        let (validation, Some(record)) = decode(&block, None) else {
+            return;
+        };
+        if !validation.violations.is_empty() || !latest.admitted().contains(&record.version()) {
+            return;
+        }
+        if record.id != *subject
+            && let Some(Field::String(original)) = block.value(".id")
+        {
+            let resolution = match transfers.get(&record.id) {
+                Some(Ok(destination)) if *destination != subject => {
+                    Err(Unresolved::AddressConflict)
+                }
+                Some(&result) => result,
+                None => Err(Unresolved::Unwitnessed),
+            };
+            self.location(subject, ".id", original, &record.id, resolution);
+        }
+        for (field, references) in [
+            (".children", record.children),
+            (".blocked_by", record.blocked_by),
+        ] {
+            let (Some(Field::List(originals)), Some(references)) = (block.value(field), references)
+            else {
+                continue;
+            };
+            for (original, source) in originals.iter().zip(references) {
+                let resolution = match transfers.get(&source) {
+                    Some(Ok(destination)) if *destination == subject => {
+                        Err(Unresolved::AddressConflict)
+                    }
+                    Some(&result) => result,
+                    None => continue,
+                };
+                self.location(subject, field, original, &source, resolution);
+            }
+        }
+    }
+
+    fn location(
+        &mut self,
+        subject: &IssueRef,
+        field: &str,
+        original: &str,
+        source: &IssueRef,
+        resolution: Result<&IssueRef, Unresolved>,
+    ) {
+        let mut location =
+            json!({"issue": subject.to_string(), "field": field, "original": original});
+        match resolution {
+            Ok(destination) => {
+                location["proposed"] = json!(destination.to_string());
+                self.groups
+                    .entry((source.clone(), destination.clone()))
+                    .or_default()
+                    .push(location);
+            }
+            Err(reason) => {
+                location["reason"] = json!(reason);
+                self.unresolved.push(location);
+            }
+        }
+    }
+}
+
+pub(super) fn preview(bundle: &Bundle, outcome: &Outcome, latest: FormatVersion) -> Option<Value> {
+    let mut preview = Preview::default();
+    match outcome {
+        Outcome::Rejected(_) | Outcome::Incomplete { .. } => return None,
+        // D5 and X1 are errors, so a successful plan needs no inventory.
+        Outcome::Planned { .. } => {}
+        Outcome::Invalid { discovered, .. } => {
+            let visited = visits(bundle, discovered);
+            let transfers = witnesses(&visited, bundle, discovered);
+            for (subject, issue) in visited {
+                if issue.address != *subject
+                    || issue.pull_request
+                    || issue.state != IssueState::Open
+                    || discovered.untrusted_issue_reasons.contains_key(subject)
+                {
+                    continue;
+                }
+                if let Some(Observed::Value(body)) = bundle.observations.bodies.get(subject) {
+                    preview.document(subject, &body.text, latest, &transfers);
+                }
+            }
+        }
+    }
+    let transfers: Vec<_> = preview.groups.into_iter().map(|((source, destination), changes)| {
+        json!({"source": source.to_string(), "destination": destination.to_string(), "changes": changes})
+    }).collect();
+    Some(json!({
+        "event": "doctor.issue_transfers",
+        "_schema": parley::schema_ref(RESULT),
+        "transfers": transfers,
+        "unresolved": preview.unresolved,
+    }))
+}
+
+pub(super) fn prose(line: &Value) -> String {
+    let mut lines = vec!["\nIssue transfer preview (read-only)".to_owned()];
+    for group in line["transfers"].as_array().into_iter().flatten() {
+        lines.push(format!(
+            "{} -> {}",
+            hs(&group["source"]),
+            hs(&group["destination"])
+        ));
+        for change in group["changes"].as_array().into_iter().flatten() {
+            lines.push(format!(
+                "  {} {} {} -> {}",
+                hs(&change["issue"]),
+                hs(&change["field"]),
+                hs(&change["original"]),
+                hs(&change["proposed"])
+            ));
+        }
+    }
+    for entry in line["unresolved"].as_array().into_iter().flatten() {
+        lines.push(format!(
+            "  Unresolved {} {} {} ({})",
+            hs(&entry["issue"]),
+            hs(&entry["field"]),
+            hs(&entry["original"]),
+            hs(&entry["reason"])
+        ));
+    }
+    if lines.len() == 1 {
+        lines.push("No affected references found.".to_owned());
+    }
+    lines.join("\n")
+}

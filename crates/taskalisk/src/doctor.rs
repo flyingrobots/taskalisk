@@ -20,18 +20,19 @@ use crate::cli::{self, SECRETS, TOOL, VERSION};
 use crate::parley::{self, Run, Start, StartupFailure, schemas};
 use crate::{human, not_found, replay};
 
+mod issue_transfers;
 mod relationships;
 mod repository_moves;
 
 /// How many receipts of this tool to keep, as `plan` keeps them.
 const RETENTION: usize = 50;
 
-const INTENT: &str = "Report findings grouped by issue from live GitHub or a recorded observation bundle (read-only). Use --profile for a published live planning profile or --relationships for live native-link drift. Use --repository-moves with --repo to capture or compare repository identities and an optional --bundle for issue locations.";
+const INTENT: &str = "Report findings grouped by issue from live GitHub or a recorded observation bundle (read-only). Use --issue-transfers to preview reference repairs from observed issue transfers. Use --profile for a published live planning profile or --relationships for live native-link drift. Use --repository-moves with --repo to capture or compare repository identities and an optional --bundle for issue locations.";
 const GITHUB_INPUT: &str = "github:issues";
 const RELATIONSHIPS_INPUT: &str = "github:relationships";
 
 /// The message schemas `doctor --help` describes.
-const DESCRIBED: [(&str, &str); 9] = [
+const DESCRIBED: [(&str, &str); 10] = [
     (
         "taskalisk.doctor",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.schema.json"),
@@ -55,6 +56,12 @@ const DESCRIBED: [(&str, &str); 9] = [
     (
         "taskalisk.doctor.issue",
         include_str!("../../../skills/taskalisk/schemas/taskalisk.doctor.issue.v1.4.0.schema.json"),
+    ),
+    (
+        issue_transfers::RESULT.0,
+        include_str!(
+            "../../../skills/taskalisk/schemas/taskalisk.doctor.issue_transfers.schema.json"
+        ),
     ),
     (
         repository_moves::RESULT.0,
@@ -99,6 +106,7 @@ struct Arguments {
 enum DiagnosticMode {
     #[default]
     Standard,
+    IssueTransfers,
     Relationships,
     RepositoryMoves,
 }
@@ -111,6 +119,18 @@ fn usage(problem: impl Into<String>) -> StartupFailure {
     }
 }
 
+fn takes_value(flag: &str) -> bool {
+    matches!(
+        flag,
+        "--bundle"
+            | "--repo"
+            | "--root"
+            | "--profile"
+            | "--trust-repo"
+            | repository_moves::BASELINE_FLAG
+    )
+}
+
 fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
     let mut parsed = Arguments::default();
     let mut json = false;
@@ -121,15 +141,7 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             _ => (args[i].as_str(), None),
         };
         i += 1;
-        if matches!(
-            flag,
-            "--bundle"
-                | "--repo"
-                | "--root"
-                | "--profile"
-                | "--trust-repo"
-                | repository_moves::BASELINE_FLAG
-        ) {
+        if takes_value(flag) {
             let value = if let Some(value) = inline {
                 value.to_owned()
             } else {
@@ -176,18 +188,19 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             }
             continue;
         }
-        if matches!(flag, "--relationships" | "--repository-moves") {
+        let mode = match flag {
+            "--relationships" => Some(DiagnosticMode::Relationships),
+            "--repository-moves" => Some(DiagnosticMode::RepositoryMoves),
+            "--issue-transfers" => Some(DiagnosticMode::IssueTransfers),
+            _ => None,
+        };
+        if let Some(mode) = mode {
             if inline.is_some() {
                 return Err(usage(format!("{flag} takes no value")));
             }
-            let mode = if flag == "--relationships" {
-                DiagnosticMode::Relationships
-            } else {
-                DiagnosticMode::RepositoryMoves
-            };
             if parsed.mode != DiagnosticMode::Standard && parsed.mode != mode {
                 return Err(usage(
-                    "--relationships and --repository-moves are separate live diagnostics",
+                    "--relationships, --issue-transfers and --repository-moves are separate diagnostics",
                 ));
             }
             parsed.mode = mode;
@@ -200,7 +213,7 @@ fn parse(args: &[String]) -> Result<Arguments, StartupFailure> {
             "--help" | "-h" => &mut parsed.help,
             other if other.starts_with('-') => {
                 return Err(usage(format!(
-                    "unrecognized argument {other}. Doctor takes --bundle FILE, --repo OWNER/NAME, --root OWNER/REPO#N, --profile PROFILE, --relationships, --repository-moves, --repository-baseline FILE, --trust-repo OWNER/NAME, --strict, --json, --human and --help, each spelled in full"
+                    "unrecognized argument {other}. Doctor takes --bundle FILE, --repo OWNER/NAME, --root OWNER/REPO#N, --profile PROFILE, --relationships, --issue-transfers, --repository-moves, --repository-baseline FILE, --trust-repo OWNER/NAME, --strict, --json, --human and --help, each spelled in full"
                 )));
             }
             other => return Err(usage(format!("unrecognized argument {other}"))),
@@ -320,7 +333,7 @@ pub fn main(
                 baseline.as_deref(),
             )
         }
-        (_, _, Some(file)) => diagnose(&mut run, file, arguments.strict),
+        (_, _, Some(file)) => diagnose(&mut run, file, &arguments),
         (_, _, None) => diagnose_live(&mut run, cwd, &arguments),
     };
     run.end_with(status)
@@ -356,6 +369,9 @@ fn command_inputs(
             Vec::new(),
         ),
     };
+    if arguments.mode == DiagnosticMode::IssueTransfers && !arguments.help {
+        resolved["options"]["issue_transfers"] = json!(true);
+    }
     if arguments.mode == DiagnosticMode::Relationships && !arguments.help {
         resolved["options"]["relationships"] = json!(true);
         inputs.push(json!({"path": RELATIONSHIPS_INPUT, "role": "observations"}));
@@ -442,7 +458,7 @@ fn help(run: &mut Run<'_>) {
 /// command and the schemas of its results. The errors' schemas are
 /// `plan`'s too, and that help has described them.
 pub fn list(run: &mut Run<'_>) {
-    describe(run, &DESCRIBED[..6]);
+    describe(run, &DESCRIBED[..7]);
 }
 
 /// The command, then each of `described`.
@@ -479,7 +495,7 @@ fn describe(run: &mut Run<'_>, described: &[(&str, &str)]) {
 /// Reads and plans the bundle at `file`, writes its findings, and returns
 /// the status the run asks to end with: 1 when it is not ok, else 0. A
 /// reported error ends the run with 2 whatever this returns.
-fn diagnose(run: &mut Run<'_>, file: &Path, strict: bool) -> u8 {
+fn diagnose(run: &mut Run<'_>, file: &Path, arguments: &Arguments) -> u8 {
     let Some(text) = replay::read(run, "--bundle", "bundle", file) else {
         return 0;
     };
@@ -491,7 +507,7 @@ fn diagnose(run: &mut Run<'_>, file: &Path, strict: bool) -> u8 {
         &bundle,
         &outcome,
         profile.latest_format(),
-        strict,
+        arguments,
         None,
     )
 }
@@ -598,7 +614,7 @@ fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
         &bundle,
         &outcome,
         profile.latest_format(),
-        arguments.strict,
+        arguments,
         audit,
     )
 }
@@ -623,9 +639,10 @@ fn diagnose_outcome(
     bundle: &Bundle,
     outcome: &Outcome,
     latest: FormatVersion,
-    strict: bool,
+    arguments: &Arguments,
     relationship_findings: Option<Vec<(Option<String>, Entry)>>,
 ) -> u8 {
+    let strict = arguments.strict;
     let (name, mut found) = match outcome {
         Outcome::Rejected(rejection) => {
             cli::reject(run, rejection);
@@ -702,6 +719,11 @@ fn diagnose_outcome(
             "findings": group.iter().map(Entry::to_json).collect::<Vec<_>>(),
             "_schema": parley::schema_ref(schema),
         }));
+    }
+    if arguments.mode == DiagnosticMode::IssueTransfers
+        && let Some(report) = issue_transfers::preview(bundle, outcome, latest)
+    {
+        run.result(report);
     }
     run.step(
         &format!("diagnosed the observations: {errors} error(s), {warnings} warning(s)"),
@@ -963,6 +985,7 @@ fn prose(line: &Value) -> Option<String> {
             Some(out)
         }
         "doctor.repositories" => Some(repository_moves::prose(line)),
+        "doctor.issue_transfers" => Some(issue_transfers::prose(line)),
         "doctor.issue" => {
             let mut out = vec![
                 String::new(),

@@ -1123,8 +1123,8 @@ The CLI integration tests cover these behaviors:
 
 ### `doctor`
 
-`taskalisk --help`, with no command, lists `doctor` after `plan`: its command line and the schemas
-of its two results. `taskalisk doctor --help` describes it alone.
+`taskalisk --help`, with no command, lists `doctor` after `plan`.
+`taskalisk doctor --help` describes its options and result schemas.
 
 `taskalisk doctor` reads from GitHub and prints findings for the open issues of the current
 repository. Use `--repo OWNER/NAME` to select another repository and repeat `--root OWNER/REPO#N`
@@ -1143,6 +1143,7 @@ The summary uses schema 1.0.0. Subject lines use schema 1.0.0 by default and 1.1
 | --- | --- | --- |
 | `taskalisk.doctor` | `doctor` | run (first): the home repository, the plan's `outcome` (`planned`, `invalid` or `incomplete`), the `errors` and `warnings` counted over every finding, `strict`, and `ok` |
 | `taskalisk.doctor.issue` | `doctor.issue` | subject: an issue or pull request, in the order of its reference, then (`subject` null) the plan as a whole; its `findings`, sorted by code, then the reference they concern |
+| `taskalisk.doctor.issue_transfers` | `doctor.issue_transfers` | completed diagnosis with `--issue-transfers`, after the subject lines |
 
 A finding carries its `code`, an entry of `issue-dag-core`'s catalogue `CODES`
 (`docs/topics/findings/README.md`, which the schema's enum equals), the catalogue's `severity`, its
@@ -1176,6 +1177,35 @@ then each subject and its findings indented under it, every GitHub-sourced strin
 A reference that resolves to nothing produces a `profile.D11`, `D12`, or
 `D13` finding with `doctor --bundle`, exit 1. Live `doctor` and `plan` report
 `issue.not_found`, exit 2.
+
+### Individual issue transfers
+
+Use `taskalisk doctor --issue-transfers --repo OWNER/NAME` to preview
+frontmatter repairs after an issue moves. Use `--bundle FILE` instead of
+`--repo OWNER/NAME` for a saved run. Both forms reuse ordinary doctor
+observations. They make no additional requests, grant no trust and change
+no issues. Run `--relationships` and `--repository-moves` separately.
+
+The [preview result](../../../skills/taskalisk/schemas/taskalisk.doctor.issue_transfers.schema.json)
+groups `transfers` by the requested `source` and observed `destination`.
+Each entry in `changes` gives the document's `issue`, the `field`, the
+`original` spelling and the `proposed` reference. For example, when the
+lookup of `o/r#7` returns `o/s#70`, a container's `.children` entry
+`O/R#7` and a task's `.blocked_by` entry `o/r#7` both propose `o/s#70`.
+The destination's own `.id` qualifies only if the lookup points to that
+document. A mismatched `.id` alone cannot establish a transfer.
+
+Review `unresolved` for locations without a proposal. The `reason` identifies
+a missing witness (`unwitnessed`), a chain, shared destination or conflicting
+pull request (`ambiguous_destination`), an `out_of_scope` or
+`untrusted_destination` result, or a change that would name the wrong
+document or create a self-reference (`address_conflict`).
+
+Coverage is limited to visited, trusted open documents whose frontmatter
+passes the selected format checks apart from a mismatched self ID. An
+incomplete run has no preview. Findings and exit status stay the same,
+so a witnessed transfer still produces `profile.D5` and exit 1. For a
+whole repository move, use [repository move diagnostics](#repository-move-diagnostics).
 
 ### Native GitHub relationships
 
