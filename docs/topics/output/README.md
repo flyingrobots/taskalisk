@@ -294,7 +294,7 @@ A `taskalisk.plan` result for this profile uses schema 1.2.0. It names the selec
 
 Use `--profile issue-dag-planning/4` to plan, edit, or run live diagnostics with version-four documents. The same capture and replay commands apply. Both mixed-format profiles use the home repository's pull request inventory. If the backlog has in-flight pull requests in other task repositories, capture with the current default `taskalisk plan --capture-bundle` before relabelling any issues. Compare that capture with `taskalisk compare-plans --from-bundle FILE --before taskalisk/cross-repository-pull-requests/1 --after issue-dag-planning/4`.
 
-A plan under the version-four profile uses schema 1.3.0 and lists all three admitted formats. A `doctor.issue` row containing `format.L5` uses schema 1.3.0. A row containing `taskalisk.outcome-empty` uses schema 1.4.0 or later.
+A plan under the version-four profile uses schema 1.3.0 and lists all three admitted formats. A `doctor.issue` row containing `format.L5` uses schema 1.3.0 or later. A row containing `taskalisk.outcome-empty` uses schema 1.4.0 or later.
 
 ### Estimated critical path
 
