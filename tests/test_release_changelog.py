@@ -634,6 +634,18 @@ class ReleaseCommand(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls.read_text(encoding="utf-8").splitlines(), [f"api repos/{REPO}/pulls/303"])
 
+    def test_default_repository_targets_taskalisk_taskalisk(self):
+        gh = pathlib.Path(self.tmp.name) / "gh-canonical"
+        gh.write_text(FAKE_GH.replace("OWNER_REPO", "taskalisk/taskalisk"), encoding="utf-8")
+        gh.chmod(0o755)
+        result = run_script(["release", "--version", "2.2.0", "--date", "2026-12-05", "--from", "HEAD~1",
+                             "--gh", str(gh)],
+                            env={"FAKE_PULLS_DIR": str(FIXTURES / "pulls"), "FAKE_GH_CALLS": str(self.calls)},
+                            cwd=self.repo)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.calls.read_text(encoding="utf-8").splitlines(),
+                         ["api repos/taskalisk/taskalisk/pulls/303"])
+
 
 class ReleaseCutOver(unittest.TestCase):
     """The first generated release: pull requests merged before the Changelog check existed are not read, and the
