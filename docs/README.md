@@ -7,6 +7,7 @@
 | [Glossary](../GLOSSARY.md) | Taskalisk planning, milestone, and completion vocabulary |
 | [threat-model.md](threat-model.md) | The threat model and the binding security policy |
 | [topics/output/README.md](topics/output/README.md) | Reference: every line the compiler writes, its schemas, errors and exit statuses |
+| [topics/output/repository-move-cutover.md](topics/output/repository-move-cutover.md) | Reference: verified production cutover, frontmatter rewrite, and alias-retirement evidence for `taskalisk/taskalisk` (`#214`) |
 | [topics/output/test-plan.md](topics/output/test-plan.md) | The output contract's requirements and the tests that implement them |
 | [topics/claims/README.md](topics/claims/README.md) | Reference: same-host task and resource reservations in Git Locks, their outcomes, guarded renewal, stopping a run when its claim lapses, the trusted publisher that gates protected writes, limits and verification evidence |
 | [topics/claims/journal.md](topics/claims/journal.md) | Reference: the coordinated claim journal on a dedicated Git remote, its signed records, verification, outcomes, limits and verification evidence |

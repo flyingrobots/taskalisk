@@ -21,7 +21,7 @@ Build from an approved source revision. Live planning uses `gh` and `git`.
 
 ```sh
 cargo build --release --locked -p taskalisk
-target/release/taskalisk plan --repo . --human
+target/release/taskalisk plan --repo . --trust-owner flyingrobots --human
 ```
 
 Use `cargo install --path crates/taskalisk --locked` from the source checkout to
@@ -51,7 +51,7 @@ For a two-skill ZIP, run the checks in an empty staging directory:
 ```sh
 (
   set -eu
-  gh release download "$version" --repo flyingrobots/taskalisk --pattern "taskalisk-${version}.zip" --pattern SHA256SUMS
+  gh release download "$version" --repo taskalisk/taskalisk --pattern "taskalisk-${version}.zip" --pattern SHA256SUMS
   shasum -a 256 -c SHA256SUMS
   unzip "taskalisk-${version}.zip" -d verified-skills
   (cd verified-skills/taskalisk && shasum -a 256 -c SHA256SUMS)

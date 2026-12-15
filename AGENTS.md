@@ -31,7 +31,7 @@ Before you pick up work, compile the graph and take a frontier task:
 
 ```sh
 cargo build --release --locked -p taskalisk
-target/release/taskalisk plan --repo .
+target/release/taskalisk plan --repo . --trust-owner flyingrobots
 ```
 
 - Record a discovered prerequisite with `--add-edge`, never in prose only.

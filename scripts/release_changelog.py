@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 # --- Settings: edit these to use the script in another repository. -------------------------------
-REPOSITORY = "flyingrobots/taskalisk"  # owner/name whose pull requests `release` reads (--repo overrides)
+REPOSITORY = "taskalisk/taskalisk"  # owner/name whose pull requests `release` reads (--repo overrides)
 TAGS = ("Added", "Changed", "Fixed")  # entry tags, in the order the release section lists them
 HEADING = "Changelog"  # the pull request body section: `## Changelog`
 TAG_GLOB = "v*"  # release tags; `release` starts after the latest one reachable from --to
