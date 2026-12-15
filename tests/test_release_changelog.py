@@ -365,6 +365,28 @@ class RenderRelease(unittest.TestCase):
         self.assertEqual(release.problems, ())
         self.assertTrue(any("#10" in n and "#11" in n for n in release.notices), release.notices)
 
+    def test_historical_repository_revert_marker_pairs_after_repository_move(self):
+        reverted = pull(10, body("## Changelog", "- Added: the widget (flyingrobots/taskalisk#3)"))
+        revert = pull(11, body("Reverts flyingrobots/taskalisk#10", "", "## Changelog",
+                               "- Fixed: undo (flyingrobots/taskalisk#3)"))
+        foreign = pull(12, body("Reverts acme/tool#13", "", "## Changelog",
+                                "- Fixed: unrelated revert marker (taskalisk/taskalisk#4)"))
+        target_of_foreign = pull(13, body("## Changelog", "- Added: kept feature (taskalisk/taskalisk#5)"))
+        release = changelog.render_release([target_of_foreign, foreign, revert, reverted],
+                                           repo="taskalisk/taskalisk", version="2.3.0", date="2026-12-15")
+        self.assertEqual(release.problems, ())
+        self.assertEqual(release.notices, ("taskalisk/taskalisk#10 is reverted by taskalisk/taskalisk#11 in "
+                                           "this range; neither is listed.",))
+        self.assertNotIn("the widget", release.text)
+        self.assertNotIn("undo", release.text)
+        self.assertIn("unrelated revert marker", release.text)
+        self.assertIn("kept feature", release.text)
+
+        other_repo = changelog.render_release([revert, reverted], repo="other/repo",
+                                              version="2.3.0", date="2026-12-15")
+        self.assertEqual(other_repo.notices, ())
+        self.assertIn("the widget", other_repo.text)
+
     def test_a_reverts_line_inside_a_fence_or_comment_reverts_nothing(self):
         for wrapper in (("```text", "```"), ("<!--", "-->")):
             with self.subTest(wrapper=wrapper[0]):
