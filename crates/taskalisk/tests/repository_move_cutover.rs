@@ -56,7 +56,7 @@ const RETAINED_DIGESTS: [(&str, &str); 12] = [
     ),
     (
         "comparison-after-rewrite.json",
-        "733d5f83e55d8b7ae506bb313012095e72b613c47ae279ca641b9f64af351e61fc8",
+        "733d5f83e55d8b7ae506bb313012095e72b613c47ae279ca641b9f5334547b9c",
     ),
     (
         "settings-alias-retired.json",
