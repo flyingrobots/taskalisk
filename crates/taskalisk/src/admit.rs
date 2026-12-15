@@ -340,6 +340,7 @@ fn admit(run: &mut Run<'_>, arguments: &Arguments) -> u8 {
             expected_head: &arguments.head,
             head_now: &head_now,
             observed: &observed,
+            ignored_checks: &arguments.ignored,
             review: &shadow_review,
             roster: &shadow_roster,
             trust: &arguments.request.trust,

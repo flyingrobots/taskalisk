@@ -25,7 +25,7 @@ pub const GATE_PAGE: usize = 100;
 /// fails closed.
 pub const GATE_COMMENT_CAP: usize = 1000;
 
-const QUERY: &str = "query TaskaliskMergeGate($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number author{login __typename} state isDraft isCrossRepository headRefOid baseRefName baseRefOid mergeCommit{oid} mergeable reviewRequests{totalCount} reviewThreads(first:100){totalCount nodes{isResolved}}}}}";
+const QUERY: &str = "query TaskaliskMergeGate($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number author{login __typename} state isDraft isCrossRepository headRefOid baseRefName baseRefOid potentialMergeCommit{oid} mergeCommit{oid} mergeable reviewRequests{totalCount} reviewThreads(first:100){totalCount nodes{isResolved}}}}}";
 
 const COMMENTS_QUERY: &str = "query TaskaliskMergeGateComments($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){comments(first:100,after:$after){totalCount pageInfo{hasNextPage endCursor} nodes{author{login __typename} body isMinimized lastEditedAt}}}}}";
 
@@ -99,8 +99,9 @@ pub struct PullRequestGate {
     pub base: String,
     /// The base branch commit SHA (`baseRefOid`), when GitHub reports one.
     pub base_sha: Option<String>,
-    /// The integration candidate commit SHA (`mergeCommit.oid`), when GitHub
-    /// has computed one.
+    /// The integration candidate commit SHA (`potentialMergeCommit.oid` while
+    /// open, falling back to `mergeCommit.oid` once merged), when GitHub has
+    /// computed one.
     pub integration_sha: Option<String>,
     /// `OPEN`, `CLOSED` or `MERGED`.
     pub state: String,
@@ -440,15 +441,25 @@ pub fn pull_request_gate(
             }
         }
     }
+    let state = word("state", &["OPEN", "CLOSED", "MERGED"])?;
     let (author, _) = actor(source, &pull["author"], "the pull request's author")?;
     let base = text(source, &pull["baseRefName"], "the base branch")?.to_owned();
     let base_sha = optional_sha(&pull["baseRefOid"]);
-    let integration_sha = pull
+    let potential_merge_sha = pull
+        .get("potentialMergeCommit")
+        .and_then(|commit| commit.get("oid"))
+        .and_then(optional_sha);
+    let merge_commit_sha = pull
         .get("mergeCommit")
         .and_then(|commit| commit.get("oid"))
         .and_then(optional_sha);
+    let integration_sha = match state.as_str() {
+        "OPEN" => potential_merge_sha.or(merge_commit_sha),
+        "MERGED" => merge_commit_sha.or(potential_merge_sha),
+        _ => None,
+    };
     let gate = PullRequestGate {
-        state: word("state", &["OPEN", "CLOSED", "MERGED"])?,
+        state,
         draft: flag("isDraft")?,
         cross_repository: flag("isCrossRepository")?,
         mergeable: word("mergeable", &["MERGEABLE", "CONFLICTING", "UNKNOWN"])?,
