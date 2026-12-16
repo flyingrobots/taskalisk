@@ -2,7 +2,7 @@ import { createApp } from "vue";
 import type { Frame } from "../../dist/frame.js";
 import Explorer from "./Explorer.vue";
 import { Host, type Input } from "./host";
-import "./style.css";
+import "./components/workspace.css";
 
 export type { Input };
 

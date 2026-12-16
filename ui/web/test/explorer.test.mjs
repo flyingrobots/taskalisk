@@ -46,6 +46,7 @@ async function observe(page) {
 
 async function capture(page, name) {
   if (process.env.EXPLORER_CAPTURES) {
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().map(animation => animation.finished)));
     await page.screenshot({ path: process.env.EXPLORER_CAPTURES + "/" + name + ".png" });
   }
 }

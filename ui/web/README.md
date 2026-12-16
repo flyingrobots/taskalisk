@@ -44,7 +44,7 @@ The [shared frame](../README.md#explorer-input-frame) owns selection, overlays a
 | **Switch view** | Press `v` to change the frame’s view. In the issues view, each group starts on a new row. |
 | **Switch pane** | Click the button in the footer or focus it and press `Enter` or `Space` to switch between the viewport and list. |
 | **Open palette** | Press `/` or `Esc` in the workspace. Type in **Find an issue** or choose a row. The shared palette records the query and lists the captured choices without filtering them. Shortcuts stay out of text composition. |
-| **Open diagnostics** | Press `d`. Use the arrows to move and `Enter` to reveal a captured subject. A finding outside the capture has no reveal button. |
+| **Open diagnostics** | Press `d` to open the bottom drawer. Use the arrows to move between findings and `Enter` to reveal a captured issue. Open **Compiler details** for the original message. |
 | **Help** | Press `?` while diagnostics are open to read their shortcuts. `Esc` dismisses one layer at a time and returns focus to the initiating control if it is still available in the same capture. |
 | **Theme** | Select **Light**, **Dark** or **System**. System follows the browser’s preference. The menu owns keyboard input while open. |
 
@@ -54,11 +54,13 @@ The browser renders the [portable scene](../README.md#portable-scene) with keyed
 
 ## Check diagnostics by touch
 
-Tap **Open diagnostics**. On a small screen look for the checklist icon with the `d` key. Tap the first finding to reveal issue #1. The dialog closes and the inspector changes to that issue.
+Tap **Open diagnostics**, then tap **o/r#1** beside **Missing acceptance heading**. The drawer closes and the inspector changes to issue #1.
 
-![Diagnostics on a phone, with six captured findings and the first row marked as current.](captures/touch.png)
+![The diagnostics drawer on a phone with the first issue highlighted and its compiler details collapsed.](captures/touch.png)
 
-_Figure 2. The findings scroll within the dialog while the action buttons stay visible._
+_Figure 2. The findings scroll within the drawer while the action buttons stay visible._
+
+Findings outside the capture have no reveal button. When the only finding concerns an excluded container, **Capture note** explains why the graph shows its children. Expand **Compiler details** to read the original subject, code and message. **Previous** and **Next** appear only when there are multiple findings.
 
 For a failed plan, add `#failed` to the file address and reload. The initial view lists findings and the open inventory. It omits graph facts. Use `#empty` and reload to see **No visible issues**. Remove the fragment and reload to return to the rooted capture.
 
@@ -73,3 +75,15 @@ npm test
 _Listing 2. Check keyboard, pointer and touch interactions against the shared model. To save the two screenshots in a separate folder, run `EXPLORER_CAPTURES=./dist-test/captures npm test`._
 
 Expect zero failures and zero skipped tests. The checks inspect Chrome’s accessibility tree for unnamed buttons, exercise focus and input retention, and reject external requests or page errors. They also check both themes, reduced motion and a 375-pixel viewport.
+
+## Refresh the registry components
+
+The local `@flyingrobots/workspace-vue` block supplies the shadcn-vue components and the [workspace stylesheet](src/components/workspace.css). Explorer imports that stylesheet directly, including the light and dark palettes that theme-book generated for `@flyingrobots/theme`. It uses Drawer and Table for diagnostics and Dialog for Help and the palette. Keep both the [registry license](src/components/LICENSE) and the [shadcn-vue license](src/components/ui/LICENSE) with the components.
+
+To refresh the block, start in `ui/web` with shadcn-vue 2.9.0 on the path. Set `REGISTRY_ROOT` to the local registry checkout containing the built block. Check for local component edits before running the command.
+
+```sh
+npm_config_save_exact=true shadcn-vue add "$REGISTRY_ROOT/public/r/workspace-vue.json" -y -o
+```
+
+_Listing 3. Reinstall the registry block and keep dependency versions exact. Compare the installed components with the registry item, then repeat the type check, build and browser checks._

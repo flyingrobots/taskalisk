@@ -6,21 +6,26 @@ import { CardContent } from "@/components/ui/card";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Drawer, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle,
+} from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import type { Host } from "./host";
+import Findings from "./Findings.vue";
 import Keys from "./Keys.vue";
 
 const { host, dark } = defineProps<{ host: Host; dark: boolean }>();
 const screen = host.screen;
 const composing = ref(false);
 const query = computed(() => screen.value.fields.get("query"));
-const titles = { palette: "Palette", help: "Help", diagnostics: "Diagnostics" };
+const titles = { palette: "Palette", help: "Help" };
 const descriptions = {
   palette: "Enter a query or choose a captured issue.",
   help: "Shortcuts for the layer underneath Help.",
-  diagnostics: "Choose a finding to reveal its issue. Findings outside the capture are read-only.",
 };
+const drawerHints = computed(() => screen.value.overlay.length > 1 ? screen.value.hints
+  : screen.value.hints.filter(hint => hint.facts.key !== "up" && hint.facts.key !== "down"));
 
 function dismiss() {
   if (!composing.value) host.dispatch(screen.value.shortcuts.get("escape")?.request);
@@ -42,9 +47,35 @@ function input(event: Event) {
 </script>
 
 <template>
-  <Dialog :open="!!screen.layer" @update:open="open => !open && dismiss()">
+  <Drawer :open="screen.layer === 'diagnostics'" @update:open="open => !open && dismiss()">
+    <DrawerContent
+      v-if="screen.layer === 'diagnostics'"
+      :class="{ dark }"
+      :data-explorer-popup="host.id"
+      data-bijou-node-id="diagnostics"
+      @open-auto-focus.prevent
+      @close-auto-focus.prevent
+      @escape-key-down="escape"
+    >
+      <DrawerHeader class="py-2 md:py-4">
+        <DrawerTitle class="text-xl font-semibold">Diagnostics</DrawerTitle>
+        <DrawerDescription v-if="screen.overlay.some(row => row.request)" class="landscape:max-md:sr-only">
+          Select an issue to reveal it in the plan.
+        </DrawerDescription>
+        <DrawerDescription v-else class="landscape:max-md:sr-only">{{ screen.repository }}</DrawerDescription>
+      </DrawerHeader>
+      <CardContent class="min-h-0 overflow-auto px-4 py-1">
+        <Findings :host />
+      </CardContent>
+      <DrawerFooter class="flex-row flex-wrap justify-end py-2 md:py-4">
+        <Keys :host :hints="drawerHints" />
+      </DrawerFooter>
+    </DrawerContent>
+  </Drawer>
+  <Dialog :open="screen.layer === 'help' || screen.layer === 'palette'" @update:open="open => !open && dismiss()">
     <DialogContent
-      v-if="screen.layer"
+      v-if="screen.layer && screen.layer !== 'diagnostics'"
+      class="flex max-h-5/6 flex-col gap-4 sm:max-w-xl"
       :class="{ dark }"
       :data-explorer-popup="host.id"
       :data-bijou-node-id="screen.layer"
@@ -54,7 +85,7 @@ function input(event: Event) {
       @escape-key-down="escape"
     >
       <DialogHeader>
-        <DialogTitle>{{ titles[screen.layer] }}</DialogTitle>
+        <DialogTitle class="text-xl font-semibold">{{ titles[screen.layer] }}</DialogTitle>
         <DialogDescription>{{ descriptions[screen.layer] }}</DialogDescription>
         <Input
           v-if="query"
@@ -69,9 +100,12 @@ function input(event: Event) {
           @input.capture="input"
         />
       </DialogHeader>
-      <CardContent class="entries">
+      <CardContent class="grid min-h-0 gap-2 overflow-auto p-1">
         <template v-for="row in screen.overlay" :key="row.id">
-          <Button v-if="row.request" as-child variant="outline">
+          <Button
+            v-if="row.request" as-child variant="outline"
+            class="h-auto justify-start py-3 text-left whitespace-normal wrap-anywhere"
+          >
             <Press
               v-bind="host.control(row)"
               :aria-current="row.facts.current === true ? 'true' : undefined"
@@ -80,6 +114,7 @@ function input(event: Event) {
           <CardContent
             v-else-if="row.id !== 'query'"
             v-bind="row.attrs"
+            class="rounded-md px-3 py-2 text-base aria-current:bg-accent aria-current:text-accent-foreground"
             :aria-current="row.facts.current === true ? 'true' : undefined"
             tabindex="-1"
           >
@@ -93,7 +128,7 @@ function input(event: Event) {
           </CardContent>
         </template>
       </CardContent>
-      <DialogFooter>
+      <DialogFooter class="flex-row flex-wrap justify-end">
         <Keys :host :hints="screen.hints" />
       </DialogFooter>
     </DialogContent>

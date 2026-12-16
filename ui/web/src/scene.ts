@@ -14,6 +14,11 @@ export interface Field {
   };
 }
 
+export function reference(repository: string, row: Field) {
+  const id = String(row.facts.issueId);
+  return id.toLowerCase().startsWith(repository.toLowerCase() + "#") ? id.slice(repository.length) : id;
+}
+
 function literal(node: Node): string {
   if (node.kind === "text" && node.text?.kind === "literal") return node.text.value;
   throw new Error("Unsupported Explorer field " + node.id);
