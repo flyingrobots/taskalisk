@@ -39,8 +39,11 @@ async function interact(terminal: TerminalExplorer, { input, output }: TerminalI
   emitKeypressEvents(decoder);
   const raw = input.isRaw;
   const flowing = input.readableFlowing;
-  const display = () => write(output, "\x1b[H\x1b[2J" + terminal.screen.text.replaceAll("\n", "\r\n"));
   let stopped = false;
+  function display() {
+    // An input failure can close the session during an awaited focus effect.
+    if (!stopped) return write(output, "\x1b[H\x1b[2J" + terminal.screen.text.replaceAll("\n", "\r\n"));
+  }
   let stop!: () => void;
   let fail!: (error: Error) => void;
   const ended = new Promise<void>((resolve, reject) => {
@@ -86,7 +89,7 @@ async function interact(terminal: TerminalExplorer, { input, output }: TerminalI
     enqueue(async () => {
       entered = true;
       await write(output, enter);
-      if (!stopped) await display();
+      await display();
     });
     decoder.on("keypress", keypress);
     output.on("resize", resize);

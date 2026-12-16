@@ -1,12 +1,14 @@
 import { lowerUiSceneToSurface } from "@flyingrobots/bijou";
 import type { Frame } from "./frame.js";
 import { projectScene, type HostAction } from "./scene.js";
+import { issueId } from "./validation.js";
 
 export interface Field {
   readonly id: string;
   readonly group: string | undefined;
   readonly text: string;
   readonly current: boolean;
+  readonly reference: string | undefined;
   readonly source: string | undefined;
   readonly action: HostAction | undefined;
   readonly keys: readonly string[];
@@ -34,9 +36,11 @@ export function terminalFields(frame: Frame): readonly Field[] {
     const targetNodeId = span?.nodeId ?? node.id;
     const declared = actions.get(targetNodeId);
     const source = node.metadata?.source;
+    const reference = node.metadata?.issueId;
     fields.push({
       id: node.id, group: node.parentId, text,
       current: node.metadata?.selected === true || node.metadata?.current === true,
+      reference: typeof reference === "string" && issueId(reference) ? reference : undefined,
       source: typeof source === "string" ? source : undefined,
       action: declared && { sceneHash, targetNodeId, actionId: declared.id },
       keys: declared?.keybindings ?? [],

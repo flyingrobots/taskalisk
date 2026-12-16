@@ -68,7 +68,8 @@ Use these keys with the [Explorer input frame](README.md#focus-and-keys). The fo
 | Diagnostics | `j` or Down, `k` or Up, `Enter`, `?` | Move between findings, reveal a captured task or open Help. A finding marked `[no captured task]` keeps the drawer open on Enter. |
 | Help | `j` or Down, `k` or Up | Move through the covered layer’s commands. Brackets name the binding source. |
 | Palette | Printable keys, Backspace, Up, Down, `Enter` | Edit the query, move through the complete capture or reveal the highlighted task. Typing leaves the list unfiltered. |
-| Inspector or overlay | Page Up, Page Down, Home, End | Read more text or return to the current item. |
+| Inspector or Help | Page Up, Page Down, Home, End | Read more text or return to the current item. |
+| Diagnostics or palette | Page Up, Page Down, Home, End | Read the marked item’s wrapped text. Its first line stays visible. For a long reference, the marker shows the row number and the end of the reference. Use Up and Down to change the task Enter will reveal. |
 | Overlay | Escape | Dismiss only the top overlay. Allow a moment for Node to distinguish Escape from an arrow sequence. |
 | Session | `q` outside the palette, Ctrl-C or Ctrl-D anywhere | Exit and restore the original terminal mode. |
 

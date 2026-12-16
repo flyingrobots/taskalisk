@@ -26,16 +26,22 @@ interface Line {
 
 function body(fields: readonly Field[], width: number, choice: number, layer: string): Line[] {
   const lines: Line[] = [];
-  let index = 0;
-  for (const field of fields) {
-    const currentChoice = field.id.startsWith("choice:") && index++ === choice;
+  let option = 0;
+  for (const [index, field] of fields.entries()) {
+    const currentChoice = field.id.startsWith("choice:") && option++ === choice;
     const prefix = currentChoice ? "> " : "";
     const source = field.source && layer === "help" ? "  [" + field.source + "]" : "";
     const unavailable = field.id.startsWith("finding:") && !field.action ? "  [no captured task]" : "";
     const text = prefix + field.text + source + unavailable;
     const chunks = layer === "list" ? [text] : wrapToWidth(text, width);
-    chunks.forEach((chunk, i) => lines.push({
-      text: chunk, action: field.action, current: i === 0 && (field.current || currentChoice),
+    if (chunks[0] === ">" && field.reference) {
+      // The marker wrapped away from a long ID. Keep an item number and
+      // the ID suffix pinned, with the complete reference still below.
+      const marker = "> [" + (currentChoice ? choice + 1 : index + 1) + "] …";
+      chunks[0] = marker + field.reference.slice(-Math.max(1, width - marker.length));
+    }
+    chunks.forEach(chunk => lines.push({
+      text: chunk, action: field.action, current: field.current || currentChoice,
     }));
   }
   return lines;
@@ -85,6 +91,7 @@ export function paint(frame: Frame, fields: readonly Field[], width: number, dep
     draw(columns - quit.length, 1, quit.length, { text: quit });
   }
   let offset = 0;
+  let pageSize = height;
   function panel(layer: string, title: string, x: number, width: number) {
     const entries = fields.filter(field => pane(field) === layer);
     const lines = body(entries, width, choice, layer);
@@ -93,10 +100,22 @@ export function paint(frame: Frame, fields: readonly Field[], width: number, dep
     }
     const max = Math.max(0, lines.length - height);
     const index = lines.findIndex(line => line.current);
-    const anchor = Math.max(0, index - (layer === "diagnostics" ? 0 : 1));
-    const first = Math.min(max, anchor + (layer === "list" ? 0 : scroll));
-    if (layer !== "list") offset = Math.max(0, first - anchor);
-    const progress = max ? "  " + (first + 1) + "–" + (first + height) + "/" + lines.length : "";
+    const anchor = Math.max(0, index - (layer === "diagnostics" || height === 1 ? 0 : 1));
+    const selectable = index >= 0 && (layer === "diagnostics" || layer === "palette");
+    const first = Math.min(max, anchor + (layer === "list" || selectable ? 0 : scroll));
+    let progress = max ? "  " + (first + 1) + "–" + (first + height) + "/" + lines.length : "";
+    if (selectable) {
+      // Enter always uses the marked item. Pin its first line and page
+      // only its continuation, keeping every wrapped line reachable.
+      const length = lines.filter(line => line.current).length;
+      const visible = height - (index - first);
+      pageSize = Math.max(1, visible - 1);
+      offset = Math.min(scroll, Math.max(0, length - visible));
+      lines.splice(index + 1, offset);
+      if (length > visible) progress = "  " + (offset + visible) + "/" + length + " lines";
+    } else if (layer !== "list") {
+      offset = Math.max(0, first - anchor);
+    }
     const heading = (focus === layer ? "● " : "  ") + title + progress + " ";
     draw(x, 2, width, { text: heading + "─".repeat(Math.max(0, width - graphemeWidth(heading))) });
     lines.slice(first, first + height).forEach((line, i) => draw(x, i + 3, width, line));
@@ -131,5 +150,5 @@ export function paint(frame: Frame, fields: readonly Field[], width: number, dep
   // A wide glyph's continuation cell contributes zero characters.
   const text = Array.from({ length: rows }, (_, y) =>
     surface.getRow(y).map(cell => cell.char).join("").trimEnd()).join("\n");
-  return { screen: { surface, targets, text, transcript }, offset, height };
+  return { screen: { surface, targets, text, transcript }, offset, pageSize };
 }

@@ -56,8 +56,8 @@ export class TerminalExplorer {
     const idle: SceneStep = { frame, commands: [], effect: null, route: null, diagnostic: null };
 
     if (key === "pageup" || key === "pagedown" || key === "home" || key === "end") {
-      const { offset, height } = this.#display;
-      const delta = key === "pageup" ? -height : height;
+      const { offset, pageSize } = this.#display;
+      const delta = key === "pageup" ? -pageSize : pageSize;
       this.#redraw(key === "home" ? 0 : key === "end" ? Infinity : Math.max(0, offset + delta));
       return idle;
     }
