@@ -100,7 +100,7 @@ A plan without weighted metrics keeps its task-count path. Capture the `taskalis
 
 _Table 1. The [proposal tests](test/proposal.test.mjs) check that overall evidence never substitutes for sources of individual claims. All proposed steps, explanations and citations have an accessible `[AI]` label._
 
-Each required text field needs visible content. Whitespace, controls and Unicode default-ignorable characters alone leave guidance unavailable. Visible text can include joiners, as in `👩‍💻`.
+Each required text field must contain at least one character outside whitespace, Unicode control and format characters, default-ignorable code points and the blank Braille cell (`U+2800`). The check preserves nonblank Braille, embedded blank cells and joiners in text such as `👩‍💻`. It does not measure glyphs in a particular font.
 
 Issue references must identify modeled, unfinished tasks in this graph. Opaque and untrusted references are ineligible. A citation can also name an HTTPS GitHub file permalink pinned to a 40-digit hexadecimal commit with a single line or ascending line range such as `#L5-L8`. Explorer displays the reference as unverified text. It never fetches the file or checks the claim.
 

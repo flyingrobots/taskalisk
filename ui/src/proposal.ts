@@ -4,8 +4,8 @@ import { isObject } from "./schema.js";
 import { check, decode, InvalidObservation, parse } from "./validation.js";
 
 function prose(value: unknown) {
-  // Require content without stripping joiners or variation selectors inside visible text.
-  check(typeof value === "string" && /[^\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(value)
+  // The blank Braille cell is a symbol. Preserve it and joiners inside substantive text.
+  check(typeof value === "string" && /[^\s\u2800\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(value)
     && !/\[redacted\]/i.test(value), "Missing or redacted proposal text");
   return value.trim();
 }
