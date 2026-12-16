@@ -25,7 +25,11 @@ for (const [field, name, target] of [
       return scene;
     };
     assert.ok(text(await sample(visible), name).includes(visible));
-    const cases = ["\u200b", "\u2060", " \t ", "\u0000\u202e", "\u3164\ufe0f", " \u200d\u2060\t"];
+    assert.ok(text(await sample("\u2801"), name).includes("\u2801"), field + " accepts Braille dot one");
+    const blank = await sample("\u2800");
+    assert.equal(node(blank, "proposal-status").metadata.status, "unavailable", field + " rejects U+2800 alone");
+    assert.equal(node(blank, "step:0"), undefined);
+    const cases = ["\u200b", "\u2060", " \t ", "\u0000\u202e", "\u3164\ufe0f", " \u200d\u2060\t", " \u2800\u200b"];
     const results = await Promise.all(cases.map(sample));
     assert.deepEqual(results.map(scene => node(scene, "proposal-status").metadata.status),
       cases.map(() => "unavailable"));
