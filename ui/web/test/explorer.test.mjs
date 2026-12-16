@@ -375,6 +375,51 @@ for (const key of ["?", "/"]) {
   });
 }
 
+for (const [change, expected] of [
+  ["frame copy", "hint:?"],
+  ["observation copy", "hint:?"],
+  ["title edit", "hint:?"],
+  ["new run", "issue:o/r#2"],
+  ["new artifact", "issue:o/r#2"],
+]) {
+  test("Help restores its opener only in the same capture (" + change + ")", async t => {
+    const page = await open(t);
+    await action(page, "key:?").click();
+    await page.getByRole("dialog").waitFor();
+    await page.evaluate(change => {
+      const current = window.fixture.frame;
+      const next = change === "observation copy"
+        ? { ...current, observation: structuredClone(current.observation) }
+        : structuredClone(current);
+      if (change === "title edit") next.observation.nodes[1].title = "Revised title";
+      if (change === "new run") next.observation.run += "-another";
+      if (change === "new artifact") next.observation.artifactHash = "a".repeat(64);
+      window.fixture.render(next);
+    }, change);
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.equal(await focused(page), expected);
+  });
+}
+
+test("Switch pane is an explicit button without a Tab keycap", async t => {
+  const page = await open(t);
+  await observe(page);
+  const button = action(page, "key:tab");
+  assert.equal(await button.innerText(), "Switch pane");
+  assert.equal(await button.locator("kbd").count(), 0);
+  await button.press("Enter");
+  assert.deepEqual(await page.evaluate(() => window.messages.map(m => m.actionId)), ["key:tab"]);
+});
+
+test("Help describes native Tab focus traversal", async t => {
+  const page = await open(t);
+  await page.keyboard.press("?");
+  const text = await node(page, "help:tab").innerText();
+  assert.match(text, /tab\s+move focus/i);
+  assert.doesNotMatch(text, /tab\s+switch pane/i);
+});
+
 for (const sample of ["#empty", "#failed", ""]) {
   test("native Tab reaches the toolbar and footer on " + (sample || "the graph"), async t => {
     const page = await open(t, { sample });
