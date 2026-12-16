@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
@@ -154,6 +155,27 @@ test("duplicate findings are independently addressable and absent subjects have 
   assert.notDeepEqual(node(scene, "finding:1").actions, node(scene, "finding:4").actions);
   const [actionId] = node(scene, "finding:4").actions;
   assert.equal(dispatchAction(frame, request(frame, actionId, "finding:4")).frame.selected, "o/r#1");
+});
+
+test("a mixed-case diagnostic reveals the hidden inventory ID through Enter and row actions", async () => {
+  const plan = (await file("failed.jsonl").text()).replaceAll("o/r#3", "O/R#3");
+  const inventory = JSON.parse(await file("failed.inventory.json").text());
+  inventory.planSha256 = createHash("sha256").update(plan).digest("hex");
+  const capture = await new FileTaskalisk({
+    repository: "o/r", plan: new Blob([plan]), inventory: new Blob([JSON.stringify(inventory)]),
+  }).read();
+  const frame = press(createFrame(capture, ["o/r#3"]), "d");
+  const { scene, sceneHash } = projectScene(frame);
+  const invoke = (actionId, targetNodeId) => dispatchAction(frame, { sceneHash, actionId, targetNodeId });
+  const steps = [updateFrame(frame, { type: "key", key: "enter" }),
+    invoke("key:enter", "hint:enter"), invoke("diagnose:0", "finding:0")];
+  assert.deepEqual(steps.map(step => step.diagnostic), [null, null, null]);
+  assert.deepEqual(steps.map(({ frame, effect }) => [frame.selected, frame.hidden, effect.issueId]),
+    Array(3).fill(["o/r#3", [], "o/r#3"]));
+  assert.equal(node(scene, "finding:0").metadata.issueId, "o/r#3");
+  assert.match(text(scene, "finding:0"), /O\/R#3 failed the trust gate/);
+  assert.equal(invoke("DIAGNOSE:0", "finding:0").diagnostic, "undeclared-action");
+  assert.equal(invoke("diagnose:0", "FINDING:0").diagnostic, "undeclared-action");
 });
 
 test("the palette can reveal a hidden issue without a renderer constructing a message", async () => {
