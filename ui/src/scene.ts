@@ -2,6 +2,7 @@ import { describeFrame, updateFrame, type Frame, type Step } from "./frame.js";
 import { findingTargets } from "./frame-keys.js";
 import { ExplorerBlock, type ExplorerScene } from "./scene-block.js";
 import { inspector, issueRows, workspace } from "./scene-issues.js";
+import { planning } from "./scene-planning.js";
 import { issueId } from "./validation.js";
 
 export type { ExplorerScene };
@@ -23,6 +24,7 @@ function project(frame: Frame) {
   const rows = issueRows(observation);
   workspace(block, frame, rows);
   inspector(block, frame, rows);
+  const perspective = planning(block, frame);
 
   const { findings } = observation;
   const drawer = overlays.find((layer): layer is { kind: "diagnostics"; index: number } =>
@@ -76,7 +78,7 @@ function project(frame: Frame) {
       { id: "key:" + key, message: { type: "key", key } });
   });
   const { run, artifactHash, scope, roots } = observation;
-  const projection = block.project({ run, artifactHash, scope, roots, view, selected, focus, layers });
+  const projection = block.project({ run, artifactHash, scope, roots, view, selected, focus, layers, ...perspective });
   return { projection, messages: block.messages };
 }
 

@@ -82,7 +82,8 @@ export function inspector(block: ExplorerBlock, frame: Frame, rows: Rows) {
   const dependents = edges.filter(e => e.from === selected).map(e => e.to);
   links("prerequisites", "Prerequisites — " + (prerequisites.join(", ") || "none"),
     "observation.edges.declared", { issueIds: prerequisites });
-  links("dependents", "Dependents — " + (dependents.join(", ") || "none"),
+  const label = observation.planning ? "Declared dependents" : "Dependents";
+  links("dependents", label + " — " + (dependents.join(", ") || "none"),
     "observation.edges.declared", { issueIds: dependents });
   links("readiness", "Compiler frontier — " + (row.facts.frontier ? "yes" : "no"), "observation.frontier");
   links("batch", "Dispatch batch — " + (row.facts.batch ? "yes" : "no"), "observation.batch");

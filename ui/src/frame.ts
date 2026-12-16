@@ -23,6 +23,7 @@ function freeze(frame: Frame): Frame {
 export function createFrame(observation: Observation, hidden: readonly string[] = []): Frame {
   const excluded = new Set(hidden);
   return freeze({
+    ...(observation.kind === "graph" && observation.planning ? { perspective: "explore" as const } : {}),
     observation, hidden: [...excluded], view: observation.kind === "graph" ? "graph" : "issues",
     panes: { graph: "viewport", issues: "viewport" },
     selected: issues(observation).find(issue => !excluded.has(issue.id))?.id ?? null,
@@ -33,6 +34,8 @@ export function createFrame(observation: Observation, hidden: readonly string[] 
 function apply(frame: Frame, command: Command): Frame {
   const { overlays, view, panes } = frame;
   switch (command.type) {
+    case "perspective":
+      return { ...frame, perspective: command.perspective };
     case "open": {
       const kind = command.layer;
       const layer: Overlay = kind === "palette" ? { kind, query: "" } : { kind, index: 0 };

@@ -17,7 +17,7 @@ function frame(value: unknown, id: string, version: string) {
   return { record: value, run: value.run, time: value.t, seq: value.seq };
 }
 
-function records(text: string) {
+export function readEnvelope(text: string) {
   check(text.endsWith("\n"), "Incomplete JSON Lines file");
   const rows = text.slice(0, -1).split("\n");
   const start = frame(parse(rows.shift() ?? ""), "parley.run.bootstrap", "1.1.1");
@@ -31,6 +31,11 @@ function records(text: string) {
     end.record.receipt === paths.receipt && typeof end.record.redacted === "boolean" &&
     end.time >= start.time, "Mismatched or incomplete run");
 
+  return { start, end, rows, receipt: paths.receipt };
+}
+
+function records(text: string) {
+  const { start, end, rows, receipt } = readEnvelope(text);
   let previous = 0;
   let position = 0;
   const lines = rows.map((raw) => {
@@ -44,7 +49,7 @@ function records(text: string) {
     position = index;
     return row;
   });
-  return { start, end, lines, receipt: paths.receipt, previous };
+  return { start, end, lines, receipt, previous };
 }
 
 function checkOutcome(plan: PlanLine, findings: Report[]) {
@@ -132,7 +137,11 @@ export function readRun(text: string, repository: string) {
     capturedAt: end.time, artifactHash: plan.artifact_hash,
     findings: findings.map(({ code, subject, message }) => ({ code, subject: subject ?? null, message })),
   };
-  return { plan, capture, startedAt: start.time, details, waves, edges, findings, untrusted, graph };
+  // Plan 1.0 permits extensions but does not attest a profile. Later supported
+  // versions each require their specific profile by schema.
+  const profile = plan._schema.version === "1.0.0" ? null : plan.planning_profile ?? null;
+  return { plan, capture, startedAt: start.time, details, waves, edges, findings, untrusted, graph,
+    profile, redacted: end.record.redacted === true };
 }
 
 export type Run = ReturnType<typeof readRun>;

@@ -1,6 +1,7 @@
 import type { Observation } from "./observation.js";
 
 type View = "graph" | "issues";
+export type Perspective = "explore" | "critical" | "plan";
 type Pane = "viewport" | "list";
 export type Overlay =
   | { readonly kind: "diagnostics" | "help"; readonly index: number }
@@ -21,6 +22,7 @@ export interface FocusPort {
 
 export interface Frame {
   readonly observation: Observation;
+  readonly perspective?: Perspective;
   readonly view: View;
   readonly panes: Readonly<Record<View, Pane>>;
   readonly selected: string | null;
@@ -38,6 +40,7 @@ export type Message =
   | FocusResult;
 
 export type Command =
+  | { readonly type: "perspective"; readonly perspective: Perspective }
   | { readonly type: "open"; readonly layer: Overlay["kind"] }
   | { readonly type: "move"; readonly delta: -1 | 1 }
   | { readonly type: "edit"; readonly query: string }

@@ -1,3 +1,5 @@
+import type { Planning } from "./planning.js";
+
 export interface TaskaliskPort {
   read(): Promise<Observation>;
 }
@@ -21,6 +23,7 @@ export interface Finding {
 
 export interface GraphObservation extends Capture {
   readonly kind: "graph";
+  readonly planning?: Planning;
   readonly scope: "repository" | "rooted";
   readonly nodes: readonly GraphNode[];
   readonly edges: {
