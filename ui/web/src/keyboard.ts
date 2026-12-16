@@ -2,7 +2,7 @@ import type { Host } from "./host";
 
 const names = new Map([
   ["ArrowUp", "up"], ["ArrowDown", "down"], ["ArrowRight", "right"], ["ArrowLeft", "left"],
-  ["Tab", "tab"], ["Enter", "enter"], ["Escape", "escape"], ["Backspace", "backspace"],
+  ["Enter", "enter"], ["Escape", "escape"], ["Backspace", "backspace"],
 ]);
 const moves = new Map([
   ["h", -1], ["k", -1], ["j", 1], ["l", 1],
@@ -26,7 +26,7 @@ export function navigate(host: Host, event: KeyboardEvent) {
   }
   if (target.isContentEditable || target.closest('input, textarea, select, [role="textbox"]')) return;
   const key = names.get(event.key) ?? event.key;
-  if (key === "tab" && (event.shiftKey || popup || target.closest("button"))) return;
+  if (event.key === "Tab") return;
   if (key === "enter" && target.closest("button")) return;
   const { shortcuts } = host.screen.value;
   const action = shortcuts.get(key) ?? (key === "escape" && !popup ? shortcuts.get("/") : undefined);

@@ -4,6 +4,7 @@ import { dispatchAction, type HostAction } from "../../dist/scene.js";
 import { display, type Display, type Field } from "./scene";
 
 export type Input = HostAction | { readonly value: string };
+type Trigger = string | HTMLElement | undefined;
 const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
 const split = (s: string) => Array.from(graphemes.segment(s), part => part.segment);
 
@@ -14,8 +15,9 @@ export class Host {
   readonly screen: ShallowRef<Display>;
   private current: Frame;
   private active = true;
-  private readonly triggers: (string | undefined)[] = [];
+  private readonly triggers: Trigger[] = [];
   private press: { pointer: number; request: HostAction } | undefined;
+  private space: { button: EventTarget; request: HostAction } | undefined;
 
   constructor(
     readonly target: HTMLElement,
@@ -49,12 +51,25 @@ export class Host {
         if (request) this.press = { pointer: event.pointerId, request };
       },
       onPointercancel: () => { this.press = undefined; },
+      onKeydown: (event: KeyboardEvent) => {
+        if (event.key === " " && !event.repeat && request && event.currentTarget) {
+          this.space = { button: event.currentTarget, request };
+        }
+      },
+      onBlur: () => { this.space = undefined; },
       onClick: (event: MouseEvent) => {
-        // A keyed button can acquire a new binding between pointerdown and click.
-        const held = this.press;
-        this.press = undefined;
-        this.dispatch(held && event instanceof PointerEvent && held.pointer === event.pointerId
-          ? held.request : request);
+        // Pointer and Space release can click a retained button after its binding changes.
+        if (event instanceof PointerEvent && this.press?.pointer === event.pointerId) {
+          const held = this.press;
+          this.press = undefined;
+          this.dispatch(held.request);
+        } else if (event instanceof MouseEvent && event.detail === 0 && this.space?.button === event.currentTarget) {
+          const held = this.space;
+          this.space = undefined;
+          this.dispatch(held.request);
+        } else {
+          this.dispatch(request);
+        }
       },
     };
   }
@@ -66,7 +81,7 @@ export class Host {
     const command = step.commands[0];
     const source = this.target.ownerDocument.activeElement;
     if (command?.type === "open") {
-      this.triggers.push(source instanceof HTMLElement ? source.dataset.bijouNodeId : undefined);
+      this.triggers.push(source instanceof HTMLElement ? source.dataset.bijouNodeId ?? source : undefined);
     }
     const restore = command?.type === "dismiss" ? this.triggers.pop() : undefined;
     if (command?.type === "reveal") this.triggers.length = 0;
@@ -97,7 +112,7 @@ export class Host {
     this.emit?.({ value });
   }
 
-  private async reply(request: FocusIntent, restore: string | undefined) {
+  private async reply(request: FocusIntent, restore: Trigger) {
     await nextTick();
     // A different frame instance can have the same run, sequence and target.
     if (!this.active || this.current.pending !== request) return;
@@ -105,11 +120,13 @@ export class Host {
     if (this.active && this.current.pending === request) this.current = updateFrame(this.current, result).frame;
   }
 
-  private async focus(request: FocusIntent, restore: string | undefined) {
+  private async focus(request: FocusIntent, restore: Trigger) {
     const popup = this.popup;
-    const elements = Array.from((popup ?? this.target).querySelectorAll<HTMLElement>("[data-bijou-node-id]"));
+    const root = popup ?? this.target;
+    const elements = Array.from(root.querySelectorAll<HTMLElement>("[data-bijou-node-id]"));
     const find = (id: string) => elements.find(el => el.dataset.bijouNodeId === id);
-    const trigger = restore && find(restore);
+    const trigger = typeof restore === "string" ? find(restore)
+      : restore?.isConnected && root.contains(restore) ? restore : undefined;
     const destination = trigger || (popup
       ? popup.querySelector<HTMLElement>('input, [aria-current="true"]') ?? popup
       : find("issue:" + request.issueId) ?? this.target.querySelector<HTMLElement>("[data-explorer-board]"));

@@ -36,7 +36,7 @@ Click **#1**, or move focus to it with the arrow keys and press `Enter`. **Task 
 
 _Figure 1. After Help closes, the focus outline returns to issue #1. The check mark identifies the selection independently of color._
 
-The [shared frame](../README.md#explorer-input-frame) owns selection, overlays and available actions. Shadcn controls show the scene’s labels, with UI SDK buttons for its actions. Each button carries the node ID and action ID. The host checks both against the latest scene and rejects a press if the displayed scene hash changed before release.
+The [shared frame](../README.md#explorer-input-frame) owns selection, overlays and available actions. Shadcn controls show the scene’s labels, with UI SDK buttons for its actions. Each scene button carries the node ID and action ID. If the scene changes while you hold `Space` or a pointer button, release and press again to activate the updated control. A late input event from an earlier scene leaves the current palette query intact.
 
 | Control | What to check |
 | --- | --- |
@@ -44,10 +44,10 @@ The [shared frame](../README.md#explorer-input-frame) owns selection, overlays a
 | **Switch view** | Press `v` to change the frame’s view. In the issues view, each group starts on a new row. |
 | **Open palette** | Press `/` or `Esc` in the workspace. Type in **Find an issue** or choose a row. The shared palette records the query and lists the captured choices without filtering them. Shortcuts stay out of text composition. |
 | **Open diagnostics** | Press `d`. Use the arrows to move and `Enter` to reveal a captured subject. A finding outside the capture has no reveal button. |
-| **Help** | Press `?` while diagnostics are open to read their shortcuts. `Esc` dismisses one layer at a time. |
+| **Help** | Press `?` while diagnostics are open to read their shortcuts. `Esc` dismisses one layer at a time and returns focus to the initiating control when it is still available. |
 | **Theme** | Select **Light**, **Dark** or **System**. System follows the browser’s preference. The menu owns keyboard input while open. |
 
-_Table 1. The toolbar and footer show bindings for the active layer. Tab traverses native controls. Switch pane sends the frame’s pane action._
+_Table 1. The toolbar and footer show bindings for the active layer. Use `Tab` and `Shift+Tab` to traverse the controls. To change panes, activate **Switch pane**. Its `tab` badge identifies the frame action._
 
 The browser renders the [portable scene](../README.md#portable-scene) with keyed groups and literal text. It presents dependency fields and extra read-only groups in the inspector. Unsupported widgets and unknown interactive groups raise an error. The [entry point](src/index.ts) also accepts a verified observation via `TaskaliskExplorer.mount(element, observation, emit)`. The optional callback receives `{ sceneHash, actionId, targetNodeId }` or `{ value }`. The returned handle exposes `frame`, `render(frame)` and `destroy()`.
 

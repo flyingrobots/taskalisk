@@ -31,6 +31,14 @@ function escape(event: KeyboardEvent) {
   event.preventDefault();
   if (!event.isComposing && event.keyCode !== 229) dismiss();
 }
+
+function input(event: Event) {
+  const field = event.currentTarget;
+  if (!(field instanceof HTMLInputElement) || composing.value || (event instanceof InputEvent && event.isComposing)) return;
+  // The frame can advance before Vue patches the field. Read its displayed binding synchronously.
+  host.edit(field.dataset.sceneHash ?? "", field.value);
+  if (field.value !== screen.value.query) field.value = screen.value.query;
+}
 </script>
 
 <template>
@@ -55,9 +63,10 @@ function escape(event: KeyboardEvent) {
           placeholder="Find an issue…"
           autocomplete="off"
           :model-value="screen.query"
+          :data-scene-hash="screen.sceneHash"
           @compositionstart="composing = true"
-          @compositionend="composing = false"
-          @update:model-value="value => host.edit(screen.sceneHash, String(value))"
+          @compositionend.capture="composing = false"
+          @input.capture="input"
         />
       </DialogHeader>
       <CardContent class="entries">
