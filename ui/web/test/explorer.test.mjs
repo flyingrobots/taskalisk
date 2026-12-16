@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { chromium } from "playwright-core";
 import { updateFrame } from "../../dist/frame.js";
@@ -48,6 +49,33 @@ async function capture(page, name) {
     await page.screenshot({ path: process.env.EXPLORER_CAPTURES + "/" + name + ".png" });
   }
 }
+
+test("the registry workspace supplies all styles and application templates compose components", () => {
+  const src = new URL("../src/", import.meta.url);
+  const files = readdirSync(src, { recursive: true });
+  assert.deepEqual(files.filter(path => path.endsWith(".css")), ["components/workspace.css"]);
+  for (const file of files.filter(path => path.endsWith(".vue") && !path.startsWith("components/"))) {
+    const component = readFileSync(new URL(file, src), "utf8");
+    assert.doesNotMatch(component, /<style\b|\bstyle\s*=/, file);
+    const template = component.slice(component.indexOf("<template>"));
+    assert.doesNotMatch(template, /<(?!template\b|component\b|slot\b)[a-z][\w-]*(?=\s|>)/, file);
+  }
+});
+
+test("the light and dark primary tokens come from the flyingrobots registry theme", async t => {
+  const page = await open(t);
+  const root = node(page, "explorer.root");
+  const primary = () => root.evaluate(el => {
+    const token = getComputedStyle(el).getPropertyValue("--primary").trim();
+    const [lightness, chroma, hue] = token.slice(6, -1).split(/\s+/);
+    const value = lightness.endsWith("%") ? parseFloat(lightness) / 100 : Number(lightness);
+    return [Number(value.toFixed(4)), Number(chroma), Number(hue)];
+  });
+  assert.deepEqual(await primary(), [0.4206, 0.0739, 185.72], "light primary in OKLCH");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.locator('[data-bijou-node-id="explorer.root"].dark').waitFor();
+  assert.deepEqual(await primary(), [0.7599, 0.0666, 190.94], "dark primary in OKLCH");
+});
 
 test("every declared scene action has its target and a screen reader name", async t => {
   const page = await open(t);
@@ -120,6 +148,62 @@ test("touch opens a finding and reveals its subject in the narrow inspector", as
   assert.equal((await frame(page)).selected, "o/r#1");
   assert.match(await selected(page), /o\/r#1/);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 375);
+});
+
+test("Diagnostics opens a bottom drawer with an issue and finding table", async t => {
+  const page = await open(t, { reducedMotion: "reduce" });
+  await page.keyboard.press("d");
+  const drawer = page.getByRole("dialog", { name: "Diagnostics" });
+  assert.equal(await drawer.getAttribute("data-slot"), "drawer-content");
+  assert.ok(await drawer.evaluate(el => Math.abs(innerHeight - el.getBoundingClientRect().bottom) < 2));
+  assert.equal(await drawer.getByRole("heading", { name: "Diagnostics" }).count(), 1);
+  const table = drawer.getByRole("table");
+  assert.equal(await table.getAttribute("data-slot"), "table");
+  assert.deepEqual(await table.getByRole("columnheader").allInnerTexts(), ["Issue", "Finding"]);
+  const rows = table.getByRole("row");
+  assert.equal(await rows.count(), 1 + (await frame(page)).observation.findings.length);
+  assert.match(await rows.nth(1).innerText(), /missing acceptance heading/i);
+  assert.doesNotMatch(await rows.nth(1).innerText(), /taskalisk\.acceptance-missing/);
+  assert.equal(await focused(page), "finding:0");
+});
+
+test("an excluded container is a capture note with keyboard-accessible compiler evidence", async t => {
+  const page = await open(t);
+  const finding = {
+    code: "container.excluded", subject: "o/r#562",
+    message: "o/r#562 is a container: its children are nodes and it is not",
+  };
+  await page.evaluate(finding => {
+    const current = window.fixture.frame;
+    window.fixture.render({ ...current, observation: { ...current.observation, findings: [finding] } });
+  }, finding);
+  await page.keyboard.press("d");
+  const drawer = page.getByRole("dialog", { name: "Diagnostics" });
+  assert.equal(await drawer.getByRole("heading", { name: "Capture note" }).count(), 1);
+  const note = node(page, "finding:0");
+  assert.match(await note.innerText(), /#562 groups the tasks in this plan\. Only its children appear in the graph\./);
+  assert.doesNotMatch(await note.innerText(), /container\.excluded|o\/r#562/);
+  assert.equal(await action(page, "diagnose:0").count(), 0);
+  const details = drawer.getByRole("button", { name: "Compiler details" });
+  await details.press("Enter");
+  assert.ok((await drawer.innerText()).includes([finding.subject, finding.code, finding.message].join(" · ")));
+  await page.keyboard.press("Escape");
+  assert.equal((await frame(page)).overlays.length, 0);
+});
+
+test("one finding has no previous or next controls", async t => {
+  const page = await open(t);
+  await page.evaluate(() => {
+    const { observation } = window.fixture.frame;
+    const findings = observation.findings.slice(0, 1);
+    window.fixture.render({ ...window.fixture.frame, observation: { ...observation, findings } });
+  });
+  await page.keyboard.press("d");
+  assert.equal(await action(page, "key:up").count(), 0);
+  assert.equal(await action(page, "key:down").count(), 0);
+  assert.equal(await action(page, "diagnose:0").count(), 1);
+  await page.keyboard.press("Enter");
+  assert.equal((await frame(page)).selected, "o/r#1");
 });
 
 test("stacked Help describes diagnostics and restores the current finding", async t => {
