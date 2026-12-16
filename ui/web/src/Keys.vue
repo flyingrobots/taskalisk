@@ -17,7 +17,7 @@ defineProps<{ host: Host; hints: readonly Field[] }>();
       <ListChecks v-if="hint.facts.key === 'd'" data-icon="inline-start" />
       <PanelsTopLeft v-if="hint.facts.key === 'v'" data-icon="inline-start" />
       {{ hint.facts.description }}
-      <Kbd>{{ hint.facts.key }}</Kbd>
+      <Kbd v-if="hint.facts.key !== 'tab'">{{ hint.facts.key }}</Kbd>
     </Press>
   </Button>
 </template>

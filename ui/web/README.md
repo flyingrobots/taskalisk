@@ -42,12 +42,13 @@ The [shared frame](../README.md#explorer-input-frame) owns selection, overlays a
 | --- | --- |
 | Issue cards | Use `h`, `j`, `k`, `l` or the arrows to move focus in document order. `Enter` or `Space` activates a focused button. The inspector stays visible below the cards on a phone. |
 | **Switch view** | Press `v` to change the frame’s view. In the issues view, each group starts on a new row. |
+| **Switch pane** | Click the button in the footer or focus it and press `Enter` or `Space` to switch between the viewport and list. |
 | **Open palette** | Press `/` or `Esc` in the workspace. Type in **Find an issue** or choose a row. The shared palette records the query and lists the captured choices without filtering them. Shortcuts stay out of text composition. |
 | **Open diagnostics** | Press `d`. Use the arrows to move and `Enter` to reveal a captured subject. A finding outside the capture has no reveal button. |
-| **Help** | Press `?` while diagnostics are open to read their shortcuts. `Esc` dismisses one layer at a time and returns focus to the initiating control when it is still available. |
+| **Help** | Press `?` while diagnostics are open to read their shortcuts. `Esc` dismisses one layer at a time and returns focus to the initiating control if it is still available in the same capture. |
 | **Theme** | Select **Light**, **Dark** or **System**. System follows the browser’s preference. The menu owns keyboard input while open. |
 
-_Table 1. The toolbar and footer show bindings for the active layer. Use `Tab` and `Shift+Tab` to traverse the controls. To change panes, activate **Switch pane**. Its `tab` badge identifies the frame action._
+_Table 1. The toolbar and footer show actions for the active layer. Use `Tab` and `Shift+Tab` to move focus between controls._
 
 The browser renders the [portable scene](../README.md#portable-scene) with keyed groups and literal text. It presents dependency fields and extra read-only groups in the inspector. Unsupported widgets and unknown interactive groups raise an error. The [entry point](src/index.ts) also accepts a verified observation via `TaskaliskExplorer.mount(element, observation, emit)`. The optional callback receives `{ sceneHash, actionId, targetNodeId }` or `{ value }`. The returned handle exposes `frame`, `render(frame)` and `destroy()`.
 

@@ -8,6 +8,11 @@ type Trigger = string | HTMLElement | undefined;
 const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
 const split = (s: string) => Array.from(graphemes.segment(s), part => part.segment);
 
+function sameCapture(a: Frame["observation"], b: Frame["observation"]) {
+  return a.repository === b.repository && a.run === b.run &&
+    a.artifactHash === b.artifactHash && a.kind === b.kind;
+}
+
 let nextId = 0;
 
 export class Host {
@@ -37,7 +42,7 @@ export class Host {
   render(next: Frame) {
     if (!this.active) return;
     const screen = display(next);
-    if (next.observation !== this.current.observation) this.triggers.length = 0;
+    if (!sameCapture(next.observation, this.current.observation)) this.triggers.length = 0;
     this.current = next;
     this.screen.value = screen;
   }

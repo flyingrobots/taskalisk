@@ -83,8 +83,13 @@ function input(event: Event) {
             :aria-current="row.facts.current === true ? 'true' : undefined"
             tabindex="-1"
           >
-            <Kbd v-if="row.facts.key">{{ row.facts.key }}</Kbd>
-            {{ row.facts.key ? row.label.split(" · ").slice(1).join(" · ") : row.label.replace(/^> /, "") }}
+            <template v-if="row.facts.key === 'tab'">
+              <Kbd>Tab</Kbd> Move focus between controls. Use the {{ row.facts.description }} button to change panes.
+            </template>
+            <template v-else>
+              <Kbd v-if="row.facts.key">{{ row.facts.key }}</Kbd>
+              {{ row.facts.key ? row.label.split(" · ").slice(1).join(" · ") : row.label.replace(/^> /, "") }}
+            </template>
           </CardContent>
         </template>
       </CardContent>
