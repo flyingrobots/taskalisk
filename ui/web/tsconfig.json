@@ -8,8 +8,7 @@
     "exactOptionalPropertyTypes": true,
     "noImplicitOverride": true,
     "verbatimModuleSyntax": true,
-    "types": ["vite/client", "node"],
-    "skipLibCheck": true,
+    "types": ["vite/client", "node", "web-bluetooth"],
     "paths": { "@/*": ["./src/*"] }
   },
   "include": ["src/**/*.ts", "src/**/*.vue", "test/**/*.ts", "vite.config.ts"]

@@ -1,0 +1,74 @@
+---
+title: Open Explorer in a browser
+summary: Build the offline fixture, select a captured issue and check its diagnostics with the keyboard or touch.
+type: how-to
+visibility: public
+created: 2026-12-16T08:24:00-08:00
+---
+
+# Open Explorer in a browser
+
+Open a saved Taskalisk plan to inspect an issue and its prerequisites. The browser needs no server, credentials or GitHub access. The fixture reads local assets and makes no changes to the plan. The CLI and its existing `dag.html` remain available.
+
+## Build the local fixture
+
+Use Node.js 22.13 or later and npm. Start at the repository root. The two packages have separate lockfiles. The first build supplies the shared reader, frame and scene.
+
+```sh
+cd ui
+npm ci
+npm run build
+cd web
+npm ci
+npm run typecheck
+npm run build
+```
+
+_Listing 1. Build both packages. The browser bundle embeds observations verified by the [file reader](../src/files.ts) at build time._
+
+Open `ui/web/dist/index.html` directly in a browser. Keep the adjacent scripts and stylesheet together. You should see two waves, with **#2** selected. This rooted fixture contains no recorded titles. The inspector shows the same placeholder as the cards. If the build cannot find `../dist/files.js`, rebuild the parent package first.
+
+## Select an issue
+
+Click **#1**, or move focus to it with the arrow keys and press `Enter`. **Task details** now shows **Blocked** and lists `o/r#2` as a prerequisite. Press `?` for **Help**, then `Escape` to return to the same card.
+
+![Two waves with the blocked card checked and focused. Task details lists its prerequisite.](captures/keyboard.png)
+
+_Figure 1. After Help closes, the focus outline returns to issue #1. The check mark identifies the selection independently of color._
+
+The [shared frame](../README.md#explorer-input-frame) owns selection, overlays and available actions. Shadcn controls show the scene’s labels, with UI SDK buttons for its actions. Each button carries the node ID and action ID. The host checks both against the latest scene and rejects a press if the displayed scene hash changed before release.
+
+| Control | What to check |
+| --- | --- |
+| Issue cards | Use `h`, `j`, `k`, `l` or the arrows to move focus in document order. `Enter` or `Space` activates a focused button. The inspector stays visible below the cards on a phone. |
+| **Switch view** | Press `v` to change the frame’s view. In the issues view, each group starts on a new row. |
+| **Open palette** | Press `/` or `Esc` in the workspace. Type in **Find an issue** or choose a row. The shared palette records the query and lists the captured choices without filtering them. Shortcuts stay out of text composition. |
+| **Open diagnostics** | Press `d`. Use the arrows to move and `Enter` to reveal a captured subject. A finding outside the capture has no reveal button. |
+| **Help** | Press `?` while diagnostics are open to read their shortcuts. `Esc` dismisses one layer at a time. |
+| **Theme** | Select **Light**, **Dark** or **System**. System follows the browser’s preference. The menu owns keyboard input while open. |
+
+_Table 1. The toolbar and footer show bindings for the active layer. Tab traverses native controls. Switch pane sends the frame’s pane action._
+
+The browser renders the [portable scene](../README.md#portable-scene) with keyed groups and literal text. It presents dependency fields and extra read-only groups in the inspector. Unsupported widgets and unknown interactive groups raise an error. The [entry point](src/index.ts) also accepts a verified observation via `TaskaliskExplorer.mount(element, observation, emit)`. The optional callback receives `{ sceneHash, actionId, targetNodeId }` or `{ value }`. The returned handle exposes `frame`, `render(frame)` and `destroy()`.
+
+## Check diagnostics by touch
+
+Tap **Open diagnostics**. On a small screen look for the checklist icon with the `d` key. Tap the first finding to reveal issue #1. The dialog closes and the inspector changes to that issue.
+
+![Diagnostics on a phone, with six captured findings and the first row marked as current.](captures/touch.png)
+
+_Figure 2. The findings scroll within the dialog while the action buttons stay visible._
+
+For a failed plan, add `#failed` to the file address and reload. The initial view lists findings and the open inventory. It omits graph facts. Use `#empty` and reload to see **No visible issues**. Remove the fragment and reload to return to the rooted capture.
+
+## Verify the browser mapping
+
+Run the [browser checks](test/explorer.test.mjs) in `ui/web` with Google Chrome installed. Playwright launches an isolated, offline browser context for each case.
+
+```sh
+npm test
+```
+
+_Listing 2. Check keyboard, pointer and touch interactions against the shared model. To save the two screenshots in a separate folder, run `EXPLORER_CAPTURES=./dist-test/captures npm test`._
+
+Expect zero failures and zero skipped tests. The checks inspect Chrome’s accessibility tree for unnamed buttons, exercise focus and input retention, and reject external requests or page errors. They also check both themes, reduced motion and a 375-pixel viewport.
