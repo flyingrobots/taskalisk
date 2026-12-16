@@ -1,0 +1,274 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { chromium } from "playwright-core";
+import { updateFrame } from "../../dist/frame.js";
+import { dispatchAction, projectScene } from "../../dist/scene.js";
+
+let browser;
+before(async () => { browser = await chromium.launch({ channel: "chrome" }); });
+after(async () => { await browser.close(); });
+
+async function open(t, { sample = "", ...options } = {}) {
+  const page = await browser.newPage({ colorScheme: "light", ...options });
+  const errors = [];
+  const requests = [];
+  page.setDefaultTimeout(2500);
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("console", event => { if (event.type() === "error") errors.push(event.text()); });
+  page.on("request", request => requests.push(request.url()));
+  t.after(async () => {
+    await page.close();
+    assert.deepEqual(errors, []);
+    assert.deepEqual(requests.filter(url => !url.startsWith("file:")), []);
+  });
+  await page.context().setOffline(true);
+  await page.goto(new URL("../dist-test/index.html" + sample, import.meta.url).href);
+  assert.ok(await page.evaluate(() => Boolean(window.fixture?.frame)), "local fixture mounts");
+  return page;
+}
+
+const node = (page, id) => page.locator('[data-bijou-node-id="' + id + '"]');
+const action = (page, id) => page.locator('[data-bijou-action="' + id + '"]');
+const frame = page => page.evaluate(() => window.fixture.frame);
+const focused = page => page.evaluate(() => document.activeElement?.getAttribute("data-bijou-node-id"));
+const selected = page => node(page, "selection").innerText();
+
+async function observe(page) {
+  await page.evaluate(() => {
+    const { observation } = window.fixture.frame;
+    window.fixture.destroy();
+    window.messages = [];
+    window.fixture = TaskaliskExplorer.mount(document.querySelector("main"), observation,
+      message => window.messages.push(message));
+  });
+}
+
+async function capture(page, name) {
+  if (process.env.EXPLORER_CAPTURES) {
+    await page.screenshot({ path: process.env.EXPLORER_CAPTURES + "/" + name + ".png" });
+  }
+}
+
+test("every declared scene action has its target and a screen reader name", async t => {
+  const page = await open(t);
+  const { scene } = projectScene(await frame(page));
+  const controls = await page.locator("[data-bijou-action]").evaluateAll(elements => elements.map(
+    el => [el.dataset.bijouAction, el.dataset.bijouNodeId],
+  ));
+  assert.deepEqual(controls.sort(), scene.actions.map(a => [a.id, a.targetNodeId]).sort());
+  const session = await page.context().newCDPSession(page);
+  const { nodes } = await session.send("Accessibility.getFullAXTree");
+  const buttons = nodes.filter(n => !n.ignored && n.role.value === "button");
+  assert.ok(buttons.length >= controls.length);
+  assert.deepEqual(buttons.filter(button => !button.name?.value), []);
+  assert.match(await node(page, "issue:o/r#1").innerText(), /blocked/i);
+  assert.match(await node(page, "issue:o/r#2").innerText(), /open/i);
+  assert.match(await node(page, "scope").innerText(), /dependents may be incomplete/);
+});
+
+test("pointer selection and inspector agree with the shared action bridge", async t => {
+  const page = await open(t);
+  await observe(page);
+  const initial = await frame(page);
+  const request = {
+    sceneHash: projectScene(initial).sceneHash, actionId: "reveal:o/r#1", targetNodeId: "issue:o/r#1",
+  };
+  const expected = dispatchAction(initial, request);
+  const row = action(page, request.actionId);
+  assert.equal(await row.count(), 1, "a clickable issue card");
+  await row.click();
+  assert.deepEqual(await page.evaluate(() => window.messages), [request]);
+  assert.equal((await frame(page)).selected, expected.frame.selected);
+  assert.equal(await row.getAttribute("aria-pressed"), "true");
+  assert.match(await selected(page), /o\/r#1/);
+  assert.match(await node(page, "prerequisites").innerText(), /o\/r#2/);
+  assert.equal(await focused(page), request.targetNodeId);
+  assert.equal((await frame(page)).pending, null);
+});
+
+test("keyboard selects a card, enters Help and returns focus to the card", async t => {
+  const page = await open(t);
+  const row = node(page, "issue:o/r#1");
+  assert.equal(await row.count(), 1, "a keyboard reachable issue");
+  await row.focus();
+  await page.keyboard.press("Enter");
+  assert.match(await selected(page), /o\/r#1/);
+  await page.keyboard.press("?");
+  const dialog = page.getByRole("dialog", { name: "Help" });
+  await dialog.waitFor();
+  assert.match(await dialog.innerText(), /Open diagnostics/);
+  await page.keyboard.press("v");
+  assert.equal((await frame(page)).view, "graph");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await focused(page), "issue:o/r#1");
+  await capture(page, "keyboard");
+});
+
+test("touch opens a finding and reveals its subject in the narrow inspector", async t => {
+  const page = await open(t, { hasTouch: true, viewport: { width: 375, height: 812 }, reducedMotion: "reduce" });
+  const diagnostics = action(page, "key:d");
+  assert.equal(await diagnostics.count(), 1, "touch diagnostics trigger");
+  await diagnostics.tap();
+  const finding = action(page, "diagnose:0");
+  await finding.waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 375);
+  assert.deepEqual(await page.evaluate(() => document.getAnimations().map(a => a.playState)), []);
+  await capture(page, "touch");
+  await finding.tap();
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal((await frame(page)).selected, "o/r#1");
+  assert.match(await selected(page), /o\/r#1/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 375);
+});
+
+test("stacked Help describes diagnostics and restores the current finding", async t => {
+  const page = await open(t);
+  await page.keyboard.press("d");
+  assert.equal(await action(page, "key:down").count(), 1, "diagnostics bindings");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("?");
+  assert.match(await node(page, "help:down").innerText(), /Next/);
+  await page.keyboard.press("Escape");
+  assert.equal(await focused(page), "finding:1");
+  await page.keyboard.press("Enter");
+  assert.match(await selected(page), /o\/r#1/);
+  assert.equal((await frame(page)).overlays.length, 0);
+});
+
+test("IME and literal shortcuts edit only the palette through frame text input", async t => {
+  const page = await open(t);
+  await observe(page);
+  await page.keyboard.press("/");
+  const input = page.getByRole("textbox", { name: "Find an issue" });
+  assert.equal(await input.count(), 1, "named palette input");
+  assert.equal(await focused(page), "query");
+  await input.dispatchEvent("compositionstart");
+  await input.dispatchEvent("keydown", { key: "Escape", isComposing: true });
+  await input.dispatchEvent("keydown", { key: "d", isComposing: true });
+  await input.dispatchEvent("compositionend");
+  await page.keyboard.insertText("漢字");
+  await page.keyboard.type("dv?/");
+  assert.equal(await input.inputValue(), "漢字dv?/");
+  assert.deepEqual((await frame(page)).overlays, [{ kind: "palette", query: "漢字dv?/" }]);
+  assert.deepEqual(await page.evaluate(() => window.messages.at(-1)), { value: "漢字dv?/" });
+  await input.fill("🍀edited");
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Delete");
+  assert.deepEqual((await frame(page)).overlays, [{ kind: "palette", query: "edited" }]);
+});
+
+test("an unrelated render retains the input node, caret, focus and palette scrolling", async t => {
+  const page = await open(t, { viewport: { width: 360, height: 460 } });
+  await page.evaluate(() => {
+    const { observation } = window.fixture.frame;
+    window.fixture.destroy();
+    const nodes = Array.from({ length: 40 }, (_, i) => ({ ...observation.nodes[0], id: "o/r#" + (i + 1) }));
+    window.fixture = TaskaliskExplorer.mount(document.querySelector("main"), { ...observation, nodes });
+  });
+  await page.keyboard.press("/");
+  const input = node(page, "query");
+  assert.equal(await input.count(), 1, "editable query above scrolling choices");
+  await input.fill("unchanged");
+  const state = await input.evaluate(async field => {
+    field.setSelectionRange(1, 4);
+    let list = document.querySelector('[data-bijou-node-id="choice:o/r#1"]');
+    while (list && list.scrollHeight <= list.clientHeight) list = list.parentElement;
+    if (!list) throw new Error("palette needs a scroll container");
+    list.scrollTop = 40;
+    const before = window.fixture.frame;
+    window.fixture.render({ ...before, hidden: ["o/r#2"] });
+    await new Promise(requestAnimationFrame);
+    return [field === document.activeElement, field.value, field.selectionStart, field.selectionEnd, list.scrollTop];
+  });
+  assert.deepEqual(state, [true, "unchanged", 1, 4, 40]);
+});
+
+test("a second click delivered from a superseded scene cannot select the old row", async t => {
+  const page = await open(t);
+  await observe(page);
+  assert.equal(await action(page, "reveal:o/r#1").count(), 1, "selectable first issue");
+  await page.evaluate(() => {
+    const old = document.querySelector('[data-bijou-action="reveal:o/r#2"]');
+    document.querySelector('[data-bijou-action="reveal:o/r#1"]').click();
+    old.click();
+  });
+  assert.equal((await frame(page)).selected, "o/r#1");
+  assert.equal(await page.evaluate(() => window.messages.length), 1);
+});
+
+test("a displaced focus reply cannot consume an identical request on another frame", async t => {
+  const page = await open(t);
+  const initial = await frame(page);
+  const other = updateFrame(initial, { type: "row", from: "graph", issueId: "o/r#1" }).frame;
+  assert.equal(await node(page, "issue:o/r#1").count(), 1, "first frame has a focus target");
+  await page.evaluate(replacement => {
+    document.querySelector('[data-bijou-action="reveal:o/r#1"]').click();
+    window.fixture.render(replacement);
+  }, other);
+  assert.deepEqual((await frame(page)).pending, other.pending);
+});
+
+test("the theme menu owns its keys and follows light, dark and system choices", async t => {
+  const page = await open(t);
+  const menu = page.getByRole("button", { name: /Theme/i });
+  assert.equal(await menu.count(), 1, "theme chooser");
+  const color = () => page.locator("main").evaluate(el => getComputedStyle(el.firstElementChild).color);
+  const light = await color();
+  await menu.click();
+  await page.keyboard.press("d");
+  assert.equal((await frame(page)).overlays.length, 0);
+  await page.getByText("Dark", { exact: true }).click();
+  assert.notEqual(await color(), light);
+  await menu.click();
+  await page.getByText("Light", { exact: true }).click();
+  assert.equal(await color(), light);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await menu.click();
+  await page.getByText("System", { exact: true }).click();
+  assert.notEqual(await color(), light);
+});
+
+test("hostile titles stay literal in cards, inspector and choices without network access", async t => {
+  const page = await open(t);
+  const title = '</script><img src="https://invalid.example/title"><b>plain</b> · #7';
+  await page.evaluate(title => {
+    const observation = structuredClone(window.fixture.frame.observation);
+    observation.nodes[0].title = title;
+    window.fixture.destroy();
+    window.fixture = TaskaliskExplorer.mount(document.querySelector("main"), observation);
+  }, title);
+  assert.equal(await page.getByText(title, { exact: false }).count(), 2);
+  await page.keyboard.press("/");
+  assert.ok((await node(page, "choice:o/r#2").textContent()).includes(title));
+  assert.equal(await page.locator("img, b").count(), 0);
+});
+
+test("failed plans show the initial diagnostic list without invented graph facts", async t => {
+  const page = await open(t, { sample: "#failed" });
+  assert.equal(await node(page, "finding:0").count(), 1, "initial finding");
+  assert.match(await node(page, "finding:1").innerText(), /frontmatter.violation/);
+  assert.match(await node(page, "issue:o/r#3").innerText(), /untrusted/);
+  assert.equal(await node(page, "readiness").count(), 0);
+});
+
+test("an empty capture shows the declared empty state with no selection action", async t => {
+  const page = await open(t, { sample: "#empty" });
+  assert.equal(await page.getByText("No visible issues").count(), 1);
+  assert.equal(await action(page, "key:enter").count(), 0);
+});
+
+test("UI SDK exposes named controls and can press an issue by its visible name", async t => {
+  const page = await open(t);
+  const controls = await page.evaluate(() => {
+    window.agent = TaskaliskExplorer.createAgent();
+    return window.agent.snapshot();
+  });
+  assert.ok(controls.length > 0, "UI SDK found controls");
+  assert.deepEqual(controls.filter(c => !c.label), []);
+  const issue = controls.find(c => c.label.includes("o/r#1"));
+  assert.ok(issue, "UI SDK exposes the blocked issue");
+  const result = await page.evaluate(ref => window.agent.act({ steps: [{ ref, action: "press" }] }), issue.label);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.match(await selected(page), /o\/r#1/);
+});
