@@ -78,6 +78,44 @@ test("the light and dark primary tokens come from the flyingrobots registry them
   assert.deepEqual(await primary(), [0.7599, 0.0666, 190.94], "dark primary in OKLCH");
 });
 
+for (const colorScheme of ["light", "dark"]) {
+  test(colorScheme + " scrollbars follow the workspace theme in the board, inspector and drawer", async t => {
+    const page = await open(t, { colorScheme, viewport: { width: 375, height: 585 } });
+    await page.keyboard.press("d");
+    await page.getByRole("dialog", { name: "Diagnostics" }).waitFor();
+    const styles = () => page.evaluate(() => {
+      const theme = getComputedStyle(document.querySelector('[data-bijou-node-id="explorer.root"]'));
+      // Custom properties keep percentages. Computed colors use fractional lightness.
+      const colors = value => Array.from(value.matchAll(/oklch\(([^)]+)\)/g), ([, channels]) =>
+        channels.split(/\s+/).map(part => Number((parseFloat(part) / (part.endsWith("%") ? 100 : 1)).toFixed(5))));
+      const surface = selector => {
+        const style = getComputedStyle(document.querySelector(selector));
+        return {
+          scheme: style.colorScheme, width: style.scrollbarWidth, adjust: style.forcedColorAdjust,
+          color: style.scrollbarColor === "auto" ? "auto" : colors(style.scrollbarColor),
+        };
+      };
+      return {
+        palette: colors(theme.getPropertyValue("--muted-foreground") + " " + theme.getPropertyValue("--muted")),
+        board: surface("[data-explorer-board]"),
+        inspector: surface('[data-bijou-node-id="inspector"] [aria-live="polite"]'),
+        drawer: surface('[data-slot="drawer-content"] [data-slot="card-content"]'),
+      };
+    });
+    const { palette, ...normal } = await styles();
+    assert.equal(palette.length, 2, "both muted theme tokens resolve");
+    const expected = { scheme: colorScheme, color: palette, width: "thin", adjust: "auto" };
+    assert.deepEqual(normal, { board: expected, inspector: expected, drawer: expected });
+    await page.emulateMedia({ forcedColors: "active" });
+    const forced = await styles();
+    for (const surface of [forced.board, forced.inspector, forced.drawer]) {
+      assert.equal(surface.adjust, "auto");
+      assert.equal(surface.color, "auto", "forced colors retain the system scrollbar palette");
+      assert.equal(surface.width, "auto", "forced colors retain the system scrollbar width");
+    }
+  });
+}
+
 test("every declared scene action has its target and a screen reader name", async t => {
   const page = await open(t);
   const { scene } = projectScene(await frame(page));
