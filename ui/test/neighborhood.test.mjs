@@ -6,6 +6,39 @@ import { capture, file, jsonl, node, open, rows, sceneOf, text } from "./plannin
 const preview = (...neighborhoods) => open(capture("planning/partial", { neighborhoods }));
 const successors = scene => scene.nodes.filter(n => n.id.startsWith("preview:"));
 
+async function selectOpaque(neighborhood) {
+  const frame = await preview(neighborhood);
+  const request = { sceneHash: projectScene(frame).sceneHash, actionId: "reveal:o/r#8", targetNodeId: "issue:o/r#8" };
+  return sceneOf(dispatchAction(frame, request).frame);
+}
+
+test("an opaque focus has unknown prerequisites and preserves the compiler's remaining blockers", async () => {
+  const scene = await selectOpaque(file("planning/opaque.jsonl"));
+  const report = rows("planning/opaque")[1];
+  assert.deepEqual(successors(scene).map(n => n.metadata.result), report.successors.items);
+  assert.match(text(scene, "preview:o/r#3"), /blocked.*o\/r#1.*o\/r#2/i);
+  assert.equal(node(scene, "preview-summary").metadata.predecessorCoverage, report.predecessors.coverage);
+  assert.match(text(scene, "preview-summary"), /prerequisite coverage unknown/i);
+  assert.match(text(scene, "prerequisites"), /unknown/i);
+  assert.match(text(scene, "selection"), /opaque.*untrusted.*\(untrusted issue\)/i);
+  assert.equal(node(scene, "issue:o/r#8").metadata.batch, false);
+});
+
+for (const [problem, change] of [
+  ["false complete coverage", row => row.predecessors.coverage = "complete"],
+  ["missing untrusted hold", row => row.focus.hold_reasons = []],
+  ["run redaction", (_, end) => end.redacted = true],
+]) {
+  test("an opaque preview becomes unavailable with " + problem, async () => {
+    const records = rows("planning/opaque");
+    assert.equal(successors(await selectOpaque(jsonl(records))).length, 1);
+    change(records[1], records[2]);
+    const scene = await selectOpaque(jsonl(records));
+    assert.match(text(scene, "preview-summary"), /unavailable/i);
+    assert.deepEqual(successors(scene), []);
+  });
+}
+
 test("one captured completion leaves the other blocker and keeps observed readiness unchanged", async () => {
   const frame = await preview(file("planning/preview.jsonl"));
   const { scene, sceneHash } = projectScene(frame);

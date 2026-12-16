@@ -7,6 +7,32 @@ async function plan(value, name = "planning/partial", output) {
   return projectScene(press(await open(capture(name, { guide: advice(value) }, output)), "p"));
 }
 
+for (const [field, name, target] of [
+  ["author", "proposal-status", v => v],
+  ["objective", "proposal-objective", v => v],
+  ["uncertainty", "proposal-uncertainty", v => v],
+  ["next_action", "proposal-next", v => v],
+  ["why", "step:0", v => v.steps[0]],
+  ["claim", "claim:0:0", v => v.steps[0].claims[0]],
+]) {
+  test(field + " retains visible joined text and refuses formatting alone", async () => {
+    const visible = "नमस्ते 👩‍💻";
+    const sample = async content => {
+      const value = guide();
+      target(value)[field] = content;
+      const { scene } = await plan(value);
+      assert.deepEqual(node(scene, "plan-batch").metadata.issueIds, ["o/r#1", "o/r#2"]);
+      return scene;
+    };
+    assert.ok(text(await sample(visible), name).includes(visible));
+    const cases = ["\u200b", "\u2060", " \t ", "\u0000\u202e", "\u3164\ufe0f", " \u200d\u2060\t"];
+    const results = await Promise.all(cases.map(sample));
+    assert.deepEqual(results.map(scene => node(scene, "proposal-status").metadata.status),
+      cases.map(() => "unavailable"));
+    assert.ok(results.every(scene => !node(scene, "step:0")));
+  });
+}
+
 test("the accessible proposal identifies its author, purpose, revision and limits without enabling adoption", async () => {
   const value = guide();
   const { scene } = await plan(value);
