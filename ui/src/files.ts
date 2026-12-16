@@ -6,9 +6,15 @@ import { check, decode } from "./validation.js";
 
 export { InvalidObservation } from "./validation.js";
 
+export interface PlanningFiles {
+  readonly neighborhoods?: readonly Blob[];
+  readonly guide?: Blob;
+}
+
 export type CaptureFiles = {
   readonly repository: string;
   readonly plan: Blob;
+  readonly planning?: PlanningFiles;
 } & (
   | { readonly graph: Blob; readonly inventory?: never }
   | { readonly inventory: Blob; readonly graph?: never }
