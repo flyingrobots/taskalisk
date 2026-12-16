@@ -115,6 +115,19 @@ test("all rows survive a large inventory without a display limit", async () => {
   const { issues } = input.inventory;
   issues.push(...Array.from({ length: 5000 }, (_, i) => ({ ...issues[0], number: i + 4 })));
   input.inventory.totalCount = issues.length;
+  // render::discovery_findings reports every unmodeled home seed, including its ID.
+  const end = input.records.pop();
+  const next = input.records.at(-1).seq + 1;
+  input.records.push(...issues.slice(2).map(({ number, title }, i) => {
+    const subject = "o/r#" + number;
+    return {
+      _schema: { id: "taskalisk.finding", version: "1.0.0" },
+      event: "finding", run: end.run, seq: next + i, t: end.t,
+      code: "issue.unmodeled", subject, detail: { id: subject, title, url: null },
+      message: subject + " is an open home issue without frontmatter",
+    };
+  }));
+  input.records.push({ ...end, seq: end.seq + 5000 });
   const result = await read(seal(input));
   assert.equal(result.issues.length, 5002);
   assert.equal(result.issues.at(-1).id, "o/r#5003");
@@ -224,3 +237,33 @@ for (const offset of [0, 1, 31, 63, 127, 255, original.length - 1]) {
     await rejects({ ...files("empty"), graph: new Blob([bytes]) });
   });
 }
+
+test("a matching total cannot add an unseen issue to a compiled inventory", async () => {
+  const input = capture("failed");
+  input.inventory.issues.push({ ...input.inventory.issues[0], number: 8 });
+  input.inventory.totalCount++;
+  await rejects(seal(input));
+});
+
+test("a cycle lists the affected issues even when Rust cannot compile any nodes", async () => {
+  const input = capture("failed");
+  const [start, plan] = input.records;
+  const end = input.records.at(-1);
+  delete plan.metrics;
+  delete plan.frontier;
+  delete plan.open_frontier_count;
+  delete plan.batch;
+  Object.assign(plan, { outcome: "cycle", error_codes: ["graph.cycle"], violating_issues: 0 });
+  const findings = input.inventory.issues.map(({ number }, i) => ({
+    _schema: { id: "taskalisk.finding", version: "1.0.0" },
+    event: "finding", run: end.run, seq: 4 + i, t: end.t,
+    code: "graph.cyclic_node", subject: "o/r#" + number, message: "On or behind a cycle",
+  }));
+  input.records = [start, plan, ...findings, { ...end, seq: 8 }];
+  input.inventory.issues.push({ ...input.inventory.issues[0], number: 7 });
+  input.inventory.totalCount++;
+  const result = await read(seal(input));
+  assert.equal(result.kind, "diagnostics");
+  assert.deepEqual(result.errors, ["graph.cycle"]);
+  assert.deepEqual(result.issues.map((row) => row.id), ["o/r#1", "o/r#3", "o/r#7"]);
+});
