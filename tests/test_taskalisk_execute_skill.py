@@ -118,6 +118,12 @@ class TaskaliskExecuteSkillTest(unittest.TestCase):
                        "`gh-wait review URL --head SHA --by LOGIN --timeout 600`",
                        "Run it in the background and act on its exit status",
                        "the login of the bot that actually reviews this repository",
+                       # REST reports `coderabbitai[bot]`; gh-wait matches the GraphQL login exactly.
+                       "`gh pr view N --json reviews -q '.reviews[].author.login'`",
+                       "as printed, without `[bot]`",
+                       "or an earlier pull request's",
+                       "5 (`superseded`), wait again on the new head",
+                       "it needs Git and [Bun](https://bun.sh)",
                        "otherwise the window just times out",
                        "gh-wait isn't installed. Want me to download and install it?",
                        "install it only on a yes, never unasked",
