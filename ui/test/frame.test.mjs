@@ -175,3 +175,30 @@ test("a callback cannot retarget another view or an identical later focus reques
   assert.equal(ack.diagnostic, null);
   assert.equal(ack.effect, null);
 });
+
+test("an empty drawer still owns input and returns to the list on dismissal", async () => {
+  const drawer = press(createFrame(await read("empty")), "tab", "d", "down", "up");
+  assert.equal(describeFrame(drawer).focus, "diagnostics");
+  assert.equal(describeFrame(drawer).footer.some(h => h.key === "enter"), false);
+  assert.deepEqual(press(drawer, "enter", "tab", "d"), drawer);
+  assert.equal(describeFrame(press(drawer, "?", "escape", "escape")).focus, "list");
+});
+
+test("a rejected focus request returns a typed failure to the frame", async () => {
+  const step = updateFrame(createFrame(await read("full")), key("d"));
+  const message = await performFocus(step.effect, { focus: async () => { throw new Error("unavailable"); } });
+  assert.equal(updateFrame(step.frame, message).diagnostic, "focus-failed");
+  assert.deepEqual(message, { type: "focus-result", request: step.effect, ok: false });
+});
+
+for (const [field, value] of [
+  ["run", "other"], ["sequence", 0], ["view", "issues"], ["target", "list"], ["issueId", "o/r#2"],
+]) {
+  test("a stale focus " + field + " cannot consume the pending request", async () => {
+    const step = updateFrame(createFrame(await read("full")), key("d"));
+    const request = { ...step.effect, [field]: value };
+    const result = updateFrame(step.frame, { type: "focus-result", request, ok: true });
+    assert.equal(result.diagnostic, "stale-focus");
+    assert.equal(result.frame, step.frame);
+  });
+}
