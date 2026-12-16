@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { emitKeypressEvents } from "node:readline";
 import { PassThrough, Writable } from "node:stream";
 import { test } from "node:test";
 import { openTerminal } from "../dist/terminal-node.js";
@@ -8,14 +9,14 @@ const file = name => new Blob([readFileSync(new URL("./fixtures/" + name, import
 const files = () => ({ repository: "o/r", plan: file("full.jsonl"), graph: file("full.dag.json") });
 
 // The only fake is the terminal device. Node still decodes the byte stream.
-function device() {
+function device(onFrame = () => {}) {
   const input = Object.assign(new PassThrough(), {
     isTTY: true, isRaw: false,
     setRawMode(raw) { this.isRaw = raw; return this; },
   });
   const frames = [];
   const output = Object.assign(new Writable({
-    write(chunk, _encoding, done) { frames.push(chunk.toString()); done(); },
+    write(chunk, _encoding, done) { frames.push(chunk.toString()); onFrame(chunk.toString()); done(); },
   }), { columns: 100, rows: 18, isTTY: true });
   return { input, output, term: "xterm", frames };
 }
@@ -78,5 +79,23 @@ test("a rejected capture cannot start an interactive session", async () => {
   io.input.end("q");
   await assert.rejects(openTerminal({ ...files(), graph: file("empty.dag.json") }, io));
   assert.deepEqual(io.frames, []);
+  assert.equal(io.input.isRaw, false);
+});
+
+test("a lone Escape byte closes only Help and leaves the diagnostic row active", async () => {
+  // Schedule a second decoder after the host sees Escape. Its keypress
+  // marks the end of Node's Escape ambiguity window without a fixed sleep.
+  const marker = new PassThrough();
+  emitKeypressEvents(marker);
+  marker.once("keypress", () => io.input.end("q"));
+  const io = device(text => {
+    if (text.includes("Focus — help")) marker.write("\x1b");
+  });
+  io.input.write("dj?\x1b");
+  await openTerminal(files(), io);
+  marker.destroy();
+  const trace = io.frames.join("");
+  assert.match(trace, /Focus — help[\s\S]*Focus — diagnostics[\s\S]*> o\/r#1/);
+  assert.ok(trace.endsWith("\x1b[?1049l"));
   assert.equal(io.input.isRaw, false);
 });

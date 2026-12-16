@@ -166,3 +166,10 @@ test("empty captures keep a readable empty state even after navigation", async (
   await terminal.press("d");
   assert.match(terminal.screen.text, /No diagnostics/);
 });
+
+test("the narrow inspector keeps words together when they fit on the next line", async () => {
+  const graph = structuredClone(await read());
+  graph.nodes[0].title = "Load a verified observation into Explorer";
+  const terminal = new TerminalExplorer(createFrame(graph), 38, 16);
+  assert.match(terminal.screen.text, /Load a\s+verified\s+observation\s+into\s+Explorer/);
+});
