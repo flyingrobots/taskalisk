@@ -189,6 +189,28 @@ test("touch opens a finding and reveals its subject in the narrow inspector", as
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 375);
 });
 
+for (const width of [568, 600]) {
+  test("touch selection leaves a readable inspector at " + width + " × 320", async t => {
+    const page = await open(t, {
+      viewport: { width, height: 320 }, hasTouch: true, isMobile: true, reducedMotion: "reduce",
+    });
+    await node(page, "issue:o/r#1").tap();
+    assert.equal((await frame(page)).selected, "o/r#1");
+    const dimensions = await node(page, "selection").evaluate(selection => {
+      const viewport = selection.closest('[aria-live="polite"]');
+      return { height: viewport.clientHeight, line: parseFloat(getComputedStyle(selection).lineHeight) };
+    });
+    assert.ok(dimensions.height >= dimensions.line, "inspector visible height " + dimensions.height);
+    const last = node(page, "batch");
+    await last.scrollIntoViewIfNeeded();
+    assert.ok(await last.evaluate(el => {
+      const viewport = el.closest('[aria-live="polite"]').getBoundingClientRect();
+      const rect = el.getBoundingClientRect();
+      return rect.top >= viewport.top && rect.bottom <= viewport.bottom && rect.bottom <= innerHeight;
+    }), "the last inspector field is reachable");
+  });
+}
+
 test("Diagnostics opens a bottom drawer with an issue and finding table", async t => {
   const page = await open(t, { reducedMotion: "reduce" });
   await page.keyboard.press("d");
@@ -274,8 +296,8 @@ for (const [surface, index] of [["drawer", 4], ["failed plan", 1], ["capture not
     }
     if (surface !== "failed plan") await page.keyboard.press("d");
     const trigger = page.getByRole("button", { name: "Compiler details" }).nth(index);
-    if (surface === "capture note") await page.keyboard.press("Tab");
-    else await trigger.focus();
+    if (surface === "failed plan") await trigger.focus();
+    else for (let i = 0; i < index * 2 + 1; i++) await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     const read = () => trigger.evaluate(button => {
       const scroller = button.closest('[data-slot="drawer-content"] [data-slot="card-content"], [data-explorer-board]');
@@ -319,6 +341,21 @@ test("IME and literal shortcuts edit only the palette through frame text input",
   await page.keyboard.press("Home");
   await page.keyboard.press("Delete");
   assert.deepEqual((await frame(page)).overlays, [{ kind: "palette", query: "edited" }]);
+});
+
+test("the palette reports accepted edits once and ignores a rejected tab", async t => {
+  const page = await open(t);
+  await observe(page);
+  await page.keyboard.press("/");
+  const input = node(page, "query");
+  for (const [text, query] of [["one", "one"], ["\ttwo", "onetwo"], ["\t", "onetwo"], ["three", "onetwothree"]]) {
+    await page.keyboard.insertText(text);
+    assert.equal(await input.inputValue(), query);
+    assert.equal((await frame(page)).overlays.at(-1).query, query);
+  }
+  assert.deepEqual(await page.evaluate(() => window.messages.slice(1)), [
+    { value: "one" }, { value: "onetwo" }, { value: "onetwothree" },
+  ]);
 });
 
 test("an unrelated render retains the input node, caret, focus and palette scrolling", async t => {
