@@ -116,6 +116,19 @@
 }
 
 @layer base {
+  :root { color-scheme: light; }
+  .dark { color-scheme: dark; }
+  @media (forced-colors: none) {
+    * {
+      scrollbar-color: var(--muted-foreground) var(--muted);
+      scrollbar-width: thin;
+    }
+    @supports not (scrollbar-color: auto) {
+      ::-webkit-scrollbar { width: 0.5rem; height: 0.5rem; }
+      ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: var(--muted); }
+      ::-webkit-scrollbar-thumb { background: var(--muted-foreground); border-radius: var(--radius); }
+    }
+  }
   * { @apply border-border outline-ring/50; }
   body { @apply bg-background text-foreground font-sans antialiased; }
   button:enabled, [role="menuitem"] { cursor: pointer; }
