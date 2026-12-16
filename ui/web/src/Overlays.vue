@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, watch } from "vue";
 import { Button as Press } from "@ui-sdk/vue/button";
 import { Button } from "@/components/ui/button";
 import { CardContent } from "@/components/ui/card";
@@ -17,7 +17,7 @@ import Keys from "./Keys.vue";
 
 const { host, dark } = defineProps<{ host: Host; dark: boolean }>();
 const screen = host.screen;
-const composing = ref(false);
+let composition: { field: HTMLInputElement; retired: boolean } | undefined;
 const query = computed(() => screen.value.fields.get("query"));
 const titles = { palette: "Palette", help: "Help" };
 const descriptions = {
@@ -27,8 +27,32 @@ const descriptions = {
 const drawerHints = computed(() => screen.value.overlay.length > 1 ? screen.value.hints
   : screen.value.hints.filter(hint => hint.facts.key !== "up" && hint.facts.key !== "down"));
 
+function startComposition(event: CompositionEvent) {
+  const field = event.currentTarget;
+  if (field instanceof HTMLInputElement) composition = { field, retired: false };
+}
+
+watch(screen, (next, before) => {
+  if (composition && (next.layer !== "palette" || next.query !== before.query || next.captureKey !== before.captureKey)) {
+    // Writing to a live IME buffer can prevent Chrome from sending compositionend.
+    composition.retired = true;
+  }
+}, { flush: "sync" });
+
+function finishComposition(event: Event) {
+  if (!composition || event.currentTarget !== composition.field) return;
+  // Vue forwards the committed value as input after this capture handler.
+  if (composition.retired) composition.field.value = screen.value.query;
+  composition = undefined;
+}
+
+function removeField() {
+  // Removing the input can end the session without a native compositionend.
+  composition = undefined;
+}
+
 function dismiss() {
-  if (!composing.value) host.dispatch(screen.value.shortcuts.get("escape")?.request);
+  if (!composition?.field.isConnected) host.dispatch(screen.value.shortcuts.get("escape")?.request);
 }
 
 function escape(event: KeyboardEvent) {
@@ -39,7 +63,8 @@ function escape(event: KeyboardEvent) {
 
 function input(event: Event) {
   const field = event.currentTarget;
-  if (!(field instanceof HTMLInputElement) || composing.value || (event instanceof InputEvent && event.isComposing)) return;
+  if (!(field instanceof HTMLInputElement) || composition?.field === field ||
+    (event instanceof InputEvent && event.isComposing)) return;
   // The frame can advance before Vue patches the field. Read its displayed binding synchronously.
   host.edit(field.dataset.sceneHash ?? "", field.value);
   if (field.value !== screen.value.query) field.value = screen.value.query;
@@ -98,8 +123,10 @@ function input(event: Event) {
           autocomplete="off"
           :model-value="screen.query"
           :data-scene-hash="screen.sceneHash"
-          @compositionstart="composing = true"
-          @compositionend.capture="composing = false"
+          @vue:before-unmount="removeField"
+          @compositionstart="startComposition"
+          @compositionend.capture="finishComposition"
+          @change.capture="finishComposition"
           @input.capture="input"
         />
       </DialogHeader>

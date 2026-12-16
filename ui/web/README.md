@@ -52,6 +52,8 @@ _Table 1. The toolbar and footer show actions for the active layer. Use `Tab` an
 
 The browser renders the [portable scene](../README.md#portable-scene) with keyed groups and literal text. It presents dependency fields and extra read-only groups in the inspector. Unsupported widgets and unknown interactive groups raise an error. The [entry point](src/index.ts) also accepts a verified observation via `TaskaliskExplorer.mount(element, observation, emit)`. The optional callback receives `{ sceneHash, actionId, targetNodeId }` or `{ value }`. Text edits emit the query that the frame accepted, only when it changes. The returned handle exposes `frame`, `render(frame)` and `destroy()`.
 
+During text composition, `render(frame)` preserves the preview when the query and capture stay the same. If either changes, finishing the old composition restores the current query without sending an edit. Removing the field discards the unfinished composition.
+
 ## Check diagnostics by touch
 
 Tap **Open diagnostics**, then tap **o/r#1** beside **Missing acceptance heading**. The drawer closes and the inspector changes to issue #1.
