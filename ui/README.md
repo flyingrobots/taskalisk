@@ -132,7 +132,7 @@ The [Block builder](src/scene-block.ts) creates `bijou-block/1` data directly so
 
 _Table 3. The [scene tests](test/scene.test.mjs) exercise these groups and text nodes against saved observations, including empty results, hidden rows and stacked overlays._
 
-The [issue rows](src/scene-issues.ts) mark malformed frontmatter from `frontmatter.violation`, preserve opaque and untrusted evidence and withhold untrusted titles. Unknown fields stay `null`. A missing title displays a placeholder. In diagnostic mode graph state, rank, frontier and batch are unavailable.
+The [issue rows](src/scene-issues.ts) mark malformed frontmatter from `frontmatter.violation` and withhold untrusted titles. Explorer matches `issue.untrusted` findings case-insensitively, including for completed prerequisites whose graph records omit the trust flags. An untrusted graph node is [an opaque reference](../docs/threat-model.md#c3-untrusted-issues-are-never-nodes--implemented). An inventory row needs an explicit `issue.opaque` finding to establish opacity. Unknown fields stay `null`. A missing title displays a placeholder. In diagnostic mode graph state, rank, frontier and batch are unavailable.
 
 ### Host bindings and limits
 

@@ -7,15 +7,20 @@ export function issueRows(observation: Observation) {
     .filter(f => f.code === code).map(f => f.subject?.toLowerCase()));
   const violations = subjects("frontmatter.violation");
   const opaqueSubjects = subjects("issue.opaque");
+  const untrustedSubjects = subjects("issue.untrusted");
   const graph = observation.kind === "graph" ? observation : null;
   const frontier = new Set(graph?.frontier);
   const batch = new Set(graph?.batch);
   const issues = observation.kind === "graph" ? observation.nodes : observation.issues;
   return issues.map((issue, index) => {
-    const { id, untrusted } = issue;
+    const { id } = issue;
+    const key = id.toLowerCase();
     const node = "state" in issue ? issue : null;
-    const opaque = opaqueSubjects.has(id.toLowerCase()) ? true : node?.opaque ?? null;
-    const malformed = violations.has(id.toLowerCase());
+    // Completed graph nodes omit both flags. C3 makes untrusted references
+    // opaque, while an inventory entry alone establishes no reference.
+    const untrusted = untrustedSubjects.has(key) ? true : issue.untrusted;
+    const opaque = opaqueSubjects.has(key) || (node && untrusted) ? true : node?.opaque ?? null;
+    const malformed = violations.has(key);
     const title = untrusted ? "(untrusted issue)" : issue.title || "(title unavailable)";
     const state = node?.state ?? null;
     const flags = [state, malformed && "malformed", opaque && "opaque", untrusted && "untrusted"].filter(Boolean);
