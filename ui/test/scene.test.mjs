@@ -122,6 +122,26 @@ test("completed parents retain missing evidence and stay distinct from opaque bl
   assert.equal(text(scene, "prerequisites"), "Prerequisites — o/r#2");
 });
 
+test("a completed prerequisite inherits a mixed-case trust finding in its row and inspector", async () => {
+  const graph = await read("full");
+  const parent = "o/r#2";
+  const finding = { code: "issue.untrusted", subject: "O/r#2", message: "Failed the trust gate" };
+  const flagged = { ...graph, findings: [...graph.findings, finding] };
+  const select = observation => projectScene(createFrame(observation, ["o/r#1"]));
+  const { scene } = select(flagged);
+  const facts = node(scene, "issue:" + parent).metadata;
+  // C3 treats a referenced untrusted issue as opaque even when the DAG omits both flags.
+  assert.deepEqual([facts.untrusted, facts.opaque, text(scene, "issue:" + parent), text(scene, "selection")], [
+    true, true, "> o/r#2 · done · opaque · untrusted · (untrusted issue)",
+    "Selected — o/r#2 · done · opaque · untrusted · (untrusted issue)",
+  ]);
+  const unknown = node(select(graph).scene, "issue:" + parent).metadata;
+  assert.deepEqual([unknown.untrusted, unknown.opaque], [null, null]);
+  const [child, completed] = graph.nodes;
+  const withTitle = select({ ...flagged, nodes: [child, { ...completed, title: "Private title" }] });
+  assert.doesNotMatch(JSON.stringify(withTitle), /Private title/);
+});
+
 test("duplicate findings are independently addressable and absent subjects have no reveal", async () => {
   const graph = await read("full");
   const findings = [...graph.findings, graph.findings[1], { subject: null, code: "notice", message: "No subject" }];
