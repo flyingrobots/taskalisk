@@ -51,11 +51,14 @@ function verify(row: Neighborhood, { graph, nodes, parents, children }: ReturnTy
   const subject = nodes.get(focus.id);
   check(row.artifact_hash === graph.artifactHash && row.run !== graph.run &&
     source.repository === graph.repository && source.roots && equal(source.roots, graph.roots.slice(0, limit)) &&
-    source.roots_truncated === (graph.roots.length > limit) && subject && !subject.opaque && !subject.untrusted &&
+    source.roots_truncated === (graph.roots.length > limit) && subject &&
     matches(focus, subject), "Wrong graph or focus for neighborhood");
   const home = focus.id.split("#")[0]?.toLowerCase() === graph.repository.toLowerCase();
+  // An opaque prerequisite can still have dependents that declared it.
+  // Its own prerequisite list has unknown coverage in the Rust report.
+  const opaque = subject.opaque || subject.untrusted;
   check((successors.coverage === "complete") === (home && graph.scope === "repository") &&
-    predecessors.coverage === "complete" &&
+    predecessors.coverage === (opaque ? "unknown" : "complete") &&
     predecessors.items.every(p => p.completed === (nodes.get(p.id)?.state === "done")),
     "Inconsistent scope or completion evidence");
   checkPage(predecessors, predecessors.items.map(p => p.id), parents.get(focus.id) ?? [], limit);

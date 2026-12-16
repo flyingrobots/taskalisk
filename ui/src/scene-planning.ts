@@ -21,11 +21,13 @@ function explore(block: ExplorerBlock, selected: string | null, { previews, prof
 
   const source = "observation.planning.previews.byFocus[" + JSON.stringify(selected) + "]";
   const { successors, predecessors, run, artifact_hash, limit } = report;
-  const scope = "coverage " + successors.coverage + (report.source.roots_truncated ? " · roots truncated" : "");
+  const scope = (predecessors.coverage === "unknown" ? "prerequisite coverage unknown · successor " : "")
+    + "coverage " + successors.coverage + (report.source.roots_truncated ? " · roots truncated" : "");
   add("preview-summary", "Compiler preview · If " + selected + " completes · " + scope + " · successors " + coverage(successors)
     + (predecessors.truncated ? " · prerequisites " + coverage(predecessors) : "") + " · no dispatch decision",
     source, { run, artifactHash: artifact_hash, profile, limit, focus: selected, coverage: successors.coverage,
-      observed: successors.observed, truncated: successors.truncated, rootsTruncated: report.source.roots_truncated });
+      predecessorCoverage: predecessors.coverage, observed: successors.observed, truncated: successors.truncated,
+      rootsTruncated: report.source.roots_truncated });
   successors.items.forEach((result, index) => {
     const { id, after_completion, hold_reasons, remaining_blockers: rest } = result;
     const status = after_completion === "unblocked" ? "dependency-ready" : after_completion;

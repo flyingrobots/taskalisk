@@ -80,7 +80,8 @@ export function inspector(block: ExplorerBlock, frame: Frame, rows: Rows) {
   const edges = observation.edges.declared;
   const prerequisites = edges.filter(e => e.to === selected).map(e => e.from);
   const dependents = edges.filter(e => e.from === selected).map(e => e.to);
-  links("prerequisites", "Prerequisites — " + (prerequisites.join(", ") || "none"),
+  const empty = observation.planning && row.facts.opaque ? "unknown" : "none";
+  links("prerequisites", "Prerequisites — " + (prerequisites.join(", ") || empty),
     "observation.edges.declared", { issueIds: prerequisites });
   const label = observation.planning ? "Declared dependents" : "Dependents";
   links("dependents", label + " — " + (dependents.join(", ") || "none"),

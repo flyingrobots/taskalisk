@@ -4,7 +4,8 @@ import { isObject } from "./schema.js";
 import { check, decode, InvalidObservation, parse } from "./validation.js";
 
 function prose(value: unknown) {
-  check(typeof value === "string" && /[^\s\p{Cc}\p{Bidi_Control}]/u.test(value)
+  // Require content without stripping joiners or variation selectors inside visible text.
+  check(typeof value === "string" && /[^\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(value)
     && !/\[redacted\]/i.test(value), "Missing or redacted proposal text");
   return value.trim();
 }

@@ -77,6 +77,8 @@ _Listing 2. The rooted graph has four observed successors of `o/r#1`. The compil
 
 Rooted captures and queries about another repository can omit reverse dependencies. **Coverage unknown** applies even when all observed successors fit. Replace `preview.jsonl` with the [limit-one response](test/fixtures/planning/bounded.jsonl) to see independent warnings for truncated roots, successor lists and remaining blockers. A missing, invalid or duplicate result leaves the affected preview unavailable. Select an issue with one matching response to see it again.
 
+An opaque issue has **prerequisite coverage unknown**. Other issues can still declare it as a blocker. In the [captured response for `o/r#8`](test/fixtures/planning/opaque.jsonl), completing that issue would leave `o/r#3` blocked on both `o/r#1` and `o/r#2`. The inspector keeps the untrusted issue’s placeholder. The [neighborhood tests](test/neighborhood.test.mjs) compare these results and reject a false claim of complete prerequisite coverage.
+
 ### Critical path
 
 The [comparison tests](test/planning.test.mjs) check the count and effort paths against the compiler’s ordered IDs and hours. The [weighted profile](../skills/taskalisk/schemas/taskalisk.plan.v1.1.0.schema.json) supplies the default for a missing estimate. The known subtotal includes only explicit estimates. A graph-wide list identifies every incomplete node without a size. An inconsistent total or invalid size rejects the capture with `InvalidObservation`. These paths describe captured dependencies and effort. They cannot predict a delivery date.
@@ -97,6 +99,8 @@ A plan without weighted metrics keeps its task-count path. Capture the `taskalis
 | `steps[].sources`, `steps[].claims[].sources` | Optional arrays of references for that rationale or that claim only. Missing citations display **no sources provided**. |
 
 _Table 1. The [proposal tests](test/proposal.test.mjs) check that overall evidence never substitutes for sources of individual claims. All proposed steps, explanations and citations have an accessible `[AI]` label._
+
+Each required text field needs visible content. Whitespace, controls and Unicode default-ignorable characters alone leave guidance unavailable. Visible text can include joiners, as in `👩‍💻`.
 
 Issue references must identify modeled, unfinished tasks in this graph. Opaque and untrusted references are ineligible. A citation can also name an HTTPS GitHub file permalink pinned to a 40-digit hexadecimal commit with a single line or ascending line range such as `#L5-L8`. Explorer displays the reference as unverified text. It never fetches the file or checks the claim.
 
