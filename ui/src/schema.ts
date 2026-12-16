@@ -18,7 +18,9 @@ import finding12 from "../../skills/taskalisk/schemas/taskalisk.finding.v1.2.0.s
 import finding13 from "../../skills/taskalisk/schemas/taskalisk.finding.v1.3.0.schema.json" with { type: "json" };
 import finding14 from "../../skills/taskalisk/schemas/taskalisk.finding.v1.4.0.schema.json" with { type: "json" };
 import artifact from "../../skills/taskalisk/schemas/taskalisk.artifact.schema.json" with { type: "json" };
+import neighborhood from "../../skills/taskalisk/schemas/taskalisk.neighborhood.schema.json" with { type: "json" };
 import type { Edge, GraphNode, GraphObservation, Metrics, Wave } from "./observation.js";
+import type { Neighborhood } from "./planning.js";
 
 export interface Plan {
   event: "plan";
@@ -28,6 +30,7 @@ export interface Plan {
   outcome: "compiled" | "cycle" | "unresolved";
   source?: { repository: string; roots: string[] };
   artifact_hash: string;
+  planning_profile?: string;
   violating_issues?: number;
   metrics?: Metrics;
   frontier?: string[];
@@ -106,6 +109,7 @@ const validators = new Map([
 }));
 
 export const isDag = ajv.compile<Dag>(dag);
+export const isNeighborhood = ajv.compile<Neighborhood>(neighborhood);
 
 export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

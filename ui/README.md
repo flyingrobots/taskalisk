@@ -10,6 +10,8 @@ created: 2026-12-16T04:02:00-08:00
 
 Use [`TaskaliskPort.read()`](src/observation.ts) to open one immutable snapshot of a captured plan. [`FileTaskalisk`](src/files.ts) accepts local `File` or `Blob` values. It reads no paths from the capture and makes no GitHub requests. Rust supplies the dependency graph, rankings and batch.
 
+Enable the [planning perspectives](planning.md) to inspect a one-completion preview, compare the compiler’s critical paths and review optional agent guidance alongside the batch.
+
 ## Open a fixture
 
 Run the following commands in `ui/` with Node.js 22 or later and npm. The initial install needs the npm registry or a populated cache. The build imports the [repository’s Taskalisk schemas](../skills/taskalisk/schemas/), so keep this directory inside the checkout.

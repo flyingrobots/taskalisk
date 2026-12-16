@@ -40,6 +40,13 @@ function workspace(frame: Frame): Binding[] {
   if (selected !== null) {
     sources.page.push(bind("page", "enter", "Reveal issue", { type: "reveal", issueId: selected }));
   }
+  if (frame.perspective) {
+    sources.page.push(
+      bind("page", "e", "Explore", { type: "perspective", perspective: "explore" }),
+      bind("page", "c", "Critical path", { type: "perspective", perspective: "critical" }),
+      bind("page", "p", "Plan", { type: "perspective", perspective: "plan" }),
+    );
+  }
   // Keep the first owner for both routing and hints.
   const owners = new Map<string, Binding>();
   for (const source of priority[keyPriority]) {

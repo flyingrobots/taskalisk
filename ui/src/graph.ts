@@ -59,6 +59,9 @@ function nodesOf(run: Run, dag: ReturnType<typeof readDag>): GraphNode[] {
       (detail.event === "frontier_node" ? detail.rank : null) === rank &&
       detail.title === title && detail.url === url && detail.milestone === milestone &&
       detail.untrusted === untrusted && detail.opaque === opaque, "Graph node disagrees with the plan");
+    // issue-dag L4 uses null for absent estimates and 1..=MAX_NUMBER for explicit hours.
+    check(detail.size_hours === null || (detail.size_hours > 0 && detail.size_hours <= 2_147_483_647),
+      "Invalid task estimate");
     // Check the two Rust presentations of a state. Use the artifact's
     // state directly, and never infer readiness from links in Explorer.
     check((status === "open" && state === (wave === 0 ? "open" : "blocked")) ||
@@ -103,6 +106,13 @@ export async function graphObservation(run: Run, bytes: ArrayBuffer): Promise<Gr
     metrics.merged_count >= nodes.length - open.size &&
     metrics.max_parallel_width === waves.reduce((width, w) => Math.max(width, w.ids.length), 0),
     "Graph metrics disagree with observed nodes");
+  const { weighted_critical_path: path, weighted_critical_path_hours: total, default_size_hours: fallback } = metrics;
+  if (path && fallback !== undefined) {
+    // Cross-check the supplied path and total, without choosing a path or a default.
+    const sizes = new Map(nodes.map(node => [node.id, node.sizeHours]));
+    check(path.reduce((sum, id) => sum + (sizes.get(id) ?? fallback), 0) === total,
+      "Weighted path hours disagree with recorded estimates");
+  }
   return {
     ...capture, kind: "graph", scope: capture.roots.length ? "rooted" : "repository",
     nodes, edges: dag.edges, waves: dag.waves, frontier, batch, metrics,
