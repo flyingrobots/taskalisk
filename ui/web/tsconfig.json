@@ -11,5 +11,5 @@
     "types": ["vite/client", "node", "web-bluetooth"],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "test/**/*.ts", "vite.config.ts"]
+  "include": ["src/**/*.ts", "src/**/*.vue", "test/**/*.ts", "prototype/**/*.ts", "prototype/**/*.vue", "vite.config.ts"]
 }

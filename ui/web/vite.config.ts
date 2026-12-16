@@ -37,9 +37,9 @@ export default defineConfig(({ mode }) => ({
     },
   ],
   build: {
-    outDir: mode === "test" ? "dist-test" : "dist",
+    outDir: mode === "test" ? "dist-test" : mode === "prototype" ? "dist/prototype" : "dist",
     lib: {
-      entry: mode === "test" ? "test/index.ts" : "src/index.ts",
+      entry: mode === "test" ? "test/index.ts" : mode === "prototype" ? "prototype/index.ts" : "src/index.ts",
       name: "TaskaliskExplorer",
       formats: ["iife"],
       fileName: () => "explorer.js",
