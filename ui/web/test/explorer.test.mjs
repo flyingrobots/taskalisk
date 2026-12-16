@@ -272,3 +272,26 @@ test("UI SDK exposes named controls and can press an issue by its visible name",
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.match(await selected(page), /o\/r#1/);
 });
+
+test("dismissing Help restores the exact shortcut that opened it", async t => {
+  const page = await open(t);
+  await action(page, "key:?").click();
+  await page.getByRole("dialog", { name: "Help" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal(await focused(page), "hint:?", "focus returns to the Help button");
+});
+
+test("a pointer press cannot activate a replacement binding on the same keyed card", async t => {
+  const page = await open(t);
+  await observe(page);
+  const card = node(page, "issue:o/r#1");
+  await card.hover();
+  await page.mouse.down();
+  const otherView = updateFrame(await frame(page), { type: "key", key: "v" }).frame;
+  await page.evaluate(next => window.fixture.render(next), otherView);
+  await card.hover();
+  await page.mouse.up();
+  assert.equal(await page.evaluate(() => window.messages.length), 0, "ignore a press that crossed scenes");
+  assert.equal((await frame(page)).selected, otherView.selected);
+});
