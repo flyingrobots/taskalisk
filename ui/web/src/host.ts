@@ -8,11 +8,6 @@ type Trigger = string | HTMLElement | undefined;
 const graphemes = new Intl.Segmenter("en", { granularity: "grapheme" });
 const split = (s: string) => Array.from(graphemes.segment(s), part => part.segment);
 
-function sameCapture(a: Frame["observation"], b: Frame["observation"]) {
-  return a.repository === b.repository && a.run === b.run &&
-    a.artifactHash === b.artifactHash && a.kind === b.kind;
-}
-
 let nextId = 0;
 
 export class Host {
@@ -42,7 +37,7 @@ export class Host {
   render(next: Frame) {
     if (!this.active) return;
     const screen = display(next);
-    if (!sameCapture(next.observation, this.current.observation)) this.triggers.length = 0;
+    if (screen.captureKey !== this.screen.value.captureKey) this.triggers.length = 0;
     this.current = next;
     this.screen.value = screen;
   }
@@ -113,8 +108,10 @@ export class Host {
       next = dispatchAction(next, deletion).frame;
     }
     for (const key of after.slice(start)) next = updateFrame(next, { type: "key", key }).frame;
+    const accepted = next.overlays.at(-1);
+    if (accepted?.kind !== "palette" || accepted.query === top.query) return;
     this.render(next);
-    this.emit?.({ value });
+    this.emit?.({ value: accepted.query });
   }
 
   private async reply(request: FocusIntent, restore: Trigger) {

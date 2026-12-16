@@ -66,10 +66,11 @@ export function display(frame: Frame) {
   const top = frame.overlays.at(-1);
   const layer = top?.kind;
   const group = (id: string) => groups.get(id) ?? [];
+  const { repository, run, artifactHash, kind } = frame.observation;
   return {
     sceneHash, fields, group, lanes, readouts, layer, shortcuts,
-    repository: frame.observation.repository,
-    artifactHash: frame.observation.artifactHash,
+    hasDrawer: frame.overlays.some(overlay => overlay.kind === "diagnostics"),
+    repository, artifactHash, captureKey: JSON.stringify([repository, run, artifactHash, kind]),
     query: top?.kind === "palette" ? top.query : "",
     overlay: layer ? group(layer) : [],
     hints: group("footer").filter(field => field.request),

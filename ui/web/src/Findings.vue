@@ -73,7 +73,7 @@ function label(row: Field) {
             :aria-current="row.facts.current === true ? 'true' : undefined"
           >
             {{ row.facts.issueId ?? "Plan" }}
-            <template v-if="!screen.layer">{{ row.facts.code }}</template>
+            <template v-if="!screen.hasDrawer">{{ row.facts.code }}</template>
           </CardDescription>
         </TableCell>
         <TableCell class="text-base font-medium whitespace-normal wrap-anywhere">

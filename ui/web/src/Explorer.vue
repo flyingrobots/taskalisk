@@ -97,7 +97,7 @@ useEventListener(host.target.ownerDocument, "keydown", event => {
       </ButtonGroup>
     </CardHeader>
     <Separator />
-    <CardContent class="flex min-h-0 flex-1 flex-col bg-muted px-0 sm:flex-row">
+    <CardContent class="flex min-h-0 flex-1 flex-col bg-muted px-0 landscape:flex-row sm:flex-row">
       <CardContent
         class="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-auto p-4"
         :class="{ 'sm:flex-row sm:flex-wrap sm:content-start sm:items-start': columns }"
@@ -153,21 +153,21 @@ useEventListener(host.target.ownerDocument, "keydown", event => {
             </Button>
           </CardContent>
         </CardContent>
-        <Card v-if="!screen.layer && screen.group('diagnostics').length" data-bijou-node-id="diagnostics" class="shrink-0">
+        <Card v-if="!screen.hasDrawer && screen.group('diagnostics').length" data-bijou-node-id="diagnostics" class="shrink-0">
           <CardHeader><CardTitle role="heading" aria-level="2">Diagnostics</CardTitle></CardHeader>
-          <CardContent><Findings :host /></CardContent>
+          <CardContent><Findings :key="screen.captureKey" :host /></CardContent>
         </Card>
       </CardContent>
 
       <Card
-        class="h-2/5 shrink-0 gap-3 rounded-none py-3 sm:h-full sm:w-64 lg:w-80 xl:w-88"
+        class="h-2/5 shrink-0 gap-3 rounded-none py-3 landscape:h-full max-sm:landscape:w-2/5 sm:h-full sm:w-64 lg:w-80 xl:w-88"
         role="complementary" aria-label="Inspector" data-bijou-node-id="inspector"
       >
-        <CardHeader class="flex items-center gap-2">
+        <CardHeader class="flex items-center gap-2 max-md:landscape:sr-only">
           <PanelRight aria-hidden="true" />
           <CardTitle role="heading" aria-level="2" class="font-semibold">Task details</CardTitle>
         </CardHeader>
-        <Separator />
+        <Separator class="max-md:landscape:hidden" />
         <CardContent aria-live="polite" class="min-h-0 space-y-4 overflow-auto">
           <CardContent
             v-if="inspector" v-bind="inspector.attrs" class="space-y-2 px-0"
@@ -186,7 +186,9 @@ useEventListener(host.target.ownerDocument, "keydown", event => {
                   {{ selected.facts.state }}
                 </Badge>
               </CardHeader>
-              <CardTitle class="text-xl leading-tight font-semibold tracking-tight">{{ title(selected) }}</CardTitle>
+              <CardTitle class="text-xl leading-tight font-semibold tracking-tight max-md:landscape:text-base">
+                {{ title(selected) }}
+              </CardTitle>
               <CardDescription class="flex items-center gap-2"><Layers class="size-4" /> {{ selected.facts.issueId }}</CardDescription>
             </template>
             <CardTitle v-else>{{ inspector.label }}</CardTitle>

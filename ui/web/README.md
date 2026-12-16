@@ -40,7 +40,7 @@ The [shared frame](../README.md#explorer-input-frame) owns selection, overlays a
 
 | Control | What to check |
 | --- | --- |
-| Issue cards | Use `h`, `j`, `k`, `l` or the arrows to move focus in document order. `Enter` or `Space` activates a focused button. The inspector stays visible below the cards on a phone. |
+| Issue cards | Use `h`, `j`, `k`, `l` or the arrows to move focus in document order. `Enter` or `Space` activates a focused button. On a phone, scroll the inspector below the cards in portrait or beside them in landscape. |
 | **Switch view** | Press `v` to change the frame’s view. In the issues view, each group starts on a new row. |
 | **Switch pane** | Click the button in the footer or focus it and press `Enter` or `Space` to switch between the viewport and list. |
 | **Open palette** | Press `/` or `Esc` in the workspace. Type in **Find an issue** or choose a row. The shared palette records the query and lists the captured choices without filtering them. Shortcuts stay out of text composition. |
@@ -50,7 +50,7 @@ The [shared frame](../README.md#explorer-input-frame) owns selection, overlays a
 
 _Table 1. The toolbar and footer show actions for the active layer. Use `Tab` and `Shift+Tab` to move focus between controls._
 
-The browser renders the [portable scene](../README.md#portable-scene) with keyed groups and literal text. It presents dependency fields and extra read-only groups in the inspector. Unsupported widgets and unknown interactive groups raise an error. The [entry point](src/index.ts) also accepts a verified observation via `TaskaliskExplorer.mount(element, observation, emit)`. The optional callback receives `{ sceneHash, actionId, targetNodeId }` or `{ value }`. The returned handle exposes `frame`, `render(frame)` and `destroy()`.
+The browser renders the [portable scene](../README.md#portable-scene) with keyed groups and literal text. It presents dependency fields and extra read-only groups in the inspector. Unsupported widgets and unknown interactive groups raise an error. The [entry point](src/index.ts) also accepts a verified observation via `TaskaliskExplorer.mount(element, observation, emit)`. The optional callback receives `{ sceneHash, actionId, targetNodeId }` or `{ value }`. Text edits emit the query that the frame accepted, only when it changes. The returned handle exposes `frame`, `render(frame)` and `destroy()`.
 
 ## Check diagnostics by touch
 
@@ -60,7 +60,7 @@ Tap **Open diagnostics**, then tap **o/r#1** beside **Missing acceptance heading
 
 _Figure 2. The findings scroll within the drawer while the action buttons stay visible._
 
-Findings outside the capture have no reveal button. When the only finding concerns an excluded container, **Capture note** explains why the graph shows its children. Expand **Compiler details** to read the original subject, code and message. **Previous** and **Next** appear only when there are multiple findings.
+Findings outside the capture have no reveal button. When the only finding concerns an excluded container, **Capture note** explains why the graph shows its children. Expand **Compiler details** to read the original subject, code and message. Press `?` and then `Esc` to return to the same expanded details and scroll position. **Previous** and **Next** appear only when there are multiple findings.
 
 For a failed plan, add `#failed` to the file address and reload. The initial view lists findings and the open inventory. It omits graph facts. Use `#empty` and reload to see **No visible issues**. Remove the fragment and reload to return to the rooted capture.
 

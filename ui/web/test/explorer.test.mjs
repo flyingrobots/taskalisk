@@ -321,6 +321,26 @@ for (const [surface, index] of [["drawer", 4], ["failed plan", 1], ["capture not
   });
 }
 
+for (const change of ["capture", "finding"]) {
+  test("Help does not reopen evidence on a replacement " + change, async t => {
+    const page = await open(t);
+    await page.keyboard.press("d");
+    const disclosure = page.getByRole("button", { name: "Compiler details" }).nth(4);
+    await disclosure.press("Enter");
+    assert.equal(await disclosure.getAttribute("aria-expanded"), "true");
+    await page.keyboard.press("?");
+    await page.evaluate(change => {
+      const next = structuredClone(window.fixture.frame);
+      if (change === "capture") next.observation.run += "-next";
+      else next.observation.findings.reverse();
+      window.fixture.render(next);
+    }, change);
+    await page.keyboard.press("Escape");
+    assert.equal(await disclosure.getAttribute("aria-expanded"), "false", "keep replacement evidence closed");
+    assert.equal(await focused(page), "finding:0");
+  });
+}
+
 test("IME and literal shortcuts edit only the palette through frame text input", async t => {
   const page = await open(t);
   await observe(page);

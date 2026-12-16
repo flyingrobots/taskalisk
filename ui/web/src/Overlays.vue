@@ -48,10 +48,13 @@ function input(event: Event) {
 
 <template>
   <Drawer :open="screen.layer === 'diagnostics'" @update:open="open => !open && dismiss()">
+    <!-- Keep the disclosure controls and scroller mounted while Help owns the active layer. -->
     <DrawerContent
-      v-if="screen.layer === 'diagnostics'"
-      :class="{ dark }"
-      :data-explorer-popup="host.id"
+      v-if="screen.hasDrawer"
+      force-mount
+      :class="{ dark, hidden: screen.layer !== 'diagnostics' }"
+      :inert="screen.layer !== 'diagnostics'"
+      :data-explorer-popup="screen.layer === 'diagnostics' ? host.id : undefined"
       data-bijou-node-id="diagnostics"
       @open-auto-focus.prevent
       @close-auto-focus.prevent
@@ -65,9 +68,9 @@ function input(event: Event) {
         <DrawerDescription v-else class="landscape:max-md:sr-only">{{ screen.repository }}</DrawerDescription>
       </DrawerHeader>
       <CardContent class="min-h-0 overflow-auto px-4 py-1">
-        <Findings :host />
+        <Findings :key="screen.captureKey" :host />
       </CardContent>
-      <DrawerFooter class="flex-row flex-wrap justify-end py-2 md:py-4">
+      <DrawerFooter v-if="screen.layer === 'diagnostics'" class="flex-row flex-wrap justify-end py-2 md:py-4">
         <Keys :host :hints="drawerHints" />
       </DrawerFooter>
     </DrawerContent>
