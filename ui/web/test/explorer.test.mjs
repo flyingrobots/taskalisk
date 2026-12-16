@@ -259,6 +259,46 @@ test("stacked Help describes diagnostics and restores the current finding", asyn
   assert.equal((await frame(page)).overlays.length, 0);
 });
 
+for (const [surface, index] of [["drawer", 4], ["failed plan", 1], ["capture note", 0]]) {
+  test("Help returns to the expanded Compiler details in the " + surface, async t => {
+    const page = await open(t, {
+      sample: surface === "failed plan" ? "#failed" : "",
+      viewport: { width: 375, height: 585 }, reducedMotion: "reduce",
+    });
+    if (surface === "capture note") {
+      await page.evaluate(() => {
+        const current = window.fixture.frame;
+        const findings = [{ code: "container.excluded", subject: "o/r#562", message: "Container groups its children" }];
+        window.fixture.render({ ...current, observation: { ...current.observation, findings } });
+      });
+    }
+    if (surface !== "failed plan") await page.keyboard.press("d");
+    const trigger = page.getByRole("button", { name: "Compiler details" }).nth(index);
+    if (surface === "capture note") await page.keyboard.press("Tab");
+    else await trigger.focus();
+    await page.keyboard.press("Enter");
+    const read = () => trigger.evaluate(button => {
+      const scroller = button.closest('[data-slot="drawer-content"] [data-slot="card-content"], [data-explorer-board]');
+      return {
+        focus: document.activeElement === button ? "opener" : document.activeElement.dataset.bijouNodeId,
+        expanded: button.ariaExpanded, scroll: scroller.scrollTop,
+      };
+    });
+    const before = await read();
+    assert.equal(before.focus, "opener");
+    assert.equal(before.expanded, "true");
+    if (surface === "drawer") assert.ok(before.scroll > 0, "opened a finding below the fold");
+    await page.keyboard.press("?");
+    const help = page.getByRole("dialog", { name: "Help" });
+    await help.waitFor();
+    await page.keyboard.press("Escape");
+    await help.waitFor({ state: "hidden" });
+    assert.deepEqual(await read(), before, "return to the same control, disclosure and scroll position");
+    await page.keyboard.press("Enter");
+    assert.equal((await read()).expanded, "false");
+  });
+}
+
 test("IME and literal shortcuts edit only the palette through frame text input", async t => {
   const page = await open(t);
   await observe(page);
