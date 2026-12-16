@@ -4,7 +4,7 @@ import {
   compareUiSceneLowerings, lowerUiSceneToBrowserProof, lowerUiSceneToTerminalProof,
 } from "@flyingrobots/bijou";
 import { dispatchAction, projectScene } from "../dist/scene.js";
-import { advice, capture, file, guide, node, open, press, rows, sceneOf, text } from "./planning-fixtures.mjs";
+import { advice, capture, file, guide, jsonl, node, open, press, rows, sceneOf, text } from "./planning-fixtures.mjs";
 
 test("opt-in planning uses existing key actions, overlay priority and stale-scene protection", async () => {
   const frame = await open(capture("planning/partial", {}));
@@ -53,6 +53,23 @@ test("weighted default stays distinct from a known estimate on a rooted path", a
   assert.match(text(scene, "weighted-path"), /21 h.*20 h known.*1 missing.*default.*1 h/i);
   assert.match(text(scene, "estimates"), /missing.*o\/r#1.*o\/r#8/i);
 });
+
+// Rust's issue-dag rule L4 bounds explicit sizes. rank_with_profile includes
+// the recorded default for each missing estimate on the reported path.
+for (const [problem, edit] of [
+  ["negative estimate", records => records.find(row => row.id === "o/r#2").size_hours = -1],
+  ["zero estimate", records => records.find(row => row.id === "o/r#2").size_hours = 0],
+  ["out-of-range estimate", records => records.find(row => row.id === "o/r#2").size_hours = 2_147_483_648],
+  ["omitted default", records => records[1].metrics.weighted_critical_path_hours = 20],
+  ["inflated total", records => records[1].metrics.weighted_critical_path_hours = 22],
+]) {
+  test("refuse inconsistent effort evidence with " + problem, async () => {
+    const records = rows("planning/partial");
+    edit(records);
+    await assert.rejects(open(capture("planning/partial", {}, jsonl(records))),
+      { name: "InvalidObservation", message: /estimate|weighted path/i });
+  });
+}
 
 test("an unprofiled capture keeps the count and never assigns zero hours to unknown effort", async () => {
   const frame = await open(capture("root", {}));
