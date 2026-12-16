@@ -138,6 +138,10 @@ that head or the bot window has ended, for a wait on the review bot, and bounds
 its wait: if the bound passes first, it reports to the user. If you are resumed
 while your wait is still open, repost the handoff and exit without waiting.
 
+An agent working alone waits with [gh-wait](https://github.com/flyingrobots/gh-wait) when `command -v gh-wait` finds it. Wait on CI with `gh-wait checks URL --head SHA --expect NAME... --timeout S`, pinned to the pull request's current head SHA, with `--expect` once for every required check, and on the review bot with `gh-wait review URL --head SHA --by LOGIN --timeout 600`, where LOGIN is the login of the bot that actually reviews this repository (find it in the pull request's earlier reviews); otherwise the window just times out. Run it in the background and act on its exit status when it ends. For checks: 0 (`passed`), continue; 1 (`failed` or `no_success`), CI has failed; 5 (`superseded`), the head moved, so wait again on the new head; 8 (`timeout`), hand off to the user. For the review: 0 (`reviewed`), read the review, which may request changes; a `timeout` of the review wait is the bot window's timeout, logged as below. Any other status, including 2 (`unavailable`), ends the wait: hand off to the user with the outcome.
+
+If `command -v gh-wait` finds nothing, ask the user: "gh-wait isn't installed. Want me to download and install it?" Installing changes their machine, so install it only on a yes, never unasked, following its install guide. On a no, wait with the `gh event listen` procedure below, and tell the user in a sentence why gh-wait is better: it pins the head SHA, so a later push cannot be mistaken for this head; `--expect` refuses to decide before the named checks register; it re-reads the state on every attach and reconnect, closing the missed-event race that the procedure below handles by hand; it bounds the whole wait; and it ends with an exit status and a receipt instead of your judgement.
+
 An agent working alone may instead wait with `gh event listen` and a timeout.
 It is a GitHub CLI preview command: if `gh event listen --help` fails, or the
 account has no access to event subscriptions (they work only for pull requests
@@ -155,7 +159,8 @@ the timeout passes before every check has completed, stop waiting and hand off
 to the user.
 
 After undrafting, the review bot gets a bounded window, 10 minutes by default,
-measured by the coordinator or by a single timed event listener. Only the bot's
+measured by the coordinator or by a single timed event listener (with gh-wait,
+the `gh-wait review` wait above). Only the bot's
 review ends the window: read the reviews when the listener attaches, again
 after a reconnect and after each review event; if the bot has already reviewed
 the current head, the window is over, and a review from another account does
