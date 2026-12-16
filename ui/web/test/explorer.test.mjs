@@ -295,3 +295,106 @@ test("a pointer press cannot activate a replacement binding on the same keyed ca
   assert.equal(await page.evaluate(() => window.messages.length), 0, "ignore a press that crossed scenes");
   assert.equal((await frame(page)).selected, otherView.selected);
 });
+
+test("a held Space cannot select the same issue card after a view change", async t => {
+  const page = await open(t);
+  await observe(page);
+  await node(page, "issue:o/r#1").focus();
+  await page.keyboard.down("Space");
+  const other = updateFrame(await frame(page), { type: "key", key: "v" }).frame;
+  await page.evaluate(next => window.fixture.render(next), other);
+  await page.keyboard.up("Space");
+  assert.deepEqual(await page.evaluate(() => window.messages), [], "reject Space from the old view");
+  assert.equal((await frame(page)).selected, other.selected);
+  await page.keyboard.press("Space");
+  assert.equal((await frame(page)).selected, "o/r#1");
+});
+
+test("a held Space cannot reveal a different subject in a reordered finding", async t => {
+  const page = await open(t);
+  await observe(page);
+  await page.keyboard.press("d");
+  assert.equal(await focused(page), "finding:0");
+  await page.keyboard.down("Space");
+  await page.evaluate(() => {
+    const { observation } = window.fixture.frame;
+    const findings = [...observation.findings.slice(3), ...observation.findings.slice(0, 3)];
+    window.fixture.render({ ...window.fixture.frame, observation: { ...observation, findings } });
+  });
+  assert.match(await node(page, "finding:0").innerText(), /o\/r#2/);
+  await page.keyboard.up("Space");
+  assert.deepEqual(await page.evaluate(() => window.messages.map(m => m.actionId)), ["key:d"],
+    "ignore a release over a different finding");
+  assert.equal((await frame(page)).overlays.at(-1)?.kind, "diagnostics");
+  await page.keyboard.press("Space");
+  assert.equal((await frame(page)).overlays.length, 0);
+  assert.equal((await frame(page)).selected, "o/r#2");
+});
+
+for (const query of ["replacement", "abc"]) {
+  test("an obsolete input event cannot change the displayed or stored query " + query, async t => {
+    const page = await open(t);
+    await observe(page);
+    await page.keyboard.press("/");
+    const field = node(page, "query");
+    await field.fill("abc");
+    await field.evaluate((old, query) => {
+      const overlays = [{ kind: "palette", query }];
+      window.fixture.render({ ...window.fixture.frame, overlays, hidden: ["o/r#1"] });
+      old.value = "abcd";
+      old.dispatchEvent(new InputEvent("input", { bubbles: true, data: "d", inputType: "insertText" }));
+    }, query);
+    const read = () => field.evaluate(el => ({
+      text: el.value, model: window.fixture.frame.overlays.at(-1).query, values: window.messages.slice(1),
+    }));
+    assert.deepEqual(await read(), { text: query, model: query, values: [{ value: "abc" }] },
+      "the rendered query, frame and emitted edits must agree");
+    await action(page, "key:backspace").click();
+    assert.equal(await field.inputValue(), query.slice(0, -1));
+    await field.press("End");
+    await page.keyboard.type("!");
+    assert.equal((await frame(page)).overlays.at(-1).query, query.slice(0, -1) + "!");
+  });
+}
+
+for (const key of ["?", "/"]) {
+  test(key + " opened from Theme returns to that host control on Escape", async t => {
+    const page = await open(t);
+    const theme = page.getByRole("button", { name: /Theme/ });
+    await theme.focus();
+    await page.keyboard.press(key);
+    await page.getByRole("dialog").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    assert.ok(await theme.evaluate(el => document.activeElement === el), "restore Theme focus");
+    const view = action(page, "key:v");
+    await view.focus();
+    await page.keyboard.press(key);
+    await page.keyboard.press("Escape");
+    assert.ok(await view.evaluate(el => document.activeElement === el), "restore the toolbar trigger");
+  });
+}
+
+for (const sample of ["#empty", "#failed", ""]) {
+  test("native Tab reaches the toolbar and footer on " + (sample || "the graph"), async t => {
+    const page = await open(t, { sample });
+    await observe(page);
+    const order = await page.getByRole("button").evaluateAll(buttons => buttons.map(button => button.ariaLabel));
+    assert.ok(order.length >= 5 && order.includes("Switch pane"));
+    const active = () => page.evaluate(() => document.activeElement.ariaLabel);
+    const forward = [];
+    for (const _ of order) {
+      await page.keyboard.press("Tab");
+      forward.push(await active());
+    }
+    assert.deepEqual(forward, order, "Tab follows native button order from page load");
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await active(), order.at(-2));
+    await page.getByRole("region", { name: "Issues" }).focus();
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(() => document.activeElement.tagName), "BUTTON");
+    assert.deepEqual(await page.evaluate(() => window.messages), [], "Tab does not switch panes");
+    await action(page, "key:tab").click();
+    assert.deepEqual(await page.evaluate(() => window.messages.map(m => m.actionId)), ["key:tab"]);
+  });
+}
