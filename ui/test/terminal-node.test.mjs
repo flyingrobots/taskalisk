@@ -99,3 +99,20 @@ test("a lone Escape byte closes only Help and leaves the diagnostic row active",
   assert.ok(trace.endsWith("\x1b[?1049l"));
   assert.equal(io.input.isRaw, false);
 });
+
+test("terminal restoration is the last write when input fails during a task change", async () => {
+  const io = device(text => {
+    if (text.includes("Selected — o/r#1")) {
+      // Let the first paint finish and inject the fault during the focus effect.
+      setImmediate(() => {
+        io.input.write("j");
+        queueMicrotask(() => io.input.emit("error", new Error("read failed")));
+      });
+    }
+  });
+  await assert.rejects(openTerminal(files(), io), /read failed/);
+  await new Promise(resolve => setImmediate(resolve));
+  const writes = io.frames.map(text => text.startsWith("\x1b[H") ? "paint" : text);
+  assert.equal(writes.at(-1), "\x1b[?25h\x1b[?1049l", "Last write must restore the shell " + JSON.stringify(writes));
+  assert.equal(io.input.isRaw, false);
+});

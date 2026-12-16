@@ -173,3 +173,40 @@ test("the narrow inspector keeps words together when they fit on the next line",
   const terminal = new TerminalExplorer(createFrame(graph), 38, 16);
   assert.match(terminal.screen.text, /Load a\s+verified\s+observation\s+into\s+Explorer/);
 });
+
+for (const [overlay, key, columns, id] of [
+  ["diagnostic", "d", 38, "o/r#3"],
+  ["palette", "/", 24, "o/r#1"],
+]) {
+  for (const page of ["end", "pagedown"]) {
+    test(overlay + " " + page + " keeps the task Enter will reveal visible", async () => {
+      const terminal = new TerminalExplorer(createFrame(await read("failed")), columns, 8);
+      await terminal.press(key);
+      await terminal.press(page);
+      const displayed = terminal.screen.text;
+      await terminal.press("enter");
+      assert.equal(terminal.frame.selected, id);
+      assert.ok(displayed.includes("> " + id), "Expected the active row > " + id + " in\n" + displayed);
+      assert.equal(describeFrame(terminal.frame).focus, "viewport");
+    });
+  }
+}
+
+test("paging through a long finding keeps its target visible through the last line", async () => {
+  const capture = structuredClone(await read("failed"));
+  capture.findings[0].message = Array.from({ length: 48 }, (_, i) => "word-" + i + ".").join(" ");
+  const terminal = new TerminalExplorer(createFrame(capture), 38, 8);
+  await terminal.press("d");
+  const pages = [terminal.screen.text];
+  for (let i = 0; i < 8; i++) {
+    await terminal.press("pagedown");
+    pages.push(terminal.screen.text);
+  }
+  assert.ok(pages.every(page => page.includes("> o/r#3")), "Page Down lost the active finding");
+  const words = new Set(pages.join("\n").match(/word-\d+\./g));
+  assert.deepEqual(words, new Set(capture.findings[0].message.split(" ")));
+  await terminal.press("down");
+  assert.match(terminal.screen.text, /> o\/r#1/);
+  await terminal.press("enter");
+  assert.equal(terminal.frame.selected, "o/r#1");
+});
