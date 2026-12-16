@@ -11,6 +11,8 @@
     "test": "npm run build && node --test test/*.test.mjs"
   },
   "dependencies": {
+    "@flyingrobots/bijou": "8.0.0-alpha.5",
+    "@flyingrobots/bijou-tui": "8.0.0-alpha.5",
     "ajv": "8.20.0"
   },
   "devDependencies": {
