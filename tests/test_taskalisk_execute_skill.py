@@ -121,6 +121,10 @@ class TaskaliskExecuteSkillTest(unittest.TestCase):
                        "otherwise the window just times out",
                        "gh-wait isn't installed. Want me to download and install it?",
                        "install it only on a yes, never unasked",
+                       # The install steps end with gh-wait callable, not merely cloned.
+                       "run `./install.sh` from the `gh-wait` checkout",
+                       "Then confirm `command -v gh-wait` finds it",
+                       "run `~/.gh-wait/bin/gh-wait` by its full path",
                        "On a no, wait with the `gh event listen` procedure below",
                        "a later push cannot be mistaken for this head",
                        "refuses to decide before the named checks register",
