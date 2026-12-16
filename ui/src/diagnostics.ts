@@ -28,23 +28,37 @@ function issue(row: unknown, run: Run): OpenIssue {
   return { id, untrusted: false, title: row.title, milestone };
 }
 
-function checkCoverage(run: Run, ids: Set<string>) {
+function checkTitle(row: OpenIssue | undefined, observed: unknown) {
+  // An offline bundle omits trusted titles. The inventory can supply them.
+  if (!row || row.untrusted || observed === "(title not recorded in the bundle)") return;
+  check(observed === row.title, "The inventory title disagrees with the plan");
+}
+
+function checkCoverage(run: Run, byId: Map<string, OpenIssue>) {
   const home = run.capture.repository.toLowerCase() + "#";
+  for (const node of run.details) checkTitle(byId.get(node.id.toLowerCase()), node.title);
   const required = new Set(run.details.map((d) => d.id.toLowerCase()));
   const closed = new Set(run.details.flatMap((d) => d.completed_parents.map((id) => id.toLowerCase())));
   const optional = new Set<string>();
   for (const { subject, code, detail } of run.findings) {
     const id = subject?.toLowerCase();
-    if (code === "issue.untrusted" || code === "issue.opaque") {
+    if (code === "issue.unmodeled" || code === "issue.opaque" || code === "container.excluded") {
+      check(id && issueId(id) && detail && detail.id === subject, "Invalid discovery finding");
+      checkTitle(byId.get(id), detail.title);
+    }
+    if (code === "parent.not_planned") {
+      check(id && issueId(id) && detail?.parent === subject, "Missing closed parent");
+      closed.add(id);
+    } else if (code === "issue.untrusted" || code === "issue.opaque") {
       check(id && detail && detail.id === subject && (detail.state === "open" || detail.state === "closed"),
         "Missing issue identity or state");
       if (detail.state === "open") required.add(id);
       else closed.add(id);
-    } else if (code === "issue.unmodeled" || code === "graph.cyclic_node" || code === "prerequisite.unknown") {
+    } else if (code === "issue.unmodeled" || code === "graph.cyclic_node" ||
+      code === "prerequisite.unknown" || code.startsWith("taskalisk.")) {
+      // The supported task-writing findings come from task_body::findings,
+      // which considers only open issues, even on an uncompiled plan.
       check(id && issueId(id), "Missing finding subject");
-      if (code === "issue.unmodeled") {
-        check(detail?.id === subject, "Mismatched unmodeled issue");
-      }
       required.add(id);
     } else if (id && (code === "container.excluded" || code === "frontmatter.violation")) {
       // A referenced container or invalid document can be closed. These
@@ -53,9 +67,9 @@ function checkCoverage(run: Run, ids: Set<string>) {
     }
   }
   for (const id of required) {
-    if (id.startsWith(home)) check(ids.has(id), "The inventory omits an observed open issue");
+    if (id.startsWith(home)) check(byId.has(id), "The inventory omits an observed open issue");
   }
-  for (const id of ids) {
+  for (const id of byId.keys()) {
     // Without a compiled graph, Rust emits no rows for unaffected tasks.
     check(!closed.has(id) && (run.plan.outcome !== "compiled" || required.has(id) || optional.has(id)),
       "The inventory includes an unexpected issue");
@@ -71,8 +85,8 @@ export async function diagnostics(run: Run, plan: ArrayBuffer, bytes: ArrayBuffe
   check(Array.isArray(inventory.issues) && inventory.issues.length > 0 &&
     inventory.totalCount === inventory.issues.length, "Incomplete open issue inventory");
   const issues = inventory.issues.map((row: unknown) => issue(row, run));
-  const ids = new Set(issues.map((row) => row.id.toLowerCase()));
-  check(ids.size === issues.length, "Duplicate inventory issue");
-  checkCoverage(run, ids);
+  const byId = new Map(issues.map((row) => [row.id.toLowerCase(), row]));
+  check(byId.size === issues.length, "Duplicate inventory issue");
+  checkCoverage(run, byId);
   return { ...capture, kind: "diagnostics", scope: "repository", errors: run.plan.error_codes, issues };
 }

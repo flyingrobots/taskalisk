@@ -18,9 +18,9 @@ function frame(value: unknown, id: string, version: string) {
 
 function records(text: string) {
   check(text.endsWith("\n"), "Incomplete JSON Lines file");
-  const rows = text.slice(0, -1).split("\n").map(parse);
-  const start = frame(rows.shift(), "parley.run.bootstrap", "1.1.1");
-  const end = frame(rows.pop(), "parley.end", "1.0.0");
+  const rows = text.slice(0, -1).split("\n");
+  const start = frame(parse(rows.shift() ?? ""), "parley.run.bootstrap", "1.1.1");
+  const end = frame(parse(rows.pop() ?? ""), "parley.end", "1.0.0");
   const { paths, tool, v, event } = start.record;
   check(event === "run" && start.seq === 0 && tool === "taskalisk" &&
     typeof v === "string" && v.length > 0 && isObject(paths) &&
@@ -30,17 +30,19 @@ function records(text: string) {
     end.record.receipt === paths.receipt && typeof end.record.redacted === "boolean" &&
     end.time >= start.time, "Mismatched or incomplete run");
 
+  const encoder = new TextEncoder();
   let previous = 0;
   let position = 0;
-  const lines = rows.map((row) => {
+  const lines = rows.map((raw) => {
+    const row = parse(raw);
     check(isLine(row), "Invalid or unsupported Taskalisk record");
     const index = order.indexOf(row.event);
-    // The receipt head and discovery steps precede the first result. The
-    // current CLI writes its ordinary plan results in one uninterrupted block.
     check(row.run === start.run && row.t >= start.time && row.t <= end.time &&
       (previous === 0 || row.seq === previous + 1) && index >= position,
       "Missing, mixed or out-of-order plan records");
-    previous = row.seq;
+    // parley::Run::emit writes a receipt-only sidecar after an oversized
+    // result. Count the original UTF-8 bytes, excluding the LF.
+    previous = row.seq + (encoder.encode(raw).byteLength > 65_536 ? 1 : 0);
     position = index;
     return row;
   });
@@ -84,9 +86,10 @@ export function readRun(text: string, repository: string) {
   check(end.record.status === (plan.ok ? 0 : 2), "The plan did not complete as reported");
 
   // After the last result, Rust records one artifact step or each stderr
-  // error, an optional receipt-inputs line, then the end event.
-  const endSequence = previous + (plan.ok ? 1 : plan.error_codes.length) + 1;
-  check(end.seq === endSequence || end.seq === endSequence + 1, "Invalid end sequence");
+  // error, then receipt.inputs and end. cli::input_specs always declares
+  // an observation input for a plan, including a live run.
+  const endSequence = previous + (plan.ok ? 1 : plan.error_codes.length) + 2;
+  check(end.seq === endSequence, "Invalid end sequence");
   const artifacts = lines.filter((line) => line.event === "artifact");
   const kinds = plan.ok ? ["graph", "mermaid", "dot", "html", "manifest"] : [];
   check(equal(artifacts.map((line) => line.kind), kinds), "Missing or unexpected plan artifacts");
@@ -118,6 +121,9 @@ export function readRun(text: string, repository: string) {
         const d = byId.get(id);
         return d?.event === "frontier_node" && d.title === title && !d.untrusted;
       }), "Invalid batch or duplicate node");
+    // Weighted plans can use a different priority in the dispatch batch.
+    check(details.every((d) => d.event !== "frontier_node" || d.priority_score === d.score.total),
+      "Frontier priority disagrees with its score total");
     check(details.every((d, i) => issueId(d.id) && (d.event !== "frontier_node" || d.rank === i + 1) &&
       d.untrusted === untrusted.has(d.id.toLowerCase()) &&
       (!d.untrusted || (d.opaque && d.title === "(untrusted issue)" && d.milestone === null))),

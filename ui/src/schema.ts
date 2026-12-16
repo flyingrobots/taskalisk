@@ -75,7 +75,7 @@ export type Line = {
   _schema: { id: string; version: string };
 } & (
   | Plan
-  | ({ event: "frontier_node"; rank: number } & NodeDetail)
+  | ({ event: "frontier_node"; rank: number; score: { total: number } } & NodeDetail)
   | ({ event: "node" } & NodeDetail)
   | { event: "batch"; members: { id: string; title: string }[] }
   | ({ event: "wave" } & Wave)
