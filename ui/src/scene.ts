@@ -1,4 +1,5 @@
 import { describeFrame, updateFrame, type Frame, type Step } from "./frame.js";
+import { findingTargets } from "./frame-keys.js";
 import { ExplorerBlock, type ExplorerScene } from "./scene-block.js";
 import { inspector, issueRows, workspace } from "./scene-issues.js";
 import { issueId } from "./validation.js";
@@ -23,21 +24,23 @@ function project(frame: Frame) {
   workspace(block, frame, rows);
   inspector(block, frame, rows);
 
-  const ids = new Set(rows.map(row => row.id));
   const { findings } = observation;
   const drawer = overlays.find((layer): layer is { kind: "diagnostics"; index: number } =>
     layer.kind === "diagnostics");
   const top = overlays.at(-1);
-  if (drawer || observation.kind === "diagnostics") {
+  const showFindings = drawer !== undefined || observation.kind === "diagnostics";
+  const targets = showFindings ? findingTargets(frame) : [];
+  if (showFindings) {
     const add = block.group("diagnostics", "Diagnostics", "drawer-layout");
     if (!findings.length) add("no-findings", "No diagnostics", "observation.findings");
     findings.forEach(({ subject, code, message }, index) => {
       const current = drawer?.index === index;
       const label = [subject, code, message].filter(Boolean).join(" · ");
-      const reference = subject && issueId(subject) ? subject : null;
+      const target = targets[index];
+      const reference = target ?? (subject && issueId(subject) ? subject : null);
       add("finding:" + index, (current ? "> " : "") + label, "observation.findings[" + index + "]",
-        { current, issueId: reference, code }, top?.kind === "diagnostics" && subject && ids.has(subject)
-          ? { id: "diagnose:" + index, message: { type: "row", from: "diagnostics", issueId: subject } }
+        { current, issueId: reference, code }, top?.kind === "diagnostics" && target
+          ? { id: "diagnose:" + index, message: { type: "row", from: "diagnostics", issueId: target } }
           : undefined);
     });
   }
@@ -53,8 +56,7 @@ function project(frame: Frame) {
 
   // The frame reports stale-target for raw Enter on findings outside the capture.
   // Keep Help's original indices, but expose no action for that binding.
-  const subject = drawer && findings[drawer.index]?.subject;
-  const missing = drawer && (!subject || !ids.has(subject));
+  const missing = drawer && !targets[drawer.index];
   if (top?.kind === "help") {
     const add = block.group("help", "Help", "help-layout");
     help.forEach((hint, index) => {

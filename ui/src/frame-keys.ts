@@ -7,6 +7,7 @@ import {
   type RuntimeInputRouteOutcome,
 } from "@flyingrobots/bijou-tui";
 import type { Command, Description, Frame, Hint, Message, Overlay, Route } from "./frame-types.js";
+import { issueId as isIssueId } from "./validation.js";
 
 const keyPriority = "frame-first" satisfies CreateFramedAppOptions<Frame, Message>["keyPriority"];
 const priority = { "frame-first": ["frame", "pane", "global", "page"] } as const;
@@ -49,6 +50,15 @@ function workspace(frame: Frame): Binding[] {
   return [...owners.values()];
 }
 
+// Preserve the finding as written. Resolve only its navigation target to the
+// capture's spelling, including rows currently hidden by the frame.
+export function findingTargets({ observation }: Frame) {
+  const issues = observation.kind === "graph" ? observation.nodes : observation.issues;
+  const byId = new Map(issues.map(issue => [issue.id.toLowerCase(), issue.id]));
+  return observation.findings.map(({ subject }) =>
+    subject && isIssueId(subject) ? byId.get(subject.toLowerCase()) : undefined);
+}
+
 function controls(frame: Frame, overlay: Overlay, root: readonly Binding[]): Binding[] {
   const { kind } = overlay;
   const dismiss = bind(kind, "escape", "Dismiss", { type: "dismiss" });
@@ -62,7 +72,8 @@ function controls(frame: Frame, overlay: Overlay, root: readonly Binding[]): Bin
     bind(kind, "down", "Next", { type: "move", delta: 1 }),
   ];
   if (kind === "diagnostics") {
-    const issueId = frame.observation.findings[overlay.index]?.subject;
+    // Raw Enter still reports stale-target for a subject outside the capture.
+    const issueId = findingTargets(frame)[overlay.index] ?? frame.observation.findings[overlay.index]?.subject;
     if (issueId != null) bindings.push(bind(kind, "enter", "Reveal issue", { type: "reveal", issueId }));
     bindings.push(...root.filter(binding => binding.key === "?"));
   }

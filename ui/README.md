@@ -126,7 +126,7 @@ The [Block builder](src/scene-block.ts) creates `bijou-block/1` data directly so
 | `issue:<id>` | The full issue reference stays stable across filtering. Rows follow capture order in wave, completed prerequisite or open inventory groups. Metadata separates display `state`, recorded `status`, rank, frontier and batch membership. |
 | `selection`, `prerequisites`, `dependents` | The inspector follows the selection. Declared edges include completed and hidden prerequisites. A rooted capture can omit dependents. |
 | `readiness`, `batch` | Separate labels report membership in the compiler’s frontier and dispatch batch. Neither grants execution approval. A missing selection or failed plan omits these labels. |
-| `finding:<index>` | Each finding keeps its capture index, even for repeated subjects. A failed plan lists its errors and findings with the inventory and omits dependencies. A subject outside the capture has no reveal action. |
+| `finding:<index>` | Each finding keeps its capture index and original text. Enter and row actions match issue references case-insensitively and reveal the captured ID, even when hidden. Host action and target IDs require exact matches. A subject outside the capture has no reveal action. A failed plan lists errors and findings with the inventory and omits dependencies. |
 | `choice:<id>`, `query` | The palette lists captured issues including hidden rows. Printable input edits the query through the frame. The projection applies no search or ranking. |
 | `hint:<key>`, `help:<key>` | The footer declares the available keys and their binding owners. Help describes the covered layer. Only the active layer exposes actions. |
 
