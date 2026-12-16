@@ -363,6 +363,82 @@ test("IME and literal shortcuts edit only the palette through frame text input",
   assert.deepEqual((await frame(page)).overlays, [{ kind: "palette", query: "edited" }]);
 });
 
+for (const ending of ["frame replacement", "external dismissal", "IME commit"]) {
+  test("the next palette accepts typing and Escape after " + ending, async t => {
+    const page = await open(t);
+    await observe(page);
+    const initial = await frame(page);
+    const session = await page.context().newCDPSession(page);
+    const input = node(page, "query");
+    const edits = () => page.evaluate(() => window.messages.filter(m => "value" in m).map(m => m.value));
+    await page.keyboard.press("/");
+    await session.send("Input.imeSetComposition", { text: "あ", selectionStart: 1, selectionEnd: 1 });
+    assert.equal(await input.inputValue(), "あ");
+    assert.equal((await frame(page)).overlays.at(-1).query, "");
+    assert.deepEqual(await edits(), []);
+    const committed = ending === "IME commit";
+    if (committed) {
+      await page.evaluate(() => window.fixture.render({ ...window.fixture.frame, hidden: ["o/r#2"] }));
+      assert.equal(await input.inputValue(), "あ", "an unrelated render retains the composition");
+      await session.send("Input.insertText", { text: "亜" });
+      assert.equal((await frame(page)).overlays.at(-1).query, "亜");
+    }
+    const next = ending === "external dismissal"
+      ? updateFrame(await frame(page), { type: "key", key: "escape" }).frame : initial;
+    await page.evaluate(next => window.fixture.render(next), next);
+    assert.equal(await input.count(), 0);
+    const previous = committed ? ["亜"] : [];
+    assert.deepEqual(await edits(), previous, "only a committed composition emits an edit");
+    await page.keyboard.press("/");
+    await page.keyboard.type("test");
+    const text = await input.inputValue();
+    const query = (await frame(page)).overlays.at(-1).query;
+    await page.keyboard.press("Escape");
+    const overlays = (await frame(page)).overlays;
+    assert.deepEqual({ text, query, edits: await edits(), overlays }, {
+      text: "test", query: "test", edits: [...previous, "t", "te", "tes", "test"], overlays: [],
+    });
+  });
+}
+
+for (const [change, query, committed] of [
+  ["unrelated refresh", "a", "a亜"],
+  ["new query", "replacement", "replacement"],
+  ["new capture", "a", "a"],
+  ["new capture and query", "replacement", "replacement"],
+]) {
+  test("IME commits only to the original palette query and capture after " + change, async t => {
+    const page = await open(t);
+    await observe(page);
+    const session = await page.context().newCDPSession(page);
+    const input = node(page, "query");
+    await page.keyboard.press("/");
+    await page.keyboard.type("a");
+    await session.send("Input.imeSetComposition", { text: "あ", selectionStart: 1, selectionEnd: 1 });
+    assert.equal(await input.inputValue(), "aあ");
+    await page.evaluate(({ change, query }) => {
+      const next = structuredClone(window.fixture.frame);
+      if (change.includes("capture")) next.observation.run += "-next";
+      next.overlays.at(-1).query = query;
+      next.hidden = ["o/r#2"];
+      window.fixture.render(next);
+    }, { change, query });
+    await session.send("Input.insertText", { text: "亜" });
+    const text = await input.inputValue();
+    const model = (await frame(page)).overlays.at(-1).query;
+    const edits = await page.evaluate(() => window.messages.slice(1));
+    assert.deepEqual({ text, model, edits }, {
+      text: committed, model: committed, edits: committed === query ? [{ value: "a" }] : [{ value: "a" }, { value: committed }],
+    });
+    assert.equal(await focused(page), "query");
+    await page.keyboard.press("End");
+    await page.keyboard.type("!");
+    assert.equal((await frame(page)).overlays.at(-1).query, committed + "!");
+    await page.keyboard.press("Escape");
+    assert.equal((await frame(page)).overlays.length, 0);
+  });
+}
+
 test("the palette reports accepted edits once and ignores a rejected tab", async t => {
   const page = await open(t);
   await observe(page);
