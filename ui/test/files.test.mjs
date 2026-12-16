@@ -245,7 +245,7 @@ test("a matching total cannot add an unseen issue to a compiled inventory", asyn
   await rejects(seal(input));
 });
 
-test("a cycle lists the affected issues even when Rust cannot compile any nodes", async () => {
+function cycleCapture() {
   const input = capture("failed");
   const [start, plan] = input.records;
   const end = input.records.at(-1);
@@ -262,8 +262,121 @@ test("a cycle lists the affected issues even when Rust cannot compile any nodes"
   input.records = [start, plan, ...findings, { ...end, seq: 8 }];
   input.inventory.issues.push({ ...input.inventory.issues[0], number: 7 });
   input.inventory.totalCount++;
+  return input;
+}
+
+test("a cycle lists the affected issues even when Rust cannot compile any nodes", async () => {
+  const input = cycleCapture();
   const result = await read(seal(input));
   assert.equal(result.kind, "diagnostics");
   assert.deepEqual(result.errors, ["graph.cycle"]);
   assert.deepEqual(result.issues.map((row) => row.id), ["o/r#1", "o/r#3", "o/r#7"]);
+});
+
+function appendFinding(input, finding) {
+  const end = input.records.pop();
+  input.records.push({
+    run: end.run, t: end.t, seq: input.records.at(-1).seq + 1, event: "finding",
+    _schema: { id: "taskalisk.finding", version: "1.0.0" }, ...finding,
+  }, { ...end, seq: end.seq + 1 });
+}
+
+test("a not-planned parent cannot appear as an open issue in a failed inventory", async () => {
+  const input = cycleCapture();
+  appendFinding(input, {
+    code: "parent.not_planned", subject: "o/r#7", message: "Closed as not planned",
+    detail: { parent: "o/r#7", child: "o/r#1", title: "(title not recorded in the bundle)" },
+  });
+  await rejects(seal(input));
+});
+
+test("an open task with a writing warning must be present even without compiled nodes", async () => {
+  const input = cycleCapture();
+  // task_body::findings only examines open issues.
+  appendFinding(input, {
+    _schema: { id: "taskalisk.finding", version: "1.2.0" },
+    code: "taskalisk.scope-missing", subject: "o/r#4", severity: "warning", message: "Missing scope",
+  });
+  await rejects(seal(input));
+});
+
+function titledCapture() {
+  const input = capture("failed");
+  input.records[2].title = "Revised title";
+  input.records[3].members[0].title = "Revised title";
+  return input;
+}
+
+test("a concrete plan title must agree with the inventory", async () => {
+  await rejects(seal(titledCapture()));
+});
+
+test("a current trusted title survives verification", async () => {
+  const input = titledCapture();
+  input.inventory.issues[0].title = "Revised title";
+  const result = await read(seal(input));
+  assert.equal(result.issues[0].title, "Revised title");
+});
+
+test("a concrete unmodeled issue title must agree with the inventory", async () => {
+  const input = cycleCapture();
+  appendFinding(input, {
+    code: "issue.unmodeled", subject: "o/r#7", message: "Unmodeled issue",
+    detail: { id: "o/r#7", title: "Revised title", url: null },
+  });
+  await rejects(seal(input));
+});
+
+// parley::Run::emit counts UTF-8 bytes before the LF. A sidecar consumes
+// one receipt-only sequence number, including after the final finding.
+function sizedFinding(name, bytes, sidecar) {
+  const input = capture(name);
+  const index = input.records.findLastIndex((record) => record.event === "finding");
+  const finding = input.records[index];
+  finding.message = "☃";
+  finding.message += "x".repeat(bytes - Buffer.byteLength(JSON.stringify(finding)));
+  assert.equal(Buffer.byteLength(JSON.stringify(finding)), bytes);
+  for (const line of input.records.slice(index + 1)) line.seq += sidecar;
+  return seal(input);
+}
+
+for (const [bytes, sidecar] of [[65535, 0], [65536, 0], [65537, 1]]) {
+  test("a " + bytes + "-byte result uses the Rust sidecar interval", async () => {
+    const graph = await read(sizedFinding("root", bytes, sidecar));
+    assert.equal(graph.kind, "graph");
+  });
+}
+
+test("a long final finding advances the receipt before a failed run ends", async () => {
+  const result = await read(sizedFinding("failed", 65537, 1));
+  assert.equal(result.kind, "diagnostics");
+});
+
+test("a long result without its sidecar interval is incomplete", async () => {
+  await rejects(sizedFinding("root", 65537, 0));
+});
+
+test("a result exactly at the threshold cannot explain a missing record", async () => {
+  await rejects(sizedFinding("root", 65536, 1));
+});
+
+for (const name of ["root", "failed"]) {
+  test("a " + name + " run requires the receipt inputs interval", async () => {
+    const input = capture(name);
+    input.records.at(-1).seq--;
+    await rejects(seal(input));
+  });
+}
+
+test("frontier priority must agree with its own score total", async () => {
+  const input = capture("root");
+  input.records[2].priority_score = 1;
+  await rejects(seal(input));
+});
+
+test("dispatch priority can differ from the frontier score", async () => {
+  const input = capture("root");
+  input.records[3].members[0].priority_score = 1;
+  const graph = await read(seal(input));
+  assert.equal(graph.nodes[0].priorityScore, 121);
 });
