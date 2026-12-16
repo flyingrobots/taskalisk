@@ -186,3 +186,16 @@ test("equivalent filter sets project in capture order and produce one determinis
     .map(ids => projectScene(createFrame(graph, ids)).sceneHash);
   assert.equal(new Set(hashes).size, 1);
 });
+
+test("wide titles survive both the selected issue row and inspector on the terminal", async () => {
+  const graph = await read("root");
+  const title = "東京".repeat(55) + "🚢🐋";
+  const nodes = [{ ...graph.nodes[0], title }, graph.nodes[1]];
+  const { scene } = projectScene(createFrame({ ...graph, nodes }));
+  const terminal = lowerUiSceneToTerminalProof(scene);
+  const browser = lowerUiSceneToBrowserProof(scene);
+  const { findings } = compareUiSceneLowerings(terminal.lowering, browser.lowering);
+  const labels = findings.filter(f => f.fact === "text" && f.browser?.includes(title));
+  assert.deepEqual(labels.map(f => [f.nodeId, f.gap ?? f.status]),
+    [["issue:o/r#2", "equal"], ["selection", "equal"]]);
+});
