@@ -1,5 +1,6 @@
 import { isLine, isObject } from "./schema.js";
 import type { Line, Report } from "./schema.js";
+import { endSequence, receiptPosition } from "./sequence.js";
 import { check, equal, issueId, parse } from "./validation.js";
 
 type PlanLine = Extract<Line, { event: "plan" }>;
@@ -30,7 +31,6 @@ function records(text: string) {
     end.record.receipt === paths.receipt && typeof end.record.redacted === "boolean" &&
     end.time >= start.time, "Mismatched or incomplete run");
 
-  const encoder = new TextEncoder();
   let previous = 0;
   let position = 0;
   const lines = rows.map((raw) => {
@@ -40,9 +40,7 @@ function records(text: string) {
     check(row.run === start.run && row.t >= start.time && row.t <= end.time &&
       (previous === 0 || row.seq === previous + 1) && index >= position,
       "Missing, mixed or out-of-order plan records");
-    // parley::Run::emit writes a receipt-only sidecar after an oversized
-    // result. Count the original UTF-8 bytes, excluding the LF.
-    previous = row.seq + (encoder.encode(raw).byteLength > 65_536 ? 1 : 0);
+    previous = receiptPosition(row.seq, raw);
     position = index;
     return row;
   });
@@ -85,11 +83,8 @@ export function readRun(text: string, repository: string) {
   checkOutcome(plan, findings);
   check(end.record.status === (plan.ok ? 0 : 2), "The plan did not complete as reported");
 
-  // After the last result, Rust records one artifact step or each stderr
-  // error, then receipt.inputs and end. cli::input_specs always declares
-  // an observation input for a plan, including a live run.
-  const endSequence = previous + (plan.ok ? 1 : plan.error_codes.length) + 2;
-  check(end.seq === endSequence, "Invalid end sequence");
+  check(end.seq === endSequence(previous, start.run, start.time, end.time, plan.error_codes, findings),
+    "Invalid end sequence");
   const artifacts = lines.filter((line) => line.event === "artifact");
   const kinds = plan.ok ? ["graph", "mermaid", "dot", "html", "manifest"] : [];
   check(equal(artifacts.map((line) => line.kind), kinds), "Missing or unexpected plan artifacts");

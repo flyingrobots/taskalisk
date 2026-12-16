@@ -20,7 +20,7 @@ npm run typecheck
 npm test
 ```
 
-_Listing 1. Install the locked dependencies and compile the reader. The [file tests](test/files.test.mjs) exercise complete and rejected captures offline._
+_Listing 1. Install the locked dependencies and compile the reader. The [file tests](test/files.test.mjs) exercise complete and rejected captures offline. The [error sequence tests](test/error-sequences.test.mjs) check the receipt size threshold._
 
 After the build, run this example in the same directory.
 
@@ -65,6 +65,6 @@ The reader checks known open and closed issues against the inventory. An issue w
 
 A malformed, truncated, mixed or stale capture rejects `read()` with `InvalidObservation` before returning any data. Capture the plan and its companion again together. A valid empty plan produces an empty graph.
 
-The reader accepts `parley.run.bootstrap` 1.1.1, `parley.end` 1.0.0 and `taskalisk.dag` 1.0.0. The [schema imports](src/schema.ts) list accepted result versions, including plan 1.0.0 through 1.3.0. Use plain JSON Lines without optional rendering or alias records. The reader checks receipt paths and sequence numbers, including the mandatory input record and one receipt-only sidecar after each result larger than 65,536 UTF-8 bytes excluding the newline. An unexplained gap, including one caused by a receipt-only redaction between results, prevents verification. Each frontier priority must match its score total. The dispatch batch can use a different priority.
+The reader accepts `parley.run.bootstrap` 1.1.1, `parley.end` 1.0.0 and `taskalisk.dag` 1.0.0. The [schema imports](src/schema.ts) list accepted result versions, including plan 1.0.0 through 1.3.0. Use plain JSON Lines without optional rendering or alias records. The reader checks receipt paths and sequence numbers, including the mandatory input record and one receipt-only sidecar after each result or error larger than 65,536 UTF-8 bytes excluding the newline. For failed runs the reader reconstructs the size of each structural error from the findings. Two oversized errors consume two extra sequence numbers. An unexplained gap, including one caused by a receipt-only redaction between results, prevents verification. Each frontier priority must match its score total. The dispatch batch can use a different priority.
 
 The supported structural errors are `frontmatter.invalid`, `graph.cycle` and `graph.unresolved_prerequisites`. A rooted failure, lookup failure or missing inventory cannot establish a repository-wide diagnostic snapshot.
