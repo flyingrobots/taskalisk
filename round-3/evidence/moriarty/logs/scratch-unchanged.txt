@@ -1,0 +1,5 @@
+round-3/evidence/moriarty/scratch/docs/rfc/0020-published-read-scope.md match=True sha256=8c77ee9fe0f23513caa2ada884f888d0c1a56d33d3849d641651d22a62d210c4
+round-3/evidence/moriarty/scratch/docs/decisions/0020-published-read-scope.md match=True sha256=c6d5b9ccad013ee07a7ab1220a24c492d5d75e5ce76863d21b4bf4ffcc0fb3c0
+round-3/evidence/moriarty/scratch/docs/rfc/README.md match=True sha256=7cc8c82481613d996bf326cbd6c6bddc05c5617183affcd7be4c07be715e3bad
+round-3/evidence/moriarty/scratch/docs/README.md match=True sha256=b60e7f800844c5f025f634e9399c1d238e5fb7c523dea4417ed3793c82741779
+all_match True

@@ -1,0 +1,776 @@
+{
+  "core_invariant_lines": [
+    {
+      "line": 144,
+      "path": "docs/rfc/0020-published-read-scope.md",
+      "text": "**Core invariant** (future): After implementation, Taskalisk fetches an issue only when its repository is inside a scope assembled from the home owner, a regular-file GitHub blob at the home default-branch commit, this run\u2019s CLI flags, and any additive operator-local grant from settings outside the checkout. It never takes that scope from the working tree or from a repository `settings.toml`."
+    }
+  ],
+  "delta": {
+    "files": [
+      "docs/decisions/0020-published-read-scope.md",
+      "docs/rfc/0020-published-read-scope.md"
+    ],
+    "sha256": "a8b7b79de0e5189b06bd953c3bda8333c677d56c297270ec1372cefa3793eaf1"
+  },
+  "hashes": {
+    "crates/taskalisk/src/cli.rs": {
+      "bytes_match": true,
+      "git_blob": "fd5c51069154d0dc055847a99696f34643e8d1d3",
+      "snapshot_sha256": "865a7c43019ebc59811e0d36d1b141aea6306cd8b600954f88cfc051f3590120",
+      "worktree_object_sha256": "865a7c43019ebc59811e0d36d1b141aea6306cd8b600954f88cfc051f3590120"
+    },
+    "crates/taskalisk/src/doctor.rs": {
+      "bytes_match": true,
+      "git_blob": "18878780ed8bd081313ff4af003ee0f1f224902a",
+      "snapshot_sha256": "5894b60b929471c385bc4b04b489cee319fc7a78f8b1268e34b9859639ade814",
+      "worktree_object_sha256": "5894b60b929471c385bc4b04b489cee319fc7a78f8b1268e34b9859639ade814"
+    },
+    "crates/taskalisk/src/preflight.rs": {
+      "bytes_match": true,
+      "git_blob": "46fd6011549189b6b0bd4ea2fa4cdecacef6e8d5",
+      "snapshot_sha256": "274a99a98342824df9f8fb921b6f2498597af3bd10c297055b269d871137580d",
+      "worktree_object_sha256": "274a99a98342824df9f8fb921b6f2498597af3bd10c297055b269d871137580d"
+    },
+    "crates/taskalisk/src/runner/settings.rs": {
+      "bytes_match": true,
+      "git_blob": "6bcbd3e80349a90624ff15f1fef08796587b5ac9",
+      "snapshot_sha256": "8c7103870c1b418124283ff42ac991e6f89f423076fecc67178f2ebc46e14576",
+      "worktree_object_sha256": "8c7103870c1b418124283ff42ac991e6f89f423076fecc67178f2ebc46e14576"
+    },
+    "docs/README.md": {
+      "bytes_match": true,
+      "git_blob": "318564b9520696fc6ebc5035f63af1b1b3635566",
+      "snapshot_sha256": "b60e7f800844c5f025f634e9399c1d238e5fb7c523dea4417ed3793c82741779",
+      "worktree_object_sha256": "b60e7f800844c5f025f634e9399c1d238e5fb7c523dea4417ed3793c82741779"
+    },
+    "docs/decisions/0020-published-read-scope.md": {
+      "bytes_match": true,
+      "git_blob": "07daca88a61ff297c4f3f9bdadd51570c2aae53f",
+      "snapshot_sha256": "c6d5b9ccad013ee07a7ab1220a24c492d5d75e5ce76863d21b4bf4ffcc0fb3c0",
+      "worktree_object_sha256": "c6d5b9ccad013ee07a7ab1220a24c492d5d75e5ce76863d21b4bf4ffcc0fb3c0"
+    },
+    "docs/rfc/0020-published-read-scope.md": {
+      "bytes_match": true,
+      "git_blob": "143323855965f0f772fb1014abb1fe54a0af406e",
+      "snapshot_sha256": "8c77ee9fe0f23513caa2ada884f888d0c1a56d33d3849d641651d22a62d210c4",
+      "worktree_object_sha256": "8c77ee9fe0f23513caa2ada884f888d0c1a56d33d3849d641651d22a62d210c4"
+    },
+    "docs/rfc/README.md": {
+      "bytes_match": true,
+      "git_blob": "9b52572fc91d1f8f36d0015f073b402f8bc92609",
+      "snapshot_sha256": "7cc8c82481613d996bf326cbd6c6bddc05c5617183affcd7be4c07be715e3bad",
+      "worktree_object_sha256": "7cc8c82481613d996bf326cbd6c6bddc05c5617183affcd7be4c07be715e3bad"
+    },
+    "docs/threat-model.md": {
+      "bytes_match": true,
+      "git_blob": "d1f5b40e201edb116762fddb2713065388844f8b",
+      "snapshot_sha256": "e60863cee713e4ff2b69e15aef4384f48fc1d3fc3c6e277b3a5bbd1c745b9e86",
+      "worktree_object_sha256": "e60863cee713e4ff2b69e15aef4384f48fc1d3fc3c6e277b3a5bbd1c745b9e86"
+    }
+  },
+  "head": "1a8cea364ef13d53998b5a00ec1eb621f8fe68c9",
+  "head_matches_seal": true,
+  "indexes": {
+    "adr_has_rfc_hyperlink": false,
+    "adr_names_rfc": true,
+    "docs_index_links_adr": true,
+    "docs_index_links_rfc": true,
+    "rfc_index_has_0020": true,
+    "rfc_index_links_adr": true,
+    "rfc_index_links_rfc": true
+  },
+  "needles": {
+    "additive_operator": [
+      {
+        "line": 28,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "This RFC accepts that, after a later implementation, the home repository may publish `.taskalisk/scope.toml` on its default branch. A live planner will then fetch that file from GitHub at the default-branch commit SHA and union it with the home owner, any `--trust-owner` / `--trust-repo` flags, and any additive operator-local grant. The working-tree copy, any checkout `settings.toml`, and any default-branch `settings.toml` are never parsed as authority."
+      },
+      {
+        "line": 100,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "| Confirmed missing path at the pinned commit | No published list. Scope = home owner + CLI flags, plus any additive operator grant. |"
+      },
+      {
+        "line": 140,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "**C2** (amended, future): The scope is the home owner, extended with the published default-branch regular-file allowlist fetched from GitHub at the default-branch commit, with `--trust-owner` and `--trust-repo`, and with an additive operator-local grant from settings outside the checkout when that grant is present. The declaration is the reviewed file, the flags, the local grant, or any combination. Out-of-scope issues are never fetched."
+      },
+      {
+        "line": 142,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "**C6** (amended, future): Agent argv, gate commands, sandbox paths, broker paths, and the App key path come only from the operator configuration directory. C1 login allowlists stay operator or CLI declarations. C2 repository scope may also come from the published allowlist and from an additive operator-local grant. A repository `settings.toml` remains unable to supply commands, host paths, login allowlists, or read scope."
+      },
+      {
+        "line": 144,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "**Core invariant** (future): After implementation, Taskalisk fetches an issue only when its repository is inside a scope assembled from the home owner, a regular-file GitHub blob at the home default-branch commit, this run\u2019s CLI flags, and any additive operator-local grant from settings outside the checkout. It never takes that scope from the working tree or from a repository `settings.toml`."
+      },
+      {
+        "line": 151,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "| R-002 | MUST | A confirmed missing published file leaves the default scope as the home owner plus CLI flags, plus any additive operator grant. |"
+      },
+      {
+        "line": 28,
+        "path": "docs/decisions/0020-published-read-scope.md",
+        "text": "After implementation, a repository may publish `.taskalisk/scope.toml` on its default branch. Live runs fetch the regular-file blob at that path from GitHub at the default-branch commit SHA and union it with the home owner, any `--trust-owner` / `--trust-repo` flags, and any additive operator-local grant. The working-tree copy and any repository `settings.toml` (checkout or default-branch) are never parsed as authority. A symlink, directory, or submodule at the published path fails closed."
+      },
+      {
+        "line": 30,
+        "path": "docs/decisions/0020-published-read-scope.md",
+        "text": "Amend C2 and C6 as stated in the RFC, when the later implementation updates the threat model. After implementation, C6 is amended only so C2 repository scope may also come from the published allowlist and from an additive operator-local grant. Agent argv, gate commands, sandbox paths, broker paths, and the App key path stay in operator settings outside the checkout."
+      }
+    ],
+    "adr_context_doctor": [
+      {
+        "line": 18,
+        "path": "docs/decisions/0020-published-read-scope.md",
+        "text": "A fresh clone of `taskalisk/taskalisk` cannot compile its own backlog because `#523` names `flyingrobots/baker-street#46` and the default C2 scope is the home owner only. The flags that widen scope are secure but undiscoverable from the documented first-run command. Doctor and execute preflight still build a home-owner-only scope."
+      }
+    ],
+    "contents_type_file": [],
+    "f13_old_adr": [],
+    "f13_old_combined_flags": [],
+    "faq_absent_claim": [
+      {
+        "line": 38,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "That design is secure for an operator who already knows the flags. It fails for the documented first run. `README.md` and `AGENTS.md` show a build step, then `target/release/taskalisk plan --repo .`. This head has no FAQ page. On 2026-12-19 the installed 0.1.0 binary, run as `taskalisk plan --repo . --human` from a checkout of this repository against live GitHub, exited 2. The finding named `taskalisk/taskalisk#523` and the unread reference `flyingrobots/baker-street#46`. The error remedies said to fix the named references and the frontmatter violation. They did not name `--trust-repo`. Doctor still builds a home-owner-only scope and rejects the plan-style flag. Issue `#545` already records the doctor and execute preflight gap."
+      }
+    ],
+    "first_list": [
+      {
+        "line": 76,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "repositories = [\"flyingrobots/baker-street\"]"
+      },
+      {
+        "line": 86,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "The first published list for this repository is exactly `repositories = [\"flyingrobots/baker-street\"]` with `owners = []`."
+      }
+    ],
+    "index_compiler_flags": [
+      {
+        "line": 34,
+        "path": "docs/README.md",
+        "text": "| [RFC 0020](rfc/0020-published-read-scope.md) | Accepted proposal: a repository may publish a default-branch read-scope allowlist. The current compiler still uses the home owner plus CLI flags, and threat-model C2 and C6 remain binding until a later change. |"
+      }
+    ],
+    "motivation_doctor": [
+      {
+        "line": 38,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "That design is secure for an operator who already knows the flags. It fails for the documented first run. `README.md` and `AGENTS.md` show a build step, then `target/release/taskalisk plan --repo .`. This head has no FAQ page. On 2026-12-19 the installed 0.1.0 binary, run as `taskalisk plan --repo . --human` from a checkout of this repository against live GitHub, exited 2. The finding named `taskalisk/taskalisk#523` and the unread reference `flyingrobots/baker-street#46`. The error remedies said to fix the named references and the frontmatter violation. They did not name `--trust-repo`. Doctor still builds a home-owner-only scope and rejects the plan-style flag. Issue `#545` already records the doctor and execute preflight gap."
+      }
+    ],
+    "no_codeowners_claim": [
+      {
+        "line": 181,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "The residual risk is that a default-branch merger can add a repository or owner to the list. That is the same class of authority that can change the planner or the skill. This repository currently publishes no CODEOWNERS file, so CODEOWNERS does not protect the unpublished path. Mitigations: review on the file, a receipt that names the commit and list, and CLI flags for one-run exceptions. A malicious published list can cause the planner to read issues in a repository the maintainers named. C2 still refuses every repository the list does not name. C1 still drops authors and editors who fail C1. An `OWNER` of an admitted repository is trusted under current C1. That is threat T06. Admitting a repository does not contain T06."
+      }
+    ],
+    "other_non_regular": [
+      {
+        "line": 92,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "The contents API may be used only when the response is that regular-file blob. GitHub\u2019s contents API follows an in-repository symlink and can return another path\u2019s bytes while reporting the symlink blob identity. A symlink, directory, submodule, or other non-regular object at `.taskalisk/scope.toml` fails the run closed. Followed content is never parsed. The GitHub `sha` of a followed response is not the published digest."
+      },
+      {
+        "line": 103,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "| Symlink, directory, submodule, or other non-regular object | Fail closed. Do not parse followed content. |"
+      },
+      {
+        "line": 150,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "| R-001 | MUST | A live compile loads `.taskalisk/scope.toml` only as the regular-file blob from GitHub at the home repository\u2019s default-branch commit SHA. A symlink, directory, submodule, or other non-regular object fails closed. |"
+      }
+    ],
+    "r1_adr": [
+      {
+        "line": 22,
+        "path": "docs/decisions/0020-published-read-scope.md",
+        "text": "This record accepts future required behaviour. Current live planning still uses the home owner plus `--trust-owner` and `--trust-repo`. Live doctor and execute preflight still build a home-owner-only scope. Doctor rejects the plan-style flags. `docs/threat-model.md` C2 and C6 remain the binding shipped policy until a later change updates them. Current shipped operator settings do not grant read scope."
+      }
+    ],
+    "r1_rfc": [
+      {
+        "line": 30,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "Until that implementation lands, live planning still uses the home owner plus `--trust-owner` and `--trust-repo`. Live doctor and execute preflight still build a home-owner-only scope. Doctor rejects the plan-style flags. `docs/threat-model.md` C2 and C6 remain the binding shipped policy. Merging this accepted record does not change the compiler, the threat model, or clone-time planning."
+      }
+    ],
+    "r2_adr_c6_consequences": [
+      {
+        "line": 43,
+        "path": "docs/decisions/0020-published-read-scope.md",
+        "text": "- C6 executable settings and the existing working-tree refusals remain. After implementation, C6 is amended so the published allowlist can supply C2 scope."
+      }
+    ],
+    "r2_adr_c6_decision": [
+      {
+        "line": 30,
+        "path": "docs/decisions/0020-published-read-scope.md",
+        "text": "Amend C2 and C6 as stated in the RFC, when the later implementation updates the threat model. After implementation, C6 is amended only so C2 repository scope may also come from the published allowlist and from an additive operator-local grant. Agent argv, gate commands, sandbox paths, broker paths, and the App key path stay in operator settings outside the checkout."
+      }
+    ],
+    "r2_rfc_c6": [
+      {
+        "line": 32,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "The published file is a C2 declaration only. C1 still runs after a repository is admitted. Admitting a repository makes that repository\u2019s `OWNER` association count under current C1. After implementation, C6 is amended so C2 may also come from the published allowlist; agent argv, gate commands, sandbox paths, broker paths, and the App key path stay in operator settings outside the checkout. One-run exceptions stay on the CLI flags."
+      }
+    ],
+    "r2_rfc_invariant": [
+      {
+        "line": 144,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "**Core invariant** (future): After implementation, Taskalisk fetches an issue only when its repository is inside a scope assembled from the home owner, a regular-file GitHub blob at the home default-branch commit, this run\u2019s CLI flags, and any additive operator-local grant from settings outside the checkout. It never takes that scope from the working tree or from a repository `settings.toml`."
+      }
+    ],
+    "regular_file_blob": [
+      {
+        "line": 90,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "A live run resolves the home repository, asks GitHub for its default branch and current commit SHA, and reads `.taskalisk/scope.toml` at that SHA. The published input is the regular-file blob at that path on that commit. The receipt digest is the digest of the bytes actually parsed."
+      },
+      {
+        "line": 92,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "The contents API may be used only when the response is that regular-file blob. GitHub\u2019s contents API follows an in-repository symlink and can return another path\u2019s bytes while reporting the symlink blob identity. A symlink, directory, submodule, or other non-regular object at `.taskalisk/scope.toml` fails the run closed. Followed content is never parsed. The GitHub `sha` of a followed response is not the published digest."
+      },
+      {
+        "line": 94,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "The planner never parses the working-tree copy, never runs `git show` against a local branch as authority, and never reads `.taskalisk/settings.toml` from the checkout or the default branch. If a working-tree copy exists, the run ignores it as authority and reports that it was ignored. The regular-file blob is the only published input."
+      },
+      {
+        "line": 112,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "2. `owners` and `repositories` from a present and valid published regular-file blob,"
+      },
+      {
+        "line": 150,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "| R-001 | MUST | A live compile loads `.taskalisk/scope.toml` only as the regular-file blob from GitHub at the home repository\u2019s default-branch commit SHA. A symlink, directory, submodule, or other non-regular object fails closed. |"
+      },
+      {
+        "line": 196,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "- The receipt digest names the bytes parsed from the regular-file blob."
+      },
+      {
+        "line": 220,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "| Q-005 | Pin the fetch to the default-branch commit SHA, and accept only the regular-file blob at `.taskalisk/scope.toml`. |"
+      },
+      {
+        "line": 28,
+        "path": "docs/decisions/0020-published-read-scope.md",
+        "text": "After implementation, a repository may publish `.taskalisk/scope.toml` on its default branch. Live runs fetch the regular-file blob at that path from GitHub at the default-branch commit SHA and union it with the home owner, any `--trust-owner` / `--trust-repo` flags, and any additive operator-local grant. The working-tree copy and any repository `settings.toml` (checkout or default-branch) are never parsed as authority. A symlink, directory, or submodule at the published path fails closed."
+      }
+    ],
+    "shared_loader_present": [
+      {
+        "line": 124,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "The published loader sits in front of the existing C2 builder used by plan and the other live commands. Live doctor and execute preflight use the same loader, closing the gap recorded in `#545`. Offline replay uses the scope recorded in the bundle or evaluation record and does not refetch."
+      }
+    ],
+    "today_c2_cli": [
+      {
+        "line": 36,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "Read scope (C2) and author trust (C1) are separate gates. C2 decides which repositories may be fetched. C1 decides whose issues inside that scope may become nodes. Today C2 defaults to the home owner and extends only with CLI flags. Ordinary `taskalisk plan` loads no configuration file for the decision."
+      }
+    ],
+    "unlabeled_c6_amended": [
+      {
+        "line": 32,
+        "path": "docs/rfc/0020-published-read-scope.md",
+        "text": "The published file is a C2 declaration only. C1 still runs after a repository is admitted. Admitting a repository makes that repository\u2019s `OWNER` association count under current C1. After implementation, C6 is amended so C2 may also come from the published allowlist; agent argv, gate commands, sandbox paths, broker paths, and the App key path stay in operator settings outside the checkout. One-run exceptions stay on the CLI flags."
+      },
+      {
+        "line": 30,
+        "path": "docs/decisions/0020-published-read-scope.md",
+        "text": "Amend C2 and C6 as stated in the RFC, when the later implementation updates the threat model. After implementation, C6 is amended only so C2 repository scope may also come from the published allowlist and from an additive operator-local grant. Agent argv, gate commands, sandbox paths, broker paths, and the App key path stay in operator settings outside the checkout."
+      },
+      {
+        "line": 43,
+        "path": "docs/decisions/0020-published-read-scope.md",
+        "text": "- C6 executable settings and the existing working-tree refusals remain. After implementation, C6 is amended so the published allowlist can supply C2 scope."
+      }
+    ]
+  },
+  "porcelain": "",
+  "porcelain_empty": true,
+  "relative_links": {
+    "checked": 62,
+    "missing": [],
+    "rows": [
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "documentation index",
+        "resolved": "docs/README.md",
+        "target": "../README.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0001. Native milestones",
+        "resolved": "docs/rfc/0001-native-milestones.md",
+        "target": "0001-native-milestones.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0002. Completion evidence",
+        "resolved": "docs/rfc/0002-completion-evidence.md",
+        "target": "0002-completion-evidence.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0003. Issue sources",
+        "resolved": "docs/rfc/0003-issue-sources.md",
+        "target": "0003-issue-sources.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0004. From feature proposal to a Taskalisk milestone",
+        "resolved": "docs/rfc/0004-feature-design-workflow.md",
+        "target": "0004-feature-design-workflow.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0005. Cumulative merge budgets",
+        "resolved": "docs/rfc/0005-cumulative-merge-budgets.md",
+        "target": "0005-cumulative-merge-budgets.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0006. Lifecycle audit",
+        "resolved": "docs/rfc/0006-lifecycle-audit.md",
+        "target": "0006-lifecycle-audit.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0007. Task claiming",
+        "resolved": "docs/rfc/0007-task-claiming.md",
+        "target": "0007-task-claiming.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "ADR 0015",
+        "resolved": "docs/decisions/0015-task-claiming.md",
+        "target": "../decisions/0015-task-claiming.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0008. Transparent repository moves",
+        "resolved": "docs/rfc/0008-transparent-repository-moves.md",
+        "target": "0008-transparent-repository-moves.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "ADR 0016",
+        "resolved": "docs/adr/0016-transparent-repository-moves.md",
+        "target": "../adr/0016-transparent-repository-moves.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0009. Planning and execution boundary",
+        "resolved": "docs/rfc/0009-planning-and-execution-boundary.md",
+        "target": "0009-planning-and-execution-boundary.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0010. Capability contracts and dependency witnesses",
+        "resolved": "docs/rfc/0010-capability-contracts-and-dependency-witnesses.md",
+        "target": "0010-capability-contracts-and-dependency-witnesses.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0011. Design documents as task sources",
+        "resolved": "docs/rfc/0011-design-documents-as-task-sources.md",
+        "target": "0011-design-documents-as-task-sources.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0012. Falsification and adversarial settlement",
+        "resolved": "docs/rfc/0012-falsification-and-adversarial-settlement.md",
+        "target": "0012-falsification-and-adversarial-settlement.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0013. Queries: why, why-not and derivations",
+        "resolved": "docs/rfc/0013-queries-why-and-why-not.md",
+        "target": "0013-queries-why-and-why-not.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0014. Forecasts that are recorded and scored",
+        "resolved": "docs/rfc/0014-forecasts-that-are-scored.md",
+        "target": "0014-forecasts-that-are-scored.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0015. Scheduling policies from operating systems",
+        "resolved": "docs/rfc/0015-scheduling-from-operating-systems.md",
+        "target": "0015-scheduling-from-operating-systems.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0016. CI performance trends and improvement proposals",
+        "resolved": "docs/rfc/0016-ci-performance-intelligence.md",
+        "target": "0016-ci-performance-intelligence.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0017. Observatory reports and views",
+        "resolved": "docs/rfc/0017-observatory-reports.md",
+        "target": "0017-observatory-reports.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0019. Verified delivery across repository boundaries",
+        "resolved": "docs/rfc/0019-release-availability.md",
+        "target": "0019-release-availability.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "ADR 0019",
+        "resolved": "docs/decisions/0019-release-availability.md",
+        "target": "../decisions/0019-release-availability.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "0020. Published default-branch read scope",
+        "resolved": "docs/rfc/0020-published-read-scope.md",
+        "target": "0020-published-read-scope.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/rfc/README.md",
+        "label": "ADR 0020",
+        "resolved": "docs/decisions/0020-published-read-scope.md",
+        "target": "../decisions/0020-published-read-scope.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "frontmatter-model.md",
+        "resolved": "docs/frontmatter-model.md",
+        "target": "frontmatter-model.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "rfc/README.md",
+        "resolved": "docs/rfc/README.md",
+        "target": "rfc/README.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "Glossary",
+        "resolved": "GLOSSARY.md",
+        "target": "../GLOSSARY.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "threat-model.md",
+        "resolved": "docs/threat-model.md",
+        "target": "threat-model.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "topics/output/README.md",
+        "resolved": "docs/topics/output/README.md",
+        "target": "topics/output/README.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "topics/output/test-plan.md",
+        "resolved": "docs/topics/output/test-plan.md",
+        "target": "topics/output/test-plan.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "topics/claims/README.md",
+        "resolved": "docs/topics/claims/README.md",
+        "target": "topics/claims/README.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "topics/claims/journal.md",
+        "resolved": "docs/topics/claims/journal.md",
+        "target": "topics/claims/journal.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "topics/claims/coordinator.md",
+        "resolved": "docs/topics/claims/coordinator.md",
+        "target": "topics/claims/coordinator.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "topics/missions.md",
+        "resolved": "docs/topics/missions.md",
+        "target": "topics/missions.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "topics/findings/README.md",
+        "resolved": "docs/topics/findings/README.md",
+        "target": "topics/findings/README.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/0001-rust-issue-dag-contract.md",
+        "resolved": "docs/decisions/0001-rust-issue-dag-contract.md",
+        "target": "decisions/0001-rust-issue-dag-contract.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/0002-parley-output-contract.md",
+        "resolved": "docs/decisions/0002-parley-output-contract.md",
+        "target": "decisions/0002-parley-output-contract.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/0003-milestone-and-roadmap-upkeep.md",
+        "resolved": "docs/decisions/0003-milestone-and-roadmap-upkeep.md",
+        "target": "decisions/0003-milestone-and-roadmap-upkeep.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/0004-views-live-in-a-generated-comment.md",
+        "resolved": "docs/decisions/0004-views-live-in-a-generated-comment.md",
+        "target": "decisions/0004-views-live-in-a-generated-comment.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/0005-publish-with-the-workflow-token.md",
+        "resolved": "docs/decisions/0005-publish-with-the-workflow-token.md",
+        "target": "decisions/0005-publish-with-the-workflow-token.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/0006-generated-writes-are-exempt-from-propose-then-apply.md",
+        "resolved": "docs/decisions/0006-generated-writes-are-exempt-from-propose-then-apply.md",
+        "target": "decisions/0006-generated-writes-are-exempt-from-propose-then-apply.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/0007-the-bulk-write-guard-classifies-changes.md",
+        "resolved": "docs/decisions/0007-the-bulk-write-guard-classifies-changes.md",
+        "target": "decisions/0007-the-bulk-write-guard-classifies-changes.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/0008-build-the-approved-source-revision.md",
+        "resolved": "docs/decisions/0008-build-the-approved-source-revision.md",
+        "target": "decisions/0008-build-the-approved-source-revision.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/0009-native-milestones-are-observational.md",
+        "resolved": "docs/decisions/0009-native-milestones-are-observational.md",
+        "target": "decisions/0009-native-milestones-are-observational.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/0010-a-table-board-with-a-dependency-graph.md",
+        "resolved": "docs/decisions/0010-a-table-board-with-a-dependency-graph.md",
+        "target": "decisions/0010-a-table-board-with-a-dependency-graph.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/0011-review-the-revised-candidate-before-merging.md",
+        "resolved": "docs/decisions/0011-review-the-revised-candidate-before-merging.md",
+        "target": "decisions/0011-review-the-revised-candidate-before-merging.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/0012-keep-gates-acceptance-and-view-scope-narrow.md",
+        "resolved": "docs/decisions/0012-keep-gates-acceptance-and-view-scope-narrow.md",
+        "target": "decisions/0012-keep-gates-acceptance-and-view-scope-narrow.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/0013-define-the-root-failure-scope-and-board-partition.md",
+        "resolved": "docs/decisions/0013-define-the-root-failure-scope-and-board-partition.md",
+        "target": "decisions/0013-define-the-root-failure-scope-and-board-partition.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/0015-task-claiming.md",
+        "resolved": "docs/decisions/0015-task-claiming.md",
+        "target": "decisions/0015-task-claiming.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "ADR 0016",
+        "resolved": "docs/adr/0016-transparent-repository-moves.md",
+        "target": "adr/0016-transparent-repository-moves.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "ADR 0016 COOL IDEAS",
+        "resolved": "docs/adr/0016-transparent-repository-moves-cool-ideas.md",
+        "target": "adr/0016-transparent-repository-moves-cool-ideas.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "ADR 0018",
+        "resolved": "docs/adr/0018-external-milestone-members.md",
+        "target": "adr/0018-external-milestone-members.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/0019-release-availability.md",
+        "resolved": "docs/decisions/0019-release-availability.md",
+        "target": "decisions/0019-release-availability.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "RFC 0020",
+        "resolved": "docs/rfc/0020-published-read-scope.md",
+        "target": "rfc/0020-published-read-scope.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "ADR 0020",
+        "resolved": "docs/decisions/0020-published-read-scope.md",
+        "target": "decisions/0020-published-read-scope.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "ADR 0019 COOL IDEAS",
+        "resolved": "docs/decisions/0019-release-availability-cool-ideas.md",
+        "target": "decisions/0019-release-availability-cool-ideas.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/decision-rulings.md",
+        "resolved": "docs/decisions/decision-rulings.md",
+        "target": "decisions/decision-rulings.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/council/README.md",
+        "resolved": "docs/decisions/council/README.md",
+        "target": "decisions/council/README.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/decisions-ledger.md",
+        "resolved": "docs/decisions/decisions-ledger.md",
+        "target": "decisions/decisions-ledger.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "decisions/decisions-request.md",
+        "resolved": "docs/decisions/decisions-request.md",
+        "target": "decisions/decisions-request.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "views.md",
+        "resolved": "docs/views.md",
+        "target": "views.md"
+      },
+      {
+        "exists": true,
+        "from": "docs/README.md",
+        "label": "`../CHANGELOG.md`",
+        "resolved": "CHANGELOG.md",
+        "target": "../CHANGELOG.md"
+      }
+    ]
+  },
+  "source_claims": {
+    "doctor_live_default_parameters": true,
+    "doctor_parse_mentions_trust_owner": false,
+    "doctor_trust_repo_outside_moves": true,
+    "doctor_unrecognized_includes_trust_owner_path": true,
+    "execute_accepts_trust_login": true,
+    "execute_accepts_trust_owner": false,
+    "execute_accepts_trust_repo": false,
+    "execute_copies_login_trust_only": true,
+    "execute_default_arguments": true,
+    "execute_unknown_option_guard": true,
+    "parameters_inserts_home_owner": true,
+    "settings_deny_unknown": true,
+    "settings_fields": [
+      "agent",
+      "trust",
+      "max_concurrent_agents",
+      "seatbelt",
+      "github_broker",
+      "disk"
+    ],
+    "settings_has_read_scope_field": false,
+    "settings_symlink_metadata_checkout": true
+  },
+  "unlabeled_c6_amended": []
+}

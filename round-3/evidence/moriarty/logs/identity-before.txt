@@ -1,0 +1,4 @@
+cwd=~/git/taskalisk
+date=2026-12-19T00:37:47-08:00
+HEAD_before=1a8cea364ef13d53998b5a00ec1eb621f8fe68c9
+porcelain_before=

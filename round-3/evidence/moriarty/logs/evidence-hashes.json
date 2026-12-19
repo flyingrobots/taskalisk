@@ -1,0 +1,102 @@
+[
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "f42b4dc76edc65093364907cc250effe288435876b13d293d403f7b32c69005d",
+    "bytes": 44132
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "4b51e8357a4c48788592a74f3a897d36fcd63d7d0c1a7573d9a5511f03a42db8",
+    "bytes": 19015
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "a8b7b79de0e5189b06bd953c3bda8333c677d56c297270ec1372cefa3793eaf1",
+    "bytes": 7625
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "a69200a8748350b7de92453591178226d229f7c881c64fabd550175e95f75339",
+    "bytes": 27668
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "85c73795b207c8d8ec376c11c5d64f4c25af26f08ce245ee6127da73c5b40eb1",
+    "bytes": 832
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "411812cb6ac2d5d1c76391f517d3e32a53e436da414876cb93ebad098a36472e",
+    "bytes": 3085
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "af7447a2f7afeeeb482f0be9fb4579bd3ed8ac72b9f6f63fbec5fc6102932969",
+    "bytes": 4401
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "cea4668b3137c96d8ed72f9d36318880ce7b34d13c0c7830835953da5bc725ac",
+    "bytes": 2803
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "aa98e9d03a629ef260432a7aa97c198162020597138051fb0148018a0090349d",
+    "bytes": 46904
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "8c77ee9fe0f23513caa2ada884f888d0c1a56d33d3849d641651d22a62d210c4",
+    "bytes": 19949
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "c6d5b9ccad013ee07a7ab1220a24c492d5d75e5ce76863d21b4bf4ffcc0fb3c0",
+    "bytes": 3955
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "7cc8c82481613d996bf326cbd6c6bddc05c5617183affcd7be4c07be715e3bad",
+    "bytes": 5216
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "b60e7f800844c5f025f634e9399c1d238e5fb7c523dea4417ed3793c82741779",
+    "bytes": 6507
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "e60863cee713e4ff2b69e15aef4384f48fc1d3fc3c6e277b3a5bbd1c745b9e86",
+    "bytes": 41441
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "5894b60b929471c385bc4b04b489cee319fc7a78f8b1268e34b9859639ade814",
+    "bytes": 41287
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "274a99a98342824df9f8fb921b6f2498597af3bd10c297055b269d871137580d",
+    "bytes": 31088
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "865a7c43019ebc59811e0d36d1b141aea6306cd8b600954f88cfc051f3590120",
+    "bytes": 84715
+  },
+  {
+    "path": "$TMPDIR/…",
+    "sha256": "8c7103870c1b418124283ff42ac991e6f89f423076fecc67178f2ebc46e14576",
+    "bytes": 12744
+  },
+  {
+    "path": "https://github.com/taskalisk/taskalisk/blob/baker-street/pr-577/round-3/evidence/moriarty/logs/inspect_docs.json",
+    "sha256": "058753146438b29c4ef5a1bd3464fa5f4ee7b413d3b2bb4050d0cf70b03df3e1",
+    "bytes": 37802
+  },
+  {
+    "path": "https://github.com/taskalisk/taskalisk/blob/baker-street/pr-577/round-3/evidence/moriarty/logs/gh-pr-577.json",
+    "sha256": "f74c79815916145d161ced2027e0e76d5767bfa7d469ac1c35de8f89edb6f299",
+    "bytes": 346
+  }
+]
