@@ -27,6 +27,7 @@ use issue_dag_core::{Identity, IssueRef, Repo};
 use issue_dag_gh::{GhForge, PullRequestGate};
 use serde_json::{Value, json};
 
+use crate::axio_shadow;
 use crate::cli::{self, SECRETS, TOOL, VERSION};
 use crate::gate::{self, Request, Review};
 use crate::human;
@@ -306,8 +307,47 @@ fn admit(run: &mut Run<'_>, arguments: &Arguments) -> u8 {
             return 2;
         }
     };
+    let shadow_evidence = axio_shadow::is_enabled().then(|| {
+        let shadow_review = axio_shadow::ReviewEvidence {
+            status: review.status,
+            receipt: review.receipt.clone(),
+        };
+        let shadow_roster: Vec<(String, axio_shadow::ReviewEvidence)> = roster
+            .iter()
+            .map(|(login, member)| {
+                (
+                    login.clone(),
+                    axio_shadow::ReviewEvidence {
+                        status: member.status,
+                        receipt: member.receipt.clone(),
+                    },
+                )
+            })
+            .collect();
+        (shadow_review, shadow_roster)
+    });
     let line = line(arguments, &observed, review, roster, &head_now);
     let admitted = line["admitted"] == true;
+    if let Some((shadow_review, shadow_roster)) = shadow_evidence {
+        let legacy_refusals: Vec<String> = line["refusals"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|value| value.as_str().map(str::to_owned))
+            .collect();
+        axio_shadow::maybe_run(&axio_shadow::ShadowInput {
+            reference,
+            expected_head: &arguments.head,
+            head_now: &head_now,
+            observed: &observed,
+            ignored_checks: &arguments.ignored,
+            review: &shadow_review,
+            roster: &shadow_roster,
+            trust: &arguments.request.trust,
+            legacy_eligible: admitted,
+            legacy_refusals: &legacy_refusals,
+        });
+    }
     run.result(line);
     u8::from(!admitted)
 }

@@ -18,6 +18,7 @@ mod admit;
 mod aliases;
 pub mod artifacts;
 mod audit;
+mod axio_shadow;
 mod budget_plan;
 pub mod claim_authority;
 pub mod claim_journal;
