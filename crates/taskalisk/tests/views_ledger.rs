@@ -1948,11 +1948,7 @@ fn a_dangling_remote_baseline_fails_closed() {
     delete_remote_ref(&remote, STATE_REF);
     git(
         &remote,
-        &[
-            "symbolic-ref",
-            BASELINE_REF,
-            "refs/heads/taskalisk/missing",
-        ],
+        &["symbolic-ref", BASELINE_REF, "refs/heads/taskalisk/missing"],
     );
     assert_eq!(
         git(&remote, &["symbolic-ref", "--quiet", BASELINE_REF]),
