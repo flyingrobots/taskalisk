@@ -1061,8 +1061,7 @@ fn parse_section_middle(middle: &str, kind: &str) -> Result<(), ()> {
         omitted = true;
         rest = after
             .split_once("\n\n")
-            .map(|(_, remainder)| remainder)
-            .unwrap_or("");
+            .map_or("", |(_, remainder)| remainder);
     }
     let markers: &[&str] = match kind {
         "milestone" => &["| Members |", "### Board", "### Dependency graph"],
@@ -1096,8 +1095,7 @@ fn consume_section<'a>(rest: &'a str, later: &[&str]) -> &'a str {
         }
     }
     rest.get(cut..)
-        .map(|tail| tail.strip_prefix("\n\n").unwrap_or(tail))
-        .unwrap_or("")
+        .map_or("", |tail| tail.strip_prefix("\n\n").unwrap_or(tail))
 }
 
 fn read_back(forge: &GhForge, home: &Repo, id: u64) -> Option<String> {
