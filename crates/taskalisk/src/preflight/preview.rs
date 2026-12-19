@@ -31,6 +31,7 @@ pub(super) fn effects() -> Value {
 }
 
 pub(super) fn read(
+    run: &mut crate::parley::Run<'_>,
     cwd: &Path,
     options: &Options,
     reference: &IssueRef,
@@ -47,7 +48,17 @@ pub(super) fn read(
     }
     arguments.trust.extend(options.trust.iter().cloned());
     let home = repository_of("gh", &[], dir).map_err(|_| INCOMPLETE)?;
-    let published = crate::published_scope::load(&home, dir).map_err(|_| INCOMPLETE)?;
+    if crate::published_scope::working_tree_copy(dir) {
+        run.step(
+            "ignored the working-tree .taskalisk/scope.toml",
+            "a checkout copy is never read-scope authority; the published default-branch file is",
+            None,
+        );
+    }
+    let published = crate::published_scope::load(&home, dir).map_err(|error| {
+        Failure::new(error.code, "the published read scope could not be admitted")
+            .remedy("fix or remove .taskalisk/scope.toml on the default branch, then rerun")
+    })?;
     let mut parameters = cli::parameters(&arguments, home.clone());
     parameters.read_scope.owners.extend(published.owners);
     parameters

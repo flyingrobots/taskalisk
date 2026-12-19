@@ -210,7 +210,7 @@ pub fn main(
     if let Some(options) = &options {
         let outcome = match target {
             Some(issue) => {
-                preview::read(cwd, options, issue, secrets).map(|line| run.preview(line))
+                preview::read(&mut run, cwd, options, issue, secrets).map(|line| run.preview(line))
             }
             None => preflight(&mut run, cwd, options).map(|line| run.result(line)),
         };
@@ -218,7 +218,7 @@ pub fn main(
             run.error(
                 failure.code,
                 failure.message,
-                None,
+                failure.remedy,
                 Some(false),
                 failure.context,
             );
@@ -232,6 +232,7 @@ pub fn main(
 struct Failure {
     code: &'static str,
     message: &'static str,
+    remedy: Option<&'static str>,
     context: Option<Value>,
 }
 
@@ -240,12 +241,18 @@ impl Failure {
         Self {
             code,
             message,
+            remedy: None,
             context: None,
         }
     }
 
     fn with(mut self, context: Value) -> Self {
         self.context = Some(context);
+        self
+    }
+
+    const fn remedy(mut self, remedy: &'static str) -> Self {
+        self.remedy = Some(remedy);
         self
     }
 }

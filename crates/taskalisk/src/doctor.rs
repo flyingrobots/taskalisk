@@ -763,7 +763,7 @@ struct Entry {
     severity: Severity,
     family: &'static str,
     concerns: Option<String>,
-    message: &'static str,
+    message: String,
     detail: Option<Value>,
 }
 
@@ -855,7 +855,15 @@ fn finding(
             severity: finding.severity(),
             family,
             concerns: finding.concerns.as_ref().map(ToString::to_string),
-            message: finding.message,
+            message: if finding.code().as_str() == "profile.D3" {
+                crate::published_scope::out_of_scope_finding(
+                    finding.message,
+                    finding.concerns.as_ref(),
+                    false,
+                )
+            } else {
+                finding.message.to_owned()
+            },
             detail,
         },
     )
@@ -918,7 +926,7 @@ fn entries(
                     severity: warning.severity(),
                     family: "plan",
                     concerns: None,
-                    message: warning.message,
+                    message: warning.message.to_owned(),
                     detail,
                 },
             ));
@@ -932,7 +940,7 @@ fn entries(
                 severity: trust.severity(),
                 family: "trust",
                 concerns: None,
-                message: trust.message,
+                message: trust.message.to_owned(),
                 detail: Some(json!({"login": trust.login, "rule": trust.rule})),
             },
         ));
@@ -983,7 +991,7 @@ fn cause_entry(unavailable: &str, cause: &Cause) -> (Option<String>, Entry) {
             severity: code.severity(),
             family: "cause",
             concerns: None,
-            message,
+            message: message.to_owned(),
             detail: Some(json!({
                 "rule": cause.label(),
                 "not_found": cause.as_str(),

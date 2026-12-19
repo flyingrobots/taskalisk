@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use issue_dag_core::{Repo, is_name};
+use issue_dag_core::{IssueRef, Repo, is_name};
 use issue_dag_gh::{Refusal, Runner};
 use serde::Deserialize;
 use serde_json::Value;
@@ -236,8 +236,41 @@ fn api(runner: &Runner, path: &str, raw: bool) -> Result<Vec<u8>, ScopeError> {
     }
 }
 
-fn working_tree_copy(dir: &Path) -> bool {
+/// Whether `dir` contains a working-tree `.taskalisk/scope.toml`.
+///
+/// The copy is never authority. A run reports it when it exists.
+#[must_use]
+pub fn working_tree_copy(dir: &Path) -> bool {
     fs::symlink_metadata(dir.join(PATH)).is_ok()
+}
+
+/// The out-of-scope finding text: the unread reference and the grant.
+///
+/// Plan names the published file and the flags that widen that command.
+/// Doctor names only the published file, because live doctor rejects those flags.
+#[must_use]
+pub fn out_of_scope_finding(message: &str, concerns: Option<&IssueRef>, flags: bool) -> String {
+    let grant = match concerns {
+        Some(reference) => {
+            let repo = format!("{}/{}", reference.owner(), reference.repo());
+            let owner = reference.owner();
+            if flags {
+                format!(
+                    "Publish {repo} in .taskalisk/scope.toml on the default branch, or pass --trust-repo {repo} or --trust-owner {owner}."
+                )
+            } else {
+                format!("Publish {repo} in .taskalisk/scope.toml on the default branch.")
+            }
+        }
+        None if flags => {
+            "Publish the repository in .taskalisk/scope.toml on the default branch, or pass --trust-repo or --trust-owner.".to_owned()
+        }
+        None => "Publish the repository in .taskalisk/scope.toml on the default branch.".to_owned(),
+    };
+    concerns.map_or_else(
+        || format!("{message} {grant}"),
+        |reference| format!("{message}: {reference}. {grant}"),
+    )
 }
 
 fn branch_name(branch: &str) -> bool {

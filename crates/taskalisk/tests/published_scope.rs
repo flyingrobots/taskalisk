@@ -585,11 +585,7 @@ fn an_out_of_scope_plan_finding_names_the_unread_reference_and_the_grant() {
     let text = finding_text(&run);
     assert!(text.contains("other/lib#2"), "{}", run.explain());
     assert!(text.contains(".taskalisk/scope.toml"), "{}", run.explain());
-    assert!(
-        text.contains("--trust-repo") || text.contains("--trust-owner"),
-        "{}",
-        run.explain()
-    );
+    assert!(text.contains("--trust-repo other/lib"), "{}", run.explain());
 }
 
 #[test]
