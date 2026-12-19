@@ -755,7 +755,7 @@ follows this rule: an `--add-edge` or `--remove-edge`; frontmatter added or
 changed in a body, including `.holds` and `.meters`; any other body or scope
 edit; a new issue (a split or a slice); a comment, except the configured
 publisher's update of an enrolled generated comment
-([decision 0006](../../docs/decisions/0006-generated-writes-are-exempt-from-propose-then-apply.md)); and closing an issue. Show the exact edge command and explain why the change is needed. For the other writes, show the exact text that will go to GitHub: for a body or scope edit, show the target issue and the changed text (the full new frontmatter block, and any other changed section);
+([decision 0006](references/0006-generated-writes-are-exempt-from-propose-then-apply.md)); and closing an issue. Show the exact edge command and explain why the change is needed. For the other writes, show the exact text that will go to GitHub: for a body or scope edit, show the target issue and the changed text (the full new frontmatter block, and any other changed section);
 for a new issue its title and body; for a comment its full text; for a close
 the issue, the reason (`completed` or `not_planned`) and why. Run the edits
 only after the user, the person who asked for the work rather than an agent
