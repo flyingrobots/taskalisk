@@ -76,8 +76,10 @@ impl Inventory {
 }
 
 /// Reads the inventory from the default branch of the checkout at `dir`.
-/// The working tree and a feature-branch `HEAD` are not authority:
-/// enrolment changes only through a reviewed commit on the default branch.
+/// The default branch is the one `origin` names. The working tree, a
+/// feature-branch `HEAD`, and a rewritten local `origin/HEAD` are not
+/// authority: enrolment changes only through a reviewed commit on the
+/// default branch.
 ///
 /// # Errors
 ///
@@ -172,31 +174,34 @@ fn show_default_branch(dir: &Path) -> Result<String, InventoryError> {
 }
 
 fn default_branch_name(dir: &Path) -> Result<String, InventoryError> {
-    let output = git(
-        dir,
-        &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
-    )
-    .map_err(|error| InventoryError {
-        code: "view.identity",
-        message: format!("the default branch could not be named: {error}"),
-    })?;
+    // The remote names its default branch. A local rewrite of
+    // refs/remotes/origin/HEAD is not authority.
+    let output =
+        git(dir, &["ls-remote", "--symref", "origin", "HEAD"]).map_err(|error| InventoryError {
+            code: "view.identity",
+            message: format!("the default branch could not be named: {error}"),
+        })?;
     if !output.status.success() {
         return Err(InventoryError {
             code: "view.identity",
-            message: "the default branch could not be named from origin/HEAD".to_owned(),
+            message: "the default branch could not be named from origin".to_owned(),
         });
     }
     let named = String::from_utf8(output.stdout).map_err(|_| InventoryError {
         code: "view.identity",
         message: "the default branch name is not UTF-8".to_owned(),
     })?;
-    let branch = named
-        .trim()
-        .strip_prefix("refs/remotes/origin/")
-        .ok_or_else(|| InventoryError {
+    let branch = named.lines().find_map(|line| {
+        let rest = line.strip_prefix("ref: refs/heads/")?;
+        let (branch, head) = rest.split_once('\t')?;
+        (head == "HEAD").then_some(branch)
+    });
+    let Some(branch) = branch else {
+        return Err(InventoryError {
             code: "view.identity",
-            message: "origin/HEAD does not name a remote branch".to_owned(),
-        })?;
+            message: "origin does not name a default branch".to_owned(),
+        });
+    };
     if !branch_name(branch) {
         return Err(InventoryError {
             code: "view.identity",

@@ -1096,9 +1096,9 @@ fn a_feature_branch_inventory_does_not_select_targets_when_the_default_branch_ha
     let comments = fixture.comments();
     let before = snapshot(&fixture);
     let run = fixture.publish(&[]);
-    assert_ne!(run.status(), 0, "{}", run.explain());
+    assert_eq!(run.status(), 2, "{}", run.explain());
     assert!(
-        !run.error_codes().is_empty(),
+        run.error_codes().iter().any(|code| code == "view.identity"),
         "a missing default-branch inventory must fail closed: {}",
         run.explain()
     );

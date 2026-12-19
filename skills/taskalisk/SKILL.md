@@ -731,7 +731,8 @@ or a tracked file (doctrine 7).
    inventory and a captured publication ledger. It never writes an issue body
    or a human-authored comment, and it never creates or deletes a comment.
    `--reviewed` marks an explicit reviewed run for a renderer or profile
-   change. A refusal writes no comment.
+   change. A preflight refusal writes no comment. A locally refused target
+   writes no comment of its own, and a valid peer may still publish.
 
 Priority for frontier nodes:
 $$\text{PriorityScore}(u) = 1000 \cdot \text{InFlight}(u) + 500 \cdot \text{Parked}(u) + 100 \cdot |\text{Descendants}(u)| + 10 \cdot \text{CriticalPathDepth}(u) + d_{\text{out}}(u)$$
