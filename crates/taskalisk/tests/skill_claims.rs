@@ -236,8 +236,9 @@ fn every_row_of_the_run_line_table_carries_a_claim() {
 }
 
 /// Every row of the result-lines table in *The shape of a run* carries a
-/// claim for each statement it makes: one per row, and the `plan` row one
-/// for `--explain` and one for the alias destination check.
+/// claim for each statement it makes: one per row, two on `plan` (`--explain`
+/// and `--check-alias-destination`), and two on `compare-repo-moves`
+/// (comparison and `--rewrite-preflight`).
 #[test]
 fn every_row_of_the_result_lines_table_carries_a_claim() {
     let rows = shape_table("| Command | Result lines |");
@@ -246,7 +247,12 @@ fn every_row_of_the_result_lines_table_carries_a_claim() {
         .iter()
         .filter(|row| {
             let ids = markers(row).expect("well-formed markers");
-            let wanted = if row.starts_with("| `plan` |") { 2 } else { 1 };
+            let wanted =
+                if row.starts_with("| `plan` |") || row.starts_with("| `compare-repo-moves` |") {
+                    2
+                } else {
+                    1
+                };
             ids.len() != wanted
         })
         .collect();

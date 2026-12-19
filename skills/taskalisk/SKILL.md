@@ -366,7 +366,7 @@ Result lines by command (a schema with several versions is one id: match
 | `doctor` | With `--issue-transfers`, the final `taskalisk.doctor.issue_transfers` record previews witnessed address changes without writing. Incomplete runs omit the preview record. Regular output includes `taskalisk.doctor` (`outcome`, `errors`, `warnings`, `strict`, `ok`), then one `taskalisk.doctor.issue` for each subject that has findings, with its `findings`; `taskalisk.doctor.repositories` reports repository identity, never approving an alias <!-- claim: doctor-lines --> |
 | `compare-plans` | `taskalisk.plan_comparison`: what two profiles' plans of one bundle change <!-- claim: compare-plans-lines --> |
 | `neighborhood` | One `taskalisk.neighborhood` reports declared predecessors, direct successors, remaining blockers, holds and coverage from a saved graph. <!-- claim: neighborhood-lines --> |
-| `compare-repo-moves` | `taskalisk.repository_move_comparison`: baseline, candidate, graph and destination preflight; <!-- claim: compare-repo-moves-lines --> with `--rewrite-preflight --baseline FILE --alias-settings FILE`, `taskalisk.repository_rewrite_preflight` instead (`verdict: ready`), printed only when the baseline is alias-intact and the planned settings enrol every reached repository, so a moved repository's frontmatter may be rewritten; it reads only the two files |
+| `compare-repo-moves` | `taskalisk.repository_move_comparison`: baseline, candidate, graph and destination preflight; <!-- claim: compare-repo-moves-lines --> with `--rewrite-preflight --baseline FILE --alias-settings FILE`, `taskalisk.repository_rewrite_preflight` instead (`verdict: ready`), printed only when the baseline is alias-intact and the planned settings enrol every reached repository, so a moved repository's frontmatter may be rewritten; it reads only the two files <!-- claim: compare-repo-moves-rewrite-preflight-lines --> |
 | `budget-plan` | `taskalisk.budget_plan`: a cumulative merge budget plan (`recommended`, `requested_order`, `batch`) <!-- claim: budget-plan-lines --> |
 | `execute --preview-body OWNER/REPO#N` | `taskalisk.body_preview` pairs the LF-normalized `body` with its `body_sha256` and the `approved_body` value for `--approved-body`. Review the text before using that value. The preview grants no approval and stays out of the receipt. <!-- claim: execute-preview-body-lines --> |
 | `execute --dry-run` | `taskalisk.preflight`: the tasks it would start with the configured agent and the reason for each exclusion, plus local branches with commits on no remote and worktrees whose directory or branch is gone; it writes nothing to GitHub and refuses (`preflight.*` errors) unless the operator settings configure the sandbox and its broker <!-- claim: execute-dry-run-lines --> |
@@ -793,7 +793,7 @@ edit to propose, then apply.
 **Doctor checks.** Run `taskalisk doctor` before each live plan and after each
 approved issue write. Check the repository the plan covers or the write changes.
 If it differs from the current repository, pass `--repo OWNER/REPO` to `doctor`.
-Read the findings before continuing. [Finding-code reference](https://github.com/flyingrobots/taskalisk/blob/main/docs/topics/findings/README.md)
+Read the findings before continuing. [Finding-code reference](https://github.com/taskalisk/taskalisk/blob/main/docs/topics/findings/README.md)
 
 ### Step 1: Gather Full-Spectrum Inventory
 Run `taskalisk plan`. Read open and recently closed issues and open and prototype
