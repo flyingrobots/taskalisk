@@ -6,7 +6,7 @@ audience: first-time visitors, contributors, and operators
 visibility: public
 authors: [James Ross, Gemini 4 Hydrogen (Medium)]
 created: 2026-12-08T00:00:00-08:00
-updated: 2026-12-18T23:10:00-08:00
+updated: 2026-12-19T04:35:00-08:00
 related: [taskalisk/taskalisk#573]
 ---
 
@@ -44,7 +44,7 @@ These eleven questions appeared in both question sets and carry Rank 2. They cov
 
 A normal session starts by compiling the open backlog with `taskalisk plan`, picking conflict-free tasks from the ranked frontier, executing each task on a branch behind a draft PR, and merging only after review and checks pass.
 
-In practice, you build or install the `taskalisk` binary and install the `taskalisk` and `taskalisk-execute` skills into your agent host, then ask your agent to plan a feature or work the frontier. The agent runs `taskalisk plan --repo .`, proposes new `issue-dag/2` tasks or `--add-edge` edits for your approval (*Propose, then apply*), and once approved, dispatches workers through `taskalisk-execute` to open a draft PR, drive tests from red to green, run a fresh-context Baker Street review, wait for bot review, and pass the merge gate (`READY` decision, zero unresolved threads, green CI). Every step leaves a JSONL receipt in `.parley/receipts/`.
+In practice, you build or install the `taskalisk` binary and install the `taskalisk` and `taskalisk-execute` skills into your agent host, then start a new session in the project checkout you want to plan. The agent runs `taskalisk plan --repo .` in that project checkout, proposes new `issue-dag/2` tasks or `--add-edge` edits for your approval (*Propose, then apply*), and once approved, dispatches workers through `taskalisk-execute` to open a draft PR, drive tests from red to green, run a fresh-context Baker Street review, wait for bot review, and pass the merge gate (`READY` decision, zero unresolved threads, green CI). Every step leaves a JSONL receipt in `.parley/receipts/`.
 
 Once the initial backlog has frontmatter, subsequent sessions start straight at `taskalisk plan` and the ranked frontier.
 
@@ -84,7 +84,7 @@ This lets you model one new feature or milestone in `issue-dag/2` while normal t
 
 Building from a pinned, verified source revision is currently the primary path for supply-chain integrity, while pre-built binaries via GitHub Releases, `crates.io`, Homebrew, and `npm` are planned.
 
-Verifying `SHA256SUMS` on skill release archives and running `cargo build --release --locked` (or `cargo install --path crates/taskalisk --locked`) ensures the binary and skill files match an exact committed revision with locked dependencies, without trusting an unverified binary cache. Building from source will remain fully supported and encouraged even after pre-built packages are published across GitHub Releases, `crates.io`, Homebrew, and `npm`.
+Select the same approved revision for the binary source and the skill release archives. Verifying `SHA256SUMS` checks the archive bytes, and `cargo build --release --locked` (or `cargo install --path crates/taskalisk --locked`) locks dependencies; neither check proves that the ZIP and the checkout are the same revision. Building from source will remain fully supported and encouraged even after pre-built packages are published across GitHub Releases, `crates.io`, Homebrew, and `npm`.
 
 Checksum verification and source builds give cautious operators a verifiable baseline today while package distribution catches up.
 
@@ -114,9 +114,9 @@ A public stranger can file an issue, but the compiler drops its body and title b
 
 ### How does Taskalisk work across repositories and owners, and what happens when an issue or repository moves?
 
-Taskalisk natively supports cross-repository and cross-owner DAGs using `owner/repo#N` references and `--trust-owner` / `--trust-repo` scope flags, and detects repository transfers transparently or fails loudly when an unmapped move occurs.
+Taskalisk supports cross-repository and cross-owner DAGs using `owner/repo#N` references. Live reads use the home owner, the published default-branch `.taskalisk/scope.toml`, and any `--trust-owner` or `--trust-repo` flags. It detects repository transfers transparently or fails loudly when an unmapped move occurs.
 
-Every `.id`, `.blocked_by`, and `.children` entry must be fully qualified (`owner/repo#N`). Discovery follows references into any repository inside the declared trust scope (`--trust-owner`, `--trust-repo`). When GitHub redirects a transferred issue or renamed repository, `taskalisk` detects the mismatch against `.id` (`reference X moved to Y (transferred)`), and the repository-move mechanism ([ADR 0016](adr/0016-transparent-repository-moves.md)) lets an operator record verified repository aliases so cross-repo edges survive renames cleanly.
+Every `.id`, `.blocked_by`, and `.children` entry must be fully qualified (`owner/repo#N`). Discovery follows references into any repository inside that read scope, including repositories named by the published `.taskalisk/scope.toml`. When GitHub redirects a transferred issue or renamed repository, `taskalisk` detects the mismatch against `.id` (`reference X moved to Y (transferred)`), and the repository-move mechanism ([ADR 0016](adr/0016-transparent-repository-moves.md)) lets an operator record verified repository aliases so cross-repo edges survive renames cleanly.
 
 Cross-repo graphs stay explicit and never silently point at the wrong issue after a transfer.
 
@@ -241,7 +241,7 @@ Never run an agent with permission checks bypassed on GitHub-derived prompts out
 
 ### What can Taskalisk write to GitHub, and with whose credentials?
 
-The `taskalisk` CLI is read-only for `plan`, `doctor`, `parked`, and `gate`; its only issue-write commands are `edit` (updating one `.blocked_by` line via `gh api -X PATCH`), `create` (filing a task), and `views` (updating a generated view comment), all using your authenticated `gh` user credentials.
+The `taskalisk` CLI is read-only for `plan`, `doctor`, `parked`, `gate`, and `views render`; its only issue-write commands are `edit` (updating one `.blocked_by` line via `gh api -X PATCH`) and `create` (filing a task), both using your authenticated `gh` user credentials.
 
 During `edit`, `taskalisk` verifies that the authenticated `gh api user` login passes the same C1 trust policy and refuses to write if the token's identity cannot be verified or lacks editor trust. Under the ADR 0015 / C14 publisher architecture, protected worker writes are routed through a scoped trusted publisher rather than giving worker agents direct broad GitHub tokens.
 
@@ -275,7 +275,7 @@ These questions explain how Taskalisk orders ready tasks, handles urgency, and m
 
 _Table 4. Ranking weights in `crates/issue-dag-core/src/rank.rs`._
 
-Using powers-of-ten-style tiers ensures in-flight work dominates downstream fan-out, fan-out dominates chain depth, and tie-breaking remains deterministic.
+The score is the weighted sum of the five terms, so the weights are not strict tiers. An in-flight task gains 1000 points, but enough downstream dependents can outweigh it. Ties break deterministically by identifier.
 
 ### How do I tell it something is urgent, given there is no priority field?
 
@@ -289,9 +289,9 @@ Because downstream dependents add `100` points per transitive descendant and `10
 
 Use `.holds` or `.meters` only when two tasks must share something for their entire duration—such as a single non-worktree checkout, a hardware device, or a limited test environment. Do **not** put short-lived build locks or separate git worktrees into `.holds`; short command locks belong to runtime `git locks`.
 
-### Why do in-flight tasks rank first?
+### Why does in-flight work get the largest single weight?
 
-In-flight tasks carry the highest weight (`1000`) because finishing work that already has an open branch or pull request frees held resources, prevents branch rot and merge conflicts, and reduces work-in-progress before starting new tasks.
+In-flight tasks add `1000` points because finishing work that already has an open branch or pull request frees held resources, prevents branch rot and merge conflicts, and reduces work-in-progress. That bonus does not always outrank an unstarted task with many downstream dependents.
 
 ## Scale and ecosystem (Rank 1)
 
@@ -311,7 +311,7 @@ Within a run, `GhForge` caches every slot lookup (issues, owners, repositories, 
 
 ### Does it work with GitHub Enterprise, Linear, or Jira?
 
-GitHub Enterprise is supported through `gh` and Taskalisk's token scrubbing (`GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` are recognized and redacted), while Linear and Jira are **not** implemented today.
+Planning through `gh` can use a GitHub Enterprise host when `gh` is authenticated there, and Taskalisk redacts `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN`. `taskalisk create` forces `GH_HOST` to `github.com`, so it cannot create an issue on an Enterprise host and may target a matching repository on github.com when the writer is authorized there. Linear and Jira are **not** implemented today.
 
 [RFC 0003](rfc/0003-issue-sources.md) explores read-only probes for Linear and Jira Cloud, and `issue-dag-core` is forge-neutral (tested against local JSON fixtures), but production adapters currently exist only for GitHub via `issue-dag-gh`.
 
@@ -319,7 +319,7 @@ GitHub Enterprise is supported through `gh` and Taskalisk's token scrubbing (`GH
 
 `taskalisk plan --capture-bundle` saves the exact GitHub observations (`bundle.json`) and evaluation record (`evaluation.json`) into the run's `.parley/receipts/<run>/` directory (with tokens redacted) so you can replay the exact plan offline with `--offline --from-bundle FILE` or `--from-record FILE`.
 
-You use it to debug a surprising plan or `doctor` finding reproducibly without hitting GitHub's API, to verify deterministic replay after a compiler upgrade, or to share a redacted snapshot of a graph bug without granting live repository access.
+You use it to debug a surprising plan or `doctor` finding reproducibly without hitting GitHub's API, or to verify deterministic replay after a compiler upgrade. A bundle retains trusted issue bodies. Redaction removes declared token values, not other confidential text, so inspect the bundle and restrict who receives it before sharing it.
 
 ## Format and stability (Rank 1)
 
