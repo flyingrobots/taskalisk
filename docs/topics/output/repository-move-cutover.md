@@ -77,9 +77,9 @@ Every rewritten body matched its expected SHA-256 digest immediately on `PATCH` 
 
 ## Cross-owner planning scope
 
-Moving the home repository from `flyingrobots/taskalisk` to `taskalisk/taskalisk` placed reached issues in `flyingrobots/baker-street` (such as `taskalisk/taskalisk#523` referencing `flyingrobots/baker-street#46`) across a GitHub owner boundary. Under [threat-model control C2](../../threat-model.md), `issue-dag` rules `D2`, `D3`, `D8`, and `D9` check repository read scope before open/closed target state and traverse closed reached documents, so `--trust-owner flyingrobots` (or `--trust-repo flyingrobots/baker-street`) is required while any issue reached from open home issues references `flyingrobots/*` repositories.
+Moving the home repository from `flyingrobots/taskalisk` to `taskalisk/taskalisk` placed reached issues in `flyingrobots/baker-street` (such as `taskalisk/taskalisk#523` referencing `flyingrobots/baker-street#46`) across a GitHub owner boundary. Under [threat-model control C2](../../threat-model.md), `issue-dag` rules `D2`, `D3`, `D8`, and `D9` check repository read scope before open/closed target state and traverse closed reached documents. On 2026-12-15 that boundary required `--trust-owner flyingrobots` or `--trust-repo flyingrobots/baker-street`. The default branch now publishes `.taskalisk/scope.toml` with `repositories = ["flyingrobots/baker-street"]`, so a live `plan --repo .` admits that peer without the flag. `--trust-owner` and `--trust-repo` still widen one run.
 
-`plan`, `edit`, `parked`, `views render`, and `audit` accept `--trust-owner` and `--trust-repo`, whereas live `doctor` (`doctor`, `--relationships`, `--issue-transfers`) and `execute` (`preflight`) do not yet accept cross-owner repository-scope flags or `settings.toml` keys (`taskalisk/taskalisk#545`). Until `taskalisk/taskalisk#545` lands, capture a bundle with `plan` and run `doctor --bundle` offline as Listing 1 shows.
+`plan`, `edit`, `parked`, `views render`, and `audit` accept `--trust-owner` and `--trust-repo`. Live `doctor` and `execute` preflight still reject those plan-style flags (`taskalisk/taskalisk#545`). They do read the published default-branch allowlist, so a live doctor on this repository admits `flyingrobots/baker-street` without a bundle. Listing 1 records the 2026-12-15 command that widened the plan and checked the capture offline.
 
 ```sh
 taskalisk plan --repo . --trust-owner flyingrobots --capture-bundle
@@ -87,10 +87,10 @@ RUN_ID=01M9W62Q5Q1YTT79V7XEZ94H8C
 taskalisk doctor --bundle ".parley/receipts/${RUN_ID:?set RUN_ID to the Parley run ID}/bundle.json"
 ```
 
-_Listing 1. Ordinary live planning and offline bundle diagnostics at `taskalisk/taskalisk` while any issue reached from open home issues references `flyingrobots/*` repositories (replace `RUN_ID` with the `run` value from line 1 of `plan` output)._
+_Listing 1. The 2026-12-15 live plan that widened read scope with `--trust-owner flyingrobots`, and the offline doctor check of that capture. Replace `RUN_ID` with the `run` value from line 1 of `plan` output._
 
 Passing `--trust-owner flyingrobots` widens C2 repository read scope explicitly without relaxing C1 or C3 author and editor trust checks.
 
 ## Dispatch state
 
-Coordinator-driven planning and pull request delivery on `taskalisk/taskalisk` are active at the canonical repository address using `plan --repo . --trust-owner flyingrobots`. Automated `taskalisk execute` worker launch remains paused (`launch_authorized: false` across all three destination receipts) and additionally requires cross-owner repository read-scope support in runner preflight (`taskalisk/taskalisk#545`) plus explicit operator preflight before enabling unattended execution.
+Coordinator-driven planning and pull request delivery on `taskalisk/taskalisk` are active at the canonical repository address using `plan --repo .`. The published default-branch list admits `flyingrobots/baker-street`. Automated `taskalisk execute` worker launch remains paused (`launch_authorized: false` across all three destination receipts) and additionally requires cross-owner repository read-scope support in runner preflight (`taskalisk/taskalisk#545`) plus explicit operator preflight before enabling unattended execution.

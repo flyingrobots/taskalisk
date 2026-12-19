@@ -8,9 +8,10 @@
 //!   cargo test --locked -p taskalisk --test live -- --ignored
 //! ```
 //!
-//! Pass `TASKALISK_LIVE_TRUST_OWNERS` (comma-separated owners) while any issue
-//! reached from open home issues references repositories under those owners.
-//! The live run compiles the backlog and admits the maintainers' issues.
+//! `TASKALISK_LIVE_TRUST_OWNERS` (comma-separated owners) widens one live run.
+//! This repository's published default-branch list already names
+//! `flyingrobots/baker-street`. The live run compiles the backlog and admits
+//! the maintainers' issues.
 //! Its receipt belongs to a temporary directory.
 #![cfg(unix)]
 
@@ -23,6 +24,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use serde_json::{Value, json};
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+fn shell_single_quote(path: &Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\'', "'\\''"))
+}
 
 fn checkout() -> PathBuf {
     PathBuf::from(
@@ -111,8 +116,8 @@ impl FakeCrossOwner {
         fs::write(
             &gh,
             format!(
-                "#!/bin/sh\nexec python3 '{}' \"$@\"\n",
-                root.join("tests/fake_gh.py").display()
+                "#!/bin/sh\nexec python3 {} \"$@\"\n",
+                shell_single_quote(&root.join("tests/fake_gh.py"))
             ),
         )
         .expect("fake gh wrapper");
@@ -216,6 +221,37 @@ impl Drop for FakeCrossOwner {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.dir);
     }
+}
+
+#[test]
+fn fake_gh_wrapper_runs_when_the_script_path_contains_an_apostrophe() {
+    let dir = std::env::temp_dir().join(format!(
+        "taskalisk-live-quote-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let script_dir = dir.join("taskalisk's");
+    fs::create_dir_all(&script_dir).expect("apostrophe directory");
+    let script = script_dir.join("fake_gh.py");
+    fs::write(&script, "print('quoted')\n").expect("script");
+    let wrapper = dir.join("gh");
+    fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nexec python3 {} \"$@\"\n",
+            shell_single_quote(&script)
+        ),
+    )
+    .expect("wrapper");
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).expect("executable wrapper");
+    let out = Command::new(&wrapper).output().expect("wrapper runs");
+    let _ = fs::remove_dir_all(&dir);
+    assert!(
+        out.status.success(),
+        "apostrophe path must stay valid shell: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "quoted");
 }
 
 #[test]

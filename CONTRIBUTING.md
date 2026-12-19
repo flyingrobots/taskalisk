@@ -20,7 +20,7 @@ Prepare a local release build and select an unblocked task from the compiled fro
 
 1. Read the [planning and completion glossary](GLOSSARY.md) for how Taskalisk defines tasks, containers, milestones, workstreams, and completion evidence.
 2. File any new issue from `.github/ISSUE_TEMPLATE/` so it carries `issue-dag/2` frontmatter, and set `.id` to `taskalisk/taskalisk#N` once GitHub assigns the issue number.
-3. Build with `cargo build --release --locked -p taskalisk` and pick work from `target/release/taskalisk plan --repo . --trust-owner flyingrobots --human` (`--trust-owner flyingrobots` is needed while any issue reached from open home issues references `flyingrobots/*` repositories).
+3. Build with `cargo build --release --locked -p taskalisk` and pick work from `target/release/taskalisk plan --repo . --human`. A live plan reads the default-branch `.taskalisk/scope.toml`, whose published list names `flyingrobots/baker-street`. `--trust-owner` or `--trust-repo` can widen one run.
 
 Starting from the compiled frontier ensures prerequisites are satisfied before code is written.
 

@@ -48,8 +48,8 @@ Release archives from `taskalisk/taskalisk` package both `taskalisk/` and `taska
 ```sh
 (
   set -eu
-  VERSION=2.2.0
-  gh release download "${VERSION:?set VERSION to the release tag}" --repo taskalisk/taskalisk --pattern "taskalisk-${VERSION}.zip" --pattern SHA256SUMS
+  VERSION="${VERSION:?set VERSION to the release tag, for example v2.1.2}"
+  gh release download "$VERSION" --repo taskalisk/taskalisk --pattern "taskalisk-${VERSION}.zip" --pattern SHA256SUMS
   shasum -a 256 -c SHA256SUMS
   unzip "taskalisk-${VERSION}.zip" -d verified-skills
   (cd verified-skills/taskalisk && shasum -a 256 -c SHA256SUMS)
@@ -57,7 +57,7 @@ Release archives from `taskalisk/taskalisk` package both `taskalisk/` and `taska
 )
 ```
 
-_Listing 2. Download and verify a two-skill release archive before installing (replace `VERSION` with the target release tag; archives through `v2.1.2` contain only `taskalisk/`)._
+_Listing 2. Download and verify a release archive before installing. Replace `VERSION` with the release tag, including its leading `v`; the published archive is `taskalisk-` plus that tag. Archives through `v2.1.2` contain only `taskalisk/`._
 
 After verification passes, move any existing copies aside and place the verified folders into your agent host's skills directory (or pass each directory to `sync-agents --skill`, adding `--force-skill` after saving local edits).
 
@@ -100,7 +100,7 @@ An ignored read-only test compiles a live GitHub backlog with an authenticated `
 TASKALISK_LIVE_CHECKOUT="$PWD" TASKALISK_LIVE_TRUST_OWNERS=flyingrobots cargo test --locked -p taskalisk --test live -- --ignored
 ```
 
-_Listing 5. Compile the live `taskalisk/taskalisk` backlog and verify zero `issue.untrusted` findings (`TASKALISK_LIVE_TRUST_OWNERS=flyingrobots` is required while any issue reached from open home issues references `flyingrobots/*` repositories)._
+_Listing 5. Compile the live `taskalisk/taskalisk` backlog and verify zero `issue.untrusted` findings. The published default-branch list already admits `flyingrobots/baker-street`. `TASKALISK_LIVE_TRUST_OWNERS` widens that run further._
 
 ```sh
 cargo test --workspace --locked --release -- --list perf_ > perf-listed.log 2>&1
