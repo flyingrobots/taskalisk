@@ -1,0 +1,14 @@
+{
+  "contradictions": [
+    {
+      "file": "rfc",
+      "a": "Until that implementation lands, live planning, doctor, and execute preflight still use the home owner plus `--trust-owner` and `--trust-repo`.",
+      "b": "Doctor still builds a home-owner-only scope and rejects the plan-style flag."
+    },
+    {
+      "file": "adr",
+      "a": "Current live planning, doctor, and execute preflight still use the home owner plus `--trust-owner` and `--trust-repo`.",
+      "b": "Doctor and execute preflight still build a home-owner-only scope."
+    }
+  ]
+}

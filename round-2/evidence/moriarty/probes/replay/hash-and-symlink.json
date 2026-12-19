@@ -1,0 +1,55 @@
+{
+  "files": [
+    {
+      "path": "docs/rfc/0020-published-read-scope.md",
+      "worktree_sha256": "ea66f5947c472cc7c877100fe3efcd92bd8610af5e650a746b0282364159b5ce",
+      "scratch_sha256": "ea66f5947c472cc7c877100fe3efcd92bd8610af5e650a746b0282364159b5ce",
+      "bytes": 19818,
+      "match": true,
+      "git_blob": "e5d44abb328e8c5c9dd2f7370c16b59bed9fc027"
+    },
+    {
+      "path": "docs/decisions/0020-published-read-scope.md",
+      "worktree_sha256": "8d508e9d889b4569075ad43d4aa2e0f6e093da6be7e96ea08efd337e857bf42b",
+      "scratch_sha256": "8d508e9d889b4569075ad43d4aa2e0f6e093da6be7e96ea08efd337e857bf42b",
+      "bytes": 3833,
+      "match": true,
+      "git_blob": "b9efa163145022267b5e237858a7e9511531f818"
+    },
+    {
+      "path": "docs/rfc/README.md",
+      "worktree_sha256": "7cc8c82481613d996bf326cbd6c6bddc05c5617183affcd7be4c07be715e3bad",
+      "scratch_sha256": "7cc8c82481613d996bf326cbd6c6bddc05c5617183affcd7be4c07be715e3bad",
+      "bytes": 5216,
+      "match": true,
+      "git_blob": "9b52572fc91d1f8f36d0015f073b402f8bc92609"
+    },
+    {
+      "path": "docs/README.md",
+      "worktree_sha256": "b60e7f800844c5f025f634e9399c1d238e5fb7c523dea4417ed3793c82741779",
+      "scratch_sha256": "b60e7f800844c5f025f634e9399c1d238e5fb7c523dea4417ed3793c82741779",
+      "bytes": 6507,
+      "match": true,
+      "git_blob": "318564b9520696fc6ebc5035f63af1b1b3635566"
+    },
+    {
+      "path": "docs/threat-model.md",
+      "worktree_sha256": "e60863cee713e4ff2b69e15aef4384f48fc1d3fc3c6e277b3a5bbd1c745b9e86",
+      "scratch_sha256": "e60863cee713e4ff2b69e15aef4384f48fc1d3fc3c6e277b3a5bbd1c745b9e86",
+      "bytes": 41441,
+      "match": true,
+      "git_blob": "d1f5b40e201edb116762fddb2713065388844f8b"
+    }
+  ],
+  "symlink": {
+    "ls_tree": "120000 blob e342fe32cd52e4e5c719fd2697e8a4e31b47fd17\tskills/taskalisk/references/threat-model.md",
+    "symlink_blob": "e342fe32cd52e4e5c719fd2697e8a4e31b47fd17",
+    "symlink_blob_bytes": "../../../docs/threat-model.md",
+    "target_blob": "d1f5b40e201edb116762fddb2713065388844f8b",
+    "contents_api_reported_sha": "e342fe32cd52e4e5c719fd2697e8a4e31b47fd17",
+    "contents_api_decoded_git_blob": "d1f5b40e201edb116762fddb2713065388844f8b",
+    "reported_sha_equals_symlink_blob": true,
+    "decoded_blob_equals_target": true,
+    "reported_sha_equals_decoded_blob": false
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "rfc": [
+    {
+      "line": 22,
+      "text": "**Editor’s Edition.** This page records the accepted design. It is future required behaviour. It is not current shipped behaviour."
+    },
+    {
+      "line": 30,
+      "text": "Until that implementation lands, live planning, doctor, and execute preflight still use the home owner plus `--trust-owner` and `--trust-repo`. `docs/threat-model.md` C2 and C6 remain the binding shipped policy. Merging this accepted record does not change the compiler, the threat model, or clone-time planning."
+    },
+    {
+      "line": 32,
+      "text": "The published file is a C2 declaration only. C1 still runs after a repository is admitted. Admitting a repository makes that repository’s `OWNER` association count under current C1. C6 is amended so C2 may also come from the published allowlist; agent argv, gate commands, sandbox paths, broker paths, and the App key path stay in operator settings outside the checkout. One-run exceptions stay on the CLI flags."
+    },
+    {
+      "line": 38,
+      "text": "That design is secure for an operator who already knows the flags. It fails for the documented first run. `README.md` and `AGENTS.md` show a build step, then `target/release/taskalisk plan --repo .`. This head has no FAQ page. On 2026-12-19 the installed 0.1.0 binary, run as `taskalisk plan --repo . --human` from a checkout of this repository against live GitHub, exited 2. The finding named `taskalisk/taskalisk#523` and the unread reference `flyingrobots/baker-street#46`. The error remedies said to fix the named references and the frontmatter violation. They did not name `--trust-repo`. Doctor still builds a home-owner-only scope and rejects the plan-style flag. Issue `#545` already records the doctor and execute preflight gap."
+    },
+    {
+      "line": 92,
+      "text": "The contents API may be used only when the response is that regular-file blob. GitHub’s contents API follows an in-repository symlink and can return another path’s bytes while reporting the symlink blob identity. A symlink, directory, submodule, or other non-regular object at `.taskalisk/scope.toml` fails the run closed. Followed content is never parsed. The GitHub `sha` of a followed response is not the published digest."
+    },
+    {
+      "line": 128,
+      "text": "`load_operator_settings` still requires the operator directory and `settings.toml` to sit outside the worktree, notices checkout `.taskalisk/settings.toml` with `symlink_metadata`, and never parses it. Repository settings cannot supply the agent, sandbox, or broker, and they cannot supply read scope. The App key path remains an absolute host path in operator settings. The published allowlist is a C2 declaration, not a C6 settings file. An operator-local read-scope grant, if implemented, comes only from that outside operator file and is additive."
+    },
+    {
+      "line": 134,
+      "text": "Today’s shipped D3 text still says to widen the read scope or remove the reference. Some current CLI scope errors already name `--trust-owner` or `--trust-repo`. The published-file remedy is future behaviour."
+    },
+    {
+      "line": 150,
+      "text": "| R-001 | MUST | A live compile loads `.taskalisk/scope.toml` only as the regular-file blob from GitHub at the home repository’s default-branch commit SHA. A symlink, directory, submodule, or other non-regular object fails closed. |"
+    },
+    {
+      "line": 190,
+      "text": "- An invalid, oversized, non-UTF-8, symlink, directory, or submodule published path fails closed."
+    },
+    {
+      "line": 206,
+      "text": "4. Update the threat model, skill doctrine, README, FAQ, and findings remedies."
+    }
+  ],
+  "adr": [
+    {
+      "line": 18,
+      "text": "A fresh clone of `taskalisk/taskalisk` cannot compile its own backlog because `#523` names `flyingrobots/baker-street#46` and the default C2 scope is the home owner only. The flags that widen scope are secure but undiscoverable from the documented first-run command. Doctor and execute preflight still build a home-owner-only scope."
+    },
+    {
+      "line": 22,
+      "text": "This record accepts future required behaviour. Current live planning, doctor, and execute preflight still use the home owner plus `--trust-owner` and `--trust-repo`. `docs/threat-model.md` C2 and C6 remain the binding shipped policy until a later change updates them. Current shipped operator settings do not grant read scope."
+    },
+    {
+      "line": 26,
+      "text": "Accept RFC-0020 (Editor’s Edition)."
+    },
+    {
+      "line": 28,
+      "text": "After implementation, a repository may publish `.taskalisk/scope.toml` on its default branch. Live runs fetch the regular-file blob at that path from GitHub at the default-branch commit SHA and union it with the home owner, any `--trust-owner` / `--trust-repo` flags, and any additive operator-local grant. The working-tree copy and any repository `settings.toml` (checkout or default-branch) are never parsed as authority. A symlink, directory, or submodule at the published path fails closed."
+    },
+    {
+      "line": 30,
+      "text": "Amend C2 and C6 as stated in the RFC, when the later implementation updates the threat model. C6 is amended only so C2 repository scope may also come from the published allowlist and from an additive operator-local grant. Agent argv, gate commands, sandbox paths, broker paths, and the App key path stay in operator settings outside the checkout."
+    },
+    {
+      "line": 43,
+      "text": "- C6 executable settings and the existing working-tree refusals remain. C6 is amended so the published allowlist can supply C2 scope."
+    }
+  ]
+}

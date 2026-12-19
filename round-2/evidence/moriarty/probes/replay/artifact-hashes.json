@@ -1,0 +1,177 @@
+[
+  {
+    "path": "probes/replay.sh",
+    "sha256": "a33a991641ace154013d8d8c30770e1a49996f83bfb418748ee77e6e85f97ab9",
+    "bytes": 4552
+  },
+  {
+    "path": "probes/parser_probe.py",
+    "sha256": "a454be50c9ee15409ec37537c443333213ccd524be7042e738e08bdc3d875928",
+    "bytes": 5555
+  },
+  {
+    "path": "probes/link_probe.py",
+    "sha256": "c39ad3e67e6d8b3c0938405ed43d0f615e4893ffa17555d37f9169bb8114a443",
+    "bytes": 1897
+  },
+  {
+    "path": "probes/consistency_probe.py",
+    "sha256": "85f117bf0e5281c18a566f2687ac9fe65e9f9bea3249db9e5d3cac333c461a32",
+    "bytes": 3259
+  },
+  {
+    "path": "probes/parser-probe.json",
+    "sha256": "24af530294705c04586fa34b90008f284ddc9c38218e8a060b0335159c69230e",
+    "bytes": 3710
+  },
+  {
+    "path": "probes/link-probe.json",
+    "sha256": "39c2dff54a219dbb2d43fce04aeb5fbe195bcd055b36645e8ea234ca2dd11ada",
+    "bytes": 14218
+  },
+  {
+    "path": "probes/consistency-probe.json",
+    "sha256": "b2ae330a970930e04e223fa882e7a9d7c7bebcbb73d6a474ee7b9ebf968c11d3",
+    "bytes": 33915
+  },
+  {
+    "path": "probes/contents-summary.json",
+    "sha256": "f93c442806abc0a091aa945f7d6ff0394d157c20e5c2c127ad4c34867a8ba5fa",
+    "bytes": 2707
+  },
+  {
+    "path": "probes/replay/hash-and-symlink.json",
+    "sha256": "3cb093f72c0536090a5bf783f1cf2a57a60ce28afbe25789c45e7511e4bc5ad5",
+    "bytes": 2361
+  },
+  {
+    "path": "probes/replay/claim-lines.json",
+    "sha256": "3c475367fd5b9b21bfa7d779981fad482eaf8df5027ec05ff6ebdd4fc2d9445f",
+    "bytes": 5669
+  },
+  {
+    "path": "probes/replay/parser-probe.stdout.txt",
+    "sha256": "4f0b21021a0c5082c7643bcc5f747e02ee9c4c9a72d3628ae9fef3e97b047183",
+    "bytes": 41
+  },
+  {
+    "path": "probes/replay/link-probe.stdout.txt",
+    "sha256": "dd6ac7cf47c7744213ce8a8be00896609e16a9c00208ff2a015a6fa3fd5d83bb",
+    "bytes": 37
+  },
+  {
+    "path": "probes/replay/consistency-probe.stdout.txt",
+    "sha256": "bdc86c84391d9a7c1ee2aba19cf5c405b447ea7db4ee4c410b5d6fcf7140c46b",
+    "bytes": 557
+  },
+  {
+    "path": "probes/replay/wide-md-check.stderr.txt",
+    "sha256": "a210f1e3dd328011321ae081ff0729b910ab1e935a08196df1a72db66c2dc2cc",
+    "bytes": 47
+  },
+  {
+    "path": "probes/replay/worktree-before.txt",
+    "sha256": "fdbc5a3738440f988535dbc7a60ff0318da532d251f17a1a1a64abaa7207baa3",
+    "bytes": 139
+  },
+  {
+    "path": "probes/replay/worktree-after.txt",
+    "sha256": "5e81232eb7b6fe83d46ed91aa81eaff216577936780bb5fbcb516ff424aeeecd",
+    "bytes": 77
+  },
+  {
+    "path": "probes/worktree-status-recheck.txt",
+    "sha256": "9ef6b8c5f69fa21044dc57c9df3c2c679dfa4bcbbf27467bb28174be0bd727e2",
+    "bytes": 2194
+  },
+  {
+    "path": "probes/contents-failed-setup.txt",
+    "sha256": "899d666a0b7075af83c834841c1019efe9b672372ba0b95521a9955222c9c2d6",
+    "bytes": 141
+  },
+  {
+    "path": "github/pr-577.json",
+    "sha256": "a98b40d98dd44ad4f39e90b5f17fcfd8724c40689220a9aa8a80abc600303d96",
+    "bytes": 1736
+  },
+  {
+    "path": "github/issue-575.json",
+    "sha256": "b8417d9e1d5a18c8ac5ead95e3f964d584cbd9a0fdf6d21e818d89467955453e",
+    "bytes": 2782
+  },
+  {
+    "path": "github/issue-523.json",
+    "sha256": "03a471c0bf48bcd4e04f7bdb08a9449281c7d9db2d9686572858b4376dbd54e2",
+    "bytes": 4420
+  },
+  {
+    "path": "github/issue-545.json",
+    "sha256": "d04cc079e8a07f7891ff3ee341b4b564a78ec97fb24b30eac8cfd4d402feb4f3",
+    "bytes": 3685
+  },
+  {
+    "path": "github/repo-meta.json",
+    "sha256": "faed9d6e2247f38ac387da7d908f306a800f9de1dc94b90305415ef295f2b670",
+    "bytes": 128
+  },
+  {
+    "path": "github/default-branch-commit.json",
+    "sha256": "98b4aa87624e7d2a71a52a500015b726ec2a96f9a68bf307fb50d06f6e890cea",
+    "bytes": 106
+  },
+  {
+    "path": "github/contents-api-docs.md",
+    "sha256": "29fae8c8d06ee92679839deae7fa78ca903f151087d2cf1735671600e9a8ddf5",
+    "bytes": 26526
+  },
+  {
+    "path": "github/contents-skills_taskalisk_references_threat-model_md.headers-body.txt",
+    "sha256": "9fd98760326dea015892b6c0f58a638844f758e728e3fa59c8afda7546e4d8ef",
+    "bytes": 59675
+  },
+  {
+    "path": "github/contents-docs_rfc_0020-published-read-scope_md.headers-body.txt",
+    "sha256": "2b2deaa56297e30481138f7c4ebeb7899e29e77e8fd690dc1f11eed1fd7f75ad",
+    "bytes": 29861
+  },
+  {
+    "path": "github/contents-_taskalisk_scope_toml.headers-body.txt",
+    "sha256": "425268145232cf4877c8f3d7b0847f029615bfd79b181819a6043fb3da296af1",
+    "bytes": 1358
+  },
+  {
+    "path": "handling/doctor-help-receipt.jsonl",
+    "sha256": "6fa43000e207782d798caa150ac435147a3ded83b4b7a197e537e10b74a1c758",
+    "bytes": 34690
+  },
+  {
+    "path": "handling/taskalisk-help-receipt.jsonl",
+    "sha256": "e079bd3d7b8277856d76d214697888744890a3a30f3bcdbbb8abf1032f70cd6a",
+    "bytes": 194075
+  },
+  {
+    "path": "docs/rfc/0020-published-read-scope.md",
+    "sha256": "ea66f5947c472cc7c877100fe3efcd92bd8610af5e650a746b0282364159b5ce",
+    "bytes": 19818
+  },
+  {
+    "path": "docs/decisions/0020-published-read-scope.md",
+    "sha256": "8d508e9d889b4569075ad43d4aa2e0f6e093da6be7e96ea08efd337e857bf42b",
+    "bytes": 3833
+  },
+  {
+    "path": "docs/rfc/README.md",
+    "sha256": "7cc8c82481613d996bf326cbd6c6bddc05c5617183affcd7be4c07be715e3bad",
+    "bytes": 5216
+  },
+  {
+    "path": "docs/README.md",
+    "sha256": "b60e7f800844c5f025f634e9399c1d238e5fb7c523dea4417ed3793c82741779",
+    "bytes": 6507
+  },
+  {
+    "path": "docs/threat-model.md",
+    "sha256": "e60863cee713e4ff2b69e15aef4384f48fc1d3fc3c6e277b3a5bbd1c745b9e86",
+    "bytes": 41441
+  }
+]

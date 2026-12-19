@@ -1,0 +1,22 @@
+[
+  {
+    "path": "docs/rfc/0020-published-read-scope.md",
+    "sha256": "ea66f5947c472cc7c877100fe3efcd92bd8610af5e650a746b0282364159b5ce",
+    "match": true
+  },
+  {
+    "path": "docs/decisions/0020-published-read-scope.md",
+    "sha256": "8d508e9d889b4569075ad43d4aa2e0f6e093da6be7e96ea08efd337e857bf42b",
+    "match": true
+  },
+  {
+    "path": "docs/rfc/README.md",
+    "sha256": "7cc8c82481613d996bf326cbd6c6bddc05c5617183affcd7be4c07be715e3bad",
+    "match": true
+  },
+  {
+    "path": "docs/README.md",
+    "sha256": "b60e7f800844c5f025f634e9399c1d238e5fb7c523dea4417ed3793c82741779",
+    "match": true
+  }
+]

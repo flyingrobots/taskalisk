@@ -1,0 +1,296 @@
+{
+  "contradictions": [
+    {
+      "file": "rfc",
+      "a": "Until that implementation lands, live planning, doctor, and execute preflight still use the home owner plus `--trust-owner` and `--trust-repo`.",
+      "b": "Doctor still builds a home-owner-only scope and rejects the plan-style flag."
+    },
+    {
+      "file": "adr",
+      "a": "Current live planning, doctor, and execute preflight still use the home owner plus `--trust-owner` and `--trust-repo`.",
+      "b": "Doctor and execute preflight still build a home-owner-only scope."
+    }
+  ],
+  "files": {
+    "rfc": {
+      "sha_note": "round-2/evidence/moriarty/docs/rfc/0020-published-read-scope.md",
+      "hits": {
+        "home_owner_plus_flags": [
+          "Until that implementation lands, live planning, doctor, and execute preflight still use the home owner plus `--trust-owner` and `--trust-repo`.",
+          "Doctor still builds a home-owner-only scope and rejects the plan-style flag.",
+          "- A missing published file preserves today\u2019s default: home owner plus CLI flags.",
+          "| | R-002 | MUST | A confirmed missing published file leaves the default scope as the home owner plus CLI flags, plus any additive operator grant.",
+          "The implementation is also false unless all of the following hold:  - A confirmed missing published file keeps the home owner plus CLI flags.",
+          "Until step 4, threat-model C2 and C6 stay the binding shipped policy, and live planning stays on the home owner plus CLI flags."
+        ],
+        "c2_sources": [
+          "--- id: RFC-0020 title: \"Published default-branch read scope\" summary: \"Let a repository publish a reviewed default-branch allowlist so a fresh clone can plan across the repositories that its backlog actually names, without reading checkout files or operator host settings.\" type: explanation visibility: public status: accepted stage: accepted created: 2026-12-18T23:38:43-08:00 accepted: 2026-12-19 related:   - taskalisk/taskalisk#523   - taskalisk/taskalisk#545   - flyingrobots/baker-street#46   - ../threat-model.md   - README.md   - ADR-0020 ---  # RFC-0020: Published default-branch read scope  **Editor\u2019s Edition.** This page records the accepted design.",
+          "Issue `#523` names `flyingrobots/baker-street#46`, and the default read scope is the home owner only.",
+          "A live planner will then fetch that file from GitHub at the default-branch commit SHA and union it with the home owner, any `--trust-owner` / `--trust-repo` flags, and any additive operator-local grant.",
+          "Until that implementation lands, live planning, doctor, and execute preflight still use the home owner plus `--trust-owner` and `--trust-repo`.",
+          "The published file is a C2 declaration only.",
+          "C6 is amended so C2 may also come from the published allowlist; agent argv, gate commands, sandbox paths, broker paths, and the App key path stay in operator settings outside the checkout.",
+          "One-run exceptions stay on the CLI flags.",
+          "Today C2 defaults to the home owner and extends only with CLI flags.",
+          "- A missing published file preserves today\u2019s default: home owner plus CLI flags.",
+          "- An unreadable, oversized, or invalid published file fails the run closed.",
+          "- Every live receipt names the default-branch commit, the published file\u2019s presence and digest of the bytes parsed (or absence), and the admitted owners and repositories by source.",
+          "- Replacing the CLI flags for one-run exceptions.",
+          "The home owner is always present.",
+          "The published default-branch list may add owners or repositories.",
+          "CLI flags may add more for this run.",
+          "### Published file  Path: `.taskalisk/scope.toml` on the home repository\u2019s default branch.",
+          "The first published list for this repository is exactly `repositories = [\"flyingrobots/baker-street\"]` with `owners = []`.",
+          "The published input is the regular-file blob at that path on that commit.",
+          "The contents API may be used only when the response is that regular-file blob.",
+          "The GitHub `sha` of a followed response is not the published digest.",
+          "The regular-file blob is the only published input.",
+          "| Observation | Result | |-------------|--------| | Confirmed missing path at the pinned commit | No published list.",
+          "Scope = home owner + CLI flags, plus any additive operator grant.",
+          "| | Regular-file blob present and valid | Union published owners and repositories into the scope.",
+          "| | Regular-file blob present and invalid, oversized, or not UTF-8 | Fail closed.",
+          "`owners` and `repositories` from a present and valid published regular-file blob, 3.",
+          "CLI flags widen only.",
+          "They do not narrow the published list and do not rewrite the file.",
+          "It cannot replace or narrow the published project default.",
+          "### Shared loader  The published loader sits in front of the existing C2 builder used by plan and the other live commands.",
+          "The published allowlist is a C2 declaration, not a C6 settings file.",
+          "An operator-local read-scope grant, if implemented, comes only from that outside operator file and is additive.",
+          "The published-file remedy is future behaviour.",
+          "**C2** (amended, future): The scope is the home owner, extended with the published default-branch regular-file allowlist fetched from GitHub at the default-branch commit, with `--trust-owner` and `--trust-repo`, and with an additive operator-local grant from settings outside the checkout when that grant is present.",
+          "C2 repository scope may also come from the published allowlist and from an additive operator-local grant.",
+          "**Core invariant**: Taskalisk fetches an issue only when its repository is inside a scope assembled from the home owner, a regular-file GitHub blob at the home default-branch commit, this run\u2019s CLI flags, and any additive operator-local grant from settings outside the checkout.",
+          "### Requirements  | ID | Level | Requirement | |----|-------|-------------| | R-001 | MUST | A live compile loads `.taskalisk/scope.toml` only as the regular-file blob from GitHub at the home repository\u2019s default-branch commit SHA.",
+          "| | R-002 | MUST | A confirmed missing published file leaves the default scope as the home owner plus CLI flags, plus any additive operator grant.",
+          "| | R-003 | MUST | An unreadable or invalid published file, and any contents error other than a confirmed missing path, fails the run closed and fetches no issue the home-owner default would have refused.",
+          "| | R-008 | MUST | The receipt and capture record the default-branch name and commit, the published file\u2019s presence and the digest of the bytes parsed (or absence), and the admitted owners and repositories by source.",
+          "| | R-009 | MUST | Offline replay uses the recorded scope and does not refetch the published file.",
+          "| | R-010 | MUST | An out-of-scope finding names the reference and the published-file or CLI grant that would admit it.",
+          "| | R-011 | MUST | The first published list for this repository names only `flyingrobots/baker-street` in `repositories` and leaves `owners` empty.",
+          "The local grant is additive only; it cannot replace or narrow the published project default.",
+          "| | R-014 | MUST | Published owner and repository names use the same L1 and `owner/repo` grammar as `--trust-owner` and `--trust-repo`.",
+          "|  ## Alternatives considered  | Alternative | Assessment | |-------------|------------| | Status quo (CLI flags only) | Insufficient for clone-time use.",
+          "| | Published `.taskalisk/scope.toml` fetched at the default-branch commit | Accepted.",
+          "CLI flags remain additive.",
+          "This repository currently publishes no CODEOWNERS file, so CODEOWNERS does not protect the unpublished path.",
+          "Mitigations: review on the file, a receipt that names the commit and list, and CLI flags for one-run exceptions.",
+          "A malicious published list can cause the planner to read issues in a repository the maintainers named.",
+          "## Validation strategy  The proposal is false if a checkout file can widen scope, if a missing file changes today\u2019s default, if an invalid published file still plans, or if doctor and plan disagree.",
+          "The implementation is also false unless all of the following hold:  - A confirmed missing published file keeps the home owner plus CLI flags.",
+          "- An invalid, oversized, non-UTF-8, symlink, directory, or submodule published path fails closed.",
+          "- The receipt digest names the bytes parsed from the regular-file blob.",
+          "- Published names outside the L1 and `owner/repo` grammar are rejected.",
+          "The shared loader, fail-closed parser, working-tree ignore, settings refusal, and receipt fields must be tested before the file is published on this repository.",
+          "Until step 4, threat-model C2 and C6 stay the binding shipped policy, and live planning stays on the home owner plus CLI flags.",
+          "A documented `taskalisk plan --repo .` succeeds on a fresh clone only after the loader, the tests, the later documentation updates, and the published file all exist.",
+          "Rollback of a published list is a reviewed merge that removes the entry.",
+          "It cannot replace the published default.",
+          "| | Q-003 | CLI flags widen only.",
+          "| | Q-005 | Pin the fetch to the default-branch commit SHA, and accept only the regular-file blob at `.taskalisk/scope.toml`."
+        ],
+        "future_or_current": [
+          "It is future required behaviour.",
+          "It is not current shipped behaviour.",
+          "Until that implementation lands, live planning, doctor, and execute preflight still use the home owner plus `--trust-owner` and `--trust-repo`.",
+          "`docs/threat-model.md` C2 and C6 remain the binding shipped policy.",
+          "## Goals  These goals are required after implementation.",
+          "They are not current compiler behaviour.",
+          "## Proposed design  After implementation, the planner builds one read scope before discovery.",
+          "|  ### Effective scope  After implementation, the union of:  1.",
+          "R-013 is accepted future behaviour, not current behaviour.",
+          "### Error text  After implementation, an out-of-scope finding names the reference and the grants that would admit it: publish or update `.taskalisk/scope.toml` on the default branch, pass `--trust-repo` / `--trust-owner` for this run, or, if R-013 is implemented, add the repository to the operator\u2019s local grant.",
+          "Until then, threat-model C2 and C6 remain the binding shipped policy.",
+          "Until step 4, threat-model C2 and C6 stay the binding shipped policy, and live planning stays on the home owner plus CLI flags.",
+          "This repository does not currently publish CODEOWNERS."
+        ],
+        "c1_owner": [
+          "Issue `#523` names `flyingrobots/baker-street#46`, and the default read scope is the home owner only.",
+          "A live planner will then fetch that file from GitHub at the default-branch commit SHA and union it with the home owner, any `--trust-owner` / `--trust-repo` flags, and any additive operator-local grant.",
+          "Until that implementation lands, live planning, doctor, and execute preflight still use the home owner plus `--trust-owner` and `--trust-repo`.",
+          "C1 still runs after a repository is admitted.",
+          "Admitting a repository makes that repository\u2019s `OWNER` association count under current C1.",
+          "Today C2 defaults to the home owner and extends only with CLI flags.",
+          "Doctor still builds a home-owner-only scope and rejects the plan-style flag.",
+          "- A missing published file preserves today\u2019s default: home owner plus CLI flags.",
+          "- C1 author and editor trust remains independent of C2 repository scope: C1 still runs, and admitting a repository does not skip it.",
+          "- Every live receipt names the default-branch commit, the published file\u2019s presence and digest of the bytes parsed (or absence), and the admitted owners and repositories by source.",
+          "- Inferring scope from token permissions, frontmatter, or CODEOWNERS.",
+          "The home owner is always present.",
+          "The published default-branch list may add owners or repositories.",
+          "Version 1 schema (strict):  ```toml version = 1 repositories = [\"flyingrobots/baker-street\"] owners = [] ```  - Prefer `repositories`.",
+          "Use `owners` only when the project truly plans every repository under that owner.",
+          "- `owners` and `repositories` are arrays.",
+          "An owner is an L1 name: one or more ASCII letters, digits, `_`, `.`, or `-`.",
+          "A repository is `owner/repo` with two L1 parts.",
+          "This is the same grammar `--trust-owner` and `--trust-repo` already use.",
+          "- The parser rejects unknown keys, missing or unsupported `version`, a non-array `owners` or `repositories`, an empty name, a name outside that grammar, a URL-shaped string, `*`, a three-segment name, a bare repository name, an owner containing `/`, and files larger than 16 KiB.",
+          "The first published list for this repository is exactly `repositories = [\"flyingrobots/baker-street\"]` with `owners = []`.",
+          "Scope = home owner + CLI flags, plus any additive operator grant.",
+          "| | Regular-file blob present and valid | Union published owners and repositories into the scope.",
+          "the home repository\u2019s owner, 2.",
+          "`owners` and `repositories` from a present and valid published regular-file blob, 3.",
+          "`--trust-owner` and `--trust-repo` on this run, 4.",
+          "C1 still runs after a repository is in scope.",
+          "Admitting a repository makes that repository\u2019s `OWNER` association count.",
+          "C1 still drops authors and editors who fail C1.",
+          "### Error text  After implementation, an out-of-scope finding names the reference and the grants that would admit it: publish or update `.taskalisk/scope.toml` on the default branch, pass `--trust-repo` / `--trust-owner` for this run, or, if R-013 is implemented, add the repository to the operator\u2019s local grant.",
+          "Some current CLI scope errors already name `--trust-owner` or `--trust-repo`.",
+          "**C2** (amended, future): The scope is the home owner, extended with the published default-branch regular-file allowlist fetched from GitHub at the default-branch commit, with `--trust-owner` and `--trust-repo`, and with an additive operator-local grant from settings outside the checkout when that grant is present.",
+          "**Core invariant**: Taskalisk fetches an issue only when its repository is inside a scope assembled from the home owner, a regular-file GitHub blob at the home default-branch commit, this run\u2019s CLI flags, and any additive operator-local grant from settings outside the checkout.",
+          "| | R-002 | MUST | A confirmed missing published file leaves the default scope as the home owner plus CLI flags, plus any additive operator grant.",
+          "| | R-003 | MUST | An unreadable or invalid published file, and any contents error other than a confirmed missing path, fails the run closed and fetches no issue the home-owner default would have refused.",
+          "An `OWNER` of an admitted repository is trusted under current C1.",
+          "| | R-008 | MUST | The receipt and capture record the default-branch name and commit, the published file\u2019s presence and the digest of the bytes parsed (or absence), and the admitted owners and repositories by source.",
+          "| | R-011 | MUST | The first published list for this repository names only `flyingrobots/baker-street` in `repositories` and leaves `owners` empty.",
+          "| | R-014 | MUST | Published owner and repository names use the same L1 and `owner/repo` grammar as `--trust-owner` and `--trust-repo`.",
+          "| | Frontmatter or CODEOWNERS | Rejected.",
+          "Frontmatter is attacker-writable (C17); CODEOWNERS is people, not scope (C18).",
+          "The residual risk is that a default-branch merger can add a repository or owner to the list.",
+          "This repository currently publishes no CODEOWNERS file, so CODEOWNERS does not protect the unpublished path.",
+          "C1 still drops authors and editors who fail C1.",
+          "An `OWNER` of an admitted repository is trusted under current C1.",
+          "The implementation is also false unless all of the following hold:  - A confirmed missing published file keeps the home owner plus CLI flags.",
+          "- An untrusted author inside an admitted repository still fails C1, and an `OWNER` of that repository is trusted under current C1.",
+          "- Published names outside the L1 and `owner/repo` grammar are rejected.",
+          "Until step 4, threat-model C2 and C6 stay the binding shipped policy, and live planning stays on the home owner plus CLI flags.",
+          "A missing file keeps the home-owner default.",
+          "## Closed questions  | ID | Decision | |----|----------| | Q-001 | Version 1 allows `owners`.",
+          "| | Q-004 | Protect the file with CODEOWNERS if this repository already protects other authority files.",
+          "This repository does not currently publish CODEOWNERS.",
+          "|  ## Prior art  Default-branch contents fetch already used for CODEOWNERS."
+        ],
+        "symlink": [
+          "The published input is the regular-file blob at that path on that commit.",
+          "The contents API may be used only when the response is that regular-file blob.",
+          "GitHub\u2019s contents API follows an in-repository symlink and can return another path\u2019s bytes while reporting the symlink blob identity.",
+          "A symlink, directory, submodule, or other non-regular object at `.taskalisk/scope.toml` fails the run closed.",
+          "The regular-file blob is the only published input.",
+          "| | Regular-file blob present and valid | Union published owners and repositories into the scope.",
+          "| | Regular-file blob present and invalid, oversized, or not UTF-8 | Fail closed.",
+          "| | Symlink, directory, submodule, or other non-regular object | Fail closed.",
+          "`owners` and `repositories` from a present and valid published regular-file blob, 3.",
+          "### What execute continues to refuse  `load_operator_settings` still requires the operator directory and `settings.toml` to sit outside the worktree, notices checkout `.taskalisk/settings.toml` with `symlink_metadata`, and never parses it.",
+          "**C2** (amended, future): The scope is the home owner, extended with the published default-branch regular-file allowlist fetched from GitHub at the default-branch commit, with `--trust-owner` and `--trust-repo`, and with an additive operator-local grant from settings outside the checkout when that grant is present.",
+          "**Core invariant**: Taskalisk fetches an issue only when its repository is inside a scope assembled from the home owner, a regular-file GitHub blob at the home default-branch commit, this run\u2019s CLI flags, and any additive operator-local grant from settings outside the checkout.",
+          "### Requirements  | ID | Level | Requirement | |----|-------|-------------| | R-001 | MUST | A live compile loads `.taskalisk/scope.toml` only as the regular-file blob from GitHub at the home repository\u2019s default-branch commit SHA.",
+          "A symlink, directory, submodule, or other non-regular object fails closed.",
+          "- An invalid, oversized, non-UTF-8, symlink, directory, or submodule published path fails closed.",
+          "- The receipt digest names the bytes parsed from the regular-file blob.",
+          "| | Q-005 | Pin the fetch to the default-branch commit SHA, and accept only the regular-file blob at `.taskalisk/scope.toml`."
+        ],
+        "editor": [
+          "--- id: RFC-0020 title: \"Published default-branch read scope\" summary: \"Let a repository publish a reviewed default-branch allowlist so a fresh clone can plan across the repositories that its backlog actually names, without reading checkout files or operator host settings.\" type: explanation visibility: public status: accepted stage: accepted created: 2026-12-18T23:38:43-08:00 accepted: 2026-12-19 related:   - taskalisk/taskalisk#523   - taskalisk/taskalisk#545   - flyingrobots/baker-street#46   - ../threat-model.md   - README.md   - ADR-0020 ---  # RFC-0020: Published default-branch read scope  **Editor\u2019s Edition.** This page records the accepted design."
+        ],
+        "original_draft": [],
+        "faq": [
+          "This head has no FAQ page.",
+          "Update the threat model, skill doctrine, README, FAQ, and findings remedies."
+        ]
+      }
+    },
+    "adr": {
+      "sha_note": "round-2/evidence/moriarty/docs/decisions/0020-published-read-scope.md",
+      "hits": {
+        "home_owner_plus_flags": [
+          "Doctor and execute preflight still build a home-owner-only scope.",
+          "Current live planning, doctor, and execute preflight still use the home owner plus `--trust-owner` and `--trust-repo`.",
+          "Current planning still uses the home owner plus CLI flags."
+        ],
+        "c2_sources": [
+          "--- id: ADR-0020 title: \"Accept published default-branch read scope\" status: accepted date: 2026-12-19 deciders: James Ross related:   - RFC-0020   - taskalisk/taskalisk#523   - taskalisk/taskalisk#545   - flyingrobots/baker-street#46 ---  # ADR-0020: Accept published default-branch read scope  ## Context  A fresh clone of `taskalisk/taskalisk` cannot compile its own backlog because `#523` names `flyingrobots/baker-street#46` and the default C2 scope is the home owner only.",
+          "Current live planning, doctor, and execute preflight still use the home owner plus `--trust-owner` and `--trust-repo`.",
+          "Live runs fetch the regular-file blob at that path from GitHub at the default-branch commit SHA and union it with the home owner, any `--trust-owner` / `--trust-repo` flags, and any additive operator-local grant.",
+          "A symlink, directory, or submodule at the published path fails closed.",
+          "C6 is amended only so C2 repository scope may also come from the published allowlist and from an additive operator-local grant.",
+          "The future C2 sources are the home owner, the published regular-file allowlist, this run\u2019s CLI flags, and an additive grant from operator settings outside the checkout.",
+          "The first published list for this repository is exactly `flyingrobots/baker-street`.",
+          "Operator settings may supply that additional local grant; they cannot replace the published default.",
+          "A documented `taskalisk plan --repo .` succeeds on a fresh clone only after the loader, tests, later documentation updates, and the published file exist.",
+          "- After implementation, receipts and captures record the default-branch commit and the digest of the published bytes parsed.",
+          "C6 is amended so the published allowlist can supply C2 scope.",
+          "- One-run exceptions continue to use the existing CLI flags.",
+          "Current planning still uses the home owner plus CLI flags."
+        ],
+        "future_or_current": [
+          "This record accepts future required behaviour.",
+          "`docs/threat-model.md` C2 and C6 remain the binding shipped policy until a later change updates them.",
+          "After implementation, a repository may publish `.taskalisk/scope.toml` on its default branch.",
+          "- After implementation, doctor, execute preflight, and the other live commands share the same scope.",
+          "- After implementation, receipts and captures record the default-branch commit and the digest of the published bytes parsed.",
+          "## Status  Accepted as future required behaviour."
+        ],
+        "c1_owner": [
+          "--- id: ADR-0020 title: \"Accept published default-branch read scope\" status: accepted date: 2026-12-19 deciders: James Ross related:   - RFC-0020   - taskalisk/taskalisk#523   - taskalisk/taskalisk#545   - flyingrobots/baker-street#46 ---  # ADR-0020: Accept published default-branch read scope  ## Context  A fresh clone of `taskalisk/taskalisk` cannot compile its own backlog because `#523` names `flyingrobots/baker-street#46` and the default C2 scope is the home owner only.",
+          "Doctor and execute preflight still build a home-owner-only scope.",
+          "Current live planning, doctor, and execute preflight still use the home owner plus `--trust-owner` and `--trust-repo`.",
+          "Live runs fetch the regular-file blob at that path from GitHub at the default-branch commit SHA and union it with the home owner, any `--trust-owner` / `--trust-repo` flags, and any additive operator-local grant.",
+          "The future C2 sources are the home owner, the published regular-file allowlist, this run\u2019s CLI flags, and an additive grant from operator settings outside the checkout.",
+          "C1 still runs after admission.",
+          "Admitting a repository makes that repository\u2019s `OWNER` association count.",
+          "- C1 still runs.",
+          "An `OWNER` of an admitted repository is trusted under current C1.",
+          "Current planning still uses the home owner plus CLI flags."
+        ],
+        "symlink": [
+          "Live runs fetch the regular-file blob at that path from GitHub at the default-branch commit SHA and union it with the home owner, any `--trust-owner` / `--trust-repo` flags, and any additive operator-local grant.",
+          "A symlink, directory, or submodule at the published path fails closed.",
+          "The future C2 sources are the home owner, the published regular-file allowlist, this run\u2019s CLI flags, and an additive grant from operator settings outside the checkout."
+        ],
+        "editor": [
+          "## Decision  Accept RFC-0020 (Editor\u2019s Edition)."
+        ],
+        "original_draft": [],
+        "faq": []
+      }
+    },
+    "rfc_index": {
+      "sha_note": "round-2/evidence/moriarty/docs/rfc/README.md",
+      "hits": {
+        "home_owner_plus_flags": [
+          "Current planning still uses the home owner plus CLI flags."
+        ],
+        "c2_sources": [
+          "Published default-branch read scope](0020-published-read-scope.md) | Accepted; not yet implemented.",
+          "Decision in [ADR 0020](../decisions/0020-published-read-scope.md).",
+          "Current planning still uses the home owner plus CLI flags."
+        ],
+        "future_or_current": [
+          "Published default-branch read scope](0020-published-read-scope.md) | Accepted; not yet implemented."
+        ],
+        "c1_owner": [
+          "Task claiming](0007-task-claiming.md) | Decision in [ADR 0015](../decisions/0015-task-claiming.md) | Open-task admission, lease ownership, concurrent workers, and recovery | | [0008.",
+          "Current planning still uses the home owner plus CLI flags."
+        ],
+        "symlink": [],
+        "editor": [],
+        "original_draft": [],
+        "faq": []
+      }
+    },
+    "docs_index": {
+      "sha_note": "round-2/evidence/moriarty/docs/README.md",
+      "hits": {
+        "home_owner_plus_flags": [
+          "The current compiler still uses the home owner plus CLI flags, and threat-model C2 and C6 remain binding until a later change.",
+          "Current live planning still uses the home owner plus CLI flags."
+        ],
+        "c2_sources": [
+          "# Documentation  | Page | Job | | --- | --- | | [frontmatter-model.md](frontmatter-model.md) | Reference: the `issue-dag/2` frontmatter format | | [rfc/README.md](rfc/README.md) | Design proposals and an RFC template | | [Glossary](../GLOSSARY.md) | Taskalisk planning, milestone, and completion vocabulary | | [threat-model.md](threat-model.md) | The threat model and the binding security policy | | [topics/output/README.md](topics/output/README.md) | Reference: every line the compiler writes, its schemas, errors and exit statuses | | [topics/output/test-plan.md](topics/output/test-plan.md) | The output contract's requirements and the tests that implement them | | [topics/claims/README.md](topics/claims/README.md) | Reference: same-host task and resource reservations in Git Locks, their outcomes, guarded renewal, stopping a run when its claim lapses, the trusted publisher that gates protected writes, limits and verification evidence | | [topics/claims/journal.md](topics/claims/journal.md) | Reference: the coordinated claim journal on a dedicated Git remote, its signed records, verification, outcomes, limits and verification evidence | | [topics/claims/coordinator.md](topics/claims/coordinator.md) | Reference: the one coordinator that authorizes multi-host execution, its roles, authority time, barriers, operator recovery, transition history, limits and verification evidence | | [topics/missions.md](topics/missions.md) | Reference: mission manifests, pinning them where the executing agent cannot write, amending, the pin store, and verification evidence | | [topics/findings/README.md](topics/findings/README.md) | Reference: every finding code of `issue-dag-core` (document, run and body findings), its rule, and what to do about it | | [decisions/0001-rust-issue-dag-contract.md](decisions/0001-rust-issue-dag-contract.md) | Decision: rebuild Taskalisk in Rust around a versioned contract | | [decisions/0002-parley-output-contract.md](decisions/0002-parley-output-contract.md) | Decision: the output contract is Parley, and the Rust binary inherits it | | [decisions/0003-milestone-and-roadmap-upkeep.md](decisions/0003-milestone-and-roadmap-upkeep.md) | Decision (proposed, revision 3): milestones and the ROADMAP are generated views, kept current by a sync job | | [decisions/0004-views-live-in-a-generated-comment.md](decisions/0004-views-live-in-a-generated-comment.md) | Decision: views are published to one generated comment per container | | [decisions/0005-publish-with-the-workflow-token.md](decisions/0005-publish-with-the-workflow-token.md) | Decision: the publisher uses the workflow token, with no trust entry | | [decisions/0006-generated-writes-are-exempt-from-propose-then-apply.md](decisions/0006-generated-writes-are-exempt-from-propose-then-apply.md) | Decision: updates to the generated comment need no proposal | | [decisions/0007-the-bulk-write-guard-classifies-changes.md](decisions/0007-the-bulk-write-guard-classifies-changes.md) | Decision: the bulk-write guard classifies why a view changed | | [decisions/0008-build-the-approved-source-revision.md](decisions/0008-build-the-approved-source-revision.md) | Decision: CI builds the approved Rust revision from source | | [decisions/0009-native-milestones-are-observational.md](decisions/0009-native-milestones-are-observational.md) | Decision: native GitHub milestones are observed only in v1 | | [decisions/0010-a-table-board-with-a-dependency-graph.md](decisions/0010-a-table-board-with-a-dependency-graph.md) | Decision: the board is a table, and the dependency graph stays | | [decisions/0011-review-the-revised-candidate-before-merging.md](decisions/0011-review-the-revised-candidate-before-merging.md) | Decision: the merge procedure for PR 147 and PR 148 | | [decisions/0012-keep-gates-acceptance-and-view-scope-narrow.md](decisions/0012-keep-gates-acceptance-and-view-scope-narrow.md) | Decision: no new gate type, no automatic closing, no cross-repository views | | [decisions/0013-define-the-root-failure-scope-and-board-partition.md](decisions/0013-define-the-root-failure-scope-and-board-partition.md) | Decision: the strict root, the failure matrix and the board partition | | [decisions/0015-task-claiming.md](decisions/0015-task-claiming.md) | Decision: task lease eligibility, same-host coordination, and the multi-host pilot | | [ADR 0016](adr/0016-transparent-repository-moves.md) | Decision: preserve Taskalisk graphs across verified repository moves | | [ADR 0016 COOL IDEAS](adr/0016-transparent-repository-moves-cool-ideas.md) | Follow-on repository move experiments | | [ADR 0018](adr/0018-external-milestone-members.md) | Accepted policy for future read-only external task membership.",
+          "| | [decisions/0019-release-availability.md](decisions/0019-release-availability.md) | Decision (disposition recorded, awaiting human-merge ratification): a cross-repository consumer needs verified delivery of each target it requires | | [RFC 0020](rfc/0020-published-read-scope.md) | Accepted proposal: a repository may publish a default-branch read-scope allowlist.",
+          "The current compiler still uses the home owner plus CLI flags, and threat-model C2 and C6 remain binding until a later change.",
+          "| | [ADR 0020](decisions/0020-published-read-scope.md) | Accepted future decision: published default-branch read scope.",
+          "Current live planning still uses the home owner plus CLI flags."
+        ],
+        "future_or_current": [],
+        "c1_owner": [
+          "The current compiler still uses the home owner plus CLI flags, and threat-model C2 and C6 remain binding until a later change.",
+          "Current live planning still uses the home owner plus CLI flags."
+        ],
+        "symlink": [],
+        "editor": [],
+        "original_draft": [],
+        "faq": []
+      }
+    }
+  }
+}

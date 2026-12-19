@@ -1,0 +1,1 @@
+{"_schema":{"id":"parley.startup.failed","version":"1.0.0"},"code":"startup.arguments_invalid","event":"startup.failed","problem":"the inventory command is not supported by the Rust binary yet","remedy":"run taskalisk --help to see the supported commands","run":"01MA6NJQNA9ZGCQ9W2FAEWFZBX","seq":0,"t":1797667774122,"tool":"taskalisk","v":"0.1.0"}

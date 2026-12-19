@@ -1,0 +1,127 @@
+{
+  "oracle_rfc": "RFC-0020 current stated parser and L1 grammar",
+  "oracle_shipped": "current CLI L1 owner and owner/repo grammar",
+  "disagreements": [],
+  "results": [
+    {
+      "case": "good-rfc-example",
+      "bytes": 69,
+      "rfc_stated_rules_accept": true,
+      "rfc_reason": "accepted",
+      "shipped_l1_accept": true,
+      "shipped_reason": "accepted"
+    },
+    {
+      "case": "unknown-key",
+      "bytes": 71,
+      "rfc_stated_rules_accept": false,
+      "rfc_reason": "unknown-keys:['trust']",
+      "shipped_l1_accept": false,
+      "shipped_reason": "unknown-keys:['trust']"
+    },
+    {
+      "case": "missing-version",
+      "bytes": 57,
+      "rfc_stated_rules_accept": false,
+      "rfc_reason": "missing-version",
+      "shipped_l1_accept": false,
+      "shipped_reason": "missing-version"
+    },
+    {
+      "case": "unsupported-version",
+      "bytes": 69,
+      "rfc_stated_rules_accept": false,
+      "rfc_reason": "unsupported-version",
+      "shipped_l1_accept": false,
+      "shipped_reason": "unsupported-version"
+    },
+    {
+      "case": "empty-name",
+      "bytes": 44,
+      "rfc_stated_rules_accept": false,
+      "rfc_reason": "empty-or-nonstring-repo:''",
+      "shipped_l1_accept": false,
+      "shipped_reason": "shipped-repo-rejected:''"
+    },
+    {
+      "case": "https-url-repo",
+      "bytes": 66,
+      "rfc_stated_rules_accept": false,
+      "rfc_reason": "repo-outside-l1:'https://evil.example/x'",
+      "shipped_l1_accept": false,
+      "shipped_reason": "shipped-repo-rejected:'https://evil.example/x'"
+    },
+    {
+      "case": "three-segment-repo",
+      "bytes": 49,
+      "rfc_stated_rules_accept": false,
+      "rfc_reason": "repo-outside-l1:'a/b/c'",
+      "shipped_l1_accept": false,
+      "shipped_reason": "shipped-repo-rejected:'a/b/c'"
+    },
+    {
+      "case": "owner-star",
+      "bytes": 45,
+      "rfc_stated_rules_accept": false,
+      "rfc_reason": "owner-outside-l1:'*'",
+      "shipped_l1_accept": false,
+      "shipped_reason": "shipped-owner-rejected:'*'"
+    },
+    {
+      "case": "repo-without-slash",
+      "bytes": 47,
+      "rfc_stated_rules_accept": false,
+      "rfc_reason": "repo-outside-l1:'foo'",
+      "shipped_l1_accept": false,
+      "shipped_reason": "shipped-repo-rejected:'foo'"
+    },
+    {
+      "case": "owner-with-slash",
+      "bytes": 69,
+      "rfc_stated_rules_accept": false,
+      "rfc_reason": "owner-outside-l1:'flyingrobots/baker-street'",
+      "shipped_l1_accept": false,
+      "shipped_reason": "shipped-owner-rejected:'flyingrobots/baker-street'"
+    },
+    {
+      "case": "dotdot-owner",
+      "bytes": 46,
+      "rfc_stated_rules_accept": true,
+      "rfc_reason": "accepted",
+      "shipped_l1_accept": true,
+      "shipped_reason": "accepted"
+    },
+    {
+      "case": "repositories-string",
+      "bytes": 67,
+      "rfc_stated_rules_accept": false,
+      "rfc_reason": "non-array:repositories",
+      "shipped_l1_accept": false,
+      "shipped_reason": "non-array:repositories"
+    },
+    {
+      "case": "space-in-repo",
+      "bytes": 69,
+      "rfc_stated_rules_accept": false,
+      "rfc_reason": "repo-outside-l1:'flyingrobots/baker street'",
+      "shipped_l1_accept": false,
+      "shipped_reason": "shipped-repo-rejected:'flyingrobots/baker street'"
+    },
+    {
+      "case": "underscore-dot-hyphen",
+      "bytes": 69,
+      "rfc_stated_rules_accept": true,
+      "rfc_reason": "accepted",
+      "shipped_l1_accept": true,
+      "shipped_reason": "accepted"
+    },
+    {
+      "case": "oversized",
+      "bytes": 16442,
+      "rfc_stated_rules_accept": false,
+      "rfc_reason": "oversized",
+      "shipped_l1_accept": false,
+      "shipped_reason": "oversized"
+    }
+  ]
+}

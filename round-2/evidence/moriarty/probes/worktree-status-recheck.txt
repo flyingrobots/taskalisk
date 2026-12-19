@@ -1,0 +1,41 @@
+timestamp=2026-12-19T00:11:04-08:00
+pwd=$TMPDIR/…
+worktree=~/git/taskalisk-wt-rfc-0020
+2c22f8fbfbbf1975109a1cb547da3297700176fa
+docs/575-rfc-0020-published-read-scope
+2c22f8fbfbbf1975109a1cb547da3297700176fa
+7451764c719bca6dca909090cb9569fdf5bb30de
+docs: distinguish accepted RFC-0020 policy from shipped read scope
+James Ross
+2026-12-19 00:05:09 -0800
+--- ancestor check ---
+prior_is_ancestor=yes
+1b79921cbface19a81bad31c3d99b7a328f611c4
+--- changed files vs base ---
+M	docs/README.md
+A	docs/decisions/0020-published-read-scope.md
+A	docs/rfc/0020-published-read-scope.md
+M	docs/rfc/README.md
+--- changed files vs prior ---
+M	docs/README.md
+M	docs/decisions/0020-published-read-scope.md
+M	docs/rfc/0020-published-read-scope.md
+M	docs/rfc/README.md
+--- blobs ---
+100644 blob 318564b9520696fc6ebc5035f63af1b1b3635566	docs/README.md
+100644 blob b9efa163145022267b5e237858a7e9511531f818	docs/decisions/0020-published-read-scope.md
+100644 blob e5d44abb328e8c5c9dd2f7370c16b59bed9fc027	docs/rfc/0020-published-read-scope.md
+100644 blob 9b52572fc91d1f8f36d0015f073b402f8bc92609	docs/rfc/README.md
+100644 blob d1f5b40e201edb116762fddb2713065388844f8b	docs/threat-model.md
+120000 blob e342fe32cd52e4e5c719fd2697e8a4e31b47fd17	skills/taskalisk/references/threat-model.md
+--- blob hashes ---
+e5d44abb328e8c5c9dd2f7370c16b59bed9fc027
+ea66f5947c472cc7c877100fe3efcd92bd8610af5e650a746b0282364159b5ce  ~/git/taskalisk-wt-rfc-0020/docs/rfc/0020-published-read-scope.md
+b9efa163145022267b5e237858a7e9511531f818
+8d508e9d889b4569075ad43d4aa2e0f6e093da6be7e96ea08efd337e857bf42b  ~/git/taskalisk-wt-rfc-0020/docs/decisions/0020-published-read-scope.md
+9b52572fc91d1f8f36d0015f073b402f8bc92609
+7cc8c82481613d996bf326cbd6c6bddc05c5617183affcd7be4c07be715e3bad  ~/git/taskalisk-wt-rfc-0020/docs/rfc/README.md
+318564b9520696fc6ebc5035f63af1b1b3635566
+b60e7f800844c5f025f634e9399c1d238e5fb7c523dea4417ed3793c82741779  ~/git/taskalisk-wt-rfc-0020/docs/README.md
+d1f5b40e201edb116762fddb2713065388844f8b
+e60863cee713e4ff2b69e15aef4384f48fc1d3fc3c6e277b3a5bbd1c745b9e86  ~/git/taskalisk-wt-rfc-0020/docs/threat-model.md

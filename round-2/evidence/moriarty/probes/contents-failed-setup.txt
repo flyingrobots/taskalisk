@@ -1,0 +1,2 @@
+contents probes first attempt failed because PATH lost tr and python3.13
+gh metadata calls in that same shell succeeded before the path loop

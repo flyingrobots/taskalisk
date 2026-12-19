@@ -1,0 +1,35 @@
+Remove artificial hard wrapping from Markdown. With no paths, read stdin and write stdout. With file or directory paths, format matching files in place.
+
+Usage: wide-md [OPTIONS] [PATH]...
+
+Arguments:
+  [PATH]...
+          Markdown files and directories; use - for explicit stdin; MDX is unsupported
+
+Options:
+      --width <COLUMNS>
+          Reflow prose to at most this many Unicode display columns
+
+      --check
+          Do not write files; exit 1 when any file would change
+
+      --diff
+          Do not write files; print unified diffs
+
+      --stdout <FILE>
+          Format one file to stdout without modifying it
+
+      --no-ignore
+          Traverse hidden and ignored files, except .git directories
+
+      --include <GLOB>
+          Include an additional Markdown filename glob; discovery only
+
+      --jobs <N>
+          Use this many worker threads for filesystem paths
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
