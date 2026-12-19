@@ -6,13 +6,13 @@ audience: engineers and coding agents planning and delivering work from GitHub i
 visibility: public
 authors: [James Ross, Gemini 4 Carbon]
 created: 2026-11-01T00:00:00Z
-updated: 2026-12-19T12:30:00Z
+updated: 2026-12-19T12:11:00Z
 related: [docs/frontmatter-model.md, docs/threat-model.md, docs/topics/output/README.md]
 ---
 
 # Taskalisk
 
-Taskalisk compiles GitHub issues into a transitively reduced precedence directed acyclic graph (DAG) from their `issue-dag/2` frontmatter ([frontmatter model reference](docs/frontmatter-model.md)), ranks the open frontier across repositories, and edits prerequisite edges in frontmatter. The planning skill lives in `skills/taskalisk/` and the frontier execution specification lives in `skills/taskalisk-execute/`; install both from a verified release archive rather than linking a working checkout. Because public repositories accept issues and fork pull requests from anyone, the compiler enforces the [threat model and binding security policy](docs/threat-model.md) on every run.
+Taskalisk compiles GitHub issues into a transitively reduced precedence directed acyclic graph (DAG) from their `issue-dag/2` frontmatter ([frontmatter model reference](docs/frontmatter-model.md)), ranks the open frontier across repositories, and edits prerequisite edges in frontmatter. The planning skill lives in `skills/taskalisk/` and the frontier execution specification lives in `skills/taskalisk-execute/`. Install the skills packaged in a verified release archive rather than linking a working checkout. Release `v2.1.2` packages only `taskalisk/`. Because public repositories accept issues and fork pull requests from anyone, the compiler enforces the [threat model and binding security policy](docs/threat-model.md) on every run.
 
 ## Build from source
 

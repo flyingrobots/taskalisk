@@ -6,7 +6,7 @@ audience: Taskalisk maintainers and auditors verifying repository-move continuit
 visibility: public
 authors: [James Ross, Gemini 4 Carbon]
 created: 2026-12-15T06:26:39Z
-updated: 2026-12-19T12:30:00Z
+updated: 2026-12-19T12:11:00Z
 related: [taskalisk/taskalisk#214, taskalisk/taskalisk#544, taskalisk/taskalisk#545, ../../adr/0016-transparent-repository-moves.md]
 ---
 
@@ -49,7 +49,7 @@ The `12` compact JSON settings, destination, rewrite-preflight, and comparison f
 
 ## Offline rewrite-preflight refusals
 
-Before any frontmatter write, `compare-repo-moves --rewrite-preflight` refuses missing alias-intact baselines and missing repository enrolments offline without reading GitHub, as covered by the [rewrite-preflight integration suite](../../../crates/taskalisk/tests/repository_rewrite_preflight.rs). Table 3 records the three refusal checks. The body-bearing captures `baseline.json`, `after-rewrite.json`, and `candidate.json` are in the operator archive `~/.local/share/taskalisk/archives/cutover-2026-12-15-214/`. The planned settings are the committed files [settings-after-rewrite.json](../../../tests/fixtures/live/move-cutover/settings-after-rewrite.json) and [settings-missing-peer.json](../../../tests/fixtures/live/move-cutover/settings-missing-peer.json). The missing-peer file is `settings-candidate.json` with `enrolled_repositories` emptied, so it omits `flyingrobots/baker-street`. Its SHA-256 is `60cf784313e1981e6a1e327cf9476c9e11a9d1bbd72128eb020c9f12eac2266b`. The 2026-12-15 refusal receipts were not retained in the operator archive, so this table does not cite their run IDs. Parameter-drift refusal stays in `taskalisk/taskalisk#544`.
+Before any frontmatter write, `compare-repo-moves --rewrite-preflight` refuses missing alias-intact baselines and missing repository enrolments offline without reading GitHub, as covered by the [rewrite-preflight integration suite](../../../crates/taskalisk/tests/repository_rewrite_preflight.rs). Table 3 records the three refusal checks. The body-bearing captures `baseline.json`, `after-rewrite.json`, and `candidate.json` are in the operator archive `~/.local/share/taskalisk/archives/cutover-2026-12-15-214/`. The planned settings are the committed files [settings-after-rewrite.json](../../../tests/fixtures/live/move-cutover/settings-after-rewrite.json) and [settings-missing-peer.json](../../../tests/fixtures/live/move-cutover/settings-missing-peer.json). The missing-peer file is `settings-candidate.json` with `alias_evidence.enrolled_repositories` emptied and `parameters.home` changed from `flyingrobots/taskalisk` to `taskalisk/taskalisk`, so it omits `flyingrobots/baker-street`. Its SHA-256 is `60cf784313e1981e6a1e327cf9476c9e11a9d1bbd72128eb020c9f12eac2266b`. The 2026-12-15 refusal receipts were not retained in the operator archive, so this table does not cite their run IDs. Parameter-drift refusal stays in `taskalisk/taskalisk#544`.
 
 | Case | Inputs passed to `compare-repo-moves --rewrite-preflight` | Refusal code and detail | Operator recovery |
 | --- | --- | --- | --- |
@@ -93,4 +93,4 @@ Passing `--trust-owner flyingrobots` widens C2 repository read scope explicitly 
 
 ## Dispatch state
 
-Coordinator-driven planning and pull request delivery on `taskalisk/taskalisk` are active at the canonical repository address using `plan --repo .`. The published default-branch list admits `flyingrobots/baker-street`. Automated `taskalisk execute` worker launch remains paused (`launch_authorized: false` across all three destination receipts) and additionally requires cross-owner repository read-scope support in runner preflight (`taskalisk/taskalisk#545`) plus explicit operator preflight before enabling unattended execution.
+Coordinator-driven planning and pull request delivery on `taskalisk/taskalisk` are active at the canonical repository address using `plan --repo .`. The published default-branch list admits `flyingrobots/baker-street`. Automated `taskalisk execute` worker launch remains paused (`launch_authorized: false` across all three destination receipts). Live execute preflight already reads the published default-branch allowlist. Plan-style `--trust-owner` and `--trust-repo` on execute remain `taskalisk/taskalisk#545`. Unattended execution still needs explicit operator preflight.
