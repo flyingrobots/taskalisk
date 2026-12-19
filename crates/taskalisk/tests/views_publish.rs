@@ -939,3 +939,112 @@ fn recapture_inner(fixture: &Fixture, comment_id: u64, body: &str, replace_log: 
         &["push", "-q", "origin", &format!("{STATE_REF}:{STATE_REF}")],
     );
 }
+
+/// A ledger-matched generated comment whose sections cannot be parsed is refused locally.
+#[test]
+fn a_ledger_matched_comment_whose_sections_cannot_be_parsed_is_refused_locally() {
+    let fixture = Fixture::new(&backlog());
+    let first = fixture.publish(&[]);
+    assert_eq!(first.status(), 0, "{}", first.explain());
+    let record = fixture
+        .comment(1010)
+        .lines()
+        .next()
+        .expect("record")
+        .to_owned();
+    let broken = format!("{record}\nBroken sections that cannot be parsed.\n");
+    fixture.set_comment(1010, &broken);
+    recapture(&fixture, 1010, &broken);
+    let mut state = fixture.state();
+    state["issues"]["o/r#11"]["state"] = json!("closed");
+    state["issues"]["o/r#11"]["state_reason"] = json!("completed");
+    fixture.save_state(&state);
+    let before = snapshot(&fixture);
+    let run = fixture.publish(&[]);
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    assert!(
+        run.error_codes()
+            .iter()
+            .any(|code| code == "view.malformed"),
+        "{}",
+        run.explain()
+    );
+    assert_eq!(fixture.comment(1010), broken);
+    let rendered = fixture.render();
+    assert_eq!(fixture.comment(1001), rendered.view_text("o/r#1"));
+    assert_eq!(fixture.comment(1020), rendered.view_text("o/r#20"));
+    assert!(
+        run.publications()
+            .iter()
+            .any(|line| line["comment_id"] == 1010 && line["outcome"] == "refused"),
+        "{}",
+        run.explain()
+    );
+    assert!(
+        run.publications().iter().any(|line| {
+            line["comment_id"] == 1001 && line["outcome"] == "written-and-verified"
+        }),
+        "{}",
+        run.explain()
+    );
+    assert_untouched(&fixture, &before);
+}
+
+/// A feature-branch enrolment inventory does not select targets when the default branch has none.
+#[test]
+fn a_feature_branch_inventory_does_not_select_targets_when_the_default_branch_has_none() {
+    let fixture = Fixture::new(&backlog());
+    git(
+        &fixture.repo(),
+        &["rm", "-q", ".taskalisk/views/enrollments.json"],
+    );
+    git(
+        &fixture.repo(),
+        &[
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "drop default-branch inventory",
+        ],
+    );
+    git(&fixture.repo(), &["push", "-q", "origin", "main"]);
+    git(
+        &fixture.repo(),
+        &["checkout", "-q", "-b", "task/enrol-on-feature"],
+    );
+    fs::create_dir_all(fixture.repo().join(".taskalisk/views")).expect("enrolment directory");
+    fs::write(
+        fixture.repo().join(".taskalisk/views/enrollments.json"),
+        enrollments().to_string(),
+    )
+    .expect("feature-branch inventory");
+    git(
+        &fixture.repo(),
+        &["add", ".taskalisk/views/enrollments.json"],
+    );
+    git(
+        &fixture.repo(),
+        &[
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "enrol on a feature branch",
+        ],
+    );
+    git(&fixture.repo(), &["fetch", "-q", "origin"]);
+    let comments = fixture.comments();
+    let before = snapshot(&fixture);
+    let run = fixture.publish(&[]);
+    assert_ne!(run.status(), 0, "{}", run.explain());
+    assert!(
+        !run.error_codes().is_empty(),
+        "a missing default-branch inventory must fail closed: {}",
+        run.explain()
+    );
+    assert_no_comment_write(&fixture, &comments);
+    assert_untouched(&fixture, &before);
+}
