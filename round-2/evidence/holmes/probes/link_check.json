@@ -1,0 +1,436 @@
+[
+  {
+    "page": "docs/rfc/README.md",
+    "target": "../README.md",
+    "kind": "relative",
+    "resolved": "docs/README.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0001-native-milestones.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0001-native-milestones.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0002-completion-evidence.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0002-completion-evidence.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0003-issue-sources.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0003-issue-sources.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0004-feature-design-workflow.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0004-feature-design-workflow.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0005-cumulative-merge-budgets.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0005-cumulative-merge-budgets.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0006-lifecycle-audit.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0006-lifecycle-audit.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0007-task-claiming.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0007-task-claiming.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "../decisions/0015-task-claiming.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0015-task-claiming.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0008-transparent-repository-moves.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0008-transparent-repository-moves.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "../adr/0016-transparent-repository-moves.md",
+    "kind": "relative",
+    "resolved": "docs/adr/0016-transparent-repository-moves.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0009-planning-and-execution-boundary.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0009-planning-and-execution-boundary.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0010-capability-contracts-and-dependency-witnesses.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0010-capability-contracts-and-dependency-witnesses.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0011-design-documents-as-task-sources.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0011-design-documents-as-task-sources.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0012-falsification-and-adversarial-settlement.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0012-falsification-and-adversarial-settlement.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0013-queries-why-and-why-not.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0013-queries-why-and-why-not.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0014-forecasts-that-are-scored.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0014-forecasts-that-are-scored.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0015-scheduling-from-operating-systems.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0015-scheduling-from-operating-systems.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0016-ci-performance-intelligence.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0016-ci-performance-intelligence.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0017-observatory-reports.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0017-observatory-reports.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0019-release-availability.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0019-release-availability.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "../decisions/0019-release-availability.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0019-release-availability.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "0020-published-read-scope.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0020-published-read-scope.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/rfc/README.md",
+    "target": "../decisions/0020-published-read-scope.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0020-published-read-scope.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "frontmatter-model.md",
+    "kind": "relative",
+    "resolved": "docs/frontmatter-model.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "rfc/README.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/README.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "../GLOSSARY.md",
+    "kind": "relative",
+    "resolved": "GLOSSARY.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "threat-model.md",
+    "kind": "relative",
+    "resolved": "docs/threat-model.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "topics/output/README.md",
+    "kind": "relative",
+    "resolved": "docs/topics/output/README.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "topics/output/test-plan.md",
+    "kind": "relative",
+    "resolved": "docs/topics/output/test-plan.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "topics/claims/README.md",
+    "kind": "relative",
+    "resolved": "docs/topics/claims/README.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "topics/claims/journal.md",
+    "kind": "relative",
+    "resolved": "docs/topics/claims/journal.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "topics/claims/coordinator.md",
+    "kind": "relative",
+    "resolved": "docs/topics/claims/coordinator.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "topics/missions.md",
+    "kind": "relative",
+    "resolved": "docs/topics/missions.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "topics/findings/README.md",
+    "kind": "relative",
+    "resolved": "docs/topics/findings/README.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0001-rust-issue-dag-contract.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0001-rust-issue-dag-contract.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0002-parley-output-contract.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0002-parley-output-contract.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0003-milestone-and-roadmap-upkeep.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0003-milestone-and-roadmap-upkeep.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0004-views-live-in-a-generated-comment.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0004-views-live-in-a-generated-comment.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0005-publish-with-the-workflow-token.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0005-publish-with-the-workflow-token.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0006-generated-writes-are-exempt-from-propose-then-apply.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0006-generated-writes-are-exempt-from-propose-then-apply.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0007-the-bulk-write-guard-classifies-changes.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0007-the-bulk-write-guard-classifies-changes.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0008-build-the-approved-source-revision.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0008-build-the-approved-source-revision.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0009-native-milestones-are-observational.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0009-native-milestones-are-observational.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0010-a-table-board-with-a-dependency-graph.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0010-a-table-board-with-a-dependency-graph.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0011-review-the-revised-candidate-before-merging.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0011-review-the-revised-candidate-before-merging.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0012-keep-gates-acceptance-and-view-scope-narrow.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0012-keep-gates-acceptance-and-view-scope-narrow.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0013-define-the-root-failure-scope-and-board-partition.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0013-define-the-root-failure-scope-and-board-partition.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0015-task-claiming.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0015-task-claiming.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "adr/0016-transparent-repository-moves.md",
+    "kind": "relative",
+    "resolved": "docs/adr/0016-transparent-repository-moves.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "adr/0016-transparent-repository-moves-cool-ideas.md",
+    "kind": "relative",
+    "resolved": "docs/adr/0016-transparent-repository-moves-cool-ideas.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "adr/0018-external-milestone-members.md",
+    "kind": "relative",
+    "resolved": "docs/adr/0018-external-milestone-members.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0019-release-availability.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0019-release-availability.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "rfc/0020-published-read-scope.md",
+    "kind": "relative",
+    "resolved": "docs/rfc/0020-published-read-scope.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0020-published-read-scope.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0020-published-read-scope.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/0019-release-availability-cool-ideas.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/0019-release-availability-cool-ideas.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/decision-rulings.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/decision-rulings.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/council/README.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/council/README.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/decisions-ledger.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/decisions-ledger.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "decisions/decisions-request.md",
+    "kind": "relative",
+    "resolved": "docs/decisions/decisions-request.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "views.md",
+    "kind": "relative",
+    "resolved": "docs/views.md",
+    "exists_at_head": true
+  },
+  {
+    "page": "docs/README.md",
+    "target": "../CHANGELOG.md",
+    "kind": "relative",
+    "resolved": "CHANGELOG.md",
+    "exists_at_head": true
+  }
+]

@@ -1,0 +1,504 @@
+{
+  "cwd": "~/git/taskalisk",
+  "scratch": "round-2/evidence/holmes/scratch/docs-copy",
+  "hashes": {
+    "rfc": "ea66f5947c472cc7c877100fe3efcd92bd8610af5e650a746b0282364159b5ce",
+    "adr": "8d508e9d889b4569075ad43d4aa2e0f6e093da6be7e96ea08efd337e857bf42b",
+    "rfc_index": "7cc8c82481613d996bf326cbd6c6bddc05c5617183affcd7be4c07be715e3bad",
+    "docs_index": "b60e7f800844c5f025f634e9399c1d238e5fb7c523dea4417ed3793c82741779",
+    "threat": "e60863cee713e4ff2b69e15aef4384f48fc1d3fc3c6e277b3a5bbd1c745b9e86",
+    "delta": "7046788d2e3e9005266f0b21ebe4a12d41a769feade9165d8caafce1e196a8fd",
+    "prior": "c2fb46b84a913cefb9f6a7b306dc5e520510de4b77ffd9776076238e5e93946e",
+    "github_docs": "2c1649145473f9486f8928b2b6dcd24143000bb371788301c7ef6190779f3475"
+  },
+  "grammar_cases": {
+    "flyingrobots": true,
+    "baker-street": true,
+    "flyingrobots/baker-street": true,
+    "empty": false,
+    "space": false,
+    "star": false,
+    "url": false,
+    "three-segment": false,
+    "bare-repo": false,
+    "owner-slash": false,
+    "underscore.dot": true
+  },
+  "needles": {
+    "rfc_editors_edition": true,
+    "rfc_future_required": true,
+    "rfc_not_shipped": true,
+    "rfc_until_impl_doctor_flags": true,
+    "rfc_motivation_doctor_home_only": true,
+    "adr_context_doctor_home_only": true,
+    "adr_current_doctor_flags": true,
+    "rfc_c6_amended_present": true,
+    "adr_c6_amended_present": true,
+    "rfc_contents_api_regular_file": true,
+    "rfc_contents_api_follows": true,
+    "rfc_original_draft": false,
+    "rfc_faq_absent_claim": true,
+    "goal_missing_today_default": true,
+    "r002_operator_grant": true,
+    "r010_omits_operator": true,
+    "validation_missing_no_grant": true,
+    "threat_c2_flags_only": true,
+    "docs_index_rfc": true,
+    "docs_index_adr": true,
+    "rfc_index_link": true,
+    "rfc_index_adr": true
+  },
+  "github_docs": {
+    "symlink_to_file_returns_file_content": true,
+    "raw_returns_files_and_symlinks": true
+  },
+  "links": [
+    {
+      "page": "docs/rfc/README.md",
+      "target": "../README.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/README.md",
+      "exists_in_scratch": true
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0001-native-milestones.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0001-native-milestones.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0002-completion-evidence.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0002-completion-evidence.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0003-issue-sources.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0003-issue-sources.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0004-feature-design-workflow.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0004-feature-design-workflow.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0005-cumulative-merge-budgets.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0005-cumulative-merge-budgets.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0006-lifecycle-audit.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0006-lifecycle-audit.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0007-task-claiming.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0007-task-claiming.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "../decisions/0015-task-claiming.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0015-task-claiming.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0008-transparent-repository-moves.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0008-transparent-repository-moves.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "../adr/0016-transparent-repository-moves.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/adr/0016-transparent-repository-moves.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0009-planning-and-execution-boundary.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0009-planning-and-execution-boundary.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0010-capability-contracts-and-dependency-witnesses.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0010-capability-contracts-and-dependency-witnesses.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0011-design-documents-as-task-sources.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0011-design-documents-as-task-sources.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0012-falsification-and-adversarial-settlement.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0012-falsification-and-adversarial-settlement.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0013-queries-why-and-why-not.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0013-queries-why-and-why-not.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0014-forecasts-that-are-scored.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0014-forecasts-that-are-scored.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0015-scheduling-from-operating-systems.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0015-scheduling-from-operating-systems.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0016-ci-performance-intelligence.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0016-ci-performance-intelligence.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0017-observatory-reports.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0017-observatory-reports.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0019-release-availability.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0019-release-availability.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "../decisions/0019-release-availability.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0019-release-availability.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "0020-published-read-scope.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0020-published-read-scope.md",
+      "exists_in_scratch": true
+    },
+    {
+      "page": "docs/rfc/README.md",
+      "target": "../decisions/0020-published-read-scope.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0020-published-read-scope.md",
+      "exists_in_scratch": true
+    },
+    {
+      "page": "docs/README.md",
+      "target": "frontmatter-model.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/frontmatter-model.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "rfc/README.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/README.md",
+      "exists_in_scratch": true
+    },
+    {
+      "page": "docs/README.md",
+      "target": "../GLOSSARY.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/GLOSSARY.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "threat-model.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/threat-model.md",
+      "exists_in_scratch": true
+    },
+    {
+      "page": "docs/README.md",
+      "target": "topics/output/README.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/topics/output/README.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "topics/output/test-plan.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/topics/output/test-plan.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "topics/claims/README.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/topics/claims/README.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "topics/claims/journal.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/topics/claims/journal.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "topics/claims/coordinator.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/topics/claims/coordinator.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "topics/missions.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/topics/missions.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "topics/findings/README.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/topics/findings/README.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0001-rust-issue-dag-contract.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0001-rust-issue-dag-contract.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0002-parley-output-contract.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0002-parley-output-contract.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0003-milestone-and-roadmap-upkeep.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0003-milestone-and-roadmap-upkeep.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0004-views-live-in-a-generated-comment.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0004-views-live-in-a-generated-comment.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0005-publish-with-the-workflow-token.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0005-publish-with-the-workflow-token.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0006-generated-writes-are-exempt-from-propose-then-apply.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0006-generated-writes-are-exempt-from-propose-then-apply.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0007-the-bulk-write-guard-classifies-changes.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0007-the-bulk-write-guard-classifies-changes.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0008-build-the-approved-source-revision.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0008-build-the-approved-source-revision.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0009-native-milestones-are-observational.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0009-native-milestones-are-observational.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0010-a-table-board-with-a-dependency-graph.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0010-a-table-board-with-a-dependency-graph.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0011-review-the-revised-candidate-before-merging.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0011-review-the-revised-candidate-before-merging.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0012-keep-gates-acceptance-and-view-scope-narrow.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0012-keep-gates-acceptance-and-view-scope-narrow.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0013-define-the-root-failure-scope-and-board-partition.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0013-define-the-root-failure-scope-and-board-partition.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0015-task-claiming.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0015-task-claiming.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "adr/0016-transparent-repository-moves.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/adr/0016-transparent-repository-moves.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "adr/0016-transparent-repository-moves-cool-ideas.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/adr/0016-transparent-repository-moves-cool-ideas.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "adr/0018-external-milestone-members.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/adr/0018-external-milestone-members.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0019-release-availability.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0019-release-availability.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "rfc/0020-published-read-scope.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0020-published-read-scope.md",
+      "exists_in_scratch": true
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0020-published-read-scope.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0020-published-read-scope.md",
+      "exists_in_scratch": true
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/0019-release-availability-cool-ideas.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0019-release-availability-cool-ideas.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/decision-rulings.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/decision-rulings.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/council/README.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/council/README.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/decisions-ledger.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/decisions-ledger.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "decisions/decisions-request.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/decisions-request.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "views.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/docs/views.md",
+      "exists_in_scratch": false
+    },
+    {
+      "page": "docs/README.md",
+      "target": "../CHANGELOG.md",
+      "kind": "relative",
+      "resolved": "round-2/evidence/holmes/scratch/docs-copy/CHANGELOG.md",
+      "exists_in_scratch": false
+    }
+  ],
+  "wide_md": {
+    "command": [
+      "wide-md",
+      "--check",
+      "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/0020-published-read-scope.md",
+      "round-2/evidence/holmes/scratch/docs-copy/docs/decisions/0020-published-read-scope.md",
+      "round-2/evidence/holmes/scratch/docs-copy/docs/rfc/README.md",
+      "round-2/evidence/holmes/scratch/docs-copy/docs/README.md"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": "wide-md: 0 would change, 4 unchanged, 0 failed\n"
+  }
+}
