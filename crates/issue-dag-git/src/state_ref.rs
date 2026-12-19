@@ -414,6 +414,71 @@ impl GitRepository {
         })
     }
 
+    /// The commit `reference` points at on `remote`, or `None` when the
+    /// remote has no such branch. Unlike [`read_remote_ref`](Self::read_remote_ref),
+    /// a symbolic remote ref is unreadable, never peeled: a baseline that
+    /// follows another branch would hide a rewind of that branch
+    /// (taskalisk/taskalisk#495). It only reads: no object is fetched and
+    /// no ref moves. The remote-name rules are those of
+    /// [`read_remote_ref`](Self::read_remote_ref).
+    ///
+    /// # Errors
+    ///
+    /// The same errors as [`read_remote_ref`](Self::read_remote_ref), and
+    /// [`GitError::Unreadable`] when the remote ref is symbolic.
+    pub fn read_remote_direct_ref(
+        &self,
+        remote: &str,
+        reference: &str,
+    ) -> Result<Option<String>, GitError> {
+        check_ref(reference)?;
+        if !reference.starts_with("refs/heads/") {
+            return Err(GitError::InvalidName {
+                name: reference.to_owned(),
+            });
+        }
+        let at = self.at();
+        let not_a_remote = || GitError::InvalidName {
+            name: remote.to_owned(),
+        };
+        let configured = text(at, &["remote"], git(at, &["remote"])?)?;
+        if remote.starts_with('-') || !configured.lines().any(|name| name == remote) {
+            return Err(not_a_remote());
+        }
+        let key = format!("remote.{remote}.url");
+        let lookup = ["config", "--default", "", "--get", key.as_str()];
+        let url = text(at, &lookup, git(at, &lookup)?)?;
+        if url.trim_end_matches('\n').is_empty() {
+            return Err(not_a_remote());
+        }
+        let args = ["ls-remote", "--symref", "--refs", remote, reference];
+        let out = text(at, &args, git(at, &args)?)?;
+        for line in out.lines() {
+            let unreadable = || GitError::Unreadable {
+                command: super::command_line(at, &args),
+                why: format!("{line:?} is not an object ID and a ref"),
+            };
+            let (left, name) = line.split_once('\t').ok_or_else(unreadable)?;
+            if name == reference
+                && let Some(target) = left.strip_prefix("ref: ")
+            {
+                return Err(GitError::Unreadable {
+                    command: super::command_line(at, &args),
+                    why: format!("{reference} on {remote} is a symbolic ref to {target}"),
+                });
+            }
+        }
+        let commits = out
+            .lines()
+            .filter(|line| !line.starts_with("ref: "))
+            .collect::<Vec<_>>()
+            .join("\n");
+        remote_tip(&commits, reference).map_err(|why| GitError::Unreadable {
+            command: super::command_line(at, &args),
+            why,
+        })
+    }
+
     /// Whether commit `ancestor` is `descendant` or one of its ancestors
     /// (`merge-base --is-ancestor`). An `ancestor` the object store does
     /// not hold is not an ancestor of anything it holds: `false`.
