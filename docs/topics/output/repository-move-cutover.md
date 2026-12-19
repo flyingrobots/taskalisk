@@ -6,7 +6,7 @@ audience: Taskalisk maintainers and auditors verifying repository-move continuit
 visibility: public
 authors: [James Ross, Gemini 4 Carbon]
 created: 2026-12-15T06:26:39Z
-updated: 2026-12-19T12:11:00Z
+updated: 2026-12-19T12:12:00Z
 related: [taskalisk/taskalisk#214, taskalisk/taskalisk#544, taskalisk/taskalisk#545, ../../adr/0016-transparent-repository-moves.md]
 ---
 
@@ -53,9 +53,9 @@ Before any frontmatter write, `compare-repo-moves --rewrite-preflight` refuses m
 
 | Case | Inputs passed to `compare-repo-moves --rewrite-preflight` | Refusal code and detail | Operator recovery |
 | --- | --- | --- | --- |
-| Pre-move baseline without alias approval | `--baseline baseline.json --alias-settings settings-after-rewrite.json` | `repository_move.baseline_not_alias_intact` (`reason: "no_approved_alias"`, `repositories: ["flyingrobots/taskalisk"]`) and `repository_move.enrolment_missing` (`repository: "flyingrobots/taskalisk"`, `side: "settings"`, `missing: ["enrolled_repositories"]`) | Use the alias-intact `candidate.json`. The post-rewrite settings do not enrol `flyingrobots/taskalisk`. |
-| Baseline captured after frontmatter rewrite | `--baseline after-rewrite.json --alias-settings settings-after-rewrite.json` | `repository_move.baseline_not_alias_intact` (`reason: "references_already_canonical"`, `repositories: ["flyingrobots/taskalisk"]`) | Compare against the retained pre-rewrite `candidate.json`, or restore historical references before recapturing |
-| Reached peer omitted from planned settings | `--baseline candidate.json --alias-settings settings-missing-peer.json` (omitting `flyingrobots/baker-street`) | `repository_move.enrolment_missing` (`repository: "flyingrobots/baker-street"`, `side: "settings"`, `missing: ["enrolled_repositories"]`) | Add the peer repository's verified numeric ID (`1442170411`), `historical_ids`, and `ordering` entries to the planned settings and rerun preflight |
+| Pre-move baseline without alias approval | `--baseline baseline.json --alias-settings settings-after-rewrite.json` | `repository_move.baseline_not_alias_intact` (`detail.reason: "no_approved_alias"`, `detail.repositories: ["flyingrobots/taskalisk"]`) and `repository_move.enrolment_missing` (`detail.repositories`: `repository: "flyingrobots/taskalisk"`, `side: "settings"`, `missing: ["enrolled_repositories"]`) | Use the alias-intact `candidate.json`. The post-rewrite settings do not enrol `flyingrobots/taskalisk`. |
+| Baseline captured after frontmatter rewrite | `--baseline after-rewrite.json --alias-settings settings-after-rewrite.json` | `repository_move.baseline_not_alias_intact` (`detail.reason: "references_already_canonical"`, `detail.repositories: ["flyingrobots/taskalisk"]`) | Compare against the retained pre-rewrite `candidate.json`, or restore historical references before recapturing |
+| Reached peer omitted from planned settings | `--baseline candidate.json --alias-settings settings-missing-peer.json` (omitting `flyingrobots/baker-street`) | `repository_move.enrolment_missing` (`detail.repositories`: `repository: "flyingrobots/baker-street"`, `side: "settings"`, `missing: ["enrolled_repositories"]`) | Add `flyingrobots/baker-street` with ID `1442170411` to `enrolled_repositories` and rerun preflight |
 
 _Table 3. Offline `--rewrite-preflight` refusal paths against the retained production captures. Each refusal exits `2` without printing a `ready` receipt or making network calls. `settings-missing-peer.json` SHA-256 is `60cf784313e1981e6a1e327cf9476c9e11a9d1bbd72128eb020c9f12eac2266b`._
 
