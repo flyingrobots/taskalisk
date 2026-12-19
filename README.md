@@ -14,6 +14,8 @@ related: [docs/frontmatter-model.md, docs/threat-model.md, docs/topics/output/RE
 
 Taskalisk compiles GitHub issues into a transitively reduced precedence directed acyclic graph (DAG) from their `issue-dag/2` frontmatter ([frontmatter model reference](docs/frontmatter-model.md)), ranks the open frontier across repositories, and edits prerequisite edges in frontmatter. The planning skill lives in `skills/taskalisk/` and the frontier execution specification lives in `skills/taskalisk-execute/`. Install the skills packaged in a verified release archive rather than linking a working checkout. Release `v2.1.2` packages only `taskalisk/`. Because public repositories accept issues and fork pull requests from anyone, the compiler enforces the [threat model and binding security policy](docs/threat-model.md) on every run.
 
+First-time readers can start with the [FAQ](docs/FAQ.md), which includes a typical first session and answers common setup, trust and scheduling questions.
+
 ## Build from source
 
 Build the `taskalisk` binary from an approved source revision before running live planning commands (`gh` and `git` are required for live GitHub reads). Listing 1 compiles the release binary and prints the ranked frontier of this repository.

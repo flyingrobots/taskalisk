@@ -6,7 +6,7 @@ audience: users, operators, and contributors navigating Taskalisk documentation
 visibility: public
 authors: [James Ross, Gemini 4 Carbon]
 created: 2026-11-01T00:00:00Z
-updated: 2026-12-15T09:50:00Z
+updated: 2026-12-19T12:30:00Z
 related: [../README.md, ../CONTRIBUTING.md, ../GLOSSARY.md]
 ---
 
@@ -16,6 +16,7 @@ This directory holds Taskalisk's durable specifications, operator references, re
 
 | Document | Path | Primary job |
 | --- | --- | --- |
+| [Taskalisk FAQ](FAQ.md) | `docs/FAQ.md` | Explanation: common questions from first-time visitors, contributors, and operators |
 | [Issue-DAG frontmatter model](frontmatter-model.md) | `docs/frontmatter-model.md` | Reference: the tool-neutral `issue-dag/2` frontmatter format |
 | [Design proposals and RFC index](rfc/README.md) | `docs/rfc/README.md` | Index of RFCs and the RFC authoring template |
 | [Planning and completion glossary](../GLOSSARY.md) | `GLOSSARY.md` | Definitions for Taskalisk planning, milestone, workstream, and completion vocabulary |
