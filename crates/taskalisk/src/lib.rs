@@ -43,6 +43,7 @@ pub mod parley;
 mod preflight;
 #[cfg(target_os = "macos")]
 mod progress;
+mod published_scope;
 #[cfg(unix)]
 pub mod publisher;
 pub mod render;
