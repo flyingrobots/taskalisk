@@ -2,6 +2,7 @@
 
 | Page | Job |
 | --- | --- |
+| [FAQ.md](FAQ.md) | Explanation: common questions from first-time visitors, contributors and operators |
 | [frontmatter-model.md](frontmatter-model.md) | Reference: the `issue-dag/2` frontmatter format |
 | [rfc/README.md](rfc/README.md) | Design proposals and an RFC template |
 | [Glossary](../GLOSSARY.md) | Taskalisk planning, milestone, and completion vocabulary |

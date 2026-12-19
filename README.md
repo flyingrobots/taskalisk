@@ -15,6 +15,8 @@ Repositories are public, so anyone can file an issue or a fork PR. The threat
 model and the binding security policy are in `docs/threat-model.md`; the
 compiler applies its trust gate on every run.
 
+First-time readers can start with the [FAQ](docs/FAQ.md), which includes a typical first session and answers common setup, trust and scheduling questions.
+
 ## Build and run
 
 Build from an approved source revision. Live planning uses `gh` and `git`.
