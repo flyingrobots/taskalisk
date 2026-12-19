@@ -5,6 +5,7 @@ the Table 3 inputs, or is shown a refusal record that omits a code the documente
 inputs emit. taskalisk/taskalisk#214.
 """
 
+import json
 import pathlib
 import unittest
 
@@ -79,6 +80,47 @@ class CutoverRecordTest(unittest.TestCase):
                 block,
                 f"Table 3 cites unretained run {run_id}",
             )
+
+    def test_missing_peer_derivation_names_every_changed_field(self):
+        candidate = json.loads((FIXTURES / "settings-candidate.json").read_text(encoding="utf-8"))
+        missing = json.loads((FIXTURES / "settings-missing-peer.json").read_text(encoding="utf-8"))
+        block = section(CUTOVER, "## Offline rewrite-preflight refusals", "## Frontmatter rewrite scope")
+        self.assertEqual(
+            missing["alias_evidence"]["enrolled_repositories"],
+            {},
+            "missing-peer fixture still enrols a repository",
+        )
+        self.assertNotEqual(
+            candidate["parameters"]["home"],
+            missing["parameters"]["home"],
+            "fixture home values no longer differ; update this regression",
+        )
+        self.assertIn(
+            "parameters.home",
+            block,
+            "Table 3 says the missing-peer file only empties enrolled_repositories",
+        )
+        self.assertIn(candidate["parameters"]["home"], block)
+        self.assertIn(missing["parameters"]["home"], block)
+
+    def test_readme_opening_does_not_require_both_skills_from_the_current_archive(self):
+        opening = section(README, "# Taskalisk", "## Build from source")
+        self.assertNotIn(
+            "install both from a verified release archive",
+            opening,
+            "README opening tells the reader to install both skills from the current archive",
+        )
+        self.assertIn("v2.1.2", opening)
+
+    def test_dispatch_does_not_say_execute_still_lacks_published_scope(self):
+        start = CUTOVER.index("## Dispatch state")
+        dispatch = CUTOVER[start:]
+        self.assertNotIn(
+            "additionally requires cross-owner repository read-scope support",
+            dispatch,
+            "Dispatch text says execute still lacks the published read scope",
+        )
+        self.assertIn("launch_authorized: false", dispatch)
 
 
 if __name__ == "__main__":
