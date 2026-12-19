@@ -77,6 +77,7 @@ State shape:
    "record_env": [str, ...]}                          # appends these variables' values, JSON, to $FAKE_GH_LOG.env
 """
 import json, os, re, sys
+from urllib.parse import unquote
 
 def load():
     with open(os.environ["FAKE_GH_STATE"]) as f:
@@ -528,11 +529,17 @@ def main(argv):
         # A repository: any the state names, unless the token cannot see it.
         identity = state.get("repository_identities", {}).get(m.group(1).lower())
         if identity is not None:
-            print(identity["full_name"] if "--jq" in args else json.dumps(identity)); return
+            if "--jq" in args:
+                print(identity["full_name"]); return
+            identity = dict(identity)
+            identity.setdefault("default_branch", state.get("default_branch", "main"))
+            print(json.dumps(identity)); return
         name = next((r for r in repositories(state) if r.lower() == m.group(1).lower()), None)
         if name is None or is_private(state, name):
             fail("gh: Not Found (HTTP 404)")
-        print(name if "--jq" in args else json.dumps({"full_name": name})); return
+        if "--jq" in args:
+            print(name); return
+        print(json.dumps({"full_name": name, "default_branch": state.get("default_branch", "main")})); return
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/rulesets/(\d+)", path)
     if m:
         ruleset = state.get("ruleset_details", {}).get(m.group(1).lower(), {}).get(m.group(2))
@@ -627,6 +634,53 @@ def main(argv):
         if state.get("collaborators_forbidden"):
             fail("gh: Must have push access to view repository collaborators (HTTP 403)")
         fail("gh: Not Found (HTTP 404)")
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/commits/([^/?]+)", path)
+    if m and "/" not in m.group(2):
+        # The default-branch commit a published read scope is pinned to.
+        branch = state.get("default_branch", "main")
+        requested = unquote(m.group(2))
+        if requested not in (branch, state.get("published_commit", "a" * 40)):
+            fail("gh: Not Found (HTTP 404)")
+        commit = state.get("published_commit", "a" * 40)
+        tree = state.get("published_tree", "b" * 40)
+        print(json.dumps({"sha": commit, "commit": {"tree": {"sha": tree}}})); return
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/git/trees/([0-9a-f]{40})", path)
+    if m:
+        tree = m.group(2)
+        root = state.get("published_tree", "b" * 40)
+        nested = state.get("published_nested_tree", "c" * 40)
+        scope = state.get("published_scope")
+        if tree == root:
+            entries = []
+            if scope is not None or state.get("published_taskalisk") or "published_settings" in state:
+                kind = (scope or {}).get("kind", "file")
+                if kind == "not-directory":
+                    entries.append({"path": ".taskalisk", "mode": "100644", "type": "blob", "sha": "d" * 40, "size": 1})
+                else:
+                    entries.append({"path": ".taskalisk", "mode": "040000", "type": "tree", "sha": nested})
+            print(json.dumps({"sha": tree, "truncated": False, "tree": entries})); return
+        if tree == nested:
+            entries = []
+            if scope is not None:
+                kind = scope.get("kind", "file")
+                mode = {"file": "100644", "symlink": "120000", "directory": "040000", "submodule": "160000"}.get(kind, "100644")
+                typ = {"file": "blob", "symlink": "blob", "directory": "tree", "submodule": "commit"}.get(kind, "blob")
+                text = scope.get("text", "")
+                raw = text.encode() if isinstance(text, str) else bytes(text)
+                entries.append({"path": "scope.toml", "mode": mode, "type": typ, "sha": "e" * 40, "size": len(raw)})
+            if "published_settings" in state:
+                text = state["published_settings"]
+                raw = text.encode() if isinstance(text, str) else bytes(text)
+                entries.append({"path": "settings.toml", "mode": "100644", "type": "blob", "sha": "f" * 40, "size": len(raw)})
+            print(json.dumps({"sha": tree, "truncated": False, "tree": entries})); return
+        fail("gh: Not Found (HTTP 404)")
+    m = re.fullmatch(r"repos/([^/]+/[^/]+)/git/blobs/([0-9a-f]{40})", path)
+    if m:
+        scope = state.get("published_scope") or {}
+        text = scope.get("text", "")
+        if isinstance(text, list):
+            sys.stdout.buffer.write(bytes(text)); return
+        sys.stdout.write(text); return
     m = re.fullmatch(r"repos/([^/]+/[^/]+)/git/ref/heads/main", path)
     if m:
         sha = state.get("main_revision", {}).get(m.group(1).lower())

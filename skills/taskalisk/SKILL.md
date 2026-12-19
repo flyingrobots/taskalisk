@@ -265,7 +265,8 @@ the shape breaks.
      `origin/main` to bypass PR checks.
 9. **Trust Gate and Data Boundary** ([`references/threat-model.md`](references/threat-model.md))
    - **Scope first.** The closure follows references only into trusted
-     repositories: the home owner's, plus `--trust-owner` and `--trust-repo`.
+     repositories: the home owner's, the published default-branch
+     `.taskalisk/scope.toml` allowlist, plus `--trust-owner` and `--trust-repo`.
      A reference outside the scope is a violation; the issue is never
      fetched. `authorAssociation` is relative to a repository, so it counts
      only inside the scope.

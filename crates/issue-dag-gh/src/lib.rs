@@ -76,7 +76,7 @@ pub use review_audit::{
     AUDIT_PAGE, AuditComment, AuditReview, AuditThread, ClosedPullRequest, ClosedPullRequestPage,
     Listed, parse_closed_pull_request_page,
 };
-use run::Runner;
+pub use run::{Refusal, Runner};
 pub use write::WriteFailure;
 
 /// What the reads returned only to be shown, never to plan from.

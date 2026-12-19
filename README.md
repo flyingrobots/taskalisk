@@ -20,10 +20,10 @@ Build the `taskalisk` binary from an approved source revision before running liv
 
 ```sh
 cargo build --release --locked -p taskalisk
-target/release/taskalisk plan --repo . --trust-owner flyingrobots --human
+target/release/taskalisk plan --repo . --human
 ```
 
-_Listing 1. Compile the release binary and plan the `taskalisk/taskalisk` backlog (`--trust-owner flyingrobots` admits cross-owner prerequisites while any issue reached from open home issues references `flyingrobots/*` repositories)._
+_Listing 1. Compile the release binary and plan the `taskalisk/taskalisk` backlog. A live plan reads `.taskalisk/scope.toml` from GitHub at this repository's default-branch commit. This repository's published list names `flyingrobots/baker-street`. The working-tree copy is never authority. A missing published file keeps the home owner, and `--trust-owner` or `--trust-repo` can widen one run._
 
 Run `cargo install --path crates/taskalisk --locked` from the source checkout to place `taskalisk` on `PATH` for the installed skill.
 
