@@ -1,0 +1,110 @@
+{
+  "bundle": "taskalisk-repository-pulls-observations/1",
+  "format": "issue-dag/2",
+  "observations": {
+    "home_open_issues": {
+      "value": [
+        "acme/app#1"
+      ]
+    },
+    "home_open_pull_requests": {
+      "value": []
+    },
+    "issues": {
+      "acme/app#1": {
+        "value": {
+          "address": "acme/app#1",
+          "author": {
+            "login": "acme",
+            "type": "User"
+          },
+          "author_association": "OWNER",
+          "body": {
+            "value": {
+              "editors": [
+                {
+                  "login": "acme",
+                  "type": "User"
+                }
+              ],
+              "text": "```yaml\n.dag: issue-dag/2\n.id: acme/app#1\n.kind: task\n.type: feature\n.blocked_by: [\"other/lib#2\"]\n```\n\n# Task\n\n## Outcome\n\nDone.\n\n## Scope\n\nOne.\n\n## Acceptance\n\n- ok\n"
+            }
+          },
+          "pull_request": false,
+          "state": "open",
+          "state_reason": null
+        }
+      },
+      "other/lib#2": {
+        "value": {
+          "address": "other/lib#2",
+          "author": {
+            "login": "other",
+            "type": "User"
+          },
+          "author_association": "OWNER",
+          "body": {
+            "value": {
+              "editors": [
+                {
+                  "login": "other",
+                  "type": "User"
+                }
+              ],
+              "text": "```yaml\n.dag: issue-dag/2\n.id: other/lib#2\n.kind: task\n.type: feature\n.blocked_by: []\n```\n\n# Task\n\n## Outcome\n\nDone.\n\n## Scope\n\nOne.\n\n## Acceptance\n\n- ok\n"
+            }
+          },
+          "pull_request": false,
+          "state": "open",
+          "state_reason": null
+        }
+      }
+    },
+    "permissions": {},
+    "repository_open_pull_requests": {
+      "other/lib": {
+        "value": []
+      }
+    }
+  },
+  "parameters": {
+    "capacities": {},
+    "home": "acme/app",
+    "published_scope": {
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "default_branch": "main",
+      "digest": "sha256:6baba20efd7cd3e55ceb1af965e5a7cf0601e493de3bc2f635aec942f8591a5a",
+      "owners": [
+        "acme"
+      ],
+      "present": true,
+      "repositories": [
+        "other/lib"
+      ],
+      "sources": {
+        "flag_owners": [],
+        "flag_repositories": [],
+        "home_owner": "acme",
+        "published_owners": [],
+        "published_repositories": [
+          "other/lib"
+        ]
+      }
+    },
+    "read_scope": {
+      "owners": [
+        "acme"
+      ],
+      "repositories": [
+        "other/lib"
+      ]
+    },
+    "roots": [],
+    "trust": {
+      "codeowners": false,
+      "logins": [],
+      "policy": "taskalisk/threat-model"
+    }
+  },
+  "profile": "taskalisk/cross-repository-pull-requests/1"
+}

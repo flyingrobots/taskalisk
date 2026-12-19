@@ -1,0 +1,6 @@
+command: cargo test --workspace --locked --offline
+cwd: $TMPDIR/…
+note: git clone of sealed worktree so git ls-files tests can run
+CARGO_TARGET_DIR=$TMPDIR/…
+started=2026-12-19T01:20:48-08:00
+finished=2026-12-19T01:25:24-08:00

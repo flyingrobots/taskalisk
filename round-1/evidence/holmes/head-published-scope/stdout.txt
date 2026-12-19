@@ -1,0 +1,19 @@
+
+running 14 tests
+test a_checkout_scope_alone_does_not_widen_the_default ... ok
+test a_published_symlink_fails_closed ... ok
+test an_owner_of_an_admitted_repository_stays_trusted ... ok
+test an_invalid_published_file_fails_closed_before_the_foreign_issue_is_read ... ok
+test a_published_repository_list_lets_a_default_plan_follow_the_named_repository ... ok
+test a_default_branch_settings_file_does_not_grant_read_scope ... ok
+test a_working_tree_copy_is_not_authority_and_is_reported_when_ignored ... ok
+test a_missing_published_file_keeps_the_home_owner_and_cli_flags ... ok
+test an_untrusted_author_inside_an_admitted_repository_is_not_a_node ... ok
+test an_oversized_or_non_utf8_published_file_fails_closed ... ok
+test a_published_directory_or_submodule_fails_closed ... ok
+test replay_uses_the_recorded_scope_and_does_not_refetch_it ... ok
+test plan_and_doctor_admit_the_same_published_scope ... ok
+test published_names_outside_the_owner_repo_grammar_are_rejected ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.22s
+

@@ -1,0 +1,290 @@
+
+running 12 tests
+test an_untrusted_author_inside_an_admitted_repository_is_not_a_node ... FAILED
+test a_working_tree_copy_is_not_authority_and_is_reported_when_ignored ... FAILED
+test a_missing_published_file_keeps_the_home_owner_and_cli_flags ... ok
+test a_published_symlink_fails_closed ... FAILED
+test plan_and_doctor_admit_the_same_published_scope ... FAILED
+test a_checkout_scope_alone_does_not_widen_the_default ... ok
+test an_owner_of_an_admitted_repository_stays_trusted ... FAILED
+test a_default_branch_settings_file_does_not_grant_read_scope ... ok
+test a_published_repository_list_lets_a_default_plan_follow_the_named_repository ... FAILED
+test an_invalid_published_file_fails_closed_before_the_foreign_issue_is_read ... FAILED
+test published_names_outside_the_owner_repo_grammar_are_rejected ... FAILED
+test replay_uses_the_recorded_scope_and_does_not_refetch_it ... FAILED
+
+failures:
+
+---- an_untrusted_author_inside_an_admitted_repository_is_not_a_node stdout ----
+
+thread 'an_untrusted_author_inside_an_admitted_repository_is_not_a_node' (37670929) panicked at crates/taskalisk/tests/published_scope.rs:358:5:
+assertion `left == right` failed: exit Some(2)
+stdout:
+{"_schema":{"id":"parley.run.bootstrap","version":"1.1.1"},"event":"run","paths":{"receipt":"$TMPDIR/…"},"run":"01MA6SDAZ1DBT24HHT0Y0WJSJP","seq":0,"t":1797671791588,"tool":"taskalisk","v":"0.1.0"}
+{"_schema":{"id":"taskalisk.plan","version":"1.0.0"},"artifact_hash":"1873c8fc71664a76f08bd847cfc37118ddec3c40437fc9758d3471071b9ab72c","error_codes":["graph.unresolved_prerequisites","frontmatter.invalid"],"event":"plan","mode":"github","ok":false,"outcome":"unresolved","relationships":{"compared":false},"run":"01MA6SDAZ1DBT24HHT0Y0WJSJP","seq":7,"source":{"kind":"issue-frontmatter","repository":"acme/app","roots":[],"schema":"issue-dag/2","trust":{"codeowners":null,"codeowners_teams_not_expanded":{},"logins":[],"owners":["acme"],"repos":[]}},"t":1797671794143,"violating_issues":1}
+{"_schema":{"id":"taskalisk.finding","version":"1.0.0"},"code":"frontmatter.violation","event":"finding","message":"a reference names a repository outside the read scope; it was not read","run":"01MA6SDAZ1DBT24HHT0Y0WJSJP","seq":8,"subject":"acme/app#1","t":1797671794144}
+{"_schema":{"id":"taskalisk.finding","version":"1.0.0"},"code":"prerequisite.unknown","detail":{"node":"acme/app#1","unknown_prerequisite":"other/lib#2"},"event":"finding","message":"acme/app#1 names other/lib#2, which is neither open nor completed","run":"01MA6SDAZ1DBT24HHT0Y0WJSJP","seq":9,"subject":"acme/app#1","t":1797671794144}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.acceptance-missing","event":"finding","message":"the body has no `## Acceptance` heading (exact text, level 2)","run":"01MA6SDAZ1DBT24HHT0Y0WJSJP","seq":10,"severity":"warning","subject":"acme/app#1","t":1797671794144}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.outcome-missing","event":"finding","message":"the body has no `## Outcome` heading (exact text, level 2)","run":"01MA6SDAZ1DBT24HHT0Y0WJSJP","seq":11,"severity":"warning","subject":"acme/app#1","t":1797671794144}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.scope-missing","event":"finding","message":"the body has no `## Scope` heading (exact text, level 2)","run":"01MA6SDAZ1DBT24HHT0Y0WJSJP","seq":12,"severity":"warning","subject":"acme/app#1","t":1797671794144}
+{"_schema":{"id":"parley.end","version":"1.0.0"},"event":"end","receipt":"$TMPDIR/…","redacted":false,"run":"01MA6SDAZ1DBT24HHT0Y0WJSJP","seq":16,"status":2,"t":1797671794144}
+
+stderr:
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"graph.unresolved_prerequisites","detail":{"stale_merged_hints":0,"unknown":1},"event":"error","problem":"Unresolved prerequisites: unknown references and/or stale (merged) hints","remedy":"fix the references the prerequisite findings name","retryable":false,"run":"01MA6SDAZ1DBT24HHT0Y0WJSJP","seq":13,"t":1797671794144}
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"frontmatter.invalid","detail":{"violating_issues":["acme/app#1"]},"event":"error","problem":"1 issue(s) have invalid frontmatter","remedy":"fix each frontmatter.violation finding; do not dispatch from this plan","retryable":false,"run":"01MA6SDAZ1DBT24HHT0Y0WJSJP","seq":14,"t":1797671794144}
+
+log:
+["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]
+["api", "--paginate", "repos/acme/app/issues?state=open&per_page=100"]
+["pr", "list", "--repo", "acme/app", "--state", "open", "--limit", "500", "--json", "number,isDraft,closingIssuesReferences,author,isCrossRepository,url"]
+["api", "graphql", "-f", "owner0=acme", "-f", "name0=app", "-F", "number0=1", "-f", "query=query TaskaliskEditHistories($owner0:String!,$name0:String!,$number0:Int!,$after0:String){r0:repository(owner:$owner0,name:$name0){issue(number:$number0){number repository{nameWithOwner} body userContentEdits(first:100,after:$after0){pageInfo{hasNextPage endCursor} nodes{editor{login __typename}}}}}}"]
+
+  left: 2
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- a_working_tree_copy_is_not_authority_and_is_reported_when_ignored stdout ----
+
+thread 'a_working_tree_copy_is_not_authority_and_is_reported_when_ignored' (37670926) panicked at crates/taskalisk/tests/published_scope.rs:320:5:
+assertion `left == right` failed: exit Some(2)
+stdout:
+{"_schema":{"id":"parley.run.bootstrap","version":"1.1.1"},"event":"run","paths":{"receipt":"$TMPDIR/…"},"run":"01MA6SDAZ1922XBTWJ9WTCVJ1W","seq":0,"t":1797671791587,"tool":"taskalisk","v":"0.1.0"}
+{"_schema":{"id":"taskalisk.plan","version":"1.0.0"},"artifact_hash":"1873c8fc71664a76f08bd847cfc37118ddec3c40437fc9758d3471071b9ab72c","error_codes":["graph.unresolved_prerequisites","frontmatter.invalid"],"event":"plan","mode":"github","ok":false,"outcome":"unresolved","relationships":{"compared":false},"run":"01MA6SDAZ1922XBTWJ9WTCVJ1W","seq":7,"source":{"kind":"issue-frontmatter","repository":"acme/app","roots":[],"schema":"issue-dag/2","trust":{"codeowners":null,"codeowners_teams_not_expanded":{},"logins":[],"owners":["acme"],"repos":[]}},"t":1797671794337,"violating_issues":1}
+{"_schema":{"id":"taskalisk.finding","version":"1.0.0"},"code":"frontmatter.violation","event":"finding","message":"a reference names a repository outside the read scope; it was not read","run":"01MA6SDAZ1922XBTWJ9WTCVJ1W","seq":8,"subject":"acme/app#1","t":1797671794337}
+{"_schema":{"id":"taskalisk.finding","version":"1.0.0"},"code":"prerequisite.unknown","detail":{"node":"acme/app#1","unknown_prerequisite":"other/lib#2"},"event":"finding","message":"acme/app#1 names other/lib#2, which is neither open nor completed","run":"01MA6SDAZ1922XBTWJ9WTCVJ1W","seq":9,"subject":"acme/app#1","t":1797671794337}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.acceptance-missing","event":"finding","message":"the body has no `## Acceptance` heading (exact text, level 2)","run":"01MA6SDAZ1922XBTWJ9WTCVJ1W","seq":10,"severity":"warning","subject":"acme/app#1","t":1797671794337}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.outcome-missing","event":"finding","message":"the body has no `## Outcome` heading (exact text, level 2)","run":"01MA6SDAZ1922XBTWJ9WTCVJ1W","seq":11,"severity":"warning","subject":"acme/app#1","t":1797671794337}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.scope-missing","event":"finding","message":"the body has no `## Scope` heading (exact text, level 2)","run":"01MA6SDAZ1922XBTWJ9WTCVJ1W","seq":12,"severity":"warning","subject":"acme/app#1","t":1797671794337}
+{"_schema":{"id":"parley.end","version":"1.0.0"},"event":"end","receipt":"$TMPDIR/…","redacted":false,"run":"01MA6SDAZ1922XBTWJ9WTCVJ1W","seq":16,"status":2,"t":1797671794338}
+
+stderr:
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"graph.unresolved_prerequisites","detail":{"stale_merged_hints":0,"unknown":1},"event":"error","problem":"Unresolved prerequisites: unknown references and/or stale (merged) hints","remedy":"fix the references the prerequisite findings name","retryable":false,"run":"01MA6SDAZ1922XBTWJ9WTCVJ1W","seq":13,"t":1797671794338}
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"frontmatter.invalid","detail":{"violating_issues":["acme/app#1"]},"event":"error","problem":"1 issue(s) have invalid frontmatter","remedy":"fix each frontmatter.violation finding; do not dispatch from this plan","retryable":false,"run":"01MA6SDAZ1922XBTWJ9WTCVJ1W","seq":14,"t":1797671794338}
+
+log:
+["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]
+["api", "--paginate", "repos/acme/app/issues?state=open&per_page=100"]
+["pr", "list", "--repo", "acme/app", "--state", "open", "--limit", "500", "--json", "number,isDraft,closingIssuesReferences,author,isCrossRepository,url"]
+["api", "graphql", "-f", "owner0=acme", "-f", "name0=app", "-F", "number0=1", "-f", "query=query TaskaliskEditHistories($owner0:String!,$name0:String!,$number0:Int!,$after0:String){r0:repository(owner:$owner0,name:$name0){issue(number:$number0){number repository{nameWithOwner} body userContentEdits(first:100,after:$after0){pageInfo{hasNextPage endCursor} nodes{editor{login __typename}}}}}}"]
+
+  left: 2
+ right: 0
+
+---- a_published_symlink_fails_closed stdout ----
+
+thread 'a_published_symlink_fails_closed' (37670925) panicked at crates/taskalisk/tests/published_scope.rs:440:5:
+assertion `left == right` failed: exit Some(0)
+stdout:
+{"_schema":{"id":"parley.run.bootstrap","version":"1.1.1"},"event":"run","paths":{"receipt":"$TMPDIR/…"},"run":"01MA6SDAZ1JQXERCWXQDSV8K4N","seq":0,"t":1797671791589,"tool":"taskalisk","v":"0.1.0"}
+{"_schema":{"id":"taskalisk.plan","version":"1.0.0"},"artifact_hash":"ba1a539a96611e3b430913143a813203ec9a2df72a9af7e5ab1eedc3f37386ad","batch":["acme/app#1"],"error_codes":[],"event":"plan","frontier":["acme/app#1"],"metrics":{"critical_path":["acme/app#1"],"critical_path_length":1,"edge_density":0.0,"edge_density_band_ok":true,"isolated_open_node_count":1,"isolated_open_nodes":["acme/app#1"],"max_parallel_width":1,"merged_count":0,"open_node_count":1,"raw_open_edge_count":0,"reduced_open_edge_count":0,"transitive_redundant_edges_removed_count":0},"mode":"github","ok":true,"open_frontier_count":1,"outcome":"compiled","relationships":{"compared":false},"run":"01MA6SDAZ1JQXERCWXQDSV8K4N","seq":7,"source":{"kind":"issue-frontmatter","repository":"acme/app","roots":[],"schema":"issue-dag/2","trust":{"codeowners":null,"codeowners_teams_not_expanded":{},"logins":[],"owners":["acme"],"repos":[]}},"t":1797671794508,"violating_issues":0}
+{"_schema":{"id":"taskalisk.frontier_node","version":"1.0.0"},"completed_parents":[],"critical_path_remaining_depth":1,"derived_status":"open-frontier","directly_unlocks":[],"event":"frontier_node","holds":[],"id":"acme/app#1","in_filter":true,"linked_open_prs":[],"meters":[],"milestone":null,"opaque":false,"open_parents":[],"priority_score":10,"rank":1,"recoverable_branches":[],"run":"01MA6SDAZ1JQXERCWXQDSV8K4N","score":{"terms":{"critical_path_depth":{"points":10,"value":1,"weight":10},"descendants":{"points":0,"value":0,"weight":100},"in_flight":{"points":0,"value":0,"weight":1000},"out_degree":{"points":0,"value":0,"weight":1},"parked":{"points":0,"value":0,"weight":500}},"total":10},"seq":8,"size_hours":null,"status":"open","t":1797671794508,"title":"acme/app#1","transitive_unblocks_count":0,"type":"feature","untrusted":false,"url":"https://github.com/acme/app/issues/1","wave":0,"workstream":"feature"}
+{"_schema":{"id":"taskalisk.batch","version":"1.0.0"},"event":"batch","members":[{"holds":[],"id":"acme/app#1","meters":[],"priority_score":10,"title":"acme/app#1","url":"https://github.com/acme/app/issues/1","workstream":"feature"}],"run":"01MA6SDAZ1JQXERCWXQDSV8K4N","semaphores_with_unknown_capacity_treated_as_1":[],"seq":9,"skipped":[],"t":1797671794509}
+{"_schema":{"id":"taskalisk.wave","version":"1.0.0"},"event":"wave","ids":["acme/app#1"],"label":"Wave 0","run":"01MA6SDAZ1JQXERCWXQDSV8K4N","seq":10,"t":1797671794509,"wave":0}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.acceptance-missing","event":"finding","message":"the body has no `## Acceptance` heading (exact text, level 2)","run":"01MA6SDAZ1JQXERCWXQDSV8K4N","seq":11,"severity":"warning","subject":"acme/app#1","t":1797671794509}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.outcome-missing","event":"finding","message":"the body has no `## Outcome` heading (exact text, level 2)","run":"01MA6SDAZ1JQXERCWXQDSV8K4N","seq":12,"severity":"warning","subject":"acme/app#1","t":1797671794509}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.scope-missing","event":"finding","message":"the body has no `## Scope` heading (exact text, level 2)","run":"01MA6SDAZ1JQXERCWXQDSV8K4N","seq":13,"severity":"warning","subject":"acme/app#1","t":1797671794509}
+{"_schema":{"id":"taskalisk.artifact","version":"1.0.0"},"bytes":812,"event":"artifact","kind":"graph","path":"$TMPDIR/…","run":"01MA6SDAZ1JQXERCWXQDSV8K4N","seq":14,"sha256":"29c45fda13a7c20506eef1ba6539228a96a403a0bfe514740645747e09b7b80a","t":1797671794522}
+{"_schema":{"id":"taskalisk.artifact","version":"1.0.0"},"bytes":934,"event":"artifact","kind":"mermaid","path":"$TMPDIR/…","run":"01MA6SDAZ1JQXERCWXQDSV8K4N","seq":15,"sha256":"46f430fe9fecd72471f9354961859927543cb8e5080ba5093669794e8b9dbe23","t":1797671794522}
+{"_schema":{"id":"taskalisk.artifact","version":"1.0.0"},"bytes":456,"event":"artifact","kind":"dot","path":"$TMPDIR/…","run":"01MA6SDAZ1JQXERCWXQDSV8K4N","seq":16,"sha256":"4e3b6cf1763b5b1e6b849b54734564c415eec7b46509f42e609601240beb5de0","t":1797671794522}
+{"_schema":{"id":"taskalisk.artifact","version":"1.0.0"},"bytes":767750,"event":"artifact","kind":"html","path":"$TMPDIR/…","run":"01MA6SDAZ1JQXERCWXQDSV8K4N","seq":17,"sha256":"066537fdc5c34480e0d9cb875a68c3e2b34ee3d977316975b4d54c74a0fe5397","t":1797671794534}
+{"_schema":{"id":"taskalisk.artifact","version":"1.0.0"},"bytes":945,"event":"artifact","kind":"manifest","path":"$TMPDIR/…","run":"01MA6SDAZ1JQXERCWXQDSV8K4N","seq":18,"sha256":"ca2f4f7399dbb2353d8010f3e1cd2a8acffc016296b30ecbd8993f8b648958cf","t":1797671794535}
+{"_schema":{"id":"parley.end","version":"1.0.0"},"event":"end","receipt":"$TMPDIR/…","redacted":false,"run":"01MA6SDAZ1JQXERCWXQDSV8K4N","seq":21,"status":0,"t":1797671794535}
+
+stderr:
+
+log:
+["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]
+["api", "--paginate", "repos/acme/app/issues?state=open&per_page=100"]
+["pr", "list", "--repo", "acme/app", "--state", "open", "--limit", "500", "--json", "number,isDraft,closingIssuesReferences,author,isCrossRepository,url"]
+["api", "graphql", "-f", "owner0=acme", "-f", "name0=app", "-F", "number0=1", "-f", "query=query TaskaliskEditHistories($owner0:String!,$name0:String!,$number0:Int!,$after0:String){r0:repository(owner:$owner0,name:$name0){issue(number:$number0){number repository{nameWithOwner} body userContentEdits(first:100,after:$after0){pageInfo{hasNextPage endCursor} nodes{editor{login __typename}}}}}}"]
+
+  left: 0
+ right: 2
+
+---- plan_and_doctor_admit_the_same_published_scope stdout ----
+
+thread 'plan_and_doctor_admit_the_same_published_scope' (37670930) panicked at crates/taskalisk/tests/published_scope.rs:392:5:
+assertion `left == right` failed: exit Some(2)
+stdout:
+{"_schema":{"id":"parley.run.bootstrap","version":"1.1.1"},"event":"run","paths":{"receipt":"$TMPDIR/…"},"run":"01MA6SDAZ15VVY7SCYSFFGH3PT","seq":0,"t":1797671791589,"tool":"taskalisk","v":"0.1.0"}
+{"_schema":{"id":"taskalisk.plan","version":"1.0.0"},"artifact_hash":"1873c8fc71664a76f08bd847cfc37118ddec3c40437fc9758d3471071b9ab72c","error_codes":["graph.unresolved_prerequisites","frontmatter.invalid"],"event":"plan","mode":"github","ok":false,"outcome":"unresolved","relationships":{"compared":false},"run":"01MA6SDAZ15VVY7SCYSFFGH3PT","seq":7,"source":{"kind":"issue-frontmatter","repository":"acme/app","roots":[],"schema":"issue-dag/2","trust":{"codeowners":null,"codeowners_teams_not_expanded":{},"logins":[],"owners":["acme"],"repos":[]}},"t":1797671794671,"violating_issues":1}
+{"_schema":{"id":"taskalisk.finding","version":"1.0.0"},"code":"frontmatter.violation","event":"finding","message":"a reference names a repository outside the read scope; it was not read","run":"01MA6SDAZ15VVY7SCYSFFGH3PT","seq":8,"subject":"acme/app#1","t":1797671794671}
+{"_schema":{"id":"taskalisk.finding","version":"1.0.0"},"code":"prerequisite.unknown","detail":{"node":"acme/app#1","unknown_prerequisite":"other/lib#2"},"event":"finding","message":"acme/app#1 names other/lib#2, which is neither open nor completed","run":"01MA6SDAZ15VVY7SCYSFFGH3PT","seq":9,"subject":"acme/app#1","t":1797671794671}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.acceptance-missing","event":"finding","message":"the body has no `## Acceptance` heading (exact text, level 2)","run":"01MA6SDAZ15VVY7SCYSFFGH3PT","seq":10,"severity":"warning","subject":"acme/app#1","t":1797671794671}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.outcome-missing","event":"finding","message":"the body has no `## Outcome` heading (exact text, level 2)","run":"01MA6SDAZ15VVY7SCYSFFGH3PT","seq":11,"severity":"warning","subject":"acme/app#1","t":1797671794671}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.scope-missing","event":"finding","message":"the body has no `## Scope` heading (exact text, level 2)","run":"01MA6SDAZ15VVY7SCYSFFGH3PT","seq":12,"severity":"warning","subject":"acme/app#1","t":1797671794672}
+{"_schema":{"id":"parley.end","version":"1.0.0"},"event":"end","receipt":"$TMPDIR/…","redacted":false,"run":"01MA6SDAZ15VVY7SCYSFFGH3PT","seq":16,"status":2,"t":1797671794672}
+
+stderr:
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"graph.unresolved_prerequisites","detail":{"stale_merged_hints":0,"unknown":1},"event":"error","problem":"Unresolved prerequisites: unknown references and/or stale (merged) hints","remedy":"fix the references the prerequisite findings name","retryable":false,"run":"01MA6SDAZ15VVY7SCYSFFGH3PT","seq":13,"t":1797671794672}
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"frontmatter.invalid","detail":{"violating_issues":["acme/app#1"]},"event":"error","problem":"1 issue(s) have invalid frontmatter","remedy":"fix each frontmatter.violation finding; do not dispatch from this plan","retryable":false,"run":"01MA6SDAZ15VVY7SCYSFFGH3PT","seq":14,"t":1797671794672}
+
+log:
+["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]
+["api", "--paginate", "repos/acme/app/issues?state=open&per_page=100"]
+["pr", "list", "--repo", "acme/app", "--state", "open", "--limit", "500", "--json", "number,isDraft,closingIssuesReferences,author,isCrossRepository,url"]
+["api", "graphql", "-f", "owner0=acme", "-f", "name0=app", "-F", "number0=1", "-f", "query=query TaskaliskEditHistories($owner0:String!,$name0:String!,$number0:Int!,$after0:String){r0:repository(owner:$owner0,name:$name0){issue(number:$number0){number repository{nameWithOwner} body userContentEdits(first:100,after:$after0){pageInfo{hasNextPage endCursor} nodes{editor{login __typename}}}}}}"]
+
+  left: 2
+ right: 0
+
+---- an_owner_of_an_admitted_repository_stays_trusted stdout ----
+
+thread 'an_owner_of_an_admitted_repository_stays_trusted' (37670928) panicked at crates/taskalisk/tests/published_scope.rs:378:5:
+assertion `left == right` failed: exit Some(2)
+stdout:
+{"_schema":{"id":"parley.run.bootstrap","version":"1.1.1"},"event":"run","paths":{"receipt":"$TMPDIR/…"},"run":"01MA6SDAZ1XFD838TCB3632QWS","seq":0,"t":1797671791589,"tool":"taskalisk","v":"0.1.0"}
+{"_schema":{"id":"taskalisk.plan","version":"1.0.0"},"artifact_hash":"1873c8fc71664a76f08bd847cfc37118ddec3c40437fc9758d3471071b9ab72c","error_codes":["graph.unresolved_prerequisites","frontmatter.invalid"],"event":"plan","mode":"github","ok":false,"outcome":"unresolved","relationships":{"compared":false},"run":"01MA6SDAZ1XFD838TCB3632QWS","seq":7,"source":{"kind":"issue-frontmatter","repository":"acme/app","roots":[],"schema":"issue-dag/2","trust":{"codeowners":null,"codeowners_teams_not_expanded":{},"logins":[],"owners":["acme"],"repos":[]}},"t":1797671794955,"violating_issues":1}
+{"_schema":{"id":"taskalisk.finding","version":"1.0.0"},"code":"frontmatter.violation","event":"finding","message":"a reference names a repository outside the read scope; it was not read","run":"01MA6SDAZ1XFD838TCB3632QWS","seq":8,"subject":"acme/app#1","t":1797671794955}
+{"_schema":{"id":"taskalisk.finding","version":"1.0.0"},"code":"prerequisite.unknown","detail":{"node":"acme/app#1","unknown_prerequisite":"other/lib#2"},"event":"finding","message":"acme/app#1 names other/lib#2, which is neither open nor completed","run":"01MA6SDAZ1XFD838TCB3632QWS","seq":9,"subject":"acme/app#1","t":1797671794955}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.acceptance-missing","event":"finding","message":"the body has no `## Acceptance` heading (exact text, level 2)","run":"01MA6SDAZ1XFD838TCB3632QWS","seq":10,"severity":"warning","subject":"acme/app#1","t":1797671794955}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.outcome-missing","event":"finding","message":"the body has no `## Outcome` heading (exact text, level 2)","run":"01MA6SDAZ1XFD838TCB3632QWS","seq":11,"severity":"warning","subject":"acme/app#1","t":1797671794955}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.scope-missing","event":"finding","message":"the body has no `## Scope` heading (exact text, level 2)","run":"01MA6SDAZ1XFD838TCB3632QWS","seq":12,"severity":"warning","subject":"acme/app#1","t":1797671794955}
+{"_schema":{"id":"parley.end","version":"1.0.0"},"event":"end","receipt":"$TMPDIR/…","redacted":false,"run":"01MA6SDAZ1XFD838TCB3632QWS","seq":16,"status":2,"t":1797671794955}
+
+stderr:
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"graph.unresolved_prerequisites","detail":{"stale_merged_hints":0,"unknown":1},"event":"error","problem":"Unresolved prerequisites: unknown references and/or stale (merged) hints","remedy":"fix the references the prerequisite findings name","retryable":false,"run":"01MA6SDAZ1XFD838TCB3632QWS","seq":13,"t":1797671794955}
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"frontmatter.invalid","detail":{"violating_issues":["acme/app#1"]},"event":"error","problem":"1 issue(s) have invalid frontmatter","remedy":"fix each frontmatter.violation finding; do not dispatch from this plan","retryable":false,"run":"01MA6SDAZ1XFD838TCB3632QWS","seq":14,"t":1797671794955}
+
+log:
+["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]
+["api", "--paginate", "repos/acme/app/issues?state=open&per_page=100"]
+["pr", "list", "--repo", "acme/app", "--state", "open", "--limit", "500", "--json", "number,isDraft,closingIssuesReferences,author,isCrossRepository,url"]
+["api", "graphql", "-f", "owner0=acme", "-f", "name0=app", "-F", "number0=1", "-f", "query=query TaskaliskEditHistories($owner0:String!,$name0:String!,$number0:Int!,$after0:String){r0:repository(owner:$owner0,name:$name0){issue(number:$number0){number repository{nameWithOwner} body userContentEdits(first:100,after:$after0){pageInfo{hasNextPage endCursor} nodes{editor{login __typename}}}}}}"]
+
+  left: 2
+ right: 0
+
+---- a_published_repository_list_lets_a_default_plan_follow_the_named_repository stdout ----
+
+thread 'a_published_repository_list_lets_a_default_plan_follow_the_named_repository' (37670924) panicked at crates/taskalisk/tests/published_scope.rs:257:5:
+assertion `left == right` failed: exit Some(2)
+stdout:
+{"_schema":{"id":"parley.run.bootstrap","version":"1.1.1"},"event":"run","paths":{"receipt":"$TMPDIR/…"},"run":"01MA6SDAZ1RHS8WQDGZ4ST2E76","seq":0,"t":1797671791589,"tool":"taskalisk","v":"0.1.0"}
+{"_schema":{"id":"taskalisk.plan","version":"1.0.0"},"artifact_hash":"1873c8fc71664a76f08bd847cfc37118ddec3c40437fc9758d3471071b9ab72c","error_codes":["graph.unresolved_prerequisites","frontmatter.invalid"],"event":"plan","mode":"github","ok":false,"outcome":"unresolved","relationships":{"compared":false},"run":"01MA6SDAZ1RHS8WQDGZ4ST2E76","seq":7,"source":{"kind":"issue-frontmatter","repository":"acme/app","roots":[],"schema":"issue-dag/2","trust":{"codeowners":null,"codeowners_teams_not_expanded":{},"logins":[],"owners":["acme"],"repos":[]}},"t":1797671795248,"violating_issues":1}
+{"_schema":{"id":"taskalisk.finding","version":"1.0.0"},"code":"frontmatter.violation","event":"finding","message":"a reference names a repository outside the read scope; it was not read","run":"01MA6SDAZ1RHS8WQDGZ4ST2E76","seq":8,"subject":"acme/app#1","t":1797671795248}
+{"_schema":{"id":"taskalisk.finding","version":"1.0.0"},"code":"prerequisite.unknown","detail":{"node":"acme/app#1","unknown_prerequisite":"other/lib#2"},"event":"finding","message":"acme/app#1 names other/lib#2, which is neither open nor completed","run":"01MA6SDAZ1RHS8WQDGZ4ST2E76","seq":9,"subject":"acme/app#1","t":1797671795248}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.acceptance-missing","event":"finding","message":"the body has no `## Acceptance` heading (exact text, level 2)","run":"01MA6SDAZ1RHS8WQDGZ4ST2E76","seq":10,"severity":"warning","subject":"acme/app#1","t":1797671795248}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.outcome-missing","event":"finding","message":"the body has no `## Outcome` heading (exact text, level 2)","run":"01MA6SDAZ1RHS8WQDGZ4ST2E76","seq":11,"severity":"warning","subject":"acme/app#1","t":1797671795248}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.scope-missing","event":"finding","message":"the body has no `## Scope` heading (exact text, level 2)","run":"01MA6SDAZ1RHS8WQDGZ4ST2E76","seq":12,"severity":"warning","subject":"acme/app#1","t":1797671795248}
+{"_schema":{"id":"parley.end","version":"1.0.0"},"event":"end","receipt":"$TMPDIR/…","redacted":false,"run":"01MA6SDAZ1RHS8WQDGZ4ST2E76","seq":16,"status":2,"t":1797671795249}
+
+stderr:
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"graph.unresolved_prerequisites","detail":{"stale_merged_hints":0,"unknown":1},"event":"error","problem":"Unresolved prerequisites: unknown references and/or stale (merged) hints","remedy":"fix the references the prerequisite findings name","retryable":false,"run":"01MA6SDAZ1RHS8WQDGZ4ST2E76","seq":13,"t":1797671795248}
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"frontmatter.invalid","detail":{"violating_issues":["acme/app#1"]},"event":"error","problem":"1 issue(s) have invalid frontmatter","remedy":"fix each frontmatter.violation finding; do not dispatch from this plan","retryable":false,"run":"01MA6SDAZ1RHS8WQDGZ4ST2E76","seq":14,"t":1797671795248}
+
+log:
+["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]
+["api", "--paginate", "repos/acme/app/issues?state=open&per_page=100"]
+["pr", "list", "--repo", "acme/app", "--state", "open", "--limit", "500", "--json", "number,isDraft,closingIssuesReferences,author,isCrossRepository,url"]
+["api", "graphql", "-f", "owner0=acme", "-f", "name0=app", "-F", "number0=1", "-f", "query=query TaskaliskEditHistories($owner0:String!,$name0:String!,$number0:Int!,$after0:String){r0:repository(owner:$owner0,name:$name0){issue(number:$number0){number repository{nameWithOwner} body userContentEdits(first:100,after:$after0){pageInfo{hasNextPage endCursor} nodes{editor{login __typename}}}}}}"]
+
+  left: 2
+ right: 0
+
+---- an_invalid_published_file_fails_closed_before_the_foreign_issue_is_read stdout ----
+
+thread 'an_invalid_published_file_fails_closed_before_the_foreign_issue_is_read' (37670927) panicked at crates/taskalisk/tests/published_scope.rs:299:5:
+assertion `left == right` failed: exit Some(0)
+stdout:
+{"_schema":{"id":"parley.run.bootstrap","version":"1.1.1"},"event":"run","paths":{"receipt":"$TMPDIR/…"},"run":"01MA6SDAZ1GD7DFKH7F3MND2VD","seq":0,"t":1797671791589,"tool":"taskalisk","v":"0.1.0"}
+{"_schema":{"id":"taskalisk.plan","version":"1.0.0"},"artifact_hash":"ba1a539a96611e3b430913143a813203ec9a2df72a9af7e5ab1eedc3f37386ad","batch":["acme/app#1"],"error_codes":[],"event":"plan","frontier":["acme/app#1"],"metrics":{"critical_path":["acme/app#1"],"critical_path_length":1,"edge_density":0.0,"edge_density_band_ok":true,"isolated_open_node_count":1,"isolated_open_nodes":["acme/app#1"],"max_parallel_width":1,"merged_count":0,"open_node_count":1,"raw_open_edge_count":0,"reduced_open_edge_count":0,"transitive_redundant_edges_removed_count":0},"mode":"github","ok":true,"open_frontier_count":1,"outcome":"compiled","relationships":{"compared":false},"run":"01MA6SDAZ1GD7DFKH7F3MND2VD","seq":7,"source":{"kind":"issue-frontmatter","repository":"acme/app","roots":[],"schema":"issue-dag/2","trust":{"codeowners":null,"codeowners_teams_not_expanded":{},"logins":[],"owners":["acme"],"repos":[]}},"t":1797671795381,"violating_issues":0}
+{"_schema":{"id":"taskalisk.frontier_node","version":"1.0.0"},"completed_parents":[],"critical_path_remaining_depth":1,"derived_status":"open-frontier","directly_unlocks":[],"event":"frontier_node","holds":[],"id":"acme/app#1","in_filter":true,"linked_open_prs":[],"meters":[],"milestone":null,"opaque":false,"open_parents":[],"priority_score":10,"rank":1,"recoverable_branches":[],"run":"01MA6SDAZ1GD7DFKH7F3MND2VD","score":{"terms":{"critical_path_depth":{"points":10,"value":1,"weight":10},"descendants":{"points":0,"value":0,"weight":100},"in_flight":{"points":0,"value":0,"weight":1000},"out_degree":{"points":0,"value":0,"weight":1},"parked":{"points":0,"value":0,"weight":500}},"total":10},"seq":8,"size_hours":null,"status":"open","t":1797671795381,"title":"acme/app#1","transitive_unblocks_count":0,"type":"feature","untrusted":false,"url":"https://github.com/acme/app/issues/1","wave":0,"workstream":"feature"}
+{"_schema":{"id":"taskalisk.batch","version":"1.0.0"},"event":"batch","members":[{"holds":[],"id":"acme/app#1","meters":[],"priority_score":10,"title":"acme/app#1","url":"https://github.com/acme/app/issues/1","workstream":"feature"}],"run":"01MA6SDAZ1GD7DFKH7F3MND2VD","semaphores_with_unknown_capacity_treated_as_1":[],"seq":9,"skipped":[],"t":1797671795381}
+{"_schema":{"id":"taskalisk.wave","version":"1.0.0"},"event":"wave","ids":["acme/app#1"],"label":"Wave 0","run":"01MA6SDAZ1GD7DFKH7F3MND2VD","seq":10,"t":1797671795381,"wave":0}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.acceptance-missing","event":"finding","message":"the body has no `## Acceptance` heading (exact text, level 2)","run":"01MA6SDAZ1GD7DFKH7F3MND2VD","seq":11,"severity":"warning","subject":"acme/app#1","t":1797671795381}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.outcome-missing","event":"finding","message":"the body has no `## Outcome` heading (exact text, level 2)","run":"01MA6SDAZ1GD7DFKH7F3MND2VD","seq":12,"severity":"warning","subject":"acme/app#1","t":1797671795381}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.scope-missing","event":"finding","message":"the body has no `## Scope` heading (exact text, level 2)","run":"01MA6SDAZ1GD7DFKH7F3MND2VD","seq":13,"severity":"warning","subject":"acme/app#1","t":1797671795381}
+{"_schema":{"id":"taskalisk.artifact","version":"1.0.0"},"bytes":812,"event":"artifact","kind":"graph","path":"$TMPDIR/…","run":"01MA6SDAZ1GD7DFKH7F3MND2VD","seq":14,"sha256":"29c45fda13a7c20506eef1ba6539228a96a403a0bfe514740645747e09b7b80a","t":1797671795390}
+{"_schema":{"id":"taskalisk.artifact","version":"1.0.0"},"bytes":934,"event":"artifact","kind":"mermaid","path":"$TMPDIR/…","run":"01MA6SDAZ1GD7DFKH7F3MND2VD","seq":15,"sha256":"46f430fe9fecd72471f9354961859927543cb8e5080ba5093669794e8b9dbe23","t":1797671795391}
+{"_schema":{"id":"taskalisk.artifact","version":"1.0.0"},"bytes":456,"event":"artifact","kind":"dot","path":"$TMPDIR/…","run":"01MA6SDAZ1GD7DFKH7F3MND2VD","seq":16,"sha256":"4e3b6cf1763b5b1e6b849b54734564c415eec7b46509f42e609601240beb5de0","t":1797671795391}
+{"_schema":{"id":"taskalisk.artifact","version":"1.0.0"},"bytes":767750,"event":"artifact","kind":"html","path":"$TMPDIR/…","run":"01MA6SDAZ1GD7DFKH7F3MND2VD","seq":17,"sha256":"066537fdc5c34480e0d9cb875a68c3e2b34ee3d977316975b4d54c74a0fe5397","t":1797671795399}
+{"_schema":{"id":"taskalisk.artifact","version":"1.0.0"},"bytes":945,"event":"artifact","kind":"manifest","path":"$TMPDIR/…","run":"01MA6SDAZ1GD7DFKH7F3MND2VD","seq":18,"sha256":"35a68d3c95a54d17cc4ddccb26dd45ed891c3fa99c94846eb9f7aacb0007b330","t":1797671795399}
+{"_schema":{"id":"parley.end","version":"1.0.0"},"event":"end","receipt":"$TMPDIR/…","redacted":false,"run":"01MA6SDAZ1GD7DFKH7F3MND2VD","seq":21,"status":0,"t":1797671795399}
+
+stderr:
+
+log:
+["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]
+["api", "--paginate", "repos/acme/app/issues?state=open&per_page=100"]
+["pr", "list", "--repo", "acme/app", "--state", "open", "--limit", "500", "--json", "number,isDraft,closingIssuesReferences,author,isCrossRepository,url"]
+["api", "graphql", "-f", "owner0=acme", "-f", "name0=app", "-F", "number0=1", "-f", "query=query TaskaliskEditHistories($owner0:String!,$name0:String!,$number0:Int!,$after0:String){r0:repository(owner:$owner0,name:$name0){issue(number:$number0){number repository{nameWithOwner} body userContentEdits(first:100,after:$after0){pageInfo{hasNextPage endCursor} nodes{editor{login __typename}}}}}}"]
+
+  left: 0
+ right: 2
+
+---- published_names_outside_the_owner_repo_grammar_are_rejected stdout ----
+
+thread 'published_names_outside_the_owner_repo_grammar_are_rejected' (37672192) panicked at crates/taskalisk/tests/published_scope.rs:466:9:
+assertion `left == right` failed: version = 1
+repositories = ["https://github.com/other/lib"]
+owners = []
+: exit Some(0)
+stdout:
+{"_schema":{"id":"parley.run.bootstrap","version":"1.1.1"},"event":"run","paths":{"receipt":"$TMPDIR/…"},"run":"01MA6SDDH1PMG4Q8SVE4YT3JJ6","seq":0,"t":1797671794210,"tool":"taskalisk","v":"0.1.0"}
+{"_schema":{"id":"taskalisk.plan","version":"1.0.0"},"artifact_hash":"ba1a539a96611e3b430913143a813203ec9a2df72a9af7e5ab1eedc3f37386ad","batch":["acme/app#1"],"error_codes":[],"event":"plan","frontier":["acme/app#1"],"metrics":{"critical_path":["acme/app#1"],"critical_path_length":1,"edge_density":0.0,"edge_density_band_ok":true,"isolated_open_node_count":1,"isolated_open_nodes":["acme/app#1"],"max_parallel_width":1,"merged_count":0,"open_node_count":1,"raw_open_edge_count":0,"reduced_open_edge_count":0,"transitive_redundant_edges_removed_count":0},"mode":"github","ok":true,"open_frontier_count":1,"outcome":"compiled","relationships":{"compared":false},"run":"01MA6SDDH1PMG4Q8SVE4YT3JJ6","seq":7,"source":{"kind":"issue-frontmatter","repository":"acme/app","roots":[],"schema":"issue-dag/2","trust":{"codeowners":null,"codeowners_teams_not_expanded":{},"logins":[],"owners":["acme"],"repos":[]}},"t":1797671796932,"violating_issues":0}
+{"_schema":{"id":"taskalisk.frontier_node","version":"1.0.0"},"completed_parents":[],"critical_path_remaining_depth":1,"derived_status":"open-frontier","directly_unlocks":[],"event":"frontier_node","holds":[],"id":"acme/app#1","in_filter":true,"linked_open_prs":[],"meters":[],"milestone":null,"opaque":false,"open_parents":[],"priority_score":10,"rank":1,"recoverable_branches":[],"run":"01MA6SDDH1PMG4Q8SVE4YT3JJ6","score":{"terms":{"critical_path_depth":{"points":10,"value":1,"weight":10},"descendants":{"points":0,"value":0,"weight":100},"in_flight":{"points":0,"value":0,"weight":1000},"out_degree":{"points":0,"value":0,"weight":1},"parked":{"points":0,"value":0,"weight":500}},"total":10},"seq":8,"size_hours":null,"status":"open","t":1797671796932,"title":"acme/app#1","transitive_unblocks_count":0,"type":"feature","untrusted":false,"url":"https://github.com/acme/app/issues/1","wave":0,"workstream":"feature"}
+{"_schema":{"id":"taskalisk.batch","version":"1.0.0"},"event":"batch","members":[{"holds":[],"id":"acme/app#1","meters":[],"priority_score":10,"title":"acme/app#1","url":"https://github.com/acme/app/issues/1","workstream":"feature"}],"run":"01MA6SDDH1PMG4Q8SVE4YT3JJ6","semaphores_with_unknown_capacity_treated_as_1":[],"seq":9,"skipped":[],"t":1797671796932}
+{"_schema":{"id":"taskalisk.wave","version":"1.0.0"},"event":"wave","ids":["acme/app#1"],"label":"Wave 0","run":"01MA6SDDH1PMG4Q8SVE4YT3JJ6","seq":10,"t":1797671796932,"wave":0}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.acceptance-missing","event":"finding","message":"the body has no `## Acceptance` heading (exact text, level 2)","run":"01MA6SDDH1PMG4Q8SVE4YT3JJ6","seq":11,"severity":"warning","subject":"acme/app#1","t":1797671796932}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.outcome-missing","event":"finding","message":"the body has no `## Outcome` heading (exact text, level 2)","run":"01MA6SDDH1PMG4Q8SVE4YT3JJ6","seq":12,"severity":"warning","subject":"acme/app#1","t":1797671796932}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.scope-missing","event":"finding","message":"the body has no `## Scope` heading (exact text, level 2)","run":"01MA6SDDH1PMG4Q8SVE4YT3JJ6","seq":13,"severity":"warning","subject":"acme/app#1","t":1797671796932}
+{"_schema":{"id":"taskalisk.artifact","version":"1.0.0"},"bytes":812,"event":"artifact","kind":"graph","path":"$TMPDIR/…","run":"01MA6SDDH1PMG4Q8SVE4YT3JJ6","seq":14,"sha256":"29c45fda13a7c20506eef1ba6539228a96a403a0bfe514740645747e09b7b80a","t":1797671796948}
+{"_schema":{"id":"taskalisk.artifact","version":"1.0.0"},"bytes":934,"event":"artifact","kind":"mermaid","path":"$TMPDIR/…","run":"01MA6SDDH1PMG4Q8SVE4YT3JJ6","seq":15,"sha256":"46f430fe9fecd72471f9354961859927543cb8e5080ba5093669794e8b9dbe23","t":1797671796948}
+{"_schema":{"id":"taskalisk.artifact","version":"1.0.0"},"bytes":456,"event":"artifact","kind":"dot","path":"$TMPDIR/…","run":"01MA6SDDH1PMG4Q8SVE4YT3JJ6","seq":16,"sha256":"4e3b6cf1763b5b1e6b849b54734564c415eec7b46509f42e609601240beb5de0","t":1797671796948}
+{"_schema":{"id":"taskalisk.artifact","version":"1.0.0"},"bytes":767750,"event":"artifact","kind":"html","path":"$TMPDIR/…","run":"01MA6SDDH1PMG4Q8SVE4YT3JJ6","seq":17,"sha256":"066537fdc5c34480e0d9cb875a68c3e2b34ee3d977316975b4d54c74a0fe5397","t":1797671796962}
+{"_schema":{"id":"taskalisk.artifact","version":"1.0.0"},"bytes":945,"event":"artifact","kind":"manifest","path":"$TMPDIR/…","run":"01MA6SDDH1PMG4Q8SVE4YT3JJ6","seq":18,"sha256":"115e2d879ee7df471eeccbe7abf4ee687bb9b69e3fb6c9b39529f889cac9557d","t":1797671796963}
+{"_schema":{"id":"parley.end","version":"1.0.0"},"event":"end","receipt":"$TMPDIR/…","redacted":false,"run":"01MA6SDDH1PMG4Q8SVE4YT3JJ6","seq":21,"status":0,"t":1797671796963}
+
+stderr:
+
+log:
+["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]
+["api", "--paginate", "repos/acme/app/issues?state=open&per_page=100"]
+["pr", "list", "--repo", "acme/app", "--state", "open", "--limit", "500", "--json", "number,isDraft,closingIssuesReferences,author,isCrossRepository,url"]
+["api", "graphql", "-f", "owner0=acme", "-f", "name0=app", "-F", "number0=1", "-f", "query=query TaskaliskEditHistories($owner0:String!,$name0:String!,$number0:Int!,$after0:String){r0:repository(owner:$owner0,name:$name0){issue(number:$number0){number repository{nameWithOwner} body userContentEdits(first:100,after:$after0){pageInfo{hasNextPage endCursor} nodes{editor{login __typename}}}}}}"]
+
+  left: 0
+ right: 2
+
+---- replay_uses_the_recorded_scope_and_does_not_refetch_it stdout ----
+
+thread 'replay_uses_the_recorded_scope_and_does_not_refetch_it' (37672265) panicked at crates/taskalisk/tests/published_scope.rs:407:5:
+assertion `left == right` failed: exit Some(2)
+stdout:
+{"_schema":{"id":"parley.run.bootstrap","version":"1.1.1"},"event":"run","paths":{"receipt":"$TMPDIR/…"},"run":"01MA6SDDPZJKFJYDA2FXK5C3Y6","seq":0,"t":1797671794400,"tool":"taskalisk","v":"0.1.0"}
+{"_schema":{"id":"taskalisk.plan","version":"1.0.0"},"artifact_hash":"1873c8fc71664a76f08bd847cfc37118ddec3c40437fc9758d3471071b9ab72c","error_codes":["graph.unresolved_prerequisites","frontmatter.invalid"],"event":"plan","mode":"github","ok":false,"outcome":"unresolved","relationships":{"compared":false},"run":"01MA6SDDPZJKFJYDA2FXK5C3Y6","seq":7,"source":{"kind":"issue-frontmatter","repository":"acme/app","roots":[],"schema":"issue-dag/2","trust":{"codeowners":null,"codeowners_teams_not_expanded":{},"logins":[],"owners":["acme"],"repos":[]}},"t":1797671797149,"violating_issues":1}
+{"_schema":{"id":"taskalisk.finding","version":"1.0.0"},"code":"frontmatter.violation","event":"finding","message":"a reference names a repository outside the read scope; it was not read","run":"01MA6SDDPZJKFJYDA2FXK5C3Y6","seq":8,"subject":"acme/app#1","t":1797671797149}
+{"_schema":{"id":"taskalisk.finding","version":"1.0.0"},"code":"prerequisite.unknown","detail":{"node":"acme/app#1","unknown_prerequisite":"other/lib#2"},"event":"finding","message":"acme/app#1 names other/lib#2, which is neither open nor completed","run":"01MA6SDDPZJKFJYDA2FXK5C3Y6","seq":9,"subject":"acme/app#1","t":1797671797149}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.acceptance-missing","event":"finding","message":"the body has no `## Acceptance` heading (exact text, level 2)","run":"01MA6SDDPZJKFJYDA2FXK5C3Y6","seq":10,"severity":"warning","subject":"acme/app#1","t":1797671797149}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.outcome-missing","event":"finding","message":"the body has no `## Outcome` heading (exact text, level 2)","run":"01MA6SDDPZJKFJYDA2FXK5C3Y6","seq":11,"severity":"warning","subject":"acme/app#1","t":1797671797149}
+{"_schema":{"id":"taskalisk.finding","version":"1.2.0"},"code":"taskalisk.scope-missing","event":"finding","message":"the body has no `## Scope` heading (exact text, level 2)","run":"01MA6SDDPZJKFJYDA2FXK5C3Y6","seq":12,"severity":"warning","subject":"acme/app#1","t":1797671797149}
+{"_schema":{"id":"parley.end","version":"1.0.0"},"event":"end","receipt":"$TMPDIR/…","redacted":false,"run":"01MA6SDDPZJKFJYDA2FXK5C3Y6","seq":16,"status":2,"t":1797671797150}
+
+stderr:
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"graph.unresolved_prerequisites","detail":{"stale_merged_hints":0,"unknown":1},"event":"error","problem":"Unresolved prerequisites: unknown references and/or stale (merged) hints","remedy":"fix the references the prerequisite findings name","retryable":false,"run":"01MA6SDDPZJKFJYDA2FXK5C3Y6","seq":13,"t":1797671797150}
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"frontmatter.invalid","detail":{"violating_issues":["acme/app#1"]},"event":"error","problem":"1 issue(s) have invalid frontmatter","remedy":"fix each frontmatter.violation finding; do not dispatch from this plan","retryable":false,"run":"01MA6SDDPZJKFJYDA2FXK5C3Y6","seq":14,"t":1797671797150}
+
+log:
+["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]
+["api", "--paginate", "repos/acme/app/issues?state=open&per_page=100"]
+["pr", "list", "--repo", "acme/app", "--state", "open", "--limit", "500", "--json", "number,isDraft,closingIssuesReferences,author,isCrossRepository,url"]
+["api", "graphql", "-f", "owner0=acme", "-f", "name0=app", "-F", "number0=1", "-f", "query=query TaskaliskEditHistories($owner0:String!,$name0:String!,$number0:Int!,$after0:String){r0:repository(owner:$owner0,name:$name0){issue(number:$number0){number repository{nameWithOwner} body userContentEdits(first:100,after:$after0){pageInfo{hasNextPage endCursor} nodes{editor{login __typename}}}}}}"]
+
+  left: 2
+ right: 0
+
+
+failures:
+    a_published_repository_list_lets_a_default_plan_follow_the_named_repository
+    a_published_symlink_fails_closed
+    a_working_tree_copy_is_not_authority_and_is_reported_when_ignored
+    an_invalid_published_file_fails_closed_before_the_foreign_issue_is_read
+    an_owner_of_an_admitted_repository_stays_trusted
+    an_untrusted_author_inside_an_admitted_repository_is_not_a_node
+    plan_and_doctor_admit_the_same_published_scope
+    published_names_outside_the_owner_repo_grammar_are_rejected
+    replay_uses_the_recorded_scope_and_does_not_refetch_it
+
+test result: FAILED. 3 passed; 9 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.70s
+

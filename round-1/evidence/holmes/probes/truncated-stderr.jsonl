@@ -1,0 +1,1 @@
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"scope.published_unreadable","event":"error","problem":"the default-branch tree listing was truncated","remedy":"fix or remove .taskalisk/scope.toml on the default branch, then rerun","retryable":false,"run":"01MA6SEWBDTWC1M8QD0NH4SQGM","seq":4,"t":1797671842578}

@@ -1,0 +1,3 @@
+command: cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+started=2026-12-19T01:25:27-08:00
+finished=2026-12-19T01:25:43-08:00

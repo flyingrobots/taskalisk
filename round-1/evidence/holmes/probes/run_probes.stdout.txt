@@ -1,0 +1,140 @@
+{
+  "binary": "$TMPDIR/…",
+  "binary_sha256": "41dd04c2db0786aa3c0c68c598ff49d885e864c62125ea341c05b50ae80c2360",
+  "golden_plan": {
+    "status": 0,
+    "admitted_foreign": true,
+    "receipt_has_commit": true,
+    "receipt_has_digest": true,
+    "receipt_has_default_branch_main": true,
+    "receipt_has_published": true,
+    "expected_digest": "sha256:6baba20efd7cd3e55ceb1af965e5a7cf0601e493de3bc2f635aec942f8591a5a",
+    "bundle_published_scope": {
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "default_branch": "main",
+      "digest": "sha256:6baba20efd7cd3e55ceb1af965e5a7cf0601e493de3bc2f635aec942f8591a5a",
+      "owners": [
+        "acme"
+      ],
+      "present": true,
+      "repositories": [
+        "other/lib"
+      ],
+      "sources": {
+        "flag_owners": [],
+        "flag_repositories": [],
+        "home_owner": "acme",
+        "published_owners": [],
+        "published_repositories": [
+          "other/lib"
+        ]
+      }
+    },
+    "gh_log": "[\"repo\", \"view\", \"--json\", \"nameWithOwner\", \"--jq\", \".nameWithOwner\"]\n[\"api\", \"repos/acme/app\"]\n[\"api\", \"repos/acme/app/commits/main\"]\n[\"api\", \"repos/acme/app/git/trees/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]\n[\"api\", \"repos/acme/app/git/trees/cccccccccccccccccccccccccccccccccccccccc\"]\n[\"api\", \"repos/acme/app/git/blobs/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\", \"-H\", \"Accept: application/vnd.github.raw\"]\n[\"api\", \"--paginate\", \"repos/acme/app/issues?state=open&per_page=100\"]\n[\"pr\", \"list\", \"--repo\", \"acme/app\", \"--state\", \"open\", \"--limit\", \"500\", \"--json\", \"number,isDraft,closingIssuesReferences,author,isCrossRepository,url\"]\n[\"api\", \"graphql\", \"-f\", \"owner0=acme\", \"-f\", \"name0=app\", \"-F\", \"number0=1\", \"-f\", \"query=query TaskaliskEditHistories($owner0:String!,$name0:String!,$number0:Int!,$after0:String){r0:repository(owner:$owner0,name:$name0){issue(number:$number0){number repository{nameWithOwner} body userContentEdits(first:100,after:$after0){pageInfo{hasNextPage endCursor} nodes{editor{login __typename}}}}}}\"]\n[\"api\", \"graphql\", \"-f\", \"owner0=other\", \"-f\", \"name0=lib\", \"-F\", \"number0=2\", \"-f\", \"query=query TaskaliskIssueMetadata($owner0:String!,$name0:String!,$number0:Int!){r0:repository(owner:$owner0,name:$name0){issueOrPullRequest(number:$number0){__typename ... on Issue{number repository{nameWithOwner} title url author{login __typename} authorAssociation issueState:state stateReason} ... on PullRequest{number repository{nameWithOwner} title url author{login __typename} authorAssociation pullRequestState:state}}}}\"]\n[\"api\", \"graphql\", \"-f\", \"owner0=other\", \"-f\", \"name0=lib\", \"-F\", \"number0=2\", \"-f\", \"query=query TaskaliskEditHistories($owner0:String!,$name0:String!,$number0:Int!,$after0:String){r0:repository(owner:$owner0,name:$name0){issue(number:$number0){number repository{nameWithOwner} body userContentEdits(first:100,after:$after0){pageInfo{hasNextPage endCursor} nodes{editor{login __typename}}}}}}\"]\n[\"pr\", \"list\", \"--repo\", \"other/lib\", \"--state\", \"open\", \"--limit\", \"500\", \"--json\", \"number,isDraft,closingIssuesReferences,author,isCrossRepository,url\"]\n",
+    "used_contents_api": false,
+    "used_git_trees": true,
+    "used_git_blobs": true,
+    "blob_sha_requested": true
+  },
+  "missing_scope_out_of_scope": {
+    "status": 2,
+    "finding_count": 2,
+    "error_codes": [
+      "graph.unresolved_prerequisites",
+      "frontmatter.invalid"
+    ]
+  },
+  "doctor_from_checkout_working_tree": {
+    "status": 0,
+    "receipt_mentions_ignored": true,
+    "log_reads_foreign": false,
+    "log_reads_evil": false,
+    "stdout_tail": "ent\":\"run\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"run\":\"01MA6SEQ49ZMS5C6VWSQ0GZ3VK\",\"seq\":0,\"t\":1797671836810,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"taskalisk.doctor\",\"version\":\"1.0.0\"},\"errors\":0,\"event\":\"doctor\",\"home\":\"acme/app\",\"ok\":true,\"outcome\":\"planned\",\"run\":\"01MA6SEQ49ZMS5C6VWSQ0GZ3VK\",\"seq\":4,\"strict\":false,\"t\":1797671837421,\"warnings\":3}\n{\"_schema\":{\"id\":\"taskalisk.doctor.issue\",\"version\":\"1.0.0\"},\"errors\":0,\"event\":\"doctor.issue\",\"findings\":[{\"code\":\"taskalisk.estimate-missing\",\"family\":\"shape\",\"message\":\"the open task has no .size_hours: the plan cannot be reported at its true size\",\"severity\":\"warning\"}],\"run\":\"01MA6SEQ49ZMS5C6VWSQ0GZ3VK\",\"seq\":5,\"subject\":\"acme/app#1\",\"t\":1797671837421,\"warnings\":1}\n{\"_schema\":{\"id\":\"taskalisk.doctor.issue\",\"version\":\"1.0.0\"},\"errors\":0,\"event\":\"doctor.issue\",\"findings\":[{\"code\":\"taskalisk.estimate-missing\",\"family\":\"shape\",\"message\":\"the open task has no .size_hours: the plan cannot be reported at its true size\",\"severity\":\"warning\"}],\"run\":\"01MA6SEQ49ZMS5C6VWSQ0GZ3VK\",\"seq\":6,\"subject\":\"other/lib#2\",\"t\":1797671837421,\"warnings\":1}\n{\"_schema\":{\"id\":\"taskalisk.doctor.issue\",\"version\":\"1.0.0\"},\"errors\":0,\"event\":\"doctor.issue\",\"findings\":[{\"code\":\"taskalisk.edge-density\",\"detail\":{\"band\":[0.01,0.5],\"density\":1.0,\"open_nodes\":2,\"reduced_edges\":1},\"family\":\"plan\",\"message\":\"the plan's edge density is outside the band 0.01 to 0.50: edges may be unrecorded (below) or over-declared (above)\",\"severity\":\"warning\"}],\"run\":\"01MA6SEQ49ZMS5C6VWSQ0GZ3VK\",\"seq\":7,\"subject\":null,\"t\":1797671837421,\"warnings\":1}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SEQ49ZMS5C6VWSQ0GZ3VK\",\"seq\":10,\"status\":0,\"t\":1797671837422}\n",
+    "stderr": ""
+  },
+  "doctor_named_repo_cwd_without_copy": {
+    "status": 0,
+    "receipt_mentions_ignored": false,
+    "log_reads_foreign": false,
+    "cwd_has_scope": false,
+    "checkout_has_scope": true
+  },
+  "plan_doctor_named": {
+    "plan_status": 0,
+    "doctor_status": 0,
+    "plan_repos": [
+      "other/lib"
+    ],
+    "plan_owners": [
+      "acme"
+    ],
+    "doctor_read_foreign": true,
+    "plan_read_foreign": true
+  },
+  "shared_commands": {
+    "parked": {
+      "status": 0,
+      "log_has_trees": true,
+      "log_has_foreign": true,
+      "stderr": ""
+    },
+    "audit": {
+      "status": 2,
+      "log_has_trees": true,
+      "log_has_foreign": true,
+      "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"audit.observation_unavailable\",\"event\":\"error\",\"problem\":\"GitHub lifecycle pull request history: fake gh: expected an integer first argument on userContentEdits\",\"remedy\":\"verify the recorded inventory and retry\",\"retryable\":true,\"run\":\"01MA6SET06N3CF347Q0VZGM050\",\"seq\":4,\"t\":1797671839985}\n"
+    },
+    "views": {
+      "status": 2,
+      "log_has_trees": true,
+      "log_has_foreign": true,
+      "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"roadmap.none\",\"detail\":{\"concerns\":null,\"subject\":\"acme/app#1\"},\"event\":\"error\",\"problem\":\"the named ROADMAP is not a container of the compiled plan\",\"remedy\":\"name one admitted container of the home repository with --roadmap OWNER/REPO#N\",\"retryable\":false,\"run\":\"01MA6SET7Q8YYFJBJ1TXYV92TZ\",\"seq\":7,\"t\":1797671840409}\n"
+    },
+    "edit": {
+      "status": 2,
+      "log_has_trees": true,
+      "log_has_foreign": true,
+      "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"edge.writer_untrusted\",\"detail\":{\"child\":\"acme/app#1\",\"error\":\"the account owner is not admitted to write acme/app#1 under the trust policy\",\"parent\":\"other/lib#2\",\"phase\":\"edge_edit\",\"source\":\"edge other/lib#2->acme/app#1\",\"writer\":\"owner\"},\"event\":\"error\",\"problem\":\"the account owner is not admitted to write acme/app#1 under the trust policy\",\"remedy\":\"write as an account the trust policy admits in the child's repository; a bot needs an explicit --trust entry such as name[bot]\",\"retryable\":false,\"run\":\"01MA6SETN0NRY15GV9DECVR4FX\",\"seq\":5,\"t\":1797671840923}\n"
+    }
+  },
+  "preview_admitted": {
+    "status": 0,
+    "stdout": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"inv\":\"ca346507fba5b3c08c45f48fa691e2545bb4373dd90666aefbe6e62a857c9249\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"run\":\"01MA6SEV6CWW3HRRT44HNT48JS\",\"seq\":0,\"t\":1797671840973,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"taskalisk.body_preview\",\"version\":\"1.0.0\"},\"approved_body\":\"other/lib#2=4c8ba323cd8b7a5d5ad4402fef6867fac2ffc5625a4b38ecf652de28b00e7adf\",\"body\":\"```yaml\\n.dag: issue-dag/2\\n.id: other/lib#2\\n.kind: task\\n.type: feature\\n.blocked_by: []\\n```\\n\\n# Task\\n\\n## Outcome\\n\\nDone.\\n\\n## Scope\\n\\nOne.\\n\\n## Acceptance\\n\\n- ok\\n\",\"body_sha256\":\"4c8ba323cd8b7a5d5ad4402fef6867fac2ffc5625a4b38ecf652de28b00e7adf\",\"event\":\"body_preview\",\"issue\":\"other/lib#2\",\"run\":\"01MA6SEV6CWW3HRRT44HNT48JS\",\"seq\":2,\"t\":1797671841407}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SEV6CWW3HRRT44HNT48JS\",\"seq\":3,\"status\":0,\"t\":1797671841407}\n",
+    "stderr": "",
+    "log_has_trees": true,
+    "log_mentions_ignored": false
+  },
+  "preview_missing_scope": {
+    "status": 2,
+    "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"preflight.preview_refused\",\"event\":\"error\",\"problem\":\"preview requires an open, trusted task at the requested address in the checkout's scope\",\"retryable\":false,\"run\":\"01MA6SEVNCXN8VJ0SE8RN2XFF9\",\"seq\":2,\"t\":1797671841727}\n",
+    "stdout": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"inv\":\"ca346507fba5b3c08c45f48fa691e2545bb4373dd90666aefbe6e62a857c9249\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"run\":\"01MA6SEVNCXN8VJ0SE8RN2XFF9\",\"seq\":0,\"t\":1797671841453,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SEVNCXN8VJ0SE8RN2XFF9\",\"seq\":3,\"status\":2,\"t\":1797671841728}\n"
+  },
+  "preview_invalid_scope": {
+    "status": 2,
+    "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"preflight.preview_incomplete\",\"event\":\"error\",\"problem\":\"could not verify the complete issue body and edit history\",\"retryable\":false,\"run\":\"01MA6SEVZ7Y67MW1SGK0H4530K\",\"seq\":2,\"t\":1797671842120}\n",
+    "stdout": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"inv\":\"078e539e356ab50c5fb7acc1d05d3ee02886f5471755859dc14222fc5e9aa0ae\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"run\":\"01MA6SEVZ7Y67MW1SGK0H4530K\",\"seq\":0,\"t\":1797671841768,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SEVZ7Y67MW1SGK0H4530K\",\"seq\":3,\"status\":2,\"t\":1797671842120}\n"
+  },
+  "truncated_tree": {
+    "status": 2,
+    "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"scope.published_unreadable\",\"event\":\"error\",\"problem\":\"the default-branch tree listing was truncated\",\"remedy\":\"fix or remove .taskalisk/scope.toml on the default branch, then rerun\",\"retryable\":false,\"run\":\"01MA6SEWBDTWC1M8QD0NH4SQGM\",\"seq\":4,\"t\":1797671842578}\n",
+    "listed_issues": false
+  },
+  "tree_404": {
+    "status": 2,
+    "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"scope.published_unreadable\",\"event\":\"error\",\"problem\":\"the published read scope could not be read from the default branch\",\"remedy\":\"fix or remove .taskalisk/scope.toml on the default branch, then rerun\",\"retryable\":false,\"run\":\"01MA6SEWSJD4Q0DMK1K6FV1AM5\",\"seq\":4,\"t\":1797671842973}\n",
+    "listed_issues": false
+  },
+  "blob_sha_oracle": {
+    "status": 0,
+    "plan_ok": true,
+    "requested_blob": true,
+    "requested_original_e": false,
+    "log": "[\"repo\", \"view\", \"--json\", \"nameWithOwner\", \"--jq\", \".nameWithOwner\"]\n[\"api\", \"repos/acme/app\"]\n[\"api\", \"repos/acme/app/commits/main\"]\n[\"api\", \"repos/acme/app/git/trees/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]\n[\"api\", \"repos/acme/app/git/trees/cccccccccccccccccccccccccccccccccccccccc\"]\n[\"api\", \"repos/acme/app/git/blobs/1111111111111111111111111111111111111111\", \"-H\", \"Accept: application/vnd.github.raw\"]\n[\"api\", \"--paginate\", \"repos/acme/app/issues?state=open&per_page=100\"]\n[\"pr\", \"list\", \"--repo\", \"acme/app\", \"--state\", \"open\", \"--limit\", \"500\", \"--json\", \"number,isDraft,closingIssuesReferences,author,isCrossRepository,url\"]\n[\"api\", \"graphql\", \"-f\", \"owner0=acme\", \"-f\", \"name0=app\", \"-F\", \"number0=1\", \"-f\", \"query=query TaskaliskEditHistories($owner0:String!,$name0:String!,$number0:Int!,$after0:String){r0:repository(owner:$owner0,name:$name0){issue(number:$number0){number repository{nameWithOwner} body userContentEdits(first:100,after:$after0){pageInfo{hasNextPage endCursor} nodes{editor{login __typename}}}}}}\"]\n[\"api\", \"graphql\", \"-f\", \"owner0=other\", \"-f\", \"name0=lib\", \"-F\", \"number0=2\", \"-f\", \"query=query TaskaliskIssueMetadata($owner0:String!,$name0:String!,$number0:Int!){r0:repository(owner:$owner0,name:$name0){issueOrPullRequest(number:$number0){__typename ... on Issue{number repository{nameWithOwner} title url author{login __typename} authorAssociation issueState:state stateReason} ... on PullRequest{number repository{nameWithOwner} title url author{login __typename} authorAssociation pullRequestState:state}}}}\"]\n[\"api\", \"graphql\", \"-f\", \"owner0=other\", \"-f\", \"name0=lib\", \"-F\", \"number0=2\", \"-f\", \"query=query TaskaliskEditHistories($owner0:String!,$name0:String!,$number0:Int!,$after0:String){r0:repository(owner:$owner0,name:$name0){issue(number:$number0){number repository{nameWithOwner} body userContentEdits(first:100,after:$after0){pageInfo{hasNextPage endCursor} nodes{editor{login __typename}}}}}}\"]\n[\"pr\", \"list\", \"--repo\", \"other/lib\", \"--state\", \"open\", \"--limit\", \"500\", \"--json\", \"number,isDraft,closingIssuesReferences,author,isCrossRepository,url\"]\n",
+    "note": "If the plan still admits other/lib, the fake returns published_scope text for any blob SHA."
+  },
+  "head_scope_toml": {
+    "text": "version = 1\nrepositories = [\"flyingrobots/baker-street\"]\nowners = []\n",
+    "sha256": "ecbe730e3eed4029d247aa53b0849e05d4e9f2b638db8c47b6f861f3d95cfb7d",
+    "bytes": 69
+  }
+}
