@@ -50,6 +50,38 @@ class CutoverRecordTest(unittest.TestCase):
             "README release build omits --ref for the source revision",
         )
 
+    def test_table3_enrolment_rows_name_the_nested_detail(self):
+        rows = table3_rows(CUTOVER)
+        self.assertGreaterEqual(len(rows), 3, "Table 3 has fewer than three refusal rows")
+        for row in (rows[0], rows[2]):
+            self.assertIn(
+                "detail.repositories",
+                row,
+                "Table 3 enrolment refusal does not name detail.repositories",
+            )
+
+    def test_table3_row3_recovery_matches_the_missing_member(self):
+        rows = table3_rows(CUTOVER)
+        self.assertGreaterEqual(len(rows), 3, "Table 3 has fewer than three refusal rows")
+        row = rows[2]
+        recovery = row.split("|")[-2]
+        missing = json.loads((FIXTURES / "settings-missing-peer.json").read_text(encoding="utf-8"))
+        evidence = missing["alias_evidence"]
+        self.assertEqual(evidence["enrolled_repositories"], {})
+        self.assertEqual(evidence["historical_ids"]["flyingrobots/baker-street"], 1442170411)
+        self.assertEqual(evidence["ordering"]["1442170411"], "flyingrobots/baker-street")
+        self.assertIn("enrolled_repositories", recovery)
+        self.assertNotIn(
+            "historical_ids",
+            recovery,
+            "Table 3 row 3 tells the operator to add historical_ids that the fixture already has",
+        )
+        self.assertNotIn(
+            "ordering",
+            recovery,
+            "Table 3 row 3 tells the operator to add ordering that the fixture already has",
+        )
+
     def test_table3_row1_names_both_emitted_refusals(self):
         rows = table3_rows(CUTOVER)
         self.assertGreaterEqual(len(rows), 1, "Table 3 has no refusal rows")
