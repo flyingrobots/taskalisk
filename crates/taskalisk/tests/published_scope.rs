@@ -552,3 +552,146 @@ fn published_names_outside_the_owner_repo_grammar_are_rejected() {
         );
     }
 }
+
+fn finding_text(run: &Run) -> String {
+    run.lines(false)
+        .into_iter()
+        .filter(|line| line["code"] == "frontmatter.violation")
+        .map(|line| line["message"].as_str().unwrap_or("").to_owned())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn doctor_d3(run: &Run) -> Vec<Value> {
+    run.lines(false)
+        .into_iter()
+        .filter(|line| line["event"] == "doctor.issue")
+        .flat_map(|line| {
+            line["findings"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+        })
+        .filter(|finding| finding["code"] == "profile.D3")
+        .collect()
+}
+
+#[test]
+fn an_out_of_scope_plan_finding_names_the_unread_reference_and_the_grant() {
+    let fixture = Fixture::new(&state(None));
+    let run = fixture.plan(&[]);
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    let text = finding_text(&run);
+    assert!(text.contains("other/lib#2"), "{}", run.explain());
+    assert!(text.contains(".taskalisk/scope.toml"), "{}", run.explain());
+    assert!(
+        text.contains("--trust-repo") || text.contains("--trust-owner"),
+        "{}",
+        run.explain()
+    );
+}
+
+#[test]
+fn an_out_of_scope_doctor_finding_names_the_unread_reference_and_the_published_file() {
+    let fixture = Fixture::new(&state(None));
+    let run = fixture.run(&["doctor", "--repo", HOME]);
+    let findings = doctor_d3(&run);
+    assert!(!findings.is_empty(), "{}", run.explain());
+    for finding in findings {
+        let message = finding["message"].as_str().unwrap_or("");
+        let concerns = finding["concerns"].as_str().unwrap_or("");
+        assert!(
+            concerns.contains("other/lib#2") || message.contains("other/lib#2"),
+            "{}",
+            run.explain()
+        );
+        assert!(
+            message.contains(".taskalisk/scope.toml"),
+            "{}",
+            run.explain()
+        );
+        assert!(
+            !message.contains("--trust-repo") && !message.contains("--trust-owner"),
+            "{}",
+            run.explain()
+        );
+    }
+}
+
+#[test]
+fn preview_reports_an_invalid_published_file_as_a_published_scope_failure() {
+    let fixture = Fixture::new(&home_only_state(Some(
+        "version = 2\nrepositories = []\nowners = []\n",
+    )));
+    let repo = fixture.repo();
+    let run = fixture.run(&[
+        "execute",
+        "--repo",
+        repo.to_str().expect("UTF-8"),
+        "--preview-body",
+        "acme/app#1",
+    ]);
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    assert!(
+        !run.lines(false)
+            .iter()
+            .any(|line| line["_schema"]["id"] == "taskalisk.body_preview"),
+        "{}",
+        run.explain()
+    );
+    let errors = run.lines(true);
+    assert!(
+        errors.iter().any(|line| {
+            line["code"] == "scope.published_invalid"
+                && line["remedy"]
+                    .as_str()
+                    .is_some_and(|remedy| remedy.contains(".taskalisk/scope.toml"))
+        }),
+        "{}",
+        run.explain()
+    );
+    assert!(
+        !errors
+            .iter()
+            .any(|line| line["code"] == "preflight.preview_incomplete"),
+        "{}",
+        run.explain()
+    );
+}
+
+#[test]
+fn preview_reports_an_ignored_working_tree_allowlist_and_does_not_admit_it() {
+    let fixture = Fixture::new(&state(None));
+    fixture.write_checkout_scope("version = 1\nrepositories = [\"other/lib\"]\nowners = []\n");
+    let repo = fixture.repo();
+    let home = fixture.run(&[
+        "execute",
+        "--repo",
+        repo.to_str().expect("UTF-8"),
+        "--preview-body",
+        "acme/app#1",
+    ]);
+    assert_eq!(home.status(), 0, "{}", home.explain());
+    let receipt = home.receipt();
+    assert!(
+        receipt.contains("scope.toml") && receipt.to_lowercase().contains("ignored"),
+        "{receipt}"
+    );
+    let foreign = fixture.run(&[
+        "execute",
+        "--repo",
+        repo.to_str().expect("UTF-8"),
+        "--preview-body",
+        "other/lib#2",
+    ]);
+    assert_ne!(foreign.status(), 0, "{}", foreign.explain());
+    assert!(
+        !foreign
+            .lines(false)
+            .iter()
+            .any(|line| line["_schema"]["id"] == "taskalisk.body_preview"),
+        "{}",
+        foreign.explain()
+    );
+}
