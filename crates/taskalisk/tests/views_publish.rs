@@ -1105,3 +1105,67 @@ fn a_feature_branch_inventory_does_not_select_targets_when_the_default_branch_ha
     assert_no_comment_write(&fixture, &comments);
     assert_untouched(&fixture, &before);
 }
+
+/// A rewritten local `origin/HEAD` does not select a feature-branch inventory.
+#[test]
+fn a_rewritten_origin_head_does_not_select_a_feature_branch_inventory() {
+    let fixture = Fixture::new(&backlog());
+    git(
+        &fixture.repo(),
+        &["rm", "-q", ".taskalisk/views/enrollments.json"],
+    );
+    git(
+        &fixture.repo(),
+        &[
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "drop default-branch inventory",
+        ],
+    );
+    git(&fixture.repo(), &["push", "-q", "origin", "main"]);
+    git(&fixture.repo(), &["checkout", "-q", "-b", "enrol"]);
+    fs::create_dir_all(fixture.repo().join(".taskalisk/views")).expect("enrolment directory");
+    fs::write(
+        fixture.repo().join(".taskalisk/views/enrollments.json"),
+        enrollments().to_string(),
+    )
+    .expect("feature-branch inventory");
+    git(
+        &fixture.repo(),
+        &["add", ".taskalisk/views/enrollments.json"],
+    );
+    git(
+        &fixture.repo(),
+        &[
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "enrol on a feature branch",
+        ],
+    );
+    git(&fixture.repo(), &["push", "-q", "origin", "enrol"]);
+    git(
+        &fixture.repo(),
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/enrol",
+        ],
+    );
+    let comments = fixture.comments();
+    let before = snapshot(&fixture);
+    let run = fixture.publish(&[]);
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    assert!(
+        run.error_codes().iter().any(|code| code == "view.identity"),
+        "{}",
+        run.explain()
+    );
+    assert_no_comment_write(&fixture, &comments);
+    assert_untouched(&fixture, &before);
+}
