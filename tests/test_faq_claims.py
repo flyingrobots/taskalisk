@@ -39,6 +39,16 @@ class FaqClaimsTest(unittest.TestCase):
             self.text,
         )
 
+    def test_views_render_does_not_claim_a_github_write(self):
+        self.assertNotIn(
+            "`views` (updating a generated view comment)",
+            self.text,
+        )
+        self.assertIn("`views render`", self.text)
+
+    def test_read_scope_includes_the_published_allowlist(self):
+        self.assertIn(".taskalisk/scope.toml", self.text)
+
 
 if __name__ == "__main__":
     unittest.main()
