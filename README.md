@@ -6,7 +6,7 @@ audience: engineers and coding agents planning and delivering work from GitHub i
 visibility: public
 authors: [James Ross, Gemini 4 Carbon]
 created: 2026-11-01T00:00:00Z
-updated: 2026-12-15T09:50:00Z
+updated: 2026-12-19T12:00:00Z
 related: [docs/frontmatter-model.md, docs/threat-model.md, docs/topics/output/README.md]
 ---
 
@@ -43,7 +43,7 @@ Use `<subcommand> --help` to list the exact JSON Schemas and options declared by
 
 ## Install a release
 
-Release archives from `taskalisk/taskalisk` package both `taskalisk/` and `taskalisk-execute/`, each with its own `LICENSE`, `NOTICE`, and per-file `SHA256SUMS` (build and install the Rust binary from the same source tag so `taskalisk` is on `PATH`). Run the checksum verification in an empty staging directory as Listing 2 shows.
+Release archives from `taskalisk/taskalisk` package `taskalisk/`. Archives published after `v2.1.2` also package `taskalisk-execute/`. Each packaged folder includes its own `LICENSE`, `NOTICE`, and per-file `SHA256SUMS` (build and install the Rust binary from the same source tag so `taskalisk` is on `PATH`). Run the checksum verification in an empty staging directory as Listing 2 shows.
 
 ```sh
 (
@@ -53,13 +53,15 @@ Release archives from `taskalisk/taskalisk` package both `taskalisk/` and `taska
   shasum -a 256 -c SHA256SUMS
   unzip "taskalisk-${VERSION}.zip" -d verified-skills
   (cd verified-skills/taskalisk && shasum -a 256 -c SHA256SUMS)
-  (cd verified-skills/taskalisk-execute && shasum -a 256 -c SHA256SUMS)
+  if [ -d verified-skills/taskalisk-execute ]; then
+    (cd verified-skills/taskalisk-execute && shasum -a 256 -c SHA256SUMS)
+  fi
 )
 ```
 
-_Listing 2. Download and verify a release archive before installing. Replace `VERSION` with the release tag, including its leading `v`; the published archive is `taskalisk-` plus that tag. Archives through `v2.1.2` contain only `taskalisk/`._
+_Listing 2. Download and verify a release archive before installing. Replace `VERSION` with the release tag, including its leading `v`; the published archive is `taskalisk-` plus that tag. Archives through `v2.1.2` contain only `taskalisk/`, so the executor checksum runs only when that directory is present._
 
-After verification passes, move any existing copies aside and place the verified folders into your agent host's skills directory (or pass each directory to `sync-agents --skill`, adding `--force-skill` after saving local edits).
+After verification passes, move any existing copies aside and place each verified folder that the archive contains into your agent host's skills directory (or pass each directory to `sync-agents --skill`, adding `--force-skill` after saving local edits). For `v2.1.2`, install `verified-skills/taskalisk` and do not look for `taskalisk-execute`.
 
 ## Build a release archive
 

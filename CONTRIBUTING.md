@@ -6,7 +6,7 @@ audience: contributors and maintainers opening or reviewing pull requests in tas
 visibility: public
 authors: [James Ross, Gemini 4 Carbon]
 created: 2026-11-01T00:00:00Z
-updated: 2026-12-15T09:50:00Z
+updated: 2026-12-19T12:00:00Z
 related: [AGENTS.md, GLOSSARY.md, docs/topics/output/README.md]
 ---
 
@@ -34,9 +34,9 @@ Every pull request moves from failing tests to verified implementation while kee
 | Tests first | Write the tests first and observe them failing for the intended reason, then make them pass. Every compiler change requires a test, and a security control without a test is not implemented (`cargo test --workspace --locked` and `python3 -m unittest discover -s tests`). |
 | Pull request changelog | Record user-visible changes in the pull request body's `## Changelog` section (`- Added: `, `- Changed: `, or `- Fixed: ` citing `taskalisk/taskalisk#N`, or `none`). Never edit `CHANGELOG.md` in an ordinary pull request. |
 | Documentation and schemas | Update any documentation made untrue by the change in the same pull request (`skills/`, `docs/topics/`, and `skills/taskalisk/schemas/`). |
-| Verified skill claims | Any sentence in a skill stating what the binary prints carries `<!-- claim: ID -->`, paired with a `skill_claim_ID` test (each `-` written `_`) under `crates/taskalisk/tests/`; an unmarked or untested claim fails the test suite. |
+| Verified skill claims | Any sentence in a skill stating what the binary prints carries `<!-- claim: ID -->`, paired with a `skill_claim_ID` test (each `-` written `_`) under `crates/taskalisk/tests/`. A marked claim without that test fails the suite, which lists it as unverified. The suite does not detect an unmarked sentence, so a contributor marks every such claim by hand. |
 
-_Table 1. Requirements for landing a pull request in `taskalisk/taskalisk`. Every rule is enforced either by offline tests, CI workflows, or the merge gate._
+_Table 1. Requirements for landing a pull request in `taskalisk/taskalisk`. Offline tests, CI workflows, or the merge gate enforce these rules. A contributor still marks every skill sentence that states what the binary prints, because the suite checks only the marked claims._
 
 Keeping tests, skill claims, and documentation in the same pull request prevents contract drift on `main`.
 
@@ -67,7 +67,7 @@ Edit the pull request body directly whenever the Changelog check reports a gramm
 
 ## Releases
 
-A maintainer cuts a release by dispatching `.github/workflows/release.yml` with the version `X.Y.Z`. The workflow inspects first-parent merges on `main` since the latest `v*` tag, fetches each pull request body once over the GitHub REST API, and formats a new `## X.Y.Z - DATE` section in merge order (newest first, crediting non-collaborator authors with `Contributed by @login.` and dropping any pull request paired with a `Reverts owner/repo#N` revert in the same range, including pre-transfer `Reverts flyingrobots/taskalisk#N` markers). It commits the updated `CHANGELOG.md` to `release/vX.Y.Z` and opens a release pull request without pushing to `main`; because `GITHUB_TOKEN` opens that pull request, a maintainer with write access approves the `pull_request` workflow runs in the merge box before the normal merge gate runs (if `main` advances first, close the pull request, delete `release/vX.Y.Z`, and rerun the workflow).
+A maintainer cuts a release by dispatching `.github/workflows/release.yml` with the version `X.Y.Z`. The workflow inspects first-parent merges on `main` since the latest `v*` tag, fetches each pull request body once over the GitHub REST API, and formats a new `## X.Y.Z - DATE` section in merge order (newest first, crediting non-collaborator authors with `Contributed by @login.` and dropping any pull request paired with a `Reverts owner/repo#N` revert in the same range, including pre-transfer `Reverts flyingrobots/taskalisk#N` markers). It commits the updated `CHANGELOG.md` to `release/vX.Y.Z` and opens a release pull request without pushing to `main`; because `GITHUB_TOKEN` opens that pull request, a maintainer with write access approves the `pull_request` workflow runs in the merge box before the normal merge gate runs (if `main` advances first, close the pull request, delete `release/vX.Y.Z`, and rerun the workflow). The release pull request merges through the merge gate, and a maintainer tags that merge commit `vX.Y.Z`. The next release reads first-parent merges since the latest `v*` tag, so an untagged release would be listed again.
 
 If a merged pull request lacks a valid `## Changelog` section, the workflow stops and names the pull request so a maintainer can fix its body post-merge and rerun; pull requests merged before `flyingrobots/taskalisk#254` introduced the check are listed by number and title alongside the hand-written `## Unreleased` entries from that period, and `python3 scripts/release_changelog.py release --version X.Y.Z` previews the section without writing anything.
 
