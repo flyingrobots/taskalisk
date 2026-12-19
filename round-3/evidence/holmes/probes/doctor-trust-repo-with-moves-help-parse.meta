@@ -1,0 +1,6 @@
+command: ~/.local/bin/taskalisk doctor --repository-moves --repo taskalisk/taskalisk --trust-repo flyingrobots/baker-street --help
+cwd: round-3/evidence/holmes/probes/cli-cwd
+binary: ~/.local/bin/taskalisk
+started: 2026-12-19T00:37:47-08:00
+exit: 0
+ended: 2026-12-19T00:37:47-08:00

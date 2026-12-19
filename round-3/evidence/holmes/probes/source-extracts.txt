@@ -1,0 +1,92 @@
+===== $TMPDIR/… =====
+22:**Editor’s Edition.** This page records the accepted design. It is future required behaviour. It is not current shipped behaviour.
+30:Until that implementation lands, live planning still uses the home owner plus `--trust-owner` and `--trust-repo`. Live doctor and execute preflight still build a home-owner-only scope. Doctor rejects the plan-style flags. `docs/threat-model.md` C2 and C6 remain the binding shipped policy. Merging this accepted record does not change the compiler, the threat model, or clone-time planning.
+32:The published file is a C2 declaration only. C1 still runs after a repository is admitted. Admitting a repository makes that repository’s `OWNER` association count under current C1. After implementation, C6 is amended so C2 may also come from the published allowlist; agent argv, gate commands, sandbox paths, broker paths, and the App key path stay in operator settings outside the checkout. One-run exceptions stay on the CLI flags.
+36:Read scope (C2) and author trust (C1) are separate gates. C2 decides which repositories may be fetched. C1 decides whose issues inside that scope may become nodes. Today C2 defaults to the home owner and extends only with CLI flags. Ordinary `taskalisk plan` loads no configuration file for the decision.
+38:That design is secure for an operator who already knows the flags. It fails for the documented first run. `README.md` and `AGENTS.md` show a build step, then `target/release/taskalisk plan --repo .`. This head has no FAQ page. On 2026-12-19 the installed 0.1.0 binary, run as `taskalisk plan --repo . --human` from a checkout of this repository against live GitHub, exited 2. The finding named `taskalisk/taskalisk#523` and the unread reference `flyingrobots/baker-street#46`. The error remedies said to fix the named references and the frontmatter violation. They did not name `--trust-repo`. Doctor still builds a home-owner-only scope and rejects the plan-style flag. Issue `#545` already records the doctor and execute preflight gap.
+47:- A missing published file preserves today’s default: home owner plus CLI flags.
+90:A live run resolves the home repository, asks GitHub for its default branch and current commit SHA, and reads `.taskalisk/scope.toml` at that SHA. The published input is the regular-file blob at that path on that commit. The receipt digest is the digest of the bytes actually parsed.
+92:The contents API may be used only when the response is that regular-file blob. GitHub’s contents API follows an in-repository symlink and can return another path’s bytes while reporting the symlink blob identity. A symlink, directory, submodule, or other non-regular object at `.taskalisk/scope.toml` fails the run closed. Followed content is never parsed. The GitHub `sha` of a followed response is not the published digest.
+93:
+116:CLI flags widen only. They do not narrow the published list and do not rewrite the file. The local operator grant is also additive only. It cannot replace or narrow the published project default. Current shipped operator settings do not grant read scope. R-013 is accepted future behaviour, not current behaviour.
+144:**Core invariant** (future): After implementation, Taskalisk fetches an issue only when its repository is inside a scope assembled from the home owner, a regular-file GitHub blob at the home default-branch commit, this run’s CLI flags, and any additive operator-local grant from settings outside the checkout. It never takes that scope from the working tree or from a repository `settings.toml`.
+150:| R-001 | MUST | A live compile loads `.taskalisk/scope.toml` only as the regular-file blob from GitHub at the home repository’s default-branch commit SHA. A symlink, directory, submodule, or other non-regular object fails closed. |
+189:- A confirmed missing published file keeps the home owner plus CLI flags.
+190:- An invalid, oversized, non-UTF-8, symlink, directory, or submodule published path fails closed.
+203:1. Accept this RFC and ADR-0020 (C2 and C6 amendments). Until step 4, threat-model C2 and C6 stay the binding shipped policy, and live planning stays on the home owner plus CLI flags.
+204:2. Implement the loader, shared command wiring, receipt fields, error remedies, and tests. A missing file keeps the home-owner default.
+
+===== $TMPDIR/… =====
+18:A fresh clone of `taskalisk/taskalisk` cannot compile its own backlog because `#523` names `flyingrobots/baker-street#46` and the default C2 scope is the home owner only. The flags that widen scope are secure but undiscoverable from the documented first-run command. Doctor and execute preflight still build a home-owner-only scope.
+22:This record accepts future required behaviour. Current live planning still uses the home owner plus `--trust-owner` and `--trust-repo`. Live doctor and execute preflight still build a home-owner-only scope. Doctor rejects the plan-style flags. `docs/threat-model.md` C2 and C6 remain the binding shipped policy until a later change updates them. Current shipped operator settings do not grant read scope.
+26:Accept RFC-0020 (Editor’s Edition).
+28:After implementation, a repository may publish `.taskalisk/scope.toml` on its default branch. Live runs fetch the regular-file blob at that path from GitHub at the default-branch commit SHA and union it with the home owner, any `--trust-owner` / `--trust-repo` flags, and any additive operator-local grant. The working-tree copy and any repository `settings.toml` (checkout or default-branch) are never parsed as authority. A symlink, directory, or submodule at the published path fails closed.
+30:Amend C2 and C6 as stated in the RFC, when the later implementation updates the threat model. After implementation, C6 is amended only so C2 repository scope may also come from the published allowlist and from an additive operator-local grant. Agent argv, gate commands, sandbox paths, broker paths, and the App key path stay in operator settings outside the checkout.
+43:- C6 executable settings and the existing working-tree refusals remain. After implementation, C6 is amended so the published allowlist can supply C2 scope.
+47:## Status
+49:Accepted as future required behaviour. Not implemented. Awaiting human merge of the decision pull request. Current planning still uses the home owner plus CLI flags.
+
+===== $TMPDIR/… =====
+33:| [0020. Published default-branch read scope](0020-published-read-scope.md) | Accepted; not yet implemented. Decision in [ADR 0020](../decisions/0020-published-read-scope.md). Current planning still uses the home owner plus CLI flags. | Default-branch allowlist fetched from GitHub, clone-time planning, and the C2 and C6 amendments |
+
+===== $TMPDIR/… =====
+34:| [RFC 0020](rfc/0020-published-read-scope.md) | Accepted proposal: a repository may publish a default-branch read-scope allowlist. The current compiler still uses the home owner plus CLI flags, and threat-model C2 and C6 remain binding until a later change. |
+35:| [ADR 0020](decisions/0020-published-read-scope.md) | Accepted future decision: published default-branch read scope. Current live planning still uses the home owner plus CLI flags. |
+
+===== $TMPDIR/… =====
+147:            | "--trust-repo"
+203:                "--trust-repo" => {
+206:                    parsed.trusted_repositories.insert(repo);
+236:                    "unrecognized argument {other}. Doctor takes --bundle FILE, --repo OWNER/NAME, --root OWNER/REPO#N, --profile PROFILE, --require-size-below HOURS, --relationships, --issue-transfers, --repository-moves, --repository-baseline FILE, --trust-repo OWNER/NAME, --strict, --json, --human and --help, each spelled in full"
+277:    } else if parsed.repository_baseline.is_some() || !parsed.trusted_repositories.is_empty() {
+279:            "--repository-baseline and --trust-repo belong to --repository-moves",
+549:    let mut parameters = cli::parameters(&cli::Arguments::default(), home.clone());
+
+===== $TMPDIR/… =====
+58:        match flag.as_str() {
+64:            "--repo" | "--config-dir" | "--approve" | "--approved-body" | "--ack-unmodeled"
+66:            _ => return Err(cli::usage(format!("unknown execute option {flag}"))),
+87:            "--trust" => options.trust.push(value.clone()),
+289:    let mut arguments = cli::Arguments::default();
+290:    arguments.trust.clone_from(&settings.trust);
+291:    arguments.trust.extend(options.trust.iter().cloned());
+292:    let parameters = cli::parameters(&arguments, home.clone());
+
+===== $TMPDIR/… =====
+112:    "--trust-owner",
+113:    "--trust-repo",
+519:        "--trust-owner" => parsed.trust_owners.push(value),
+529:        _ => parsed.trust_repos.push(value),
+1653:pub(crate) fn parameters(arguments: &Arguments, home: Repo) -> Parameters {
+1654:    let mut owners: BTreeSet<String> = arguments
+1655:        .trust_owners
+1662:        read_scope: ReadScope {
+1665:                .trust_repos
+
+===== $TMPDIR/… =====
+205:struct SettingsFile {
+206:    agent: Vec<AgentEntry>,
+207:    #[serde(default)]
+208:    trust: Vec<String>,
+209:    max_concurrent_agents: Option<NonZeroUsize>,
+210:    seatbelt: Option<SeatbeltSettings>,
+211:    github_broker: Option<GitHubBrokerSettings>,
+212:    disk: Option<DiskEntry>,
+327:    if path_within(&config_directory, &worktree).map_err(|_| SettingsError::Unavailable)?
+330:        return Err(SettingsError::Invalid);
+382:    let ignored_repository_settings =
+383:        fs::symlink_metadata(worktree.join(".taskalisk").join(FILE)).is_ok();
+
+===== $TMPDIR/… =====
+151:### C2. Repository scope — implemented
+152:
+153:The closure follows references only into trusted repositories. The scope is
+154:the home repository's owner by default, extended with `--trust-owner <owner>`
+155:and `--trust-repo <owner/repo>`. A reference outside the scope is a
+156:frontmatter violation on the referencing issue (`frontmatter.invalid`, exit
+268:### C6. Executable settings come only from the operator — planned (#13, #14)
+269:
+270:Agent `argv`, gate commands and trust lists are read from the operator's
+271:configuration directory, never from the repository being executed. `argv` is
+272:a list, never a shell string. A repository file cannot supply a command (test).
+

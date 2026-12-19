@@ -1,0 +1,1 @@
+{"_schema":{"id":"parley.startup.failed","version":"1.0.0"},"code":"startup.arguments_invalid","event":"startup.failed","problem":"unknown execute option --trust-owner","remedy":"fix the arguments; see taskalisk plan --help","run":"01MA6Q6DM1CDQ8BR8BPD0MMHD5","seq":0,"t":1797669467777,"tool":"taskalisk","v":"0.1.0"}

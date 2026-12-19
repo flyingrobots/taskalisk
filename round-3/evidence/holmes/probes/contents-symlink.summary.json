@@ -1,0 +1,26 @@
+{
+  "name": "threat-model.md",
+  "path": "skills/taskalisk/references/threat-model.md",
+  "type": "file",
+  "sha": "e342fe32cd52e4e5c719fd2697e8a4e31b47fd17",
+  "size": 41441,
+  "encoding": "base64",
+  "target_field": null,
+  "decoded_bytes": 41441,
+  "decoded_sha256": "e60863cee713e4ff2b69e15aef4384f48fc1d3fc3c6e277b3a5bbd1c745b9e86",
+  "decoded_prefix": "# Threat model and security policy\n\n**Status**: Proposed on 2026-11-08; binding ",
+  "keys": [
+    "_links",
+    "content",
+    "download_url",
+    "encoding",
+    "git_url",
+    "html_url",
+    "name",
+    "path",
+    "sha",
+    "size",
+    "type",
+    "url"
+  ]
+}
