@@ -19,7 +19,7 @@ For the operator procedure and a worked name-reuse example, see [Validate retire
 | `edit` | the live inputs to `plan` | one child issue's `.blocked_by` |
 | [`parked`](#deliberately-held-tasks) | the live inputs to `plan` | nothing |
 | [`views render --roadmap OWNER/REPO#N`](#generated-view-comments) | the live inputs to `plan` | nothing |
-| [`views publish --roadmap OWNER/REPO#N`](#published-view-comments) | the live inputs to `plan`, `.taskalisk/views/enrollments.json` on `HEAD`, enrolled issue comments, and `refs/heads/taskalisk/views-state` | each enrolled generated comment, and the publication ledger |
+| [`views publish --roadmap OWNER/REPO#N`](#published-view-comments) | the live inputs to `plan`, `.taskalisk/views/enrollments.json` on the default branch, enrolled issue comments, and `refs/heads/taskalisk/views-state` | each enrolled generated comment, and the publication ledger |
 | `create --repo OWNER/REPO --title TITLE --body-file FILE` | a local task draft | nothing |
 | `create ... --approve DIGEST` | the same draft and the GitHub writer's access | a new issue and its self ID |
 | [`rfc --rfc FILE --repo OWNER/REPO [--filed ROW=OWNER/REPO#N]`](#draft-tasks-from-an-rfc) | one local RFC | nothing |
@@ -435,9 +435,11 @@ not printed.
 Run `taskalisk views publish --repo . --roadmap OWNER/REPO#N` to write each
 enrolled container's generated comment under the write protocol of
 [views.md](../../views.md#write-protocol). The command compiles the same plan
-as `taskalisk views render`, reads the enrolment inventory from `HEAD`,
-fetches and pushes `refs/heads/taskalisk/views-state`, and updates comments
-by ID. It never writes an issue body or a human-authored comment, and it
+as `taskalisk views render`, reads the enrolment inventory from the reviewed
+default branch, fetches and pushes `refs/heads/taskalisk/views-state`, and
+updates comments by ID. A first publication needs that default-branch
+inventory and a captured ledger; the writer fails closed when either is
+missing. It never writes an issue body or a human-authored comment, and it
 never creates or deletes a comment. `--reviewed` marks an explicit reviewed
 run for a renderer or profile change.
 

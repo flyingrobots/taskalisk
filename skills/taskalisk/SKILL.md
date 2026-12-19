@@ -726,11 +726,12 @@ or a tracked file (doctrine 7).
    enrolled container's generated comment under the write protocol of
    `docs/views.md`. Each reported target is one `taskalisk.publication` line,
    schema `schemas/taskalisk.publication.schema.json`. The command reads
-   `.taskalisk/views/enrollments.json` from `HEAD` and updates comments by
-   ID. It never writes an issue body or a human-authored comment, and it
-   never creates or deletes a comment. `--reviewed` marks an explicit
-   reviewed run for a renderer or profile change. A refusal writes no
-   comment.
+   `.taskalisk/views/enrollments.json` from the reviewed default branch and
+   updates comments by ID. A first publication needs that default-branch
+   inventory and a captured publication ledger. It never writes an issue body
+   or a human-authored comment, and it never creates or deletes a comment.
+   `--reviewed` marks an explicit reviewed run for a renderer or profile
+   change. A refusal writes no comment.
 
 Priority for frontier nodes:
 $$\text{PriorityScore}(u) = 1000 \cdot \text{InFlight}(u) + 500 \cdot \text{Parked}(u) + 100 \cdot |\text{Descendants}(u)| + 10 \cdot \text{CriticalPathDepth}(u) + d_{\text{out}}(u)$$

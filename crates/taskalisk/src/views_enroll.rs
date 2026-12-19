@@ -75,15 +75,17 @@ impl Inventory {
     }
 }
 
-/// Reads the inventory from `HEAD` of the checkout at `dir`. The working
-/// tree is not authority: enrolment changes only through a reviewed commit.
+/// Reads the inventory from the default branch of the checkout at `dir`.
+/// The working tree and a feature-branch `HEAD` are not authority:
+/// enrolment changes only through a reviewed commit on the default branch.
 ///
 /// # Errors
 ///
-/// [`InventoryError`] when the file is missing, unreadable, not version 1,
-/// or names an ambiguous, foreign or malformed enrolment.
+/// [`InventoryError`] when the default branch cannot be named, the file is
+/// missing or unreadable there, the inventory is not version 1, or it names
+/// an ambiguous, foreign or malformed enrolment.
 pub fn load(dir: &Path, home: &Repo) -> Result<Inventory, InventoryError> {
-    let text = show_head(dir)?;
+    let text = show_default_branch(dir)?;
     parse(&text, home)
 }
 
@@ -149,32 +151,94 @@ pub fn parse(text: &str, home: &Repo) -> Result<Inventory, InventoryError> {
     Ok(Inventory { enrollments })
 }
 
-fn show_head(dir: &Path) -> Result<String, InventoryError> {
-    let mut command = Command::new("git");
-    for (name, _) in std::env::vars_os() {
-        if name.as_encoded_bytes().starts_with(b"GIT_") {
-            command.env_remove(name);
-        }
-    }
-    let output = command
-        .arg("-C")
-        .arg(dir)
-        .args(["show", &format!("HEAD:{PATH}")])
-        .output()
-        .map_err(|error| InventoryError {
-            code: "view.identity",
-            message: format!("{PATH} could not be read from HEAD: {error}"),
-        })?;
+fn show_default_branch(dir: &Path) -> Result<String, InventoryError> {
+    let branch = default_branch_name(dir)?;
+    fetch_default_branch(dir, &branch)?;
+    let spec = format!("refs/remotes/origin/{branch}:{PATH}");
+    let output = git(dir, &["show", &spec]).map_err(|error| InventoryError {
+        code: "view.identity",
+        message: format!("{PATH} could not be read from the default branch: {error}"),
+    })?;
     if !output.status.success() {
         return Err(InventoryError {
             code: "view.identity",
-            message: format!("{PATH} is not on HEAD of the home repository"),
+            message: format!("{PATH} is not on the default branch of the home repository"),
         });
     }
     String::from_utf8(output.stdout).map_err(|_| InventoryError {
         code: "view.identity",
         message: format!("{PATH} is not UTF-8"),
     })
+}
+
+fn default_branch_name(dir: &Path) -> Result<String, InventoryError> {
+    let output = git(
+        dir,
+        &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+    )
+    .map_err(|error| InventoryError {
+        code: "view.identity",
+        message: format!("the default branch could not be named: {error}"),
+    })?;
+    if !output.status.success() {
+        return Err(InventoryError {
+            code: "view.identity",
+            message: "the default branch could not be named from origin/HEAD".to_owned(),
+        });
+    }
+    let named = String::from_utf8(output.stdout).map_err(|_| InventoryError {
+        code: "view.identity",
+        message: "the default branch name is not UTF-8".to_owned(),
+    })?;
+    let branch = named
+        .trim()
+        .strip_prefix("refs/remotes/origin/")
+        .ok_or_else(|| InventoryError {
+            code: "view.identity",
+            message: "origin/HEAD does not name a remote branch".to_owned(),
+        })?;
+    if !branch_name(branch) {
+        return Err(InventoryError {
+            code: "view.identity",
+            message: "the default branch name is not a plain branch name".to_owned(),
+        });
+    }
+    Ok(branch.to_owned())
+}
+
+fn fetch_default_branch(dir: &Path, branch: &str) -> Result<(), InventoryError> {
+    let spec = format!("refs/heads/{branch}:refs/remotes/origin/{branch}");
+    let output = git(dir, &["fetch", "-q", "origin", &spec]).map_err(|error| InventoryError {
+        code: "view.identity",
+        message: format!("the default branch could not be fetched: {error}"),
+    })?;
+    if !output.status.success() {
+        return Err(InventoryError {
+            code: "view.identity",
+            message: "the default-branch inventory could not be read".to_owned(),
+        });
+    }
+    Ok(())
+}
+
+fn branch_name(branch: &str) -> bool {
+    !branch.is_empty()
+        && !branch.starts_with('-')
+        && !branch.contains("..")
+        && !branch.contains('\\')
+        && branch.bytes().all(|byte| {
+            byte != b' ' && byte != b'~' && byte != b'^' && byte != b':' && byte != b'?'
+        })
+}
+
+fn git(dir: &Path, args: &[&str]) -> Result<std::process::Output, std::io::Error> {
+    let mut command = Command::new("git");
+    for (name, _) in std::env::vars_os() {
+        if name.as_encoded_bytes().starts_with(b"GIT_") {
+            command.env_remove(name);
+        }
+    }
+    command.arg("-C").arg(dir).args(args).output()
 }
 
 #[cfg(test)]

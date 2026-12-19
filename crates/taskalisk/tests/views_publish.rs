@@ -150,6 +150,7 @@ impl Fixture {
         git(&repo, &["fetch", "-q", "origin"]);
         let fixture = Self { dir };
         fixture.capture_enrolled();
+        fixture.seed_generated_comments();
         fixture
     }
 
@@ -218,6 +219,43 @@ impl Fixture {
                     && call.iter().any(|arg| arg.contains("/issues/comments/"))
             })
             .collect()
+    }
+
+    /// When render succeeds, replace the planted bootstrap comments with
+    /// generated views whose stored digest is stale, then recapture so the
+    /// ledger matches those bytes. A parseable record presents the comment as
+    /// a generated view, so the planted stubs would be refused as malformed.
+    /// The stale digest keeps the first publish a write. When render fails,
+    /// the planted stubs stay: topology refusals happen before section parse.
+    fn seed_generated_comments(&self) {
+        let rendered = self.render();
+        if rendered.status() != 0 {
+            return;
+        }
+        for view in rendered
+            .stdout()
+            .iter()
+            .filter(|line| line["event"] == "view")
+        {
+            let container = view["container"].as_str().expect("container");
+            let id = match container {
+                "o/r#1" => 1001,
+                "o/r#10" => 1010,
+                "o/r#20" => 1020,
+                other => panic!("unexpected container {other}"),
+            };
+            if self
+                .state()
+                .get("issue_comments")
+                .and_then(|comments| comments.get(id.to_string()))
+                .is_none()
+            {
+                continue;
+            }
+            let text = view["text"].as_str().expect("text");
+            self.set_comment(id, &stale_digest(text));
+        }
+        recapture_all(self);
     }
 
     fn capture_enrolled(&self) {
@@ -598,9 +636,9 @@ fn the_four_version_and_input_combinations_follow_the_preflight_table() {
 
     // Changed version, unchanged inputs, no reviewed run: refuse.
     let fixture = Fixture::new(&backlog());
-    let planted = planted("o/r#10", "milestone").replace("renderer=1", "renderer=0");
-    fixture.set_comment(1010, &planted);
-    recapture(&fixture, 1010, &planted);
+    let older = fixture.comment(1010).replace("renderer=1", "renderer=0");
+    fixture.set_comment(1010, &older);
+    recapture(&fixture, 1010, &older);
     let comments = fixture.comments();
     let upgrade = fixture.publish(&[]);
     assert_eq!(upgrade.status(), 2, "{}", upgrade.explain());
@@ -708,8 +746,7 @@ fn mismatch_and_outcome_unknown_make_the_run_unsuccessful() {
     assert!(
         run.publications()
             .iter()
-            .any(|line| line["outcome"] == "mismatch")
-            || run.error_codes().iter().any(|code| code == "view.drifted"),
+            .any(|line| line["outcome"] == "mismatch"),
         "{}",
         run.explain()
     );
@@ -724,11 +761,7 @@ fn mismatch_and_outcome_unknown_make_the_run_unsuccessful() {
     assert!(
         run.publications()
             .iter()
-            .any(|line| line["outcome"] == "outcome-unknown")
-            || run
-                .error_codes()
-                .iter()
-                .any(|code| code == "view.unverified"),
+            .any(|line| line["outcome"] == "outcome-unknown"),
         "{}",
         run.explain()
     );
@@ -763,9 +796,9 @@ fn topology_identity_and_guard_refusals_write_nothing() {
     assert_no_comment_write(&fixture, &comments);
 
     let fixture = Fixture::new(&backlog());
-    let planted = planted("o/r#1", "roadmap").replace("renderer=1", "renderer=0");
-    fixture.set_comment(1001, &planted);
-    recapture(&fixture, 1001, &planted);
+    let older = fixture.comment(1001).replace("renderer=1", "renderer=0");
+    fixture.set_comment(1001, &older);
+    recapture(&fixture, 1001, &older);
     let comments = fixture.comments();
     let run = fixture.publish(&[]);
     assert_eq!(run.status(), 2, "{}", run.explain());
@@ -846,9 +879,10 @@ fn identical_inputs_that_render_different_text_are_divergence() {
     let first = fixture.publish(&[]);
     assert_eq!(first.status(), 0, "{}", first.explain());
     let current = fixture.comment(1010);
-    // Keep the stored digest and versions; only the visible text changes, then recapture so the ledger matches.
-    let record = current.lines().next().expect("record");
-    let body = format!("{record}\nDiverged body that the renderer would not produce.\n");
+    // Keep the stored digest, versions and parseable sections; only the visible
+    // text changes, then recapture so the ledger matches.
+    let body = current.replacen("Issue 11", "Issue 11 diverged", 1);
+    assert_ne!(body, current, "the generated milestone view names Issue 11");
     fixture.set_comment(1010, &body);
     recapture(&fixture, 1010, &body);
     let comments = fixture.comments();
@@ -881,8 +915,19 @@ impl Run {
     }
 }
 
+fn stale_digest(text: &str) -> String {
+    let marker = "digest=";
+    let start = text.find(marker).expect("a generated record names digest") + marker.len();
+    let end = start + 64;
+    format!("{}{}{}", &text[..start], "c".repeat(64), &text[end..])
+}
+
 fn recapture(fixture: &Fixture, comment_id: u64, body: &str) {
     recapture_inner(fixture, comment_id, body, false);
+}
+
+fn recapture_all(fixture: &Fixture) {
+    recapture_inner(fixture, 0, "", false);
 }
 
 fn recapture_replace(fixture: &Fixture, comment_id: u64, body: &str) {
@@ -909,16 +954,28 @@ fn recapture_inner(fixture: &Fixture, comment_id: u64, body: &str, replace_log: 
     );
     let opened = GitRepository::open(fixture.repo()).expect("open");
     let mut ledger = Ledger::open(&opened, "origin").expect("fresh ledger");
+    let mut seen = std::collections::BTreeSet::new();
     for entry in inventory["enrollments"].as_array().expect("enrollments") {
         let container = entry["container"].as_str().expect("container");
         let id = entry["comment_id"].as_u64().expect("comment id");
+        if !seen.insert(id) {
+            continue;
+        }
         let author = entry["expected_author"].as_str().expect("author");
         let (repository, number) = container.split_once('#').expect("ref");
         let issue: u64 = number.parse().expect("issue");
         let text = if id == comment_id {
             body.to_owned()
+        } else if let Some(existing) = fixture
+            .state()
+            .get("issue_comments")
+            .and_then(|comments| comments.get(id.to_string()))
+            .and_then(|comment| comment.get("body"))
+            .and_then(Value::as_str)
+        {
+            existing.to_owned()
         } else {
-            fixture.comment(id)
+            continue;
         };
         let target = CommentIdentity::new(repository, issue, id, author).expect("target");
         ledger

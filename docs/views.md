@@ -219,7 +219,7 @@ The board is a Markdown table in v1, and the status-coloured Mermaid dependency 
 
 ## Write protocol
 
-The writer has two phases. Preflight decides what the run may write and can refuse the whole run. Publication then writes one comment at a time using a write-ahead intent and reconciliation protocol backed by the durable Git ledger on `refs/heads/taskalisk/views-state` ([ADR 0017](adr/0017-witnessed-view-publication-and-drift-repair.md)).
+The writer has two phases. Preflight decides what the run may write and can refuse the whole run. Publication then writes one comment at a time using a write-ahead intent and reconciliation protocol backed by the durable Git ledger on `refs/heads/taskalisk/views-state` ([ADR 0017](adr/0017-witnessed-view-publication-and-drift-repair.md)). A first publication needs the reviewed default-branch inventory and a captured ledger; the writer fails closed when either is missing.
 
 **Preflight, before the first mutation:**
 
@@ -248,7 +248,7 @@ A refusal in steps 1, 3, 4, 5, 7 (version/divergence) or 8 means zero comment mu
 
 **Publication, batched intents before and settlement after comment writes:**
 
-Because ledger writes (`contents: write`) and comment writes (`issues: write`) run in isolated jobs, the workflow records the batch of publication intents on `refs/heads/taskalisk/views-state` before the comment publisher job runs, updates each approved comment one target at a time in the publisher job, and settles the observed outcomes in a downstream ledger job:
+Because ledger writes (`contents: write`) and comment writes (`issues: write`) run in isolated jobs, the workflow records the batch of publication intents on `refs/heads/taskalisk/views-state` before the comment publisher job runs, updates each approved comment one target at a time in the publisher job, and settles the observed outcomes in a downstream ledger job. The current `taskalisk views publish` command performs that sequence in one process; the isolated jobs remain the unbuilt workflow:
 
 9. In the preflight/intent job, persist a publication intent on `refs/heads/taskalisk/views-state` for every target that will be written, binding `previous_body_digest`, `intended_body_digest`, `view_digest`, `renderer`, `profile`, and `run`. Ordinary unchanged runs avoid ledger commits.
 10. In the comment publisher job, recheck each target comment immediately before writing and update the comment by its ID with the intended text. (GitHub's comment update API offers no body-digest compare-and-swap; rechecking narrows the race window without claiming atomicity.)
@@ -381,6 +381,8 @@ Each witness is a test or a recorded live check, named when it is implemented. T
 - The four combinations of version change and input change behave as the preflight table says. Implemented: `the_four_version_and_input_combinations_follow_the_preflight_table`.
 - A comment edited by hand is never overwritten by an ordinary run; independently established drift causes global preflight refusal and requires `taskalisk views repair`. Implemented: `drifted_or_unverified_evidence_stops_the_whole_run_even_when_the_marker_is_broken`.
 - One comment whose bytes match the publication ledger but whose record cannot be parsed is refused locally while two valid peers publish, and the run is unsuccessful. Implemented: `a_verified_malformed_comment_is_refused_locally_while_valid_peers_publish`.
+- One ledger-matched generated comment whose sections cannot be parsed is refused locally while two valid peers publish, and the run is unsuccessful. Implemented: `a_ledger_matched_comment_whose_sections_cannot_be_parsed_is_refused_locally`.
+- A feature-branch enrolment inventory does not select write targets when the default branch has none. Implemented: `a_feature_branch_inventory_does_not_select_targets_when_the_default_branch_has_none`.
 - An update whose read-back differs ends `mismatch`, and a lost response that is never resolved ends `outcome-unknown`; each makes the run unsuccessful. Implemented: `mismatch_and_outcome_unknown_make_the_run_unsuccessful`.
 - A topology error, a missing required prerequisite, an identity failure and a guard refusal each produce zero comment mutations. The renderer's part, a topology error rendering no view, is implemented: the `*_is_refused` tests. The writer's part is implemented: `topology_identity_and_guard_refusals_write_nothing`.
 - The first target is written and the second request fails or is lost: the run reports both, and the unknown outcome is observed before any retry. Implemented: `a_partial_publication_reports_every_target`, `an_unknown_outcome_is_observed_before_any_retry`.
