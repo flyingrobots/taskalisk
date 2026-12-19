@@ -30,6 +30,7 @@ RFCs describe proposed behavior and how it would be built and verified. The [doc
 | [0016. CI performance trends and improvement proposals](0016-ci-performance-intelligence.md) | Draft | Regressions and flakiness from recorded runs, and bounded investigation proposals; depends on flyingrobots/taskalisk#233 |
 | [0017. Observatory reports and views](0017-observatory-reports.md) | Draft | Burn-up, workstream pulses and analytics projected from the compiled plan and history |
 | [0019. Verified delivery across repository boundaries](0019-release-availability.md) | Accepted with amendments; disposition recorded in [ADR 0019](../decisions/0019-release-availability.md), awaiting human-merge ratification | Per-edge delivery evidence, replay and dispatch, held consumers and mixed-version migration |
+| [0020. Published default-branch read scope](0020-published-read-scope.md) | Accepted; not yet implemented. Decision in [ADR 0020](../decisions/0020-published-read-scope.md). Current planning still uses the home owner plus CLI flags. | Default-branch allowlist fetched from GitHub, clone-time planning, and the C2 and C6 amendments |
 
 _Table 1. Proposed changes. Completion evidence and issue sources are independent of the milestone rollout._
 

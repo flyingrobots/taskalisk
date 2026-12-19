@@ -31,6 +31,8 @@
 | [ADR 0016 COOL IDEAS](adr/0016-transparent-repository-moves-cool-ideas.md) | Follow-on repository move experiments |
 | [ADR 0018](adr/0018-external-milestone-members.md) | Accepted policy for future read-only external task membership. The current renderer still refuses external children. |
 | [decisions/0019-release-availability.md](decisions/0019-release-availability.md) | Decision (disposition recorded, awaiting human-merge ratification): a cross-repository consumer needs verified delivery of each target it requires |
+| [RFC 0020](rfc/0020-published-read-scope.md) | Accepted proposal: a repository may publish a default-branch read-scope allowlist. The current compiler still uses the home owner plus CLI flags, and threat-model C2 and C6 remain binding until a later change. |
+| [ADR 0020](decisions/0020-published-read-scope.md) | Accepted future decision: published default-branch read scope. Current live planning still uses the home owner plus CLI flags. |
 | [ADR 0019 COOL IDEAS](decisions/0019-release-availability-cool-ideas.md) | Follow-on release reports: leverage, counterfactual planning and release pressure |
 | [decisions/decision-rulings.md](decisions/decision-rulings.md) | The adopted contract behind ADRs 0008 to 0013: failure matrix, board predicates, clarifications to 0004 to 0007 |
 | [decisions/council/README.md](decisions/council/README.md) | The council packet for rounds 2 and 3: raw counsel, evidence, records and provisional records for other repositories |
