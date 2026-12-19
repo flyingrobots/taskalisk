@@ -1934,6 +1934,43 @@ fn an_unreadable_baseline_fails_closed() {
     assert_refused_before_write(&cloned, &clone);
 }
 
+/// A dangling remote baseline is unreadable, not absent. Git hides that
+/// ref from `ls-remote`, so after the state branch is deleted a fresh
+/// clone must still refuse rather than treat the remote as a first run.
+#[test]
+fn a_dangling_remote_baseline_fails_closed() {
+    let scratch = Scratch::new("baseline-dangling");
+    let (repo, opened) = fixture(&scratch);
+    let remote = with_remote(&scratch, &repo);
+    let (previous, _, _) = bodies();
+    publish_capture(&repo, &opened, &previous);
+
+    delete_remote_ref(&remote, STATE_REF);
+    git(
+        &remote,
+        &[
+            "symbolic-ref",
+            BASELINE_REF,
+            "refs/heads/taskalisk/missing",
+        ],
+    );
+    assert_eq!(
+        git(&remote, &["symbolic-ref", "--quiet", BASELINE_REF]),
+        "refs/heads/taskalisk/missing"
+    );
+    let listed = git(
+        &repo,
+        &["ls-remote", "--symref", "--refs", "origin", BASELINE_REF],
+    );
+    assert!(
+        listed.is_empty(),
+        "the fixture must hide the dangling baseline from ls-remote: {listed:?}"
+    );
+
+    let (clone, cloned) = fresh_clone(&scratch, &remote, "dangling-clone");
+    assert_refused_before_write(&cloned, &clone);
+}
+
 /// Acceptance: `docs/views.md` no longer says a fresh clone cannot
 /// detect a rewound remote.
 #[test]
