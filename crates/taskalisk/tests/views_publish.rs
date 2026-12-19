@@ -417,6 +417,30 @@ fn assert_no_comment_write(fixture: &Fixture, before: &BTreeMap<String, String>)
     );
 }
 
+/// The skill's result lines for `views publish`: `taskalisk.publication`,
+/// one enrolled container's outcome, with `container`, `comment_id`,
+/// `outcome`, `digest` and `unsuccessful`.
+#[test]
+fn skill_claim_views_publish_lines() {
+    let fixture = Fixture::new(&backlog());
+    let run = fixture.publish(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let results = run.publications();
+    assert_eq!(results.len(), 3, "{}", run.explain());
+    for line in &results {
+        for field in [
+            "container",
+            "comment_id",
+            "outcome",
+            "digest",
+            "unsuccessful",
+        ] {
+            assert!(!line[field].is_null(), "{field} missing: {line}");
+        }
+        assert_eq!(line["_schema"]["id"], "taskalisk.publication");
+    }
+}
+
 /// Golden: one write of every enrolled comment, then an unchanged re-run.
 #[test]
 fn a_first_publish_writes_each_enrolled_comment_and_a_second_writes_nothing() {
@@ -693,7 +717,7 @@ fn mismatch_and_outcome_unknown_make_the_run_unsuccessful() {
     let fixture = Fixture::new(&backlog());
     let mut state = fixture.state();
     state["comment_patch_lost"] = json!(true);
-    state["comment_get_fail_after"] = json!(3);
+    state["comment_get_fail_after"] = json!(6);
     fixture.save_state(&state);
     let run = fixture.publish(&[]);
     assert_ne!(run.status(), 0, "{}", run.explain());
@@ -790,7 +814,7 @@ fn an_unknown_outcome_is_observed_before_any_retry() {
     let fixture = Fixture::new(&backlog());
     let mut state = fixture.state();
     state["comment_patch_lost"] = json!(true);
-    state["comment_get_fail_after"] = json!(3);
+    state["comment_get_fail_after"] = json!(6);
     fixture.save_state(&state);
     let first = fixture.publish(&[]);
     assert_ne!(first.status(), 0, "{}", first.explain());
@@ -821,24 +845,14 @@ fn identical_inputs_that_render_different_text_are_divergence() {
     let fixture = Fixture::new(&backlog());
     let first = fixture.publish(&[]);
     assert_eq!(first.status(), 0, "{}", first.explain());
-    let rendered = fixture.render();
     let current = fixture.comment(1010);
-    let digest = rendered
-        .stdout()
-        .into_iter()
-        .find(|line| line["container"] == "o/r#10")
-        .expect("milestone view")["digest"]
-        .as_str()
-        .expect("digest")
-        .to_owned();
-    let diverged = current.replacen(&digest, &digest, 1) + "diverged extra line\n";
     // Keep the stored digest and versions; only the visible text changes, then recapture so the ledger matches.
     let record = current.lines().next().expect("record");
     let body = format!("{record}\nDiverged body that the renderer would not produce.\n");
-    let _ = diverged;
     fixture.set_comment(1010, &body);
     recapture(&fixture, 1010, &body);
     let comments = fixture.comments();
+    let patches_before = fixture.patches().len();
     let run = fixture.publish(&[]);
     assert_eq!(run.status(), 2, "{}", run.explain());
     assert!(
@@ -848,7 +862,13 @@ fn identical_inputs_that_render_different_text_are_divergence() {
         "{}",
         run.explain()
     );
-    assert_no_comment_write(&fixture, &comments);
+    assert_eq!(&fixture.comments(), &comments, "a comment was written");
+    assert_eq!(
+        fixture.patches().len(),
+        patches_before,
+        "the diverging run patched a comment: {:?}",
+        fixture.patches()
+    );
 }
 
 impl Run {
