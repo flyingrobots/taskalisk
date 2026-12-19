@@ -27,9 +27,9 @@ A fresh clone of `taskalisk/taskalisk` cannot compile its own backlog. Issue `#5
 
 This RFC accepts that, after a later implementation, the home repository may publish `.taskalisk/scope.toml` on its default branch. A live planner will then fetch that file from GitHub at the default-branch commit SHA and union it with the home owner, any `--trust-owner` / `--trust-repo` flags, and any additive operator-local grant. The working-tree copy, any checkout `settings.toml`, and any default-branch `settings.toml` are never parsed as authority.
 
-Until that implementation lands, live planning, doctor, and execute preflight still use the home owner plus `--trust-owner` and `--trust-repo`. `docs/threat-model.md` C2 and C6 remain the binding shipped policy. Merging this accepted record does not change the compiler, the threat model, or clone-time planning.
+Until that implementation lands, live planning still uses the home owner plus `--trust-owner` and `--trust-repo`. Live doctor and execute preflight still build a home-owner-only scope. Doctor rejects the plan-style flags. `docs/threat-model.md` C2 and C6 remain the binding shipped policy. Merging this accepted record does not change the compiler, the threat model, or clone-time planning.
 
-The published file is a C2 declaration only. C1 still runs after a repository is admitted. Admitting a repository makes that repository’s `OWNER` association count under current C1. C6 is amended so C2 may also come from the published allowlist; agent argv, gate commands, sandbox paths, broker paths, and the App key path stay in operator settings outside the checkout. One-run exceptions stay on the CLI flags.
+The published file is a C2 declaration only. C1 still runs after a repository is admitted. Admitting a repository makes that repository’s `OWNER` association count under current C1. After implementation, C6 is amended so C2 may also come from the published allowlist; agent argv, gate commands, sandbox paths, broker paths, and the App key path stay in operator settings outside the checkout. One-run exceptions stay on the CLI flags.
 
 ## Motivation
 
@@ -141,7 +141,7 @@ These amendments take effect when the later implementation updates the threat mo
 
 **C6** (amended, future): Agent argv, gate commands, sandbox paths, broker paths, and the App key path come only from the operator configuration directory. C1 login allowlists stay operator or CLI declarations. C2 repository scope may also come from the published allowlist and from an additive operator-local grant. A repository `settings.toml` remains unable to supply commands, host paths, login allowlists, or read scope.
 
-**Core invariant**: Taskalisk fetches an issue only when its repository is inside a scope assembled from the home owner, a regular-file GitHub blob at the home default-branch commit, this run’s CLI flags, and any additive operator-local grant from settings outside the checkout. It never takes that scope from the working tree or from a repository `settings.toml`.
+**Core invariant** (future): After implementation, Taskalisk fetches an issue only when its repository is inside a scope assembled from the home owner, a regular-file GitHub blob at the home default-branch commit, this run’s CLI flags, and any additive operator-local grant from settings outside the checkout. It never takes that scope from the working tree or from a repository `settings.toml`.
 
 ### Requirements
 
