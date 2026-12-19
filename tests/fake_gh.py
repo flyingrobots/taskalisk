@@ -77,6 +77,7 @@ State shape:
    "record_env": [str, ...]}                          # appends these variables' values, JSON, to $FAKE_GH_LOG.env
 """
 import json, os, re, sys
+from urllib.parse import unquote
 
 def load():
     with open(os.environ["FAKE_GH_STATE"]) as f:
@@ -637,7 +638,8 @@ def main(argv):
     if m and "/" not in m.group(2):
         # The default-branch commit a published read scope is pinned to.
         branch = state.get("default_branch", "main")
-        if m.group(2) not in (branch, state.get("published_commit", "a" * 40)):
+        requested = unquote(m.group(2))
+        if requested not in (branch, state.get("published_commit", "a" * 40)):
             fail("gh: Not Found (HTTP 404)")
         commit = state.get("published_commit", "a" * 40)
         tree = state.get("published_tree", "b" * 40)

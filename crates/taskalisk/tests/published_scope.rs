@@ -691,3 +691,125 @@ fn preview_reports_an_ignored_working_tree_allowlist_and_does_not_admit_it() {
         foreign.explain()
     );
 }
+
+#[test]
+fn preview_receipt_records_the_published_scope_and_omits_the_draft_body() {
+    let fixture = Fixture::new(&state(Some(SCOPE)));
+    let repo = fixture.repo();
+    let run = fixture.run(&[
+        "execute",
+        "--repo",
+        repo.to_str().expect("UTF-8"),
+        "--preview-body",
+        "other/lib#2",
+    ]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    let preview = run
+        .lines(false)
+        .into_iter()
+        .find(|line| line["_schema"]["id"] == "taskalisk.body_preview")
+        .expect("a body preview");
+    let body = preview["body"].as_str().expect("the draft body");
+    let digest = preview["body_sha256"].as_str().expect("the body digest");
+    let receipt = run.receipt();
+    assert!(
+        receipt.contains(COMMIT)
+            && receipt.contains("sha256:")
+            && receipt.contains("other/lib")
+            && receipt.contains("published_repositories"),
+        "{receipt}"
+    );
+    assert!(
+        !receipt.contains(body) && !receipt.contains(digest),
+        "the draft body entered the preview receipt:\n{receipt}"
+    );
+}
+
+#[test]
+fn preview_prints_the_loader_problem_for_an_invalid_published_file() {
+    let fixture = Fixture::new(&home_only_state(Some(
+        "version = 2\nrepositories = []\nowners = []\n",
+    )));
+    let repo = fixture.repo();
+    let run = fixture.run(&[
+        "execute",
+        "--repo",
+        repo.to_str().expect("UTF-8"),
+        "--preview-body",
+        "acme/app#1",
+    ]);
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    assert!(
+        run.lines(true).iter().any(|line| {
+            line["code"] == "scope.published_invalid"
+                && line["problem"] == "the published scope file version is not 1"
+        }),
+        "{}",
+        run.explain()
+    );
+}
+
+#[test]
+fn preview_prints_the_loader_problem_when_the_published_file_cannot_be_read() {
+    let mut fixture_state = home_only_state(Some(SCOPE));
+    fixture_state["fail_paths"] = json!({
+        "repos/acme/app/commits/main": "gh: Not Found (HTTP 404)",
+    });
+    let fixture = Fixture::new(&fixture_state);
+    let repo = fixture.repo();
+    let run = fixture.run(&[
+        "execute",
+        "--repo",
+        repo.to_str().expect("UTF-8"),
+        "--preview-body",
+        "acme/app#1",
+    ]);
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    assert!(
+        run.lines(true).iter().any(|line| {
+            line["code"] == "scope.published_unreadable"
+                && line["problem"]
+                    == "the published read scope could not be read from the default branch"
+        }),
+        "{}",
+        run.explain()
+    );
+    assert!(
+        !run.lines(false)
+            .iter()
+            .any(|line| line["_schema"]["id"] == "taskalisk.body_preview"),
+        "{}",
+        run.explain()
+    );
+}
+
+#[test]
+fn a_plan_from_a_checkout_subdirectory_reports_the_ignored_root_copy() {
+    let fixture = Fixture::new(&state(None));
+    fixture.write_checkout_scope("version = 1\nrepositories = [\"other/lib\"]\nowners = []\n");
+    let nested = fixture.repo().join("nested");
+    fs::create_dir_all(&nested).expect("a checkout subdirectory");
+    let run = fixture.run(&["plan", "--repo", nested.to_str().expect("UTF-8")]);
+    assert_eq!(run.status(), 2, "{}", run.explain());
+    assert!(!admitted(&run.plan_line(), FOREIGN), "{}", run.explain());
+    let receipt = run.receipt();
+    assert!(
+        receipt.contains("scope.toml") && receipt.to_lowercase().contains("ignored"),
+        "{receipt}"
+    );
+}
+
+#[test]
+fn a_non_ascii_default_branch_still_loads_the_published_scope() {
+    let mut fixture_state = state(Some(SCOPE));
+    fixture_state["default_branch"] = json!("主线");
+    let fixture = Fixture::new(&fixture_state);
+    let run = fixture.plan(&[]);
+    assert_eq!(run.status(), 0, "{}", run.explain());
+    assert!(admitted(&run.plan_line(), FOREIGN), "{}", run.explain());
+    assert!(
+        run.log().contains("%E4%B8%BB%E7%BA%BF") || run.log().contains("主线"),
+        "the default-branch commit was not requested:\n{}",
+        run.log()
+    );
+}

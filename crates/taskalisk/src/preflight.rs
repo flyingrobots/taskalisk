@@ -2,6 +2,7 @@
 
 mod preview;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -217,7 +218,7 @@ pub fn main(
         if let Err(failure) = outcome {
             run.error(
                 failure.code,
-                failure.message,
+                failure.message.as_ref(),
                 failure.remedy,
                 Some(false),
                 failure.context,
@@ -231,7 +232,7 @@ pub fn main(
 
 struct Failure {
     code: &'static str,
-    message: &'static str,
+    message: Cow<'static, str>,
     remedy: Option<&'static str>,
     context: Option<Value>,
 }
@@ -240,19 +241,23 @@ impl Failure {
     const fn new(code: &'static str, message: &'static str) -> Self {
         Self {
             code,
-            message,
+            message: Cow::Borrowed(message),
             remedy: None,
+            context: None,
+        }
+    }
+
+    fn published(error: crate::published_scope::ScopeError) -> Self {
+        Self {
+            code: error.code,
+            message: Cow::Owned(error.problem),
+            remedy: Some("fix or remove .taskalisk/scope.toml on the default branch, then rerun"),
             context: None,
         }
     }
 
     fn with(mut self, context: Value) -> Self {
         self.context = Some(context);
-        self
-    }
-
-    const fn remedy(mut self, remedy: &'static str) -> Self {
-        self.remedy = Some(remedy);
         self
     }
 }

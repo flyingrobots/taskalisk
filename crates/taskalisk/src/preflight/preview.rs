@@ -48,23 +48,29 @@ pub(super) fn read(
     }
     arguments.trust.extend(options.trust.iter().cloned());
     let home = repository_of("gh", &[], dir).map_err(|_| INCOMPLETE)?;
-    if crate::published_scope::working_tree_copy(dir) {
-        run.step(
-            "ignored the working-tree .taskalisk/scope.toml",
-            "a checkout copy is never read-scope authority; the published default-branch file is",
-            None,
-        );
-    }
-    let published = crate::published_scope::load(&home, dir).map_err(|error| {
-        Failure::new(error.code, "the published read scope could not be admitted")
-            .remedy("fix or remove .taskalisk/scope.toml on the default branch, then rerun")
-    })?;
+    let published = match crate::published_scope::load(&home, dir) {
+        Ok(published) => published,
+        Err(error) => {
+            if crate::published_scope::working_tree_copy(dir) {
+                run.step(
+                    "ignored the working-tree .taskalisk/scope.toml",
+                    "a checkout copy is never read-scope authority; the published default-branch file is",
+                    None,
+                );
+            }
+            return Err(Failure::published(error));
+        }
+    };
     let mut parameters = cli::parameters(&arguments, home.clone());
-    parameters.read_scope.owners.extend(published.owners);
+    parameters
+        .read_scope
+        .owners
+        .extend(published.owners.iter().cloned());
     parameters
         .read_scope
         .repositories
-        .extend(published.repositories);
+        .extend(published.repositories.iter().cloned());
+    cli::record_published_scope(run, &arguments, &parameters, &published);
     let forge = GhForge::new(home).current_dir(dir);
     let text = task(&forge, &parameters, reference)?;
     let (body, digest) = task_body::approval_preview(&text);

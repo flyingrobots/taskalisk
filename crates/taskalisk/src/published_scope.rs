@@ -236,12 +236,19 @@ fn api(runner: &Runner, path: &str, raw: bool) -> Result<Vec<u8>, ScopeError> {
     }
 }
 
-/// Whether `dir` contains a working-tree `.taskalisk/scope.toml`.
+/// Whether the checkout that contains `dir` has a working-tree
+/// `.taskalisk/scope.toml`.
 ///
-/// The copy is never authority. A run reports it when it exists.
+/// The lookup uses the worktree root when `dir` is inside a checkout, so a
+/// run started in a subdirectory still sees the root copy. The copy is never
+/// authority. A run reports it when it exists.
 #[must_use]
 pub fn working_tree_copy(dir: &Path) -> bool {
-    fs::symlink_metadata(dir.join(PATH)).is_ok()
+    let root = crate::cli::open_worktree(dir).map_or_else(
+        |_| dir.to_path_buf(),
+        |repository| repository.path().to_path_buf(),
+    );
+    fs::symlink_metadata(root.join(PATH)).is_ok()
 }
 
 /// The out-of-scope finding text: the unread reference and the grant.
@@ -274,9 +281,11 @@ pub fn out_of_scope_finding(message: &str, concerns: Option<&IssueRef>, flags: b
 }
 
 fn branch_name(branch: &str) -> bool {
-    !branch.is_empty()
-        && !branch.contains("..")
-        && branch.bytes().all(|byte| byte.is_ascii_graphic())
+    // Git accepts non-ASCII branch names. `path_segment` percent-encodes
+    // every byte that is not unreserved, so the commit lookup stays one path
+    // segment. `..` is rejected because `.` is unreserved and would survive
+    // that encoding.
+    !branch.is_empty() && !branch.contains("..") && branch.chars().all(|ch| !ch.is_control())
 }
 
 fn path_segment(value: &str) -> String {
@@ -340,5 +349,15 @@ mod tests {
         let oversized = vec![b'a'; super::SIZE_LIMIT + 1];
         assert!(parse(&oversized).is_err());
         assert!(parse(&[0xff, 0xfe]).is_err());
+    }
+
+    #[test]
+    fn a_default_branch_name_may_be_non_ascii_and_must_not_contain_dot_dot() {
+        assert!(super::branch_name("main"));
+        assert!(super::branch_name("主线"));
+        assert!(super::branch_name("release/1"));
+        assert!(!super::branch_name(""));
+        assert!(!super::branch_name(".."));
+        assert!(!super::branch_name("main\n"));
     }
 }

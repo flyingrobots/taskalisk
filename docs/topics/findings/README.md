@@ -559,9 +559,9 @@ names `x/y#1` in `.blocked_by`: `o/r#1` receives `profile.D3` concerning
 `profile.X3` (case `d3-closed-document-naming-it` shows that a closed
 document receives only D3).
 
-To fix: publish or update `.taskalisk/scope.toml` on the default branch, pass
-`--trust-repo` or `--trust-owner` for this run, or remove the reference from
-the document.
+To fix: publish or update `.taskalisk/scope.toml` on the default branch, or
+remove the reference from the document. A plan may also pass `--trust-repo`
+or `--trust-owner` for that run. Live doctor rejects those flags.
 
 ### `profile.D4`
 

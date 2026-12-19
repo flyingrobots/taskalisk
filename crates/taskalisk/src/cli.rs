@@ -1668,6 +1668,28 @@ pub(crate) fn live_parameters(
             return None;
         }
     };
+    let mut parameters = parameters(arguments, home);
+    parameters
+        .read_scope
+        .owners
+        .extend(published.owners.iter().cloned());
+    parameters
+        .read_scope
+        .repositories
+        .extend(published.repositories.iter().cloned());
+    record_published_scope(run, arguments, &parameters, &published);
+    Some(parameters)
+}
+
+/// Records the published-scope receipt fields and the capture record.
+///
+/// The draft body of a preview is not part of this record.
+pub(crate) fn record_published_scope(
+    run: &mut crate::parley::Run<'_>,
+    arguments: &Arguments,
+    parameters: &Parameters,
+    published: &crate::published_scope::PublishedScope,
+) {
     if published.ignored_working_tree {
         run.step(
             "ignored the working-tree .taskalisk/scope.toml",
@@ -1696,7 +1718,7 @@ pub(crate) fn live_parameters(
             "owners": published.owners,
             "repositories": published.repositories.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "sources": {
-                "home_owner": home.owner(),
+                "home_owner": parameters.home.owner(),
                 "published_owners": published.owners,
                 "published_repositories": published.repositories.iter().map(ToString::to_string).collect::<Vec<_>>(),
                 "flag_owners": arguments.trust_owners,
@@ -1704,17 +1726,7 @@ pub(crate) fn live_parameters(
             }
         })),
     );
-    let mut parameters = parameters(arguments, home);
-    parameters
-        .read_scope
-        .owners
-        .extend(published.owners.iter().cloned());
-    parameters
-        .read_scope
-        .repositories
-        .extend(published.repositories.iter().cloned());
-    crate::replay::remember_published_scope(published_record(&parameters, &published, arguments));
-    Some(parameters)
+    crate::replay::remember_published_scope(published_record(parameters, published, arguments));
 }
 
 fn published_record(
