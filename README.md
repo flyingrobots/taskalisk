@@ -6,7 +6,7 @@ audience: engineers and coding agents planning and delivering work from GitHub i
 visibility: public
 authors: [James Ross, Gemini 4 Carbon]
 created: 2026-11-01T00:00:00Z
-updated: 2026-12-19T12:00:00Z
+updated: 2026-12-19T12:30:00Z
 related: [docs/frontmatter-model.md, docs/threat-model.md, docs/topics/output/README.md]
 ---
 
@@ -72,6 +72,8 @@ python3 scripts/build_skill_release.py --version 0.0.0-local --out .runs/release
 ```
 
 _Listing 3. Package tracked skill files at `HEAD` into a deterministic release archive under `.runs/release-local`._
+
+For a new published release, pass its version without the leading `v` and use `--ref` to select its source commit or tag. The builder writes `taskalisk-v` followed by that version. To reproduce an existing release, use the builder from that release's tag.
 
 The builder resolves symlinks under `skills/taskalisk/references/` and skill-level `LICENSE`/`NOTICE` links to their tracked repository targets, refuses links that leave the repository or point to untracked files, never overwrites an existing output directory, and produces identical archive bytes on checkouts with or without symlink support.
 
