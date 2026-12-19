@@ -1,0 +1,7 @@
+["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]
+["api", "repos/acme/app"]
+["api", "repos/acme/app/commits/main"]
+["api", "repos/acme/app/git/trees/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
+["api", "--paginate", "repos/acme/app/issues?state=open&per_page=100"]
+["pr", "list", "--repo", "acme/app", "--state", "open", "--limit", "500", "--json", "number,isDraft,closingIssuesReferences,author,isCrossRepository,url"]
+["api", "graphql", "-f", "owner0=acme", "-f", "name0=app", "-F", "number0=1", "-f", "query=query TaskaliskEditHistories($owner0:String!,$name0:String!,$number0:Int!,$after0:String){r0:repository(owner:$owner0,name:$name0){issue(number:$number0){number repository{nameWithOwner} body userContentEdits(first:100,after:$after0){pageInfo{hasNextPage endCursor} nodes{editor{login __typename}}}}}}"]

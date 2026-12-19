@@ -1,0 +1,112 @@
+[
+  {
+    "name": "execute-preview-working-tree-not-authority",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=0 preview=True ignored_reported=False codes=[]",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "execute-preview-reports-ignored-working-tree",
+    "outcome": "CONFIRMED_FINDING",
+    "notes": "exit=0 preview=True ignored_reported=False",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "plan-named-repo-from-checkout-reports-ignore",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=0 foreign=True evil=False ignored=True",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "plan-named-repo-cwd-is-not-the-fixture-clone",
+    "outcome": "CONFIRMED_FINDING",
+    "notes": "exit=2 foreign=False evil=False ignored=False cwd_copy_present=False",
+    "exit": 2,
+    "error_codes": [
+      "git.command_failed"
+    ]
+  },
+  {
+    "name": "missing-published-checkout-copy-does-not-admit-foreign-reference",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 admitted=False codes=['graph.unresolved_prerequisites', 'frontmatter.invalid'] foreign_listed=False",
+    "exit": 2,
+    "error_codes": [
+      "graph.unresolved_prerequisites",
+      "frontmatter.invalid"
+    ]
+  },
+  {
+    "name": "untrusted-author-in-admitted-repository-is-not-a-node",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=0 untrusted_finding=True opaque=True",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "doctor-still-rejects-plan-style-trust-repo",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=3 codes=['startup.arguments_invalid'] stderr={\"_schema\":{\"id\":\"parley.startup.failed\",\"version\":\"1.0.0\"},\"code\":\"startup.arguments_invalid\",\"event\":\"startup.failed\",\"problem\":\"--repository-baseline and --trust-repo belong to --repository-moves\",",
+    "exit": 3,
+    "error_codes": [
+      "startup.arguments_invalid"
+    ]
+  },
+  {
+    "name": "out-of-scope-remedy-names-published-file-and-flags",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 remedy='fix each frontmatter.violation finding, or publish the repository in .taskalisk/scope.toml or pass --trust-owner or --trust-repo; do not dispatch from this plan' codes=['graph.unresolved_prerequisites', 'frontmatter.invalid']",
+    "exit": 2,
+    "error_codes": [
+      "graph.unresolved_prerequisites",
+      "frontmatter.invalid"
+    ]
+  },
+  {
+    "name": "execute-dry-run-loads-published-scope",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 trees=True foreign_read=True codes=['preflight.main']",
+    "exit": 2,
+    "error_codes": [
+      "preflight.main"
+    ]
+  },
+  {
+    "name": "execute-dry-run-invalid-published-file",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 codes=['scope.published_invalid', 'preflight.plan'] listed=False",
+    "exit": 2,
+    "error_codes": [
+      "scope.published_invalid",
+      "preflight.plan"
+    ]
+  },
+  {
+    "name": "execute-dry-run-ignores-and-reports-working-tree",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 ignored=True evil_in_log=False codes=['preflight.main']",
+    "exit": 2,
+    "error_codes": [
+      "preflight.main"
+    ]
+  },
+  {
+    "name": "working-tree-symlink-copy-is-ignored",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=0 foreign=True evil=False ignored=True",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "operator-settings-repositories-key-does-not-grant-scope",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 granted=False codes=['preflight.settings']",
+    "exit": 2,
+    "error_codes": [
+      "preflight.settings"
+    ]
+  }
+]

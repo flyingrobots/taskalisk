@@ -1,0 +1,27 @@
+{
+  "name": "plan-named-repo-cwd-is-not-the-fixture-clone",
+  "hypothesis": "plan --repo OWNER/NAME parses a checkout copy that is not in the process working directory.",
+  "oracle": "published other/lib remains admitted; evil/repo is not admitted",
+  "outcome": "CONFIRMED_FINDING",
+  "notes": "exit=2 foreign=False evil=False ignored=False cwd_copy_present=False",
+  "ignored_reported": false,
+  "cwd_had_copy": false,
+  "run": {
+    "args": [
+      "plan",
+      "--repo",
+      "acme/app"
+    ],
+    "cwd": "$TMPDIR/…",
+    "exit": 2,
+    "stdout": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"run\":\"01MA6SKVEQVV7S338NS4N9QK0M\",\"seq\":0,\"t\":1797672005080,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SKVEQVV7S338NS4N9QK0M\",\"seq\":5,\"status\":2,\"t\":1797672005087}\n",
+    "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"git.command_failed\",\"detail\":{\"error\":\"$TMPDIR/… is not a git repository: fatal: not a git repository (or any of the parent directories): .git\",\"phase\":\"discovery\",\"source\":\"git rev-parse\"},\"event\":\"error\",\"problem\":\"git rev-parse: $TMPDIR/… is not a git repository: fatal: not a git repository (or any of the parent directories): .git\",\"remedy\":\"run the command shown in detail.source inside --repo to see why\",\"retryable\":true,\"run\":\"01MA6SKVEQVV7S338NS4N9QK0M\",\"seq\":3,\"t\":1797672005087}\n",
+    "log": ""
+  },
+  "receipt": "{\"_schema\":{\"id\":\"parley.receipt.head\",\"version\":\"2.0.0\"},\"argv\":[\"taskalisk\",\"plan\",\"--repo\",\"acme/app\"],\"effects\":{\"bookkeeping\":[{\"op\":\"create\",\"scope\":\"$TMPDIR/…"},{\"op\":\"create\",\"scope\":\"$TMPDIR/…"},{\"op\":\"delete\",\"scope\":\"$TMPDIR/…"}],\"idempotent\":true,\"network\":true,\"reads\":[\"github:issues and their body edit history\",\"github:pull-requests\",\"github:collaborator-permissions\",\"github:CODEOWNERS (--trust-codeowners)\",\"<repo> git branches\"],\"writes\":[\".parley/receipts/<run>/dag.json\",\".parley/receipts/<run>/dag.md\",\".parley/receipts/<run>/dag.dot\",\".parley/receipts/<run>/dag.html\",\".parley/receipts/<run>/manifest.json\"]},\"event\":\"receipt.head\",\"inputs\":[{\"path\":\"github:issues\",\"role\":\"observations\"}],\"resolved\":{\"command\":\"plan\",\"options\":{\"compare_relationships\":false,\"emit\":null,\"planning_profile\":\"taskalisk/cross-repository-pull-requests/1\",\"sem_capacity\":[],\"since_last\":false},\"question\":{\"repo\":\".\",\"roots\":[],\"trust\":{\"codeowners\":false,\"logins\":[],\"owners\":[],\"repos\":[]}}},\"run\":\"01MA6SKVEQVV7S338NS4N9QK0M\",\"seq\":1,\"t\":1797672005080,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"parley.receipt.step\",\"version\":\"1.0.0\"},\"because\":\"--repo OWNER/NAME sets the home repository; local git and gh use the working directory\",\"decision\":\"the home repository is acme/app\",\"event\":\"receipt.step\",\"run\":\"01MA6SKVEQVV7S338NS4N9QK0M\",\"seq\":2,\"t\":1797672005080}\n{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"git.command_failed\",\"detail\":{\"error\":\"$TMPDIR/… is not a git repository: fatal: not a git repository (or any of the parent directories): .git\",\"phase\":\"discovery\",\"source\":\"git rev-parse\"},\"event\":\"error\",\"problem\":\"git rev-parse: $TMPDIR/… is not a git repository: fatal: not a git repository (or any of the parent directories): .git\",\"remedy\":\"run the command shown in detail.source inside --repo to see why\",\"retryable\":true,\"run\":\"01MA6SKVEQVV7S338NS4N9QK0M\",\"seq\":3,\"t\":1797672005087}\n{\"_schema\":{\"id\":\"parley.receipt.inputs\",\"version\":\"1.0.0\"},\"event\":\"receipt.inputs\",\"inputs\":[{\"error\":\"input.unreadable\",\"path\":\"github:issues\",\"role\":\"observations\"}],\"run\":\"01MA6SKVEQVV7S338NS4N9QK0M\",\"seq\":4,\"t\":1797672005087}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SKVEQVV7S338NS4N9QK0M\",\"seq\":5,\"status\":2,\"t\":1797672005087}\n",
+  "error_codes": [
+    "git.command_failed"
+  ],
+  "plan_ok": null,
+  "admitted_foreign": false
+}

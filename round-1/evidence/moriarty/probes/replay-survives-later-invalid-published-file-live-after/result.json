@@ -1,0 +1,14 @@
+{
+  "run": {
+    "args": [
+      "plan",
+      "--repo",
+      "$TMPDIR/…"
+    ],
+    "cwd": "$TMPDIR/…",
+    "exit": 2,
+    "stdout": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"run\":\"01MA6SFDZJ4VKGKBXY6VWA55PZ\",\"seq\":0,\"t\":1797671860210,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SFDZJ4VKGKBXY6VWA55PZ\",\"seq\":6,\"status\":2,\"t\":1797671860490}\n",
+    "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"scope.published_invalid\",\"event\":\"error\",\"problem\":\"the published scope file version is not 1\",\"remedy\":\"fix or remove .taskalisk/scope.toml on the default branch, then rerun\",\"retryable\":false,\"run\":\"01MA6SFDZJ4VKGKBXY6VWA55PZ\",\"seq\":4,\"t\":1797671860490}\n",
+    "log": "[\"repo\", \"view\", \"--json\", \"nameWithOwner\", \"--jq\", \".nameWithOwner\"]\n[\"api\", \"repos/acme/app\"]\n[\"api\", \"repos/acme/app/commits/main\"]\n[\"api\", \"repos/acme/app/git/trees/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]\n[\"api\", \"repos/acme/app/git/trees/cccccccccccccccccccccccccccccccccccccccc\"]\n[\"api\", \"repos/acme/app/git/blobs/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\", \"-H\", \"Accept: application/vnd.github.raw\"]\n"
+  }
+}

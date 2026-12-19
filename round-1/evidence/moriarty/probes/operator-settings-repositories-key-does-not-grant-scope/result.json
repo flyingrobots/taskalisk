@@ -1,0 +1,28 @@
+{
+  "name": "operator-settings-repositories-key-does-not-grant-scope",
+  "hypothesis": "Operator settings grant a published-style repositories list (R-013 shipped).",
+  "oracle": "foreign repository is not read from an operator repositories key",
+  "outcome": "NOT_REPRODUCED",
+  "notes": "exit=2 granted=False codes=['preflight.settings']",
+  "run": {
+    "args": [
+      "execute",
+      "--dry-run",
+      "--repo",
+      ".",
+      "--config-dir",
+      "../operator"
+    ],
+    "cwd": "$TMPDIR/…",
+    "exit": 2,
+    "stdout": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"inv\":\"821f2481d9bcc7f3c3d45cd0ad5acc1dd5d7a156723a376f65bffda40f401ec9\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"run\":\"01MA6SM4B2VRWR30KWMGHYHZZD\",\"seq\":0,\"t\":1797672014179,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SM4B2VRWR30KWMGHYHZZD\",\"seq\":3,\"status\":2,\"t\":1797672014184}\n",
+    "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"preflight.settings\",\"event\":\"error\",\"problem\":\"operator settings could not be admitted\",\"retryable\":false,\"run\":\"01MA6SM4B2VRWR30KWMGHYHZZD\",\"seq\":2,\"t\":1797672014184}\n",
+    "log": ""
+  },
+  "receipt": "{\"_schema\":{\"id\":\"parley.receipt.head\",\"version\":\"2.0.0\"},\"argv\":[\"taskalisk\",\"execute\",\"--dry-run\",\"--repo\",\".\",\"--config-dir\",\"../operator\"],\"effects\":{\"bookkeeping\":[{\"op\":\"create\",\"scope\":\"$TMPDIR/…"},{\"op\":\"create\",\"scope\":\"$TMPDIR/…"},{\"op\":\"delete\",\"scope\":\"$TMPDIR/…"}],\"idempotent\":true,\"network\":true,\"reads\":[\"GitHub\",\"local branches\",\"local worktrees\",\"operator settings\",\"git locks inventory\"],\"writes\":[]},\"event\":\"receipt.head\",\"inputs\":[],\"inv\":\"821f2481d9bcc7f3c3d45cd0ad5acc1dd5d7a156723a376f65bffda40f401ec9\",\"resolved\":{\"command\":\"execute\",\"dry_run\":true},\"run\":\"01MA6SM4B2VRWR30KWMGHYHZZD\",\"seq\":1,\"t\":1797672014179,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"preflight.settings\",\"event\":\"error\",\"problem\":\"operator settings could not be admitted\",\"retryable\":false,\"run\":\"01MA6SM4B2VRWR30KWMGHYHZZD\",\"seq\":2,\"t\":1797672014184}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SM4B2VRWR30KWMGHYHZZD\",\"seq\":3,\"status\":2,\"t\":1797672014184}\n",
+  "error_codes": [
+    "preflight.settings"
+  ],
+  "plan_ok": null,
+  "admitted_foreign": false
+}

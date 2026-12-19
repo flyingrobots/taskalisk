@@ -1,0 +1,1 @@
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"scope.published_invalid","event":"error","problem":".taskalisk on the default branch is not a directory","remedy":"fix or remove .taskalisk/scope.toml on the default branch, then rerun","retryable":false,"run":"01MA6SFKFNV48TDTDN5Y3VZ92F","seq":4,"t":1797671866184}

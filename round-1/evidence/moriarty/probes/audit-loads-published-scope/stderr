@@ -1,0 +1,1 @@
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"audit.observation_unavailable","event":"error","problem":"GitHub lifecycle pull request history: fake gh: expected an integer first argument on userContentEdits","remedy":"verify the recorded inventory and retry","retryable":true,"run":"01MA6SFQJXTBPHXE28W29KBB45","seq":4,"t":1797671870459}

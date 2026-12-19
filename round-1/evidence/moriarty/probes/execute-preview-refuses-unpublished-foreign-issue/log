@@ -1,0 +1,4 @@
+["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]
+["api", "repos/acme/app"]
+["api", "repos/acme/app/commits/main"]
+["api", "repos/acme/app/git/trees/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]

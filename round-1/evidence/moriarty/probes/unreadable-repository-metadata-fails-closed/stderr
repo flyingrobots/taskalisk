@@ -1,0 +1,1 @@
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"scope.published_unreadable","event":"error","problem":"the published read scope could not be read from the default branch","remedy":"fix or remove .taskalisk/scope.toml on the default branch, then rerun","retryable":false,"run":"01MA6SFKVWS42PHATVKPDH2N0W","seq":4,"t":1797671866516}

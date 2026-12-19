@@ -1,0 +1,7 @@
+["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]
+["api", "repos/acme/app"]
+["api", "repos/acme/app/commits/main"]
+["api", "repos/acme/app/git/trees/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
+["api", "repos/acme/app/git/trees/cccccccccccccccccccccccccccccccccccccccc"]
+["api", "repos/acme/app/git/blobs/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "-H", "Accept: application/vnd.github.raw"]
+["api", "graphql", "-f", "query=query TaskaliskLifecyclePulls($owner:String!, $name:String!, $after:String) {\n  repository(owner:$owner, name:$name) {\n    nameWithOwner\n    pullRequests(first:50, states:[OPEN,MERGED], after:$after, orderBy:{field:CREATED_AT,direction:ASC}) {\n      pageInfo { hasNextPage endCursor }\n      nodes { number state mergedAt isDraft headRefName headRefOid\n        author { login __typename } headRepository { nameWithOwner }\n        closingIssuesReferences(first:100) { totalCount nodes { number repository { nameWithOwner } } }\n      }\n    }\n  }\n}", "-f", "owner=acme", "-f", "name=app"]

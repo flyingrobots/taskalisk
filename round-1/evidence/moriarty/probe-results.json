@@ -1,0 +1,241 @@
+[
+  {
+    "name": "published-admits-and-pins-trees",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "published list admitted; trees used; digest present",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "working-tree-cannot-override-published",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "admitted_foreign=True admitted_evil=False ignored=True",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "working-tree-alone-does-not-widen",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=0 admitted_foreign=False",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "replay-survives-later-invalid-published-file",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "replay_exit=0 replay_admitted=True replay_log_empty=True live_after_exit=2",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "parser-missing-owners-key",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 codes=['scope.published_invalid'] listed_issues=False",
+    "exit": 2,
+    "error_codes": [
+      "scope.published_invalid"
+    ]
+  },
+  {
+    "name": "parser-missing-repositories-key",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 codes=['scope.published_invalid'] listed_issues=False",
+    "exit": 2,
+    "error_codes": [
+      "scope.published_invalid"
+    ]
+  },
+  {
+    "name": "parser-version-string",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 codes=['scope.published_invalid'] listed_issues=False",
+    "exit": 2,
+    "error_codes": [
+      "scope.published_invalid"
+    ]
+  },
+  {
+    "name": "parser-utf8-bom",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "BOM file exit=0 codes=[] admitted=True",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "parser-duplicate-key",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 codes=['scope.published_invalid'] listed_issues=False",
+    "exit": 2,
+    "error_codes": [
+      "scope.published_invalid"
+    ]
+  },
+  {
+    "name": "parser-owners-grant",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "owners grant exit=0 admitted=True",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "parser-empty-file",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 codes=['scope.published_invalid'] listed_issues=False",
+    "exit": 2,
+    "error_codes": [
+      "scope.published_invalid"
+    ]
+  },
+  {
+    "name": "parser-size-exactly-16kib",
+    "outcome": "INCONCLUSIVE",
+    "notes": "padding after a valid document is not valid TOML; see size-exactly-16kib-valid",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "parser-size-exactly-16kib-valid",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "bytes=16384 exit=0 admitted=True codes=[]",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "truncated-tree-fails-closed",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 codes=['scope.published_unreadable']",
+    "exit": 2,
+    "error_codes": [
+      "scope.published_unreadable"
+    ]
+  },
+  {
+    "name": "taskalisk-path-not-directory-fails-closed",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 codes=['scope.published_invalid']",
+    "exit": 2,
+    "error_codes": [
+      "scope.published_invalid"
+    ]
+  },
+  {
+    "name": "unreadable-repository-metadata-fails-closed",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 codes=['scope.published_unreadable'] listed=False",
+    "exit": 2,
+    "error_codes": [
+      "scope.published_unreadable"
+    ]
+  },
+  {
+    "name": "checkout-settings-does-not-grant-scope",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 admitted=False",
+    "exit": 2,
+    "error_codes": [
+      "graph.unresolved_prerequisites",
+      "frontmatter.invalid"
+    ]
+  },
+  {
+    "name": "cli-flag-still-widens-without-published-file",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=0 admitted=True",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "published-grant-is-not-narrowed-by-absent-flags",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=0 admitted=True",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "doctor-reports-ignored-working-tree-from-checkout",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=0 ignored=True other_lib_in_log=False",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "doctor-working-tree-check-uses-cwd",
+    "outcome": "INCONCLUSIVE",
+    "notes": "exit=0 ignored=False other_lib_in_log=False",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "parked-loads-published-scope",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=0 trees=True other_lib=True codes=[]",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "audit-loads-published-scope",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 trees=True other_lib=False codes=['audit.observation_unavailable']",
+    "exit": 2,
+    "error_codes": [
+      "audit.observation_unavailable"
+    ]
+  },
+  {
+    "name": "edit-loads-published-scope",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 trees=True other_lib=False codes=['edge.writer_untrusted']",
+    "exit": 2,
+    "error_codes": [
+      "edge.writer_untrusted"
+    ]
+  },
+  {
+    "name": "views-loads-published-scope",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 trees=True other_lib=True codes=['roadmap.none']",
+    "exit": 2,
+    "error_codes": [
+      "roadmap.none"
+    ]
+  },
+  {
+    "name": "execute-preview-admits-published-foreign-issue",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "preview succeeded for published foreign issue; trees=True",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "execute-preview-refuses-unpublished-foreign-issue",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 codes=['preflight.preview_refused'] refused_or_failed=True",
+    "exit": 2,
+    "error_codes": [
+      "preflight.preview_refused"
+    ]
+  },
+  {
+    "name": "execute-preview-invalid-published-file",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=2 codes=['preflight.preview_incomplete']",
+    "exit": 2,
+    "error_codes": [
+      "preflight.preview_incomplete"
+    ]
+  },
+  {
+    "name": "default-branch-slash-is-encoded",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "exit=0 encoded=True admitted=True codes=[]",
+    "exit": 0,
+    "error_codes": []
+  },
+  {
+    "name": "receipt-records-scope-sources",
+    "outcome": "NOT_REPRODUCED",
+    "notes": "sources=True commit=True",
+    "exit": 0,
+    "error_codes": []
+  }
+]

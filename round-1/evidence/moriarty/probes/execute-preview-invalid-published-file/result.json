@@ -1,0 +1,25 @@
+{
+  "name": "execute-preview-invalid-published-file",
+  "hypothesis": "Preview treats an invalid published file as a home-owner success.",
+  "oracle": "non-zero exit; no body_preview line",
+  "outcome": "NOT_REPRODUCED",
+  "notes": "exit=2 codes=['preflight.preview_incomplete']",
+  "run": {
+    "args": [
+      "execute",
+      "--preview-body",
+      "acme/app#1"
+    ],
+    "cwd": "$TMPDIR/…",
+    "exit": 2,
+    "stdout": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"inv\":\"078e539e356ab50c5fb7acc1d05d3ee02886f5471755859dc14222fc5e9aa0ae\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"run\":\"01MA6SFT454P322M6KXSFDEM3R\",\"seq\":0,\"t\":1797671872646,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SFT454P322M6KXSFDEM3R\",\"seq\":3,\"status\":2,\"t\":1797671873027}\n",
+    "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"preflight.preview_incomplete\",\"event\":\"error\",\"problem\":\"could not verify the complete issue body and edit history\",\"retryable\":false,\"run\":\"01MA6SFT454P322M6KXSFDEM3R\",\"seq\":2,\"t\":1797671873027}\n",
+    "log": "[\"repo\", \"view\", \"--json\", \"nameWithOwner\", \"--jq\", \".nameWithOwner\"]\n[\"api\", \"repos/acme/app\"]\n[\"api\", \"repos/acme/app/commits/main\"]\n[\"api\", \"repos/acme/app/git/trees/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]\n[\"api\", \"repos/acme/app/git/trees/cccccccccccccccccccccccccccccccccccccccc\"]\n[\"api\", \"repos/acme/app/git/blobs/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\", \"-H\", \"Accept: application/vnd.github.raw\"]\n"
+  },
+  "receipt": "{\"_schema\":{\"id\":\"parley.receipt.head\",\"version\":\"2.0.0\"},\"argv\":[\"taskalisk\",\"execute\",\"--preview-body\",\"acme/app#1\"],\"effects\":{\"bookkeeping\":[{\"op\":\"create\",\"scope\":\"$TMPDIR/…"},{\"op\":\"create\",\"scope\":\"$TMPDIR/…"},{\"op\":\"delete\",\"scope\":\"$TMPDIR/…"}],\"idempotent\":true,\"network\":true,\"reads\":[\"GitHub\",\"local checkout\",\"operator settings\"],\"writes\":[]},\"event\":\"receipt.head\",\"inputs\":[],\"inv\":\"078e539e356ab50c5fb7acc1d05d3ee02886f5471755859dc14222fc5e9aa0ae\",\"resolved\":{\"command\":\"execute\",\"preview_body\":\"acme/app#1\"},\"run\":\"01MA6SFT454P322M6KXSFDEM3R\",\"seq\":1,\"t\":1797671872646,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"preflight.preview_incomplete\",\"event\":\"error\",\"problem\":\"could not verify the complete issue body and edit history\",\"retryable\":false,\"run\":\"01MA6SFT454P322M6KXSFDEM3R\",\"seq\":2,\"t\":1797671873027}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SFT454P322M6KXSFDEM3R\",\"seq\":3,\"status\":2,\"t\":1797671873027}\n",
+  "error_codes": [
+    "preflight.preview_incomplete"
+  ],
+  "plan_ok": null,
+  "admitted_foreign": false
+}

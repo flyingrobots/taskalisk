@@ -1,0 +1,266 @@
+[
+  {
+    "name": "audit-loads-published-scope",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "963ba71f8637e1e591cfd847a3b7b33048a4cd56d2211c8b7f5216c883e2c59e",
+    "bytes": 6229
+  },
+  {
+    "name": "checkout-settings-does-not-grant-scope",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "9f00439137a81210e8bb87f1477ae1d2b7cf362c6643f2563464752693373559",
+    "bytes": 14642
+  },
+  {
+    "name": "cli-flag-still-widens-without-published-file",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "2da9dba52681f6a27efd27df8d90a72f50cb60c49630a855561af11b85810376",
+    "bytes": 26932
+  },
+  {
+    "name": "default-branch-slash-is-encoded",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "71d9c8ab2b520272924c4de8cdce0f3681af8aa8017dd58e185b57367074daaa",
+    "bytes": 27252
+  },
+  {
+    "name": "doctor-reports-ignored-working-tree-from-checkout",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "3686597b078d1d2205f9d3217217445e69b09cb33e7d474abb57a6b595b69a0b",
+    "bytes": 11998
+  },
+  {
+    "name": "doctor-still-rejects-plan-style-trust-repo",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "a2e10adc6a873bcf50fcaf1a30c0de93b30e7fdb55644c7e98727b70eb0f5cd4",
+    "bytes": 1325
+  },
+  {
+    "name": "doctor-working-tree-check-uses-cwd",
+    "outcome": "INCONCLUSIVE",
+    "sha256": "79828207b97c3644cf0033f8bb444fc3c70c73f3124c9755eef8388ac5bb29bd",
+    "bytes": 11829
+  },
+  {
+    "name": "edit-loads-published-scope",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "8e24f28f0a10fe36c522e8c657e7ce3c4063ff3b9d2c56689a6ba7e1e4c300af",
+    "bytes": 8622
+  },
+  {
+    "name": "execute-dry-run-ignores-and-reports-working-tree",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "121a5ee5a2169bdaf5377eeadba3b6496b78f4c8f579e12b3e5d25870f769be8",
+    "bytes": 7887
+  },
+  {
+    "name": "execute-dry-run-invalid-published-file",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "6b0af13b380483afee01ac51e9325fbdddadabb415ef40700bab45ef26716d53",
+    "bytes": 4652
+  },
+  {
+    "name": "execute-dry-run-loads-published-scope",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "afbc59aaf0938a39f0cc30f79e22368f1002925469c352a6a80e9461bf61f32e",
+    "bytes": 7549
+  },
+  {
+    "name": "execute-preview-admits-published-foreign-issue",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "9767663bdacf8034e1d818b8d3785be35476139f51619ef8fdde38020a8e9a89",
+    "bytes": 4779
+  },
+  {
+    "name": "execute-preview-invalid-published-file",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "8a802435342a332a9923ce40c7fa8dc14bf9ba1bab5f5ef7d7f6fd8eeded84f0",
+    "bytes": 3790
+  },
+  {
+    "name": "execute-preview-refuses-unpublished-foreign-issue",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "d9d2b6be031f8db123e681fe4be590244d9a8e0673a852bda4d7eb84fd960fa6",
+    "bytes": 3667
+  },
+  {
+    "name": "execute-preview-reports-ignored-working-tree",
+    "outcome": "CONFIRMED_FINDING",
+    "sha256": "c46cf27bea31b1a68350d05ff853804d35743ddb5cfbc8eee74fd58e382e499e",
+    "bytes": 4739
+  },
+  {
+    "name": "execute-preview-working-tree-not-authority",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "bf15766632841bc9ee1ef9f3ff74f1c6fd3302afdde7172e0f5b9b3fd2f4fcf5",
+    "bytes": 4765
+  },
+  {
+    "name": "missing-published-checkout-copy-does-not-admit-foreign-reference",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "95b7a89e4bb8672eb5ab7125f13e19cc0c4b58831dfe32502a47d636cbd7d409",
+    "bytes": 15145
+  },
+  {
+    "name": "operator-settings-repositories-key-does-not-grant-scope",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "8856ec66d5b5b713271f181777e15ad08c22279476163b6a020715b49e91014b",
+    "bytes": 3437
+  },
+  {
+    "name": "out-of-scope-remedy-names-published-file-and-flags",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "88f2c107d45e248ec3fe2df9af57ebdac4fd19a487706916455bfa4fa9f8a15b",
+    "bytes": 15112
+  },
+  {
+    "name": "parked-loads-published-scope",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "cb9d87d29845c4462b98d6b0c577fdfb91293863cdb4fec99a2109b41c7bb8c2",
+    "bytes": 10493
+  },
+  {
+    "name": "parser-duplicate-key",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "8d39d93dbd572ee110b3898091997439ecaaca21bc9f00f2c3539c976cbd2f17",
+    "bytes": 5398
+  },
+  {
+    "name": "parser-empty-file",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "7fb9910953195c521b128a9615306f58ab7ff1169798edff23fffb10181ccc96",
+    "bytes": 5392
+  },
+  {
+    "name": "parser-missing-owners-key",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "a13d7492cf28060c036c2a251cbdb3306d3b117c0cc88341f807af1ed11ea0fa",
+    "bytes": 5408
+  },
+  {
+    "name": "parser-missing-repositories-key",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "54f58abbe63bfa1e5ccd30be2686a8d307326a585b8bf6fd5ab5a08ed40a31e6",
+    "bytes": 5420
+  },
+  {
+    "name": "parser-owners-grant",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "2931722c73f01c47cb4479abce85167ac92d5b446410885c48558e59f56e89a2",
+    "bytes": 27166
+  },
+  {
+    "name": "parser-size-exactly-16kib",
+    "outcome": "INCONCLUSIVE",
+    "sha256": "9abb996c19467a715ad962d1747258f75cbf40cdba5b22fa1d20aa75e49f114a",
+    "bytes": 21243
+  },
+  {
+    "name": "parser-size-exactly-16kib-valid",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "b2b243eede5e7de4c3bedc8b24fa34accf50bbb951998f668b7c871afb6b2f6c",
+    "bytes": 27199
+  },
+  {
+    "name": "parser-utf8-bom",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "d3d59400011b615f1a65b66e2280d307fae6317fadadaf883de96c338356724f",
+    "bytes": 21185
+  },
+  {
+    "name": "parser-version-string",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "195d44f397d2de06253183ebd3ec98f078cc36672645e55ab76b3cdb1eea7fb0",
+    "bytes": 5400
+  },
+  {
+    "name": "plan-named-repo-cwd-is-not-the-fixture-clone",
+    "outcome": "CONFIRMED_FINDING",
+    "sha256": "0790681e0a2ff29f6294bd5f419ebbc64f3ca4f47c45ca46c5668832d8574981",
+    "bytes": 5413
+  },
+  {
+    "name": "plan-named-repo-from-checkout-reports-ignore",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "b90c327f2aa80bbafebf10dedb09facdb5bba8f376a4a43902aa79d518da73be",
+    "bytes": 27397
+  },
+  {
+    "name": "published-admits-and-pins-trees",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "4906d2dd7dbfff2d78ed974fb8df4415791d5276e7944b6330c734e528defb55",
+    "bytes": 27406
+  },
+  {
+    "name": "published-grant-is-not-narrowed-by-absent-flags",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "bc03bb2ad4b7e13ba01eba412bf2ef7947302337f2565564eef1733f2feab024",
+    "bytes": 27183
+  },
+  {
+    "name": "receipt-records-scope-sources",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "b879f51b61d7dc2db9230858143a89dd844d8d19bd9b1ff5073c97f172239826",
+    "bytes": 27355
+  },
+  {
+    "name": "replay-survives-later-invalid-published-file",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "8c0e6493894ee7401ec03e09bfbc7eff35e539484c755c0cbd7577a52da1fa8c",
+    "bytes": 21207
+  },
+  {
+    "name": "replay-survives-later-invalid-published-file-live-after",
+    "outcome": null,
+    "sha256": "047a7db7433e01bf636df354f400bbe63fe1e468922bbb20c4bf7ab0a74e585a",
+    "bytes": 1810
+  },
+  {
+    "name": "taskalisk-path-not-directory-fails-closed",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "b6c7531ac2c4226d875264b3447521a96fb2e4afdbdb75c14af532b0d5a3dca1",
+    "bytes": 5136
+  },
+  {
+    "name": "truncated-tree-fails-closed",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "e40da3ecaef89d92fa352b2213af827fdd05b82348fb44718668a630187b4253",
+    "bytes": 5149
+  },
+  {
+    "name": "unreadable-repository-metadata-fails-closed",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "0dd5a8b37c5fedfd033bfa4b7c9cc3fbde97835b4395fac62dbfac21f2669842",
+    "bytes": 5099
+  },
+  {
+    "name": "untrusted-author-in-admitted-repository-is-not-a-node",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "1f360580cd93f8ec9d24549a984ed24213df134a7b95bf783774b9b935d88cd3",
+    "bytes": 25269
+  },
+  {
+    "name": "views-loads-published-scope",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "12e7ccea6743cd3a40d7b0d76eec728fed23d93fa1f105513f1631677838326a",
+    "bytes": 10814
+  },
+  {
+    "name": "working-tree-alone-does-not-widen",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "0cea852a2d819025885495356b9b0d5de6f409dc40acca7f884f18051ab8db00",
+    "bytes": 21172
+  },
+  {
+    "name": "working-tree-cannot-override-published",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "091d89fe5da647bda727feb2ff5444f340d391ad17ea7d8b3f7ffec8b05ffde6",
+    "bytes": 27578
+  },
+  {
+    "name": "working-tree-symlink-copy-is-ignored",
+    "outcome": "NOT_REPRODUCED",
+    "sha256": "56abce731578094c96ed2f920787dfb27be73a8775bfdaf3a6661545c565500b",
+    "bytes": 27559
+  }
+]

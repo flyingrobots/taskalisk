@@ -1,0 +1,1 @@
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"scope.published_invalid","event":"error","problem":"the published scope file is not a version 1 allowlist","remedy":"fix or remove .taskalisk/scope.toml on the default branch, then rerun","retryable":false,"run":"01MA6SFFDEJGP19C0RJDP11NS4","seq":4,"t":1797671862131}

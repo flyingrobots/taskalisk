@@ -1,0 +1,24 @@
+{
+  "name": "execute-preview-reports-ignored-working-tree",
+  "hypothesis": "Execute preview ignores a checkout copy without reporting that it was ignored (R-012).",
+  "oracle": "receipt or error text names the ignored working-tree scope.toml",
+  "outcome": "CONFIRMED_FINDING",
+  "notes": "exit=0 preview=True ignored_reported=False",
+  "ignored_reported": false,
+  "run": {
+    "args": [
+      "execute",
+      "--preview-body",
+      "other/lib#2"
+    ],
+    "cwd": "$TMPDIR/…",
+    "exit": 0,
+    "stdout": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"inv\":\"ca346507fba5b3c08c45f48fa691e2545bb4373dd90666aefbe6e62a857c9249\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"run\":\"01MA6SKR0KVPE8BD7KEWHDV78B\",\"seq\":0,\"t\":1797672001558,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"taskalisk.body_preview\",\"version\":\"1.0.0\"},\"approved_body\":\"other/lib#2=9a41033e7de5c6b989889c64f1b7066e39b903081194de6f355ec538dc607b21\",\"body\":\"```yaml\\n.dag: issue-dag/2\\n.id: other/lib#2\\n.kind: task\\n.type: feature\\n.blocked_by: []\\n```\\n\\n# Task\\n\\nBody.\\n\",\"body_sha256\":\"9a41033e7de5c6b989889c64f1b7066e39b903081194de6f355ec538dc607b21\",\"event\":\"body_preview\",\"issue\":\"other/lib#2\",\"run\":\"01MA6SKR0KVPE8BD7KEWHDV78B\",\"seq\":2,\"t\":1797672003191}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SKR0KVPE8BD7KEWHDV78B\",\"seq\":3,\"status\":0,\"t\":1797672003191}\n",
+    "stderr": "",
+    "log": "[\"repo\", \"view\", \"--json\", \"nameWithOwner\", \"--jq\", \".nameWithOwner\"]\n[\"api\", \"repos/acme/app\"]\n[\"api\", \"repos/acme/app/commits/main\"]\n[\"api\", \"repos/acme/app/git/trees/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]\n[\"api\", \"repos/acme/app/git/trees/cccccccccccccccccccccccccccccccccccccccc\"]\n[\"api\", \"repos/acme/app/git/blobs/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\", \"-H\", \"Accept: application/vnd.github.raw\"]\n[\"api\", \"graphql\", \"-f\", \"owner0=other\", \"-f\", \"name0=lib\", \"-F\", \"number0=2\", \"-f\", \"query=query TaskaliskIssueMetadata($owner0:String!,$name0:String!,$number0:Int!){r0:repository(owner:$owner0,name:$name0){issueOrPullRequest(number:$number0){__typename ... on Issue{number repository{nameWithOwner} title url author{login __typename} authorAssociation issueState:state stateReason} ... on PullRequest{number repository{nameWithOwner} title url author{login __typename} authorAssociation pullRequestState:state}}}}\"]\n[\"api\", \"graphql\", \"-f\", \"owner0=other\", \"-f\", \"name0=lib\", \"-F\", \"number0=2\", \"-f\", \"query=query TaskaliskEditHistories($owner0:String!,$name0:String!,$number0:Int!,$after0:String){r0:repository(owner:$owner0,name:$name0){issue(number:$number0){number repository{nameWithOwner} body userContentEdits(first:100,after:$after0){pageInfo{hasNextPage endCursor} nodes{editor{login __typename}}}}}}\"]\n"
+  },
+  "receipt": "{\"_schema\":{\"id\":\"parley.receipt.head\",\"version\":\"2.0.0\"},\"argv\":[\"taskalisk\",\"execute\",\"--preview-body\",\"other/lib#2\"],\"effects\":{\"bookkeeping\":[{\"op\":\"create\",\"scope\":\"$TMPDIR/…"},{\"op\":\"create\",\"scope\":\"$TMPDIR/…"},{\"op\":\"delete\",\"scope\":\"$TMPDIR/…"}],\"idempotent\":true,\"network\":true,\"reads\":[\"GitHub\",\"local checkout\",\"operator settings\"],\"writes\":[]},\"event\":\"receipt.head\",\"inputs\":[],\"inv\":\"ca346507fba5b3c08c45f48fa691e2545bb4373dd90666aefbe6e62a857c9249\",\"resolved\":{\"command\":\"execute\",\"preview_body\":\"other/lib#2\"},\"run\":\"01MA6SKR0KVPE8BD7KEWHDV78B\",\"seq\":1,\"t\":1797672001558,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SKR0KVPE8BD7KEWHDV78B\",\"seq\":3,\"status\":0,\"t\":1797672003191}\n",
+  "error_codes": [],
+  "plan_ok": null,
+  "admitted_foreign": false
+}

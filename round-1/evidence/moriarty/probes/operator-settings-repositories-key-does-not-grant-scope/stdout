@@ -1,0 +1,2 @@
+{"_schema":{"id":"parley.run.bootstrap","version":"1.1.1"},"event":"run","inv":"821f2481d9bcc7f3c3d45cd0ad5acc1dd5d7a156723a376f65bffda40f401ec9","paths":{"receipt":"$TMPDIR/…"},"run":"01MA6SM4B2VRWR30KWMGHYHZZD","seq":0,"t":1797672014179,"tool":"taskalisk","v":"0.1.0"}
+{"_schema":{"id":"parley.end","version":"1.0.0"},"event":"end","receipt":"$TMPDIR/…","redacted":false,"run":"01MA6SM4B2VRWR30KWMGHYHZZD","seq":3,"status":2,"t":1797672014184}

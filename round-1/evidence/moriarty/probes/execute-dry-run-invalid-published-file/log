@@ -1,0 +1,6 @@
+["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]
+["api", "repos/acme/app"]
+["api", "repos/acme/app/commits/main"]
+["api", "repos/acme/app/git/trees/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
+["api", "repos/acme/app/git/trees/cccccccccccccccccccccccccccccccccccccccc"]
+["api", "repos/acme/app/git/blobs/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "-H", "Accept: application/vnd.github.raw"]

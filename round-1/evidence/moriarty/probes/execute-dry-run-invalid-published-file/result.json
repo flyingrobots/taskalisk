@@ -1,0 +1,33 @@
+{
+  "name": "execute-dry-run-invalid-published-file",
+  "hypothesis": "Execute dry-run treats an invalid published file as a successful home-owner plan.",
+  "oracle": "non-zero exit and no issue listing",
+  "outcome": "NOT_REPRODUCED",
+  "notes": "exit=2 codes=['scope.published_invalid', 'preflight.plan'] listed=False",
+  "codes": [
+    "scope.published_invalid",
+    "preflight.plan"
+  ],
+  "run": {
+    "args": [
+      "execute",
+      "--dry-run",
+      "--repo",
+      ".",
+      "--config-dir",
+      "../operator"
+    ],
+    "cwd": "$TMPDIR/…",
+    "exit": 2,
+    "stdout": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"inv\":\"821f2481d9bcc7f3c3d45cd0ad5acc1dd5d7a156723a376f65bffda40f401ec9\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"run\":\"01MA6SM25W7EF9X7WS3CKWJSV2\",\"seq\":0,\"t\":1797672011965,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SM25W7EF9X7WS3CKWJSV2\",\"seq\":4,\"status\":2,\"t\":1797672012652}\n",
+    "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"scope.published_invalid\",\"event\":\"error\",\"problem\":\"the published scope file version is not 1\",\"remedy\":\"fix or remove .taskalisk/scope.toml on the default branch, then rerun\",\"retryable\":false,\"run\":\"01MA6SM25W7EF9X7WS3CKWJSV2\",\"seq\":2,\"t\":1797672012652}\n{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"preflight.plan\",\"event\":\"error\",\"problem\":\"a successful live plan is required\",\"retryable\":false,\"run\":\"01MA6SM25W7EF9X7WS3CKWJSV2\",\"seq\":3,\"t\":1797672012652}\n",
+    "log": "[\"repo\", \"view\", \"--json\", \"nameWithOwner\", \"--jq\", \".nameWithOwner\"]\n[\"api\", \"repos/acme/app\"]\n[\"api\", \"repos/acme/app/commits/main\"]\n[\"api\", \"repos/acme/app/git/trees/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]\n[\"api\", \"repos/acme/app/git/trees/cccccccccccccccccccccccccccccccccccccccc\"]\n[\"api\", \"repos/acme/app/git/blobs/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\", \"-H\", \"Accept: application/vnd.github.raw\"]\n"
+  },
+  "receipt": "{\"_schema\":{\"id\":\"parley.receipt.head\",\"version\":\"2.0.0\"},\"argv\":[\"taskalisk\",\"execute\",\"--dry-run\",\"--repo\",\".\",\"--config-dir\",\"../operator\"],\"effects\":{\"bookkeeping\":[{\"op\":\"create\",\"scope\":\"$TMPDIR/…"},{\"op\":\"create\",\"scope\":\"$TMPDIR/…"},{\"op\":\"delete\",\"scope\":\"$TMPDIR/…"}],\"idempotent\":true,\"network\":true,\"reads\":[\"GitHub\",\"local branches\",\"local worktrees\",\"operator settings\",\"git locks inventory\"],\"writes\":[]},\"event\":\"receipt.head\",\"inputs\":[],\"inv\":\"821f2481d9bcc7f3c3d45cd0ad5acc1dd5d7a156723a376f65bffda40f401ec9\",\"resolved\":{\"command\":\"execute\",\"dry_run\":true},\"run\":\"01MA6SM25W7EF9X7WS3CKWJSV2\",\"seq\":1,\"t\":1797672011966,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"scope.published_invalid\",\"event\":\"error\",\"problem\":\"the published scope file version is not 1\",\"remedy\":\"fix or remove .taskalisk/scope.toml on the default branch, then rerun\",\"retryable\":false,\"run\":\"01MA6SM25W7EF9X7WS3CKWJSV2\",\"seq\":2,\"t\":1797672012652}\n{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"preflight.plan\",\"event\":\"error\",\"problem\":\"a successful live plan is required\",\"retryable\":false,\"run\":\"01MA6SM25W7EF9X7WS3CKWJSV2\",\"seq\":3,\"t\":1797672012652}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SM25W7EF9X7WS3CKWJSV2\",\"seq\":4,\"status\":2,\"t\":1797672012652}\n",
+  "error_codes": [
+    "scope.published_invalid",
+    "preflight.plan"
+  ],
+  "plan_ok": null,
+  "admitted_foreign": false
+}

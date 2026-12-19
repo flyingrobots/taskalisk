@@ -1,0 +1,2 @@
+["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]
+["api", "repos/acme/app"]

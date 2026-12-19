@@ -1,0 +1,27 @@
+{
+  "name": "doctor-still-rejects-plan-style-trust-repo",
+  "hypothesis": "Live doctor accepts --trust-repo as a read-scope widening flag.",
+  "oracle": "usage failure; published scope is not the question",
+  "outcome": "NOT_REPRODUCED",
+  "notes": "exit=3 codes=['startup.arguments_invalid'] stderr={\"_schema\":{\"id\":\"parley.startup.failed\",\"version\":\"1.0.0\"},\"code\":\"startup.arguments_invalid\",\"event\":\"startup.failed\",\"problem\":\"--repository-baseline and --trust-repo belong to --repository-moves\",",
+  "run": {
+    "args": [
+      "doctor",
+      "--repo",
+      "acme/app",
+      "--trust-repo",
+      "other/lib"
+    ],
+    "cwd": "$TMPDIR/…",
+    "exit": 3,
+    "stdout": "",
+    "stderr": "{\"_schema\":{\"id\":\"parley.startup.failed\",\"version\":\"1.0.0\"},\"code\":\"startup.arguments_invalid\",\"event\":\"startup.failed\",\"problem\":\"--repository-baseline and --trust-repo belong to --repository-moves\",\"remedy\":\"fix the arguments; see taskalisk doctor --help\",\"run\":\"01MA6SKYSWM44XNHFE0K334TSF\",\"seq\":0,\"t\":1797672008508,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n",
+    "log": ""
+  },
+  "receipt": "",
+  "error_codes": [
+    "startup.arguments_invalid"
+  ],
+  "plan_ok": null,
+  "admitted_foreign": false
+}

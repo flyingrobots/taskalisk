@@ -1,0 +1,2 @@
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"scope.published_invalid","event":"error","problem":"the published scope file version is not 1","remedy":"fix or remove .taskalisk/scope.toml on the default branch, then rerun","retryable":false,"run":"01MA6SM25W7EF9X7WS3CKWJSV2","seq":2,"t":1797672012652}
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"preflight.plan","event":"error","problem":"a successful live plan is required","retryable":false,"run":"01MA6SM25W7EF9X7WS3CKWJSV2","seq":3,"t":1797672012652}

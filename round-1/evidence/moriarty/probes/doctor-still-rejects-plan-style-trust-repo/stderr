@@ -1,0 +1,1 @@
+{"_schema":{"id":"parley.startup.failed","version":"1.0.0"},"code":"startup.arguments_invalid","event":"startup.failed","problem":"--repository-baseline and --trust-repo belong to --repository-moves","remedy":"fix the arguments; see taskalisk doctor --help","run":"01MA6SKYSWM44XNHFE0K334TSF","seq":0,"t":1797672008508,"tool":"taskalisk","v":"0.1.0"}

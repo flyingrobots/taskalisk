@@ -1,0 +1,8 @@
+
+running 3 tests
+test published_scope::tests::oversized_and_non_utf8_files_are_rejected ... ok
+test published_scope::tests::an_unknown_key_is_rejected ... ok
+test published_scope::tests::a_version_one_repository_list_parses ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 163 filtered out; finished in 0.01s
+

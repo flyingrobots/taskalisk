@@ -1,0 +1,1 @@
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"preflight.preview_refused","event":"error","problem":"preview requires an open, trusted task at the requested address in the checkout's scope","retryable":false,"run":"01MA6SFSSP14YWCY0HDP4NTCE9","seq":2,"t":1797671872605}

@@ -1,0 +1,1 @@
+{"_schema":{"id":"parley.error","version":"2.0.0"},"code":"preflight.main","event":"error","problem":"main does not have a verified green check inventory","retryable":false,"run":"01MA6SM2WY04TRBH7XJ097YE5P","seq":7,"t":1797672013567}

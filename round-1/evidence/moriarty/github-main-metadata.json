@@ -1,0 +1,21 @@
+{
+  "retrieved_at": "2026-12-19T01:20:00-08:00",
+  "note": "GitHub metadata reads only. Not a live plan.",
+  "repository": {
+    "full_name": "taskalisk/taskalisk",
+    "default_branch": "main",
+    "private": false
+  },
+  "main_commit": {
+    "sha": "48a191b17dee4b4fb6776e8e0ac4c11391aa8500",
+    "tree": "18cf9530dfc9d4f000c174fdb6672004163a0a39"
+  },
+  "main_taskalisk_dir": {
+    "http": 404,
+    "message": "Not Found"
+  },
+  "main_scope_toml": {
+    "http": 404,
+    "message": "Not Found"
+  }
+}

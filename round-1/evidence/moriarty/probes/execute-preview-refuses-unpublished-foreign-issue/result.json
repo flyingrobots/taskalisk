@@ -1,0 +1,25 @@
+{
+  "name": "execute-preview-refuses-unpublished-foreign-issue",
+  "hypothesis": "Without a published file, preview still reads a foreign issue.",
+  "oracle": "non-zero exit; foreign issue not previewed",
+  "outcome": "NOT_REPRODUCED",
+  "notes": "exit=2 codes=['preflight.preview_refused'] refused_or_failed=True",
+  "run": {
+    "args": [
+      "execute",
+      "--preview-body",
+      "other/lib#2"
+    ],
+    "cwd": "$TMPDIR/…",
+    "exit": 2,
+    "stdout": "{\"_schema\":{\"id\":\"parley.run.bootstrap\",\"version\":\"1.1.1\"},\"event\":\"run\",\"inv\":\"ca346507fba5b3c08c45f48fa691e2545bb4373dd90666aefbe6e62a857c9249\",\"paths\":{\"receipt\":\"$TMPDIR/…"},\"run\":\"01MA6SFSSP14YWCY0HDP4NTCE9\",\"seq\":0,\"t\":1797671872310,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SFSSP14YWCY0HDP4NTCE9\",\"seq\":3,\"status\":2,\"t\":1797671872605}\n",
+    "stderr": "{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"preflight.preview_refused\",\"event\":\"error\",\"problem\":\"preview requires an open, trusted task at the requested address in the checkout's scope\",\"retryable\":false,\"run\":\"01MA6SFSSP14YWCY0HDP4NTCE9\",\"seq\":2,\"t\":1797671872605}\n",
+    "log": "[\"repo\", \"view\", \"--json\", \"nameWithOwner\", \"--jq\", \".nameWithOwner\"]\n[\"api\", \"repos/acme/app\"]\n[\"api\", \"repos/acme/app/commits/main\"]\n[\"api\", \"repos/acme/app/git/trees/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"]\n"
+  },
+  "receipt": "{\"_schema\":{\"id\":\"parley.receipt.head\",\"version\":\"2.0.0\"},\"argv\":[\"taskalisk\",\"execute\",\"--preview-body\",\"other/lib#2\"],\"effects\":{\"bookkeeping\":[{\"op\":\"create\",\"scope\":\"$TMPDIR/…"},{\"op\":\"create\",\"scope\":\"$TMPDIR/…"},{\"op\":\"delete\",\"scope\":\"$TMPDIR/…"}],\"idempotent\":true,\"network\":true,\"reads\":[\"GitHub\",\"local checkout\",\"operator settings\"],\"writes\":[]},\"event\":\"receipt.head\",\"inputs\":[],\"inv\":\"ca346507fba5b3c08c45f48fa691e2545bb4373dd90666aefbe6e62a857c9249\",\"resolved\":{\"command\":\"execute\",\"preview_body\":\"other/lib#2\"},\"run\":\"01MA6SFSSP14YWCY0HDP4NTCE9\",\"seq\":1,\"t\":1797671872310,\"tool\":\"taskalisk\",\"v\":\"0.1.0\"}\n{\"_schema\":{\"id\":\"parley.error\",\"version\":\"2.0.0\"},\"code\":\"preflight.preview_refused\",\"event\":\"error\",\"problem\":\"preview requires an open, trusted task at the requested address in the checkout's scope\",\"retryable\":false,\"run\":\"01MA6SFSSP14YWCY0HDP4NTCE9\",\"seq\":2,\"t\":1797671872605}\n{\"_schema\":{\"id\":\"parley.end\",\"version\":\"1.0.0\"},\"event\":\"end\",\"receipt\":\"$TMPDIR/…",\"redacted\":false,\"run\":\"01MA6SFSSP14YWCY0HDP4NTCE9\",\"seq\":3,\"status\":2,\"t\":1797671872605}\n",
+  "error_codes": [
+    "preflight.preview_refused"
+  ],
+  "plan_ok": null,
+  "admitted_foreign": false
+}
