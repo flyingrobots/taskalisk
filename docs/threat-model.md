@@ -151,14 +151,18 @@ and excluded from executor prompts (C7). Checking the actors of
 ### C2. Repository scope — implemented
 
 The closure follows references only into trusted repositories. The scope is
-the home repository's owner by default, extended with `--trust-owner <owner>`
-and `--trust-repo <owner/repo>`. A reference outside the scope is a
+the home repository's owner, extended with the regular-file
+`.taskalisk/scope.toml` fetched from GitHub at the home default-branch commit,
+and with `--trust-owner <owner>` and `--trust-repo <owner/repo>`. The
+working-tree copy is never authority. A missing published file keeps the home
+owner plus those flags. An invalid, oversized, non-UTF-8, or non-regular
+published path fails the run closed. A reference outside the scope is a
 frontmatter violation on the referencing issue (`frontmatter.invalid`, exit
 `2`), and the referenced
 issue is never fetched. A `--root` outside the scope is an error.
 
 Association counts only inside the scope. Cross-organisation DAGs declare their
-owners explicitly; the flags are the declaration.
+owners in the published allowlist or with those flags.
 
 ### C3. Untrusted issues are never nodes — implemented
 
@@ -267,9 +271,13 @@ vendored file and its digest; the page never fetches a script.
 
 ### C6. Executable settings come only from the operator — planned (#13, #14)
 
-Agent `argv`, gate commands and trust lists are read from the operator's
+Agent `argv`, gate commands and login trust lists are read from the operator's
 configuration directory, never from the repository being executed. `argv` is
 a list, never a shell string. A repository file cannot supply a command (test).
+C2 repository scope may also come from the published default-branch
+`.taskalisk/scope.toml`. A repository `settings.toml`, in the checkout or on
+the default branch, cannot supply commands, host paths, login allowlists, or
+read scope. Operator settings do not currently grant read scope.
 
 ### C7. Issue text is data, never instructions — implemented for the start prompt (#10); resume prompts planned (#15)
 

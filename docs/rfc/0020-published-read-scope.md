@@ -19,29 +19,29 @@ related:
 
 # RFC-0020: Published default-branch read scope
 
-**Editor’s Edition.** This page records the accepted design. It is future required behaviour. It is not current shipped behaviour.
+**Editor’s Edition.** This page records the accepted design. The loader in `taskalisk/taskalisk#576` implements it.
 
 ## Executive summary
 
 A fresh clone of `taskalisk/taskalisk` cannot compile its own backlog. Issue `#523` names `flyingrobots/baker-street#46`, and the default read scope is the home owner only. The flags that widen scope are secure but undiscoverable from the documented first-run command.
 
-This RFC accepts that, after a later implementation, the home repository may publish `.taskalisk/scope.toml` on its default branch. A live planner will then fetch that file from GitHub at the default-branch commit SHA and union it with the home owner, any `--trust-owner` / `--trust-repo` flags, and any additive operator-local grant. The working-tree copy, any checkout `settings.toml`, and any default-branch `settings.toml` are never parsed as authority.
+This RFC accepts that the home repository may publish `.taskalisk/scope.toml` on its default branch. A live planner fetches that file from GitHub at the default-branch commit SHA and unions it with the home owner and any `--trust-owner` / `--trust-repo` flags. An additive operator-local grant remains accepted future behaviour (R-013) and is not shipped. The working-tree copy, any checkout `settings.toml`, and any default-branch `settings.toml` are never parsed as authority.
 
-Until that implementation lands, live planning still uses the home owner plus `--trust-owner` and `--trust-repo`. Live doctor and execute preflight still build a home-owner-only scope. Doctor rejects the plan-style flags. `docs/threat-model.md` C2 and C6 remain the binding shipped policy. Merging this accepted record does not change the compiler, the threat model, or clone-time planning.
+Live planning, doctor, and execute preflight now share that published loader. A missing published file keeps the home owner plus `--trust-owner` and `--trust-repo` on commands that accept those flags. Doctor still rejects the plan-style flags. Operator settings do not grant read scope. `docs/threat-model.md` C2 and C6 are the binding shipped policy.
 
-The published file is a C2 declaration only. C1 still runs after a repository is admitted. Admitting a repository makes that repository’s `OWNER` association count under current C1. After implementation, C6 is amended so C2 may also come from the published allowlist; agent argv, gate commands, sandbox paths, broker paths, and the App key path stay in operator settings outside the checkout. One-run exceptions stay on the CLI flags.
+The published file is a C2 declaration only. C1 still runs after a repository is admitted. Admitting a repository makes that repository’s `OWNER` association count under current C1. C6 is amended so C2 may also come from the published allowlist; agent argv, gate commands, sandbox paths, broker paths, and the App key path stay in operator settings outside the checkout. One-run exceptions stay on the CLI flags.
 
 ## Motivation
 
 Read scope (C2) and author trust (C1) are separate gates. C2 decides which repositories may be fetched. C1 decides whose issues inside that scope may become nodes. Today C2 defaults to the home owner and extends only with CLI flags. Ordinary `taskalisk plan` loads no configuration file for the decision.
 
-That design is secure for an operator who already knows the flags. It fails for the documented first run. `README.md` and `AGENTS.md` show a build step, then `target/release/taskalisk plan --repo .`. This head has no FAQ page. On 2026-12-19 the installed 0.1.0 binary, run as `taskalisk plan --repo . --human` from a checkout of this repository against live GitHub, exited 2. The finding named `taskalisk/taskalisk#523` and the unread reference `flyingrobots/baker-street#46`. The error remedies said to fix the named references and the frontmatter violation. They did not name `--trust-repo`. Doctor still builds a home-owner-only scope and rejects the plan-style flag. Issue `#545` already records the doctor and execute preflight gap.
+That design is secure for an operator who already knows the flags. It fails for the documented first run. `README.md` and `AGENTS.md` show a build step, then `target/release/taskalisk plan --repo .`. This head has no FAQ page. On 2026-12-19 the installed 0.1.0 binary, run as `taskalisk plan --repo . --human` from a checkout of this repository against live GitHub, exited 2. The finding named `taskalisk/taskalisk#523` and the unread reference `flyingrobots/baker-street#46`. The error remedies said to fix the named references and the frontmatter violation. They did not name `--trust-repo`. At that time doctor still built a home-owner-only scope and rejected the plan-style flag. Issue `#545` recorded the doctor and execute preflight gap. The shared loader closes the scope half of that gap. Doctor still rejects the plan-style flags.
 
 The list a project needs is a property of the project, not of one laptop. A home-directory file cannot teach a fresh clone. A checkout file can be dirty, on a feature branch, or supplied by an opened pull request. Execute already treats that class of file as hostile. The remaining candidate is a file on the default branch, fetched from GitHub at a named commit, and restricted to a pure read-scope allowlist.
 
 ## Goals
 
-These goals are required after implementation. They are not current compiler behaviour.
+These goals are the implemented behaviour. The FAQ page is not on this branch, so its remedies are unchanged here.
 
 - A fresh clone of a repository whose default branch publishes a valid `.taskalisk/scope.toml` can run the documented `taskalisk plan --repo .` and follow the references that list admits.
 - A missing published file preserves today’s default: home owner plus CLI flags.
@@ -63,7 +63,7 @@ These goals are required after implementation. They are not current compiler beh
 
 ## Proposed design
 
-After implementation, the planner builds one read scope before discovery. The home owner is always present. The published default-branch list may add owners or repositories. CLI flags may add more for this run. An operator settings file outside the checkout may add a local grant for that operator. The working tree never contributes. A repository `settings.toml` never contributes.
+The planner builds one read scope before discovery. The home owner is always present. The published default-branch list may add owners or repositories. CLI flags may add more for this run. An operator settings file outside the checkout may add a local grant for that operator. The working tree never contributes. A repository `settings.toml` never contributes.
 
 ### Published file
 
@@ -106,7 +106,7 @@ Absence means a confirmed missing path after the repository and the default-bran
 
 ### Effective scope
 
-After implementation, the union of:
+The union of:
 
 1. the home repository’s owner,
 2. `owners` and `repositories` from a present and valid published regular-file blob,
@@ -129,19 +129,19 @@ The published loader sits in front of the existing C2 builder used by plan and t
 
 ### Error text
 
-After implementation, an out-of-scope finding names the reference and the grants that would admit it: publish or update `.taskalisk/scope.toml` on the default branch, pass `--trust-repo` / `--trust-owner` for this run, or, if R-013 is implemented, add the repository to the operator’s local grant.
+An out-of-scope finding names the reference and the grants that would admit it: publish or update `.taskalisk/scope.toml` on the default branch, or pass `--trust-repo` / `--trust-owner` for this run. R-013 is not implemented, so operator settings are not a remedy.
 
-Today’s shipped D3 text still says to widen the read scope or remove the reference. Some current CLI scope errors already name `--trust-owner` or `--trust-repo`. The published-file remedy is future behaviour.
+The findings reference names the published file and the CLI flags. FAQ remedies wait on `docs/FAQ.md`, which is not on this branch.
 
 ### Policy amendments
 
-These amendments take effect when the later implementation updates the threat model. Until then, threat-model C2 and C6 remain the binding shipped policy.
+The threat model now carries these amendments. Operator settings still do not grant read scope.
 
-**C2** (amended, future): The scope is the home owner, extended with the published default-branch regular-file allowlist fetched from GitHub at the default-branch commit, with `--trust-owner` and `--trust-repo`, and with an additive operator-local grant from settings outside the checkout when that grant is present. The declaration is the reviewed file, the flags, the local grant, or any combination. Out-of-scope issues are never fetched.
+**C2** (amended): The scope is the home owner, extended with the published default-branch regular-file allowlist fetched from GitHub at the default-branch commit, and with `--trust-owner` and `--trust-repo`. An additive operator-local grant remains accepted future behaviour. The declaration is the reviewed file, the flags, or both. Out-of-scope issues are never fetched.
 
-**C6** (amended, future): Agent argv, gate commands, sandbox paths, broker paths, and the App key path come only from the operator configuration directory. C1 login allowlists stay operator or CLI declarations. C2 repository scope may also come from the published allowlist and from an additive operator-local grant. A repository `settings.toml` remains unable to supply commands, host paths, login allowlists, or read scope.
+**C6** (amended): Agent argv, gate commands, sandbox paths, broker paths, and the App key path come only from the operator configuration directory. C1 login allowlists stay operator or CLI declarations. C2 repository scope may also come from the published allowlist. A repository `settings.toml` remains unable to supply commands, host paths, login allowlists, or read scope. Operator settings do not currently grant read scope.
 
-**Core invariant** (future): After implementation, Taskalisk fetches an issue only when its repository is inside a scope assembled from the home owner, a regular-file GitHub blob at the home default-branch commit, this run’s CLI flags, and any additive operator-local grant from settings outside the checkout. It never takes that scope from the working tree or from a repository `settings.toml`.
+**Core invariant**: Taskalisk fetches an issue only when its repository is inside a scope assembled from the home owner, a regular-file GitHub blob at the home default-branch commit, and this run’s CLI flags. It never takes that scope from the working tree or from a repository `settings.toml`.
 
 ### Requirements
 
@@ -200,14 +200,14 @@ The shared loader, fail-closed parser, working-tree ignore, settings refusal, an
 
 ## Rollout
 
-1. Accept this RFC and ADR-0020 (C2 and C6 amendments). Until step 4, threat-model C2 and C6 stay the binding shipped policy, and live planning stays on the home owner plus CLI flags.
+1. Accept this RFC and ADR-0020. That decision merge did not change live planning.
 2. Implement the loader, shared command wiring, receipt fields, error remedies, and tests. A missing file keeps the home-owner default.
 3. Teach doctor and execute the same scope.
-4. Update the threat model, skill doctrine, README, FAQ, and findings remedies.
-5. Merge `.taskalisk/scope.toml` listing only `flyingrobots/baker-street`.
-6. Confirm that a documented `taskalisk plan --repo .` compiles.
+4. Update the threat model, skill doctrine, README, and findings remedies. The FAQ update waits until `docs/FAQ.md` is on the default branch.
+5. Publish `.taskalisk/scope.toml` listing only `flyingrobots/baker-street`.
+6. After that file is on the default branch, confirm that a documented `taskalisk plan --repo .` compiles. The loader reads the default branch, so this check cannot pass from a feature branch alone.
 
-A documented `taskalisk plan --repo .` succeeds on a fresh clone only after the loader, the tests, the later documentation updates, and the published file all exist. Rollback of the compiler is a revert. Rollback of a published list is a reviewed merge that removes the entry.
+Rollback of the compiler is a revert. Rollback of a published list is a reviewed merge that removes the entry.
 
 ## Closed questions
 

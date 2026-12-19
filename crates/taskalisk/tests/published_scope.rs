@@ -346,6 +346,16 @@ fn a_default_branch_settings_file_does_not_grant_read_scope() {
     let run = fixture.plan(&[]);
     assert_eq!(run.status(), 2, "{}", run.explain());
     assert!(!admitted(&run.plan_line(), FOREIGN), "{}", run.explain());
+    assert!(
+        run.log().contains("/git/trees/"),
+        "the default-branch tree was not read:\n{}",
+        run.log()
+    );
+    assert!(
+        !run.log().contains(&"f".repeat(40)),
+        "a default-branch settings blob was read:\n{}",
+        run.log()
+    );
 }
 
 #[test]
@@ -358,14 +368,19 @@ fn an_untrusted_author_inside_an_admitted_repository_is_not_a_node() {
     assert_eq!(run.status(), 0, "{}", run.explain());
     let findings = run.lines(false);
     assert!(
-        findings.iter().any(|line| {
-            line["code"] == "issue.untrusted" && line["subject"] == "other/lib#2"
-        }),
+        findings
+            .iter()
+            .any(|line| { line["code"] == "issue.untrusted" && line["subject"] == "other/lib#2" }),
         "{}",
         run.explain()
     );
     assert!(
-        !findings.iter().any(|line| line["id"] == "other/lib#2"),
+        findings.iter().any(|line| {
+            line["id"] == "other/lib#2"
+                && line["untrusted"] == true
+                && line["opaque"] == true
+                && line["title"] == "(untrusted issue)"
+        }),
         "{}",
         run.explain()
     );
@@ -398,6 +413,12 @@ fn plan_and_doctor_admit_the_same_published_scope() {
         .find(|line| line["_schema"]["id"] == "taskalisk.doctor")
         .expect("a doctor line");
     assert_eq!(summary["ok"], true, "{}", doctor.explain());
+    assert!(doctor.receipt().contains(COMMIT), "{}", doctor.receipt());
+    assert!(
+        doctor.log().contains("other/lib"),
+        "doctor did not read the published repository:\n{}",
+        doctor.log()
+    );
 }
 
 #[test]
@@ -411,7 +432,22 @@ fn replay_uses_the_recorded_scope_and_does_not_refetch_it() {
         .map(|entry| entry.path().join("bundle.json"))
         .find(|path| path.is_file())
         .expect("a captured bundle");
-    fs::write(&fixture.dir.join("log"), "").expect("clear the log");
+    let captured_bundle: Value =
+        serde_json::from_str(&fs::read_to_string(&bundle).expect("bundle text"))
+            .expect("bundle JSON");
+    assert_eq!(
+        captured_bundle["parameters"]["published_scope"]["commit"], COMMIT,
+        "{captured_bundle}"
+    );
+    assert!(
+        captured_bundle["parameters"]["published_scope"]["repositories"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|item| item == FOREIGN),
+        "{captured_bundle}"
+    );
+    fs::write(fixture.dir.join("log"), "").expect("clear the log");
     let replay = fixture.run(&[
         "plan",
         "--offline",
@@ -424,18 +460,53 @@ fn replay_uses_the_recorded_scope_and_does_not_refetch_it() {
         "{}",
         replay.explain()
     );
-    assert_eq!(replay.log(), "", "replay refetched GitHub:\n{}", replay.log());
+    assert_eq!(
+        replay.log(),
+        "",
+        "replay refetched GitHub:\n{}",
+        replay.log()
+    );
 }
 
-#[test]
-fn a_published_symlink_fails_closed() {
+fn assert_published_path_fails_closed(kind: &str) {
     let mut fixture_state = home_only_state(None);
     fixture_state["published_scope"] = json!({
-        "kind": "symlink",
+        "kind": kind,
         "text": SCOPE,
         "target": "elsewhere.toml",
     });
     let fixture = Fixture::new(&fixture_state);
+    let run = fixture.plan(&[]);
+    assert_eq!(run.status(), 2, "{kind}: {}", run.explain());
+    assert!(
+        run.lines(true).iter().any(|line| line["code"]
+            .as_str()
+            .is_some_and(|code| code.contains("scope"))),
+        "{kind}: {}",
+        run.explain()
+    );
+    assert!(
+        !run.log().contains("issues?state=open"),
+        "{kind}: {}",
+        run.explain()
+    );
+}
+
+#[test]
+fn a_published_symlink_fails_closed() {
+    assert_published_path_fails_closed("symlink");
+}
+
+#[test]
+fn a_published_directory_or_submodule_fails_closed() {
+    assert_published_path_fails_closed("directory");
+    assert_published_path_fails_closed("submodule");
+}
+
+#[test]
+fn an_oversized_or_non_utf8_published_file_fails_closed() {
+    let oversized = home_only_state(Some(&"a".repeat(16 * 1024 + 1)));
+    let fixture = Fixture::new(&oversized);
     let run = fixture.plan(&[]);
     assert_eq!(run.status(), 2, "{}", run.explain());
     assert!(
@@ -445,8 +516,16 @@ fn a_published_symlink_fails_closed() {
         "{}",
         run.explain()
     );
+
+    let mut raw = home_only_state(None);
+    raw["published_scope"] = json!({"kind": "file", "text": [0xff, 0xfe]});
+    let fixture = Fixture::new(&raw);
+    let run = fixture.plan(&[]);
+    assert_eq!(run.status(), 2, "{}", run.explain());
     assert!(
-        !run.log().contains("issues?state=open"),
+        run.lines(true).iter().any(|line| line["code"]
+            .as_str()
+            .is_some_and(|code| code.contains("scope"))),
         "{}",
         run.explain()
     );

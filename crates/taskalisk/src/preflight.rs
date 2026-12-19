@@ -289,7 +289,9 @@ fn preflight(run: &mut Run<'_>, cwd: &Path, options: &Options) -> Result<Value, 
     let mut arguments = cli::Arguments::default();
     arguments.trust.clone_from(&settings.trust);
     arguments.trust.extend(options.trust.iter().cloned());
-    let parameters = cli::parameters(&arguments, home.clone());
+    let Some(parameters) = cli::live_parameters(run, &arguments, home.clone(), repo_dir) else {
+        return Err(PLAN);
+    };
     let forge = GhForge::new(home.clone()).current_dir(repo_dir);
     let profile = PROFILE;
     run.step(

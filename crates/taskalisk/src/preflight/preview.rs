@@ -47,7 +47,13 @@ pub(super) fn read(
     }
     arguments.trust.extend(options.trust.iter().cloned());
     let home = repository_of("gh", &[], dir).map_err(|_| INCOMPLETE)?;
-    let parameters = cli::parameters(&arguments, home.clone());
+    let published = crate::published_scope::load(&home, dir).map_err(|_| INCOMPLETE)?;
+    let mut parameters = cli::parameters(&arguments, home.clone());
+    parameters.read_scope.owners.extend(published.owners);
+    parameters
+        .read_scope
+        .repositories
+        .extend(published.repositories);
     let forge = GhForge::new(home).current_dir(dir);
     let text = task(&forge, &parameters, reference)?;
     let (body, digest) = task_body::approval_preview(&text);

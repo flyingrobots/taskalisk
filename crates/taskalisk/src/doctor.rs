@@ -546,7 +546,11 @@ fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
     let Some(home) = live_home(run, cwd, arguments) else {
         return 2;
     };
-    let mut parameters = cli::parameters(&cli::Arguments::default(), home.clone());
+    let Some(mut parameters) =
+        cli::live_parameters(run, &cli::Arguments::default(), home.clone(), cwd)
+    else {
+        return 2;
+    };
     parameters.roots.clone_from(&arguments.roots);
     let forge = GhForge::new(home).current_dir(cwd);
     let profile = arguments.profile.unwrap_or_default();
@@ -630,7 +634,7 @@ fn diagnose_live(run: &mut Run<'_>, cwd: &Path, arguments: &Arguments) -> u8 {
 }
 
 fn record_observation_digest(run: &mut Run<'_>, bundle: &Bundle, profile: PlanningProfile) -> bool {
-    let Ok(input) = issue_dag_bundle::envelope_for_profile(bundle, profile) else {
+    let Ok(mut input) = issue_dag_bundle::envelope_for_profile(bundle, profile) else {
         run.error(
             "bundle.invalid",
             "the live planning profile has no observation envelope",
@@ -640,6 +644,7 @@ fn record_observation_digest(run: &mut Run<'_>, bundle: &Bundle, profile: Planni
         );
         return false;
     };
+    crate::replay::attach_published_scope(&mut input);
     run.input_at(0, &input.to_string());
     true
 }

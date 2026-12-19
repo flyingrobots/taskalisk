@@ -1638,7 +1638,7 @@ pub(crate) fn plan_errors(run: &mut Run<'_>, lines: &[Value]) {
                 run.error(
                     "frontmatter.invalid",
                     &format!("{} issue(s) have invalid frontmatter", ids.len()),
-                    Some("fix each frontmatter.violation finding; do not dispatch from this plan"),
+                    Some("fix each frontmatter.violation finding, or publish the repository in .taskalisk/scope.toml or pass --trust-owner or --trust-repo; do not dispatch from this plan"),
                     Some(false),
                     Some(json!({"violating_issues": ids})),
                 );
@@ -1646,6 +1646,97 @@ pub(crate) fn plan_errors(run: &mut Run<'_>, lines: &[Value]) {
             _ => {}
         }
     }
+}
+
+/// Live parameters: the CLI scope, plus the published default-branch allowlist.
+pub(crate) fn live_parameters(
+    run: &mut crate::parley::Run<'_>,
+    arguments: &Arguments,
+    home: Repo,
+    dir: &Path,
+) -> Option<Parameters> {
+    let published = match crate::published_scope::load(&home, dir) {
+        Ok(published) => published,
+        Err(error) => {
+            run.error(
+                error.code,
+                &error.problem,
+                Some("fix or remove .taskalisk/scope.toml on the default branch, then rerun"),
+                Some(false),
+                None,
+            );
+            return None;
+        }
+    };
+    if published.ignored_working_tree {
+        run.step(
+            "ignored the working-tree .taskalisk/scope.toml",
+            "a checkout copy is never read-scope authority; the published default-branch file is",
+            None,
+        );
+    }
+    run.step(
+        &if published.present {
+            format!(
+                "read published scope at {} {}",
+                published.default_branch, published.commit
+            )
+        } else {
+            format!(
+                "no published scope at {} {}",
+                published.default_branch, published.commit
+            )
+        },
+        "live read scope comes from the home owner, the published default-branch allowlist, and this run's flags",
+        Some(serde_json::json!({
+            "default_branch": published.default_branch,
+            "commit": published.commit,
+            "present": published.present,
+            "digest": published.digest,
+            "owners": published.owners,
+            "repositories": published.repositories.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            "sources": {
+                "home_owner": home.owner(),
+                "published_owners": published.owners,
+                "published_repositories": published.repositories.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                "flag_owners": arguments.trust_owners,
+                "flag_repositories": arguments.trust_repos,
+            }
+        })),
+    );
+    let mut parameters = parameters(arguments, home);
+    parameters
+        .read_scope
+        .owners
+        .extend(published.owners.iter().cloned());
+    parameters
+        .read_scope
+        .repositories
+        .extend(published.repositories.iter().cloned());
+    crate::replay::remember_published_scope(published_record(&parameters, &published, arguments));
+    Some(parameters)
+}
+
+fn published_record(
+    parameters: &Parameters,
+    published: &crate::published_scope::PublishedScope,
+    arguments: &Arguments,
+) -> Value {
+    json!({
+        "default_branch": published.default_branch,
+        "commit": published.commit,
+        "present": published.present,
+        "digest": published.digest,
+        "owners": parameters.read_scope.owners,
+        "repositories": parameters.read_scope.repositories.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        "sources": {
+            "home_owner": parameters.home.owner(),
+            "published_owners": published.owners,
+            "published_repositories": published.repositories.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            "flag_owners": arguments.trust_owners,
+            "flag_repositories": arguments.trust_repos,
+        }
+    })
 }
 
 /// The run parameters of `plan`: the home repository, the roots, the read
@@ -1708,7 +1799,10 @@ fn plan_live(run: &mut Run<'_>, arguments: &Arguments, cwd: &Path) -> u8 {
     let Some(branches) = listed_branches(run, &resolved.dir) else {
         return 0;
     };
-    let parameters = parameters(arguments, resolved.home.clone());
+    let Some(parameters) = live_parameters(run, arguments, resolved.home.clone(), &resolved.dir)
+    else {
+        return 0;
+    };
     let forge = GhForge::new(resolved.home).current_dir(&resolved.dir);
     let profile = arguments.profile;
     if profile == PlanningProfile::LifecycleAudit {
@@ -1963,7 +2057,7 @@ pub(crate) fn reject(run: &mut Run<'_>, rejection: &Rejection) {
     reject_with_scope_remedy(
         run,
         rejection,
-        "add --trust-owner or --trust-repo for that repository, or choose a root inside the scope",
+        "publish or update .taskalisk/scope.toml on the default branch, pass --trust-owner or --trust-repo for this run, or choose a root inside the scope",
     );
 }
 

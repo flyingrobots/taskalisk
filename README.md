@@ -24,6 +24,12 @@ cargo build --release --locked -p taskalisk
 target/release/taskalisk plan --repo . --human
 ```
 
+A live plan reads `.taskalisk/scope.toml` from GitHub at this repository's
+default-branch commit. This repository's published list names
+`flyingrobots/baker-street`. The working-tree copy is never authority. A
+missing published file keeps the home owner, and `--trust-owner` or
+`--trust-repo` can widen one run.
+
 Use `cargo install --path crates/taskalisk --locked` from the source checkout to
 put the binary on PATH for the skill.
 
